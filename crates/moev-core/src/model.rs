@@ -25,10 +25,15 @@ pub struct ModelConfig {
 }
 
 impl ModelConfig {
-    /// Fixture TinyMoE: 4 capas, d=8, vocab=64, escala 0,01.
+    /// Fixture `TinyMoE`: 4 capas, d=8, vocab=64, escala 0,01.
     #[must_use]
     pub const fn tiny() -> Self {
-        Self { layers: 4, d_model: 8, vocab: 64, scale: 0.01 }
+        Self {
+            layers: 4,
+            d_model: 8,
+            vocab: 64,
+            scale: 0.01,
+        }
     }
 }
 
@@ -39,13 +44,13 @@ pub struct Model {
     pub seed: Vec<u8>,
     /// Configuración.
     pub config: ModelConfig,
-    /// Pesos por capa (d_model × d_model), valores canónicos.
+    /// Pesos por capa (`d_model` × `d_model`), valores canónicos.
     pub weights: Vec<Vec<Vec<f32>>>,
     /// Sesgos por capa.
     pub biases: Vec<Vec<f32>>,
-    /// Embedding de tokens (vocab × d_model).
+    /// Embedding de tokens (`vocab` × `d_model`).
     pub embedding: Vec<Vec<f32>>,
-    /// Unembedding (vocab × d_model) para logits.
+    /// Unembedding (`vocab` × `d_model`) para logits.
     pub unembedding: Vec<Vec<f32>>,
 }
 
@@ -55,8 +60,13 @@ impl Model {
     /// `Some(bits)` (draft) los pesos se cuantizan a esa resolución gruesa.
     #[must_use]
     pub fn from_seed(seed: &[u8], config: ModelConfig, quant_bits: Option<u8>) -> Self {
-        let stream = blake3::Hasher::new_derive_key("moev-model-v1").update(seed).finalize();
-        let mut gen = ByteStream { state: stream.as_bytes().to_owned(), pos: 0 };
+        let stream = blake3::Hasher::new_derive_key("moev-model-v1")
+            .update(seed)
+            .finalize();
+        let mut gen = ByteStream {
+            state: stream.as_bytes().to_owned(),
+            pos: 0,
+        };
         let d = config.d_model;
         let mk = |gen: &mut ByteStream, n: usize| -> Vec<f32> {
             (0..n).map(|_| gen.next_f32()).collect()
@@ -80,7 +90,14 @@ impl Model {
         let unembedding: Vec<Vec<f32>> = (0..config.vocab)
             .map(|_| canon(&mk(&mut gen, d), config.scale, quant_bits))
             .collect();
-        Self { seed: seed.to_vec(), config, weights, biases, embedding, unembedding }
+        Self {
+            seed: seed.to_vec(),
+            config,
+            weights,
+            biases,
+            embedding,
+            unembedding,
+        }
     }
 
     /// Forward de UNA capa (compartida por todas las rutas — R-15):
@@ -93,7 +110,11 @@ impl Model {
             .iter()
             .enumerate()
             .map(|(j, _)| {
-                let dot: f32 = w[j].iter().zip(input.iter()).map(|(wij, xi)| wij * xi).sum();
+                let dot: f32 = w[j]
+                    .iter()
+                    .zip(input.iter())
+                    .map(|(wij, xi)| wij * xi)
+                    .sum();
                 relu(dot + b[j]) + input[j]
             })
             .collect()
@@ -127,24 +148,24 @@ impl Model {
 /// Valores canónicos: master = dequant(quant(w, 0,01)); draft = cuantización
 /// gruesa a `bits` bits. `None` = sin draft (devuelve el canonico Int8 master).
 fn canon(values: &[f32], scale: f32, quant_bits: Option<u8>) -> Vec<f32> {
-    match quant_bits {
-        None => {
+    quant_bits.map_or_else(
+        || {
             let t = crate::int8::Tensor::quantize_with_scale(1, 0, 0, values, values.len(), scale)
                 .expect("valores finitos");
             t.dequantize()
-        }
-        Some(bits) => {
+        },
+        |bits| {
             let levels = f32::from((1_u16 << (bits - 1)) - 1).max(1.0);
             let s = 1.0 / levels;
             values
                 .iter()
                 .map(|v| f32::from(crate::int8::quantize_one(*v, s)) * s)
                 .collect()
-        }
-    }
+        },
+    )
 }
 
-/// ReLU determinista.
+/// `ReLU` determinista.
 const fn relu(x: f32) -> f32 {
     if x > 0.0 {
         x
@@ -169,9 +190,16 @@ impl ByteStream {
             self.pos = 0;
         }
         let word = u32::from_le_bytes(
-            self.state[self.pos..self.pos + 4].try_into().expect("ventana de 4 B"),
+            self.state[self.pos..self.pos + 4]
+                .try_into()
+                .expect("ventana de 4 B"),
         );
         self.pos += 4;
-        (word >> 8) as f32 / u16::MAX as f32 - 0.5_f32
+        // word >> 8 ocupa 24 bits: EXACTO en la mantisa de f32 (23+1) —
+        // la pérdida pedántica no existe en este rango (R-16: justificado)
+        #[allow(clippy::cast_precision_loss)]
+        {
+            (word >> 8) as f32 / f32::from(u16::MAX) - 0.5_f32
+        }
     }
 }

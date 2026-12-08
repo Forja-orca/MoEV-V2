@@ -38,6 +38,8 @@ pub extern "C" fn moev_selftest_ffi(out: *mut u8, out_len: usize) -> i32 {
 /// bytes legibles.
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[unsafe(no_mangle)]
+// una función extern "C" nunca puede ser const (ABI); el lint no lo sabe (R-16)
+#[allow(clippy::missing_const_for_fn)]
 pub extern "C" fn moev_copy(dst: *mut u8, dst_len: usize, src: *const u8, src_len: usize) -> i32 {
     if dst.is_null() || src.is_null() || src_len > dst_len {
         return -1;
@@ -60,7 +62,9 @@ pub fn buffer_smoke() -> Result<usize, moev_core::error::CoreError> {
     if back == b"MOEV-FFI-OK" {
         Ok(back.len())
     } else {
-        Err(moev_core::error::CoreError::Storage("ffi roundtrip falló".into()))
+        Err(moev_core::error::CoreError::Storage(
+            "ffi roundtrip falló".into(),
+        ))
     }
 }
 

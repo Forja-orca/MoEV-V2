@@ -8,26 +8,26 @@
 
 #![forbid(unsafe_code)]
 
-/// Errores del núcleo.
-pub mod error;
-/// Árbol y pruebas de Merkle.
-pub mod merkle;
-/// Receipts firmados y cadenas de verificación.
-pub mod receipt;
-/// Cuantización Int8 con escala declarada.
-pub mod int8;
-/// Modelo TinyMoE del fixture.
-pub mod model;
 /// Comité local de verificación.
 pub mod committee;
+/// Errores del núcleo.
+pub mod error;
+/// Cuantización Int8 con escala declarada.
+pub mod int8;
+/// Árbol y pruebas de Merkle.
+pub mod merkle;
+/// Modelo TinyMoE del fixture.
+pub mod model;
+/// Receipts firmados y cadenas de verificación.
+pub mod receipt;
 /// Reloj simulado (§8.1).
 pub mod platform {
     /// Simulación de tiempo determinista.
     pub mod sim;
 }
-/// Sesión especulativa y referencia densa.
-pub mod verify;
 /// Ledger de sesión `.moevlog`.
 pub mod storage;
+/// Sesión especulativa y referencia densa.
+pub mod verify;
 
 pub use error::CoreError;

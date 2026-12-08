@@ -121,13 +121,19 @@ impl Receipt {
     ///
     /// # Errors
     /// Devuelve [`CoreError::BadLength`] si la longitud no es [`RECEIPT_LEN`].
+    ///
+    /// # Panics
+    /// Nunca hace panic: el `expect` extrae 64 B fijados por el check de
+    /// longitud previo (`RECEIPT_LEN` = cuerpo + firma).
     pub fn decode(bytes: &[u8]) -> Result<Self, CoreError> {
         if bytes.len() != RECEIPT_LEN {
             return Err(CoreError::BadLength(RECEIPT_LEN, bytes.len()));
         }
         let body = &bytes[..RECEIPT_BODY_LEN];
         let sig = Signature::from_bytes(
-            bytes[RECEIPT_BODY_LEN..].try_into().expect("longitud fijada por el check"),
+            bytes[RECEIPT_BODY_LEN..]
+                .try_into()
+                .expect("longitud fijada por el check"),
         );
         Ok(Self {
             node_id: u64::from_le_bytes(body[0..8].try_into().expect("layout fijo")),
@@ -137,7 +143,9 @@ impl Receipt {
             drafts: body[15],
             flags: u16::from_le_bytes(body[16..18].try_into().expect("layout fijo")),
             cu_used: u32::from_le_bytes(body[18..22].try_into().expect("layout fijo")),
-            prev_hash: body[PREV_HASH_OFF..PREV_HASH_OFF + 32].try_into().expect("layout fijo"),
+            prev_hash: body[PREV_HASH_OFF..PREV_HASH_OFF + 32]
+                .try_into()
+                .expect("layout fijo"),
             in_root: body[54..86].try_into().expect("layout fijo"),
             out_root: body[86..118].try_into().expect("layout fijo"),
             ts: u64::from_le_bytes(body[118..126].try_into().expect("layout fijo")),
@@ -156,13 +164,16 @@ impl Receipt {
     /// # Errors
     /// Devuelve [`CoreError::BadSignature`] si no verifica.
     pub fn verify_signature(&self, pk: &ed25519_dalek::VerifyingKey) -> Result<(), CoreError> {
-        pk.verify(&self.body_bytes(), &self.sig).map_err(|_| CoreError::BadSignature)
+        pk.verify(&self.body_bytes(), &self.sig)
+            .map_err(|_| CoreError::BadSignature)
     }
 }
 
-/// Verifica la ESTRUCTURA de una cadena de receipts: prev_hash cero en el
-/// primero, enlaces prev→siguiente y verificación cruzada de raíces. Las
-/// FIRMAS se verifican aparte con las claves del comité
+/// Verifica la ESTRUCTURA de una cadena de receipts.
+///
+/// Comprueba `prev_hash` cero en el primero, enlaces prev→siguiente y la
+/// verificación cruzada de raíces. Las FIRMAS se verifican aparte con las
+/// claves del comité
 /// ([`verify_chain_with_keys`] o `Receipt::verify_signature`).
 ///
 /// # Errors
@@ -238,7 +249,6 @@ pub fn verify_chain_with_keys(
 #[cfg(test)]
 mod tests {
     use super::{verify_chain, Receipt, RECEIPT_BODY_LEN, RECEIPT_LEN};
-    use ed25519_dalek::Signer;
 
     #[test]
     fn layout_y_roundtrip() {
@@ -256,7 +266,17 @@ mod tests {
         let key = ed25519_dalek::SigningKey::from_bytes(&[5_u8; 32]);
         let mut r0 = Receipt::new(1, 0, 0, [0; 32], [1; 32], [2; 32], 1, 4, 0);
         r0.sign_with(&key);
-        let mut r1 = Receipt::new(1, 0, 1, blake3::hash(&r0.encode()).as_bytes().to_owned(), [2; 32], [3; 32], 1, 4, 1);
+        let mut r1 = Receipt::new(
+            1,
+            0,
+            1,
+            blake3::hash(&r0.encode()).as_bytes().to_owned(),
+            [2; 32],
+            [3; 32],
+            1,
+            4,
+            1,
+        );
         r1.sign_with(&key);
         // con claves de etapa: ambas firmas verifican contra key.pub
         let pks = vec![key.verifying_key(), key.verifying_key()];

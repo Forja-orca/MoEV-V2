@@ -389,18 +389,24 @@ proptest! {
 
         // (b) PROMOCIÓN None: probar TODAS las hojas de árboles impares; las
         // entradas None conservan la prueba válida (el verificador avanza el
-        // índice) y cualquier Some mutado la rompe
-        let data: Vec<u8> = (0..n_leaves * 64).map(|i| (i.wrapping_mul(7919) % 251) as u8).collect();
-        let leaves: Vec<[u8; 32]> = data.chunks(64).map(|c| blake3::hash(c).as_bytes().to_owned()).collect();
-        let n = leaves.len();
+        // índice) y cualquier Some mutado la rompe.
+        // BUG DEL HARNESS corregido (R-16): los datos se trocean a LEAF_SIZE
+        // (4096 B) para que el número de hojas del árbol coincida con `n`; el
+        // troceo anterior a 64 B producía árboles de UNA hoja y aserciones
+        // imposibles (BadStage(1,1) / None ausente con n=1).
+        let data: Vec<u8> =
+            (0..n_leaves * LEAF_SIZE).map(|i| (i.wrapping_mul(7919) % 251) as u8).collect();
+        let n = data.len().div_ceil(LEAF_SIZE);
         let tree = MerkleTree::try_from_data(&data).expect("árbol");
         let idx = leaf_idx % n;
         let proof = tree.proof(idx).expect("prueba");
-        let start = idx * 64;
-        let end = (start + 64).min(data.len());
+        let start = idx * LEAF_SIZE;
+        let end = (start + LEAF_SIZE).min(data.len());
         proof.verify(&tree.root(), &data[start..end]).expect("prueba íntegra");
-        // la prueba de la ÚLTIMA hoja de un árbol impar DEBE contener una None
-        if n % 2 == 1 && idx == n - 1 {
+        // la prueba de la ÚLTIMA hoja de un árbol impar (con al menos una
+        // promotión: n ≥ 3) DEBE contener una None; con n=1 la hoja ES la raíz
+        // y la prueba no tiene hermanos.
+        if n % 2 == 1 && n > 1 && idx == n - 1 {
             prop_assert!(
                 proof.siblings.iter().any(std::option::Option::is_none),
                 "la hoja promovida debe tener entrada None (bug F1-2)"

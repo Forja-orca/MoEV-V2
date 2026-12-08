@@ -14,8 +14,8 @@
 
 use crate::committee::LocalCommittee;
 use crate::error::CoreError;
-use crate::merkle::MerkleTree;
 use crate::int8::stable_argmax;
+use crate::merkle::MerkleTree;
 use crate::model::{Model, ModelConfig};
 use crate::receipt::{Receipt, RECEIPT_BODY_LEN};
 
@@ -118,7 +118,8 @@ impl SpeculativeSession {
     /// Devuelve [`CoreError`] si el enlace de la cadena falla (invariante
     /// interna: nunca ocurre en F1).
     pub fn run_round(&mut self) -> Result<SessionStats, CoreError> {
-        let round_no = u32::try_from(self.rounds.len()).map_err(|_| CoreError::Storage("demasiadas rondas".into()))?;
+        let round_no = u32::try_from(self.rounds.len())
+            .map_err(|_| CoreError::Storage("demasiadas rondas".into()))?;
         let mut state_draft = self.state.clone();
         let mut proposals: Vec<usize> = Vec::with_capacity(self.k_drafts);
         for _ in 0..self.k_drafts {
@@ -148,15 +149,22 @@ impl SpeculativeSession {
         let mut round_receipts = Vec::with_capacity(self.committee.stages.len());
         let stages = self.committee.stages.len();
         for s in 0..stages {
-            let (from, to) = (self.committee.stages[s].from_layer, self.committee.stages[s].to_layer);
+            let (from, to) = (
+                self.committee.stages[s].from_layer,
+                self.committee.stages[s].to_layer,
+            );
             let mut h = state_master.clone();
             for l in from..to {
                 h = slab_layer_forward(&self.master, l, &h);
             }
             let in_root = if from == 0 {
-                blake3::hash(&serialize(&state_master)).as_bytes().to_owned()
+                blake3::hash(&serialize(&state_master))
+                    .as_bytes()
+                    .to_owned()
             } else {
-                round_receipts.last().map(|r: &Receipt| r.out_root).unwrap_or([0_u8; 32])
+                round_receipts
+                    .last()
+                    .map_or([0_u8; 32], |r: &Receipt| r.out_root)
             };
             let out_root = blake3::hash(&serialize(&h)).as_bytes().to_owned();
             let receipt = self.committee.issue_receipt(
@@ -168,13 +176,18 @@ impl SpeculativeSession {
                 u8::try_from(accepted).unwrap_or(u8::MAX),
                 u8::try_from(self.k_drafts).unwrap_or(u8::MAX),
             );
-            prev_hash = blake3::hash(&receipt.encode()).as_bytes().to_owned();
+            prev_hash = blake3::hash(&receipt.encode()).into();
             round_receipts.push(receipt);
         }
         // el estado del master avanza SOLO con tokens aceptados (el token
         // rechazado NO entra: la referencia densa tampoco lo aplicaría)
         self.state = state_master;
-        let round = Round { round: round_no, receipts: round_receipts.clone(), accepted, proposed: proposals.len() };
+        let round = Round {
+            round: round_no,
+            receipts: round_receipts.clone(),
+            accepted,
+            proposed: proposals.len(),
+        };
         self.rounds.push(round);
         self.chain.extend(round_receipts);
         Ok(self.stats())
@@ -221,9 +234,27 @@ impl SpeculativeSession {
         let accepted: usize = self.rounds.iter().map(|r| r.accepted).sum();
         let proposed: usize = self.rounds.iter().map(|r| r.proposed).sum();
         let rounds = u32::try_from(self.rounds.len()).unwrap_or(u32::MAX);
-        let alpha = if proposed == 0 { 1.0 } else { f32::from(accepted as u16) / f32::from(proposed as u16) };
-        let beta = if self.rounds.is_empty() { 0.0 } else { accepted as f32 / self.rounds.len() as f32 };
-        SessionStats { tokens: u32::try_from(self.tokens.len()).unwrap_or(u32::MAX), rounds, alpha, beta, recomputo: rounds }
+        // contadores de sesión acotados por el tamaño de la sesión (≤ u16
+        // en el fixture): los casts no pierden rango real (R-16)
+        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+        let alpha = if proposed == 0 {
+            1.0
+        } else {
+            f32::from(accepted as u16) / f32::from(proposed as u16)
+        };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+        let beta = if self.rounds.is_empty() {
+            0.0
+        } else {
+            accepted as f32 / self.rounds.len() as f32
+        };
+        SessionStats {
+            tokens: u32::try_from(self.tokens.len()).unwrap_or(u32::MAX),
+            rounds,
+            alpha,
+            beta,
+            recomputo: rounds,
+        }
     }
 
     /// Raíz Merkle del ledger de tokens de la sesión.
@@ -239,7 +270,7 @@ impl SpeculativeSession {
     }
 }
 
-/// Bytes del token (3 B LE del índice — §3.3: tokens de 3 bytes en TinyMoE).
+/// Bytes del token (3 B LE del índice — §3.3: tokens de 3 bytes en `TinyMoE`).
 fn token_bytes(idx: usize) -> Vec<u8> {
     let le = u32::try_from(idx).unwrap_or(u32::MAX).to_le_bytes();
     le[..3].to_vec()

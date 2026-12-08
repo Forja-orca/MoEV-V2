@@ -51,3 +51,44 @@ que no sea re-validación de la v1.0, cálculo del script o supuesto de esta lis
 | E-3 | Sin sudo/docker: no hay compilador cruzado C (gcc-aarch64) para blst | El bench C1 se mide con `bls12_381` puro en Rust (más lento que blst ⇒ cota superior conservadora) en x86_64 nativo y aarch64 bajo QEMU; medición de blst-C nativa x86_64 incluida como referencia | DECISIONES ADR-015 registra la medición y la decisión de fallback; en CI (con docker) se añade el job de blst-C aarch64 real |
 | S-36 | Property tests excluidos de Miri | Ed25519 interpretado × ≥1000 casos ≈ horas de CPU; miri --lib + checklist manual de unsafe + propiedades completas sin Miri en CI cubren el mismo riesgo | crates/moev-core/tests (excluidos), scripts/miri-scoped.sh | El mandato T2 permite explícitamente la sustitución; falsable: si un bug de memoria solo aparece en las propiedades bajo Miri, el gate de CI con alcance ampliado lo encontraría |
 | S-37 | Responsable humano = @operador-de-sesión | El agente no tiene credenciales de repo ni puede autenticarse; la única persona del loop es el operador de esta sesión | ESTADO-FASE1 §5 | Marca de rol, no un nombre ficticio; si el operador delega en otra persona, cambia la columna Responsable sin cambiar el resto del plan |
+
+## S-41 Podroid (Android) — alternativa citada, NO verificada (iter-5)
+
+El spec de operador cita Podroid (Alpine + Podman rootless en Android) como
+vía "verificada". NO pudimos verificarlo en este entorno (sin dispositivo
+Android ni emulador con kernel propio). La vía ENTREGADA y ejecutable sin
+root es Termux + proot-distro (`installer/android/termux-install.sh`).
+Estado de Podroid: pendiente de verificación por el operador con un
+dispositivo real; no se declara verde sin log.
+
+## S-42 SBOM y CVEs en el canal de actualización (iter-5)
+
+El daemon de actualización rechaza artefactos sin SBOM (CycloneDX) y, en la
+fase productiva, los que contengan CVEs críticas conocidas. El umbral exacto
+de severidad (crítico vs alto) queda fijado por el operador en el canal TUF;
+el código ya exige SBOM presente (fail-closed).
+
+## S-43 ESP32 solo relay (iter-5)
+
+Evidencia TinyML disponible muestra modelos de ~28,9M parámetros corriendo
+en ESP32-S3 con la mayoría de parámetros en flash. Un MoE de 8B+ no cabe ni
+en flash (≤ 16 MB) ni en RAM (≤ 2 MB + PSRAM). El rol de ESP32 en MoEV es
+infraestructura de red (descubrimiento, relay, attestation de sensores);
+NO inferencia. Cualquier producto que diga lo contrario es una promesa
+sin base física.
+
+## S-44 WASM como auditor, no como runtime de decode (iter-5)
+
+La inferencia LLM en WASM tiene una brecha hasta ~1,38× en CPU-only frente
+a nativo y el ecosistema wasi-nn es inmaduro. WASM se ofrece SOLO como
+runtime opcional para AUDITORES de receipts (193 B, verificación offline,
+rendimiento irrelevante), nunca para el comité de decode.
+
+## S-45 Docker Hub anónimo caído → Debian pool (iter-5)
+
+La extracción de qemu-user-static vía registry-1.docker.io falla con
+HTTP 401 en el manifest list usando token anónimo de scope pull (error
+exacto capturado en `evidence/qemu-selftests.log`). Alternativa verificada:
+pool de Debian (qemu-user-static 7.2+dfsg-7+deb12u18+b3_amd64.deb; los debs
+de trixie 10.x son metapaquetes con entradas de 0 B). `scripts/get_qemu_static.py`
+usa la alternativa Debian.

@@ -185,3 +185,68 @@ jobs:
           cargo +nightly fuzz run parse_activation -- -runs=1000000 -max_len=4096
           cargo +nightly fuzz run parse_receipt -- -runs=1000000 -max_len=4096
           cargo +nightly fuzz run verify_merkle_proof -- -runs=1000000 -max_len=4096
+
+  # ── capa de operador (iter-5): instalación RF1 + ARMv7 + Android ─────
+  linux-armv7:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-musleabihf
+      - name: binario estático armv7
+        run: |
+          rustup target add armv7-unknown-linux-musleabihf
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked --target armv7-unknown-linux-musleabihf -p moev-node
+      - name: selftest bajo qemu-arm
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-arm-static target/armv7-unknown-linux-musleabihf/release/moev \
+            selftest --data-dir /tmp/moev-armv7 --k 4 | tee selftest-armv7-qemu.txt
+          grep -q "SELFTEST OK" selftest-armv7-qemu.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-armv7-logs
+          path: selftest-armv7-qemu.txt
+
+  operator-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: instalador POSIX en un comando (RF1, criterio <5 min)
+        run: |
+          cargo build --locked --release -p moev-node
+          mkdir -p /tmp/moev-channel/dl
+          cp target/release/moev /tmp/moev-channel/dl/moev-x86_64
+          MOEV_CHANNEL=file:///tmp/moev-channel sh installer/install.sh | tee install-log.txt
+          moev selftest --data-dir /tmp/moev-instalado --k 4 | tee selftest-instalado.txt
+          grep -q "SELFTEST OK" selftest-instalado.txt
+          test -f "$HOME/.local/share/moev/identity/seed" || test -f /home/runner/.local/share/moev/identity/seed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operator-install-logs
+          path: |
+            install-log.txt
+            selftest-instalado.txt
+
+  android-cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - name: binarios Android + selftest bajo QEMU (Tier B sin TEE)
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked --target aarch64-linux-android -p moev-node
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-aarch64-static target/aarch64-linux-android/release/moev \
+            selftest --data-dir /tmp/moev-android64 --k 2 | tee selftest-android64.txt
+          grep -q "SELFTEST OK" selftest-android64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-cross-logs
+          path: selftest-android64.txt

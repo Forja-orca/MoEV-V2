@@ -12,12 +12,14 @@ use std::time::Instant;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let cmd = args.get(1).map(String::as_str).unwrap_or("help");
+    let cmd = args.get(1).map_or("help", String::as_str);
     match cmd {
-        "selftest" => selftest(parse_opts(&args)),
-        "bench" => bench(parse_opts(&args)),
+        "selftest" => selftest(&parse_opts(&args)),
+        "bench" => bench(&parse_opts(&args)),
         _ => {
-            eprintln!("uso: moev <selftest|bench> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]");
+            eprintln!(
+                "uso: moev <selftest|bench> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]"
+            );
             std::process::exit(2);
         }
     }
@@ -74,11 +76,11 @@ fn parse_opts(args: &[String]) -> Opts {
 /// Semilla del fixture de selftest (misma en todas las plataformas).
 const SELFTEST_SEED: &[u8] = b"moev-selftest-v1";
 
-fn selftest(opts: Opts) {
+fn selftest(opts: &Opts) {
     eprintln!("INFO  selftest: iniciando verificación completa del núcleo");
     let k = opts.k.max(1);
-    let committee = LocalCommittee::new(SELFTEST_SEED, 1, k, 0, SimClock::new())
-        .expect("comité del selftest");
+    let committee =
+        LocalCommittee::new(SELFTEST_SEED, 1, k, 0, SimClock::new()).expect("comité del selftest");
     let draft = Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(1, committee, draft, 4, 3);
     let stats = session.run_until(40).expect("sesión del selftest");
@@ -90,11 +92,17 @@ fn selftest(opts: Opts) {
         usize::try_from(stats.tokens).unwrap_or(0),
     )
     .expect("referencia");
-    assert_eq!(reference, session.tokens().to_vec(), "divergencia con la referencia");
+    assert_eq!(
+        reference,
+        session.tokens().to_vec(),
+        "divergencia con la referencia"
+    );
 
     // 2. estructura de la cadena + firmas por etapa
     session.verify_session_chain().expect("cadena de receipts");
-    session.verify_with_signatures().expect("firmas de receipts");
+    session
+        .verify_with_signatures()
+        .expect("firmas de receipts");
     let receipts: usize = session.rounds().iter().map(|r| r.receipts.len()).sum();
 
     // 3. raíz Merkle del ledger de tokens
@@ -126,10 +134,10 @@ fn selftest(opts: Opts) {
     eprintln!("INFO  selftest: {ffi} bytes de roundtrip FFI verificados");
 }
 
-fn bench(opts: Opts) {
+fn bench(opts: &Opts) {
     let k = opts.k.max(1);
-    let committee = LocalCommittee::new(SELFTEST_SEED, 7, k, 0, SimClock::new())
-        .expect("comité del bench");
+    let committee =
+        LocalCommittee::new(SELFTEST_SEED, 7, k, 0, SimClock::new()).expect("comité del bench");
     let draft = Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(7, committee, draft, 4, 3);
     let target_tokens = opts.rounds * 3;
@@ -141,13 +149,21 @@ fn bench(opts: Opts) {
     let wall_ms = wall.elapsed().as_secs_f64() * 1000.0;
     // rtt simulado: cada ronda añade rtt_ms (S-8) — influye en ms/token
     let _ = opts.rtt_ms;
+    // estadística de benchmark: los contadores son pequeños (ronda simulada)
+    // y la precisión crítica solo afecta a p50/p95 informativos (R-16)
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
     for _ in 0..emitted {
         per_token.push(wall_ms / emitted.max(1) as f64 + opts.rtt_ms as f64 / 1000.0);
     }
     per_token.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let p50 = per_token.get(per_token.len() / 2).copied().unwrap_or(0.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let p95 = per_token
-        .get(((per_token.len() as f64) * 0.95) as usize)
+        .get((f64::from(u32::try_from(per_token.len()).unwrap_or(u32::MAX)) * 0.95) as usize)
         .copied()
         .unwrap_or(p50);
     let receipts: usize = session.rounds().iter().map(|r| r.receipts.len()).sum();
@@ -166,5 +182,8 @@ fn bench(opts: Opts) {
 }
 
 fn hex_root(root: &[u8; 32]) -> String {
-    root.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    // los primeros 8 bytes como u64 BE: 16 caracteres hex exactos
+    let mut be = [0u8; 8];
+    be.copy_from_slice(&root[..8]);
+    format!("{:016x}", u64::from_be_bytes(be))
 }

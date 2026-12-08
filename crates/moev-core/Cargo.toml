@@ -8,7 +8,6 @@ description = "Nucleo portable de MoEV"
 [dependencies]
 blake3.workspace = true
 ed25519-dalek.workspace = true
-thiserror.workspace = true
 
 [dev-dependencies]
 proptest = "1"

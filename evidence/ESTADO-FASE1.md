@@ -116,3 +116,28 @@ BLOQUEADA (gestionada)** y **Fase 2 CONGELADA**.
 - **S-36 (nuevo): property tests fuera de Miri** por coste del intérprete con
   Ed25519; sustitución documentada en §2.
 - S-35 (reducción bajo Miri), S-34 (escala fija), R-16 (harness) sin cambios.
+
+## 6-bis. Iter-5 (2026-12-08): capa de operador + calidad real
+
+- **Bug REAL encontrado por la verificación (R-16):** el harness de
+  `prop_adversarial_regressions` troceaba datos a 64 B mientras
+  LEAF_SIZE=4096 → árboles de 1 hoja, aserciones imposibles
+  (`BadStage(1,1)` y None ausente con n=1). El "hang" de 1 h14m del binario
+  de propiedades era proptest encogiendo el caso roto en release. FIX del
+  harness (LEAF_SIZE chunks, n≥3 para promoción) + la propiedad pasa en
+  dev (2,38 s). El CÓDIGO de merkle.rs era correcto (auditoría re-validada).
+- **Clippy pedantic+nursery: 0 errores** tras 24+ fixes con justificación
+  R-16 en código (determinismo S-34 justifica sin-mul_add y float_cmp
+  exacto en tests de cota).
+- **T5 alternativa nueva verificada:** qemu-user-static extraído desde el
+  pool de Debian tras el 401 anónimo de Docker Hub (error exacto capturado).
+- **Capa de operador (mandato RF1–RF7):** 4 docs normativos + instalador
+  POSIX verificado en sandbox + daemon A/B + simulación de rollback con
+  selftest REAL (versión rota rechazada, current nunca conmutado, 0 s de
+  interrupción). `evidence/rollback-simulacion.log`,
+  `evidence/operador-instalacion.log`.
+- **CI:** 11 jobs (YAML validado) incluyendo operator-install, linux-armv7
+  y android-cross.
+- La Fase 1 sigue gestionada-bloqueada hasta que T1–T4 estén verdes COMPLETOS
+  en release (cadena corriendo en iter-5) y T5 tenga alternativa viable
+  (Camino A: repo público — sigue pendiente del operador).

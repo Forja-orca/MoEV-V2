@@ -36,7 +36,7 @@ impl Tensor {
         len: usize,
         scale: f32,
     ) -> Result<Self, CoreError> {
-        if !(scale > 0.0) || !scale.is_finite() {
+        if scale <= 0.0 || !scale.is_finite() {
             return Err(CoreError::Quantization("escala debe ser > 0 y finita"));
         }
         if len > values.len() {
@@ -46,13 +46,22 @@ impl Tensor {
         for v in &values[..len] {
             data.push(quantize_one(*v, scale));
         }
-        Ok(Self { data, dim0, dim1, dim2, scale })
+        Ok(Self {
+            data,
+            dim0,
+            dim1,
+            dim2,
+            scale,
+        })
     }
 
     /// Dequantiza: `q · scale` en f32 exacto (sin `mul_add`).
     #[must_use]
     pub fn dequantize(&self) -> Vec<f32> {
-        self.data.iter().map(|q| f32::from(*q) * self.scale).collect()
+        self.data
+            .iter()
+            .map(|q| f32::from(*q) * self.scale)
+            .collect()
     }
 
     /// Total de elementos.
@@ -78,7 +87,12 @@ pub fn quantize_one(v: f32, scale: f32) -> i8 {
     } else if q <= -127.0 {
         -127
     } else {
-        q as i8
+        // rama alcanzada solo con -127 < q < 127 y q integral (round()): el
+        // cast no trunca valor real; pedantic no puede verlo (R-16: justificado)
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            q as i8
+        }
     }
 }
 
@@ -98,6 +112,11 @@ pub fn stable_argmax(values: &[f32]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    // REGLA S-34/R-3: sin mul_add (determinismo IEEE bit a bit) y comparación
+    // EXACTA en las cotas de cuantización: los lints pedantic van en contra
+    // de las reglas del spec — justificado (R-16)
+    #![allow(clippy::suboptimal_flops, clippy::float_cmp)]
+
     use super::*;
 
     fn prop_config() -> proptest::prelude::ProptestConfig {
@@ -145,7 +164,8 @@ mod tests {
 
     #[test]
     fn saturacion_a_127() {
-        let t = Tensor::quantize_with_scale(1, 0, 0, &[10.0_f32, -10.0], 2, 0.01).expect("cuantiza");
+        let t =
+            Tensor::quantize_with_scale(1, 0, 0, &[10.0_f32, -10.0], 2, 0.01).expect("cuantiza");
         assert_eq!(t.data, vec![127, -127]);
     }
 

@@ -25,6 +25,36 @@ y de motor (v1.0.0-rc en F6).
   crashes de librería (harness anterior clasificado como bug del harness en
   `evidence/fuzz-resultados.txt`).
 
+## [0.1.4] — Iter-5: capa de operador (RF1–RF7) — 2026-12-08
+
+### Documentos normativos (entregables 1–4 del mandato)
+- `docs/OPERATOR_EXPERIENCE.md`: instalación 1 comando, perfiles Eco/
+  Balanceado/Máximo con degradación a la baja, superficie de 7 comandos.
+- `docs/UPDATE_DESIGN.md`: A/B dual-slot (patrón RAUC/SWUpdate), health
+  check con selftest real, TUF + Sigstore fail-closed, delta updates.
+- `docs/DISCOVERY_AND_BALANCE.md`: DHT Kademlia content-addressed, gossip,
+  pool mínimo <60 s [F2], water-filling, saldo de CU, cuarentena de prefill.
+- `docs/PORTABILITY_MATRIX.md`: matriz por plataforma con VERIFICADO/CI/
+  DISEÑO y comandos exactos; ESP32 solo relay (S-43), WASM solo auditor (S-44).
+
+### Código (entregable 5)
+- `installer/install.sh` POSIX (verificado en sandbox, log incluido),
+  `installer/Dockerfile.multiarch`, `installer/android/termux-install.sh`.
+- `updater/moev-update-daemon.sh` + `updater/healthcheck.sh` (A/B fail-safe).
+
+### CI (entregable 6) y rollback (entregable 7)
+- `ci.yml`: + jobs `linux-armv7`, `operator-install`, `android-cross`
+  (11 jobs en total; YAML validado).
+- `evidence/rollback-simulacion.log`: simulación de actualización rota →
+  health check la rechaza, `current` nunca se conmuta (interrupción 0 s).
+
+### Calidad de la iteración
+- BUG F1-2 REAL del harness corregido: `prop_adversarial_regressions`
+  troceaba a 64 B pero LEAF_SIZE=4096 (árboles de 1 hoja, aserciones
+  imposibles) — el "hang" de 1 h era proptest encogiendo el caso roto.
+- Clippy pedantic+nursery: 0 errores (24+ fixes con justificación R-16).
+- QEMU re-extraído desde Debian pool (Docker Hub 401 anónimo documentado).
+
 ## [0.1.3] — Iter-4: persistencia + verificación real — 2026-12-08
 
 ### Persistencia (REGLA NUEVA, primero)

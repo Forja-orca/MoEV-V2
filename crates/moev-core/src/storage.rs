@@ -38,15 +38,24 @@ impl SessionLog {
     /// Devuelve [`CoreError::Storage`] en fallo de I/O.
     pub fn create(path: &Path) -> Result<Self, CoreError> {
         let mut f = std::fs::File::create(path).map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.write_all(MAGIC).map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.sync_all().map_err(|e| CoreError::Storage(e.to_string()))?;
-        Ok(Self { path: path.to_path_buf(), records: Vec::new() })
+        f.write_all(MAGIC)
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        f.sync_all()
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            records: Vec::new(),
+        })
     }
 
     /// Abre y verifica un ledger existente.
     ///
     /// # Errors
     /// Devuelve [`CoreError::Storage`] si la cabecera o la cadena fallan.
+    ///
+    /// # Panics
+    /// Nunca hace panic: los `expect` extraen ventanas de 4 B ya garantizadas
+    /// por el check `off + 8 <= buf.len()` del bucle.
     pub fn open(path: &Path) -> Result<Self, CoreError> {
         let mut buf = Vec::new();
         std::fs::File::open(path)
@@ -58,7 +67,8 @@ impl SessionLog {
         let mut records = Vec::new();
         let mut off = 8;
         while off + 8 <= buf.len() {
-            let len = u32::from_le_bytes(buf[off..off + 4].try_into().expect("ventana de 4 B")) as usize;
+            let len =
+                u32::from_le_bytes(buf[off..off + 4].try_into().expect("ventana de 4 B")) as usize;
             let crc = u32::from_le_bytes(buf[off + 4..off + 8].try_into().expect("ventana de 4 B"));
             if len > buf.len() - off - 8 {
                 return Err(CoreError::Storage("registro truncado".into()));
@@ -67,10 +77,16 @@ impl SessionLog {
             if crc32(&payload) != crc {
                 return Err(CoreError::Storage("crc inválido".into()));
             }
-            records.push(LogRecord { kind: payload.first().copied().unwrap_or(0), payload: payload[1..].to_vec() });
+            records.push(LogRecord {
+                kind: payload.first().copied().unwrap_or(0),
+                payload: payload[1..].to_vec(),
+            });
             off += 8 + len;
         }
-        Ok(Self { path: path.to_path_buf(), records })
+        Ok(Self {
+            path: path.to_path_buf(),
+            records,
+        })
     }
 
     /// Añade un registro y lo persiste (append + crc).
@@ -81,16 +97,24 @@ impl SessionLog {
         let mut full = Vec::with_capacity(payload.len() + 1);
         full.push(kind);
         full.extend_from_slice(payload);
-        let len = u32::try_from(full.len()).map_err(|_| CoreError::Storage("registro demasiado grande".into()))?;
+        let len = u32::try_from(full.len())
+            .map_err(|_| CoreError::Storage("registro demasiado grande".into()))?;
         let mut f = std::fs::OpenOptions::new()
             .append(true)
             .open(&self.path)
             .map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.write_all(&len.to_le_bytes()).map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.write_all(&crc32(&full).to_le_bytes()).map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.write_all(&full).map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.sync_all().map_err(|e| CoreError::Storage(e.to_string()))?;
-        self.records.push(LogRecord { kind, payload: payload.to_vec() });
+        f.write_all(&len.to_le_bytes())
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        f.write_all(&crc32(&full).to_le_bytes())
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        f.write_all(&full)
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        f.sync_all()
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        self.records.push(LogRecord {
+            kind,
+            payload: payload.to_vec(),
+        });
         Ok(())
     }
 

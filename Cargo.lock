@@ -592,7 +592,6 @@ dependencies = [
  "blake3",
  "ed25519-dalek",
  "proptest",
- "thiserror 2.0.21",
 ]
 
 [[package]]

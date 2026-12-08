@@ -54,12 +54,23 @@ impl LocalCommittee {
                 let mut input = Vec::with_capacity(seed.len() + 16);
                 input.extend_from_slice(b"stage-key:");
                 input.extend_from_slice(seed);
+                // s < k (k en u8): el cast no pierde rango real (R-16: justificado)
+                #[allow(clippy::cast_possible_truncation)]
                 input.extend_from_slice(&u64::from(stage_base + s as u32).to_le_bytes());
-                let key = SigningKey::from_bytes(&blake3::hash(&input).as_bytes().to_owned());
-                StageCommittee { stage: u16::try_from(s).unwrap_or(0), from_layer: 0, to_layer: 0, key }
+                let key = SigningKey::from_bytes(blake3::hash(&input).as_bytes());
+                StageCommittee {
+                    stage: u16::try_from(s).unwrap_or(0),
+                    from_layer: 0,
+                    to_layer: 0,
+                    key,
+                }
             })
             .collect();
-        Ok(Self { stages, session_id, clock })
+        Ok(Self {
+            stages,
+            session_id,
+            clock,
+        })
     }
 
     /// Claves públicas de las etapas (para `verify_chain_with_keys`).
@@ -79,6 +90,9 @@ impl LocalCommittee {
 
     /// Firma y añade el receipt de una etapa a la cadena (enlace prev→siguiente).
     #[must_use]
+    // Los 8 parámetros SON los campos del receipt §5.3: la firma no se puede
+    // agrupar sin romper la trazabilidad campo a campo (R-16: justificado)
+    #[allow(clippy::too_many_arguments)]
     pub fn issue_receipt(
         &self,
         stage: usize,

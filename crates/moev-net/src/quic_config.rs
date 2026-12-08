@@ -18,16 +18,18 @@ pub const KEEP_ALIVE_MS: u64 = 10_000;
 /// Máximo de streams bidi concurrentes por conexión de control.
 pub const MAX_CONTROL_STREAMS: u32 = 32;
 
-/// Tamaño máximo de mensaje de control (protobuf; receipts 193 B × lote).
+/// Tamaño máximo de mensaje de control (`protobuf`; receipts 193 B × lote).
 pub const MAX_CONTROL_MSG_BYTES: usize = 64 * 1024;
 
-/// Nombre del ALPN para el plano de control de MoEV.
+/// Nombre del ALPN para el plano de control de `MoEV`.
 pub const ALPN_MOEV_CONTROL: &[u8] = b"moev/control/1";
 
 /// Helper de configuración TLS para el endpoint (certificado autofirmado del
 /// nodo; en F2 real se sustituye por la identidad Ed25519 del nodo).
 #[cfg(feature = "quic")]
-pub fn build_endpoint(bind: std::net::SocketAddr) -> Result<quinn::Endpoint, quinn::ConnectionError> {
+pub fn build_endpoint(
+    bind: std::net::SocketAddr,
+) -> Result<quinn::Endpoint, quinn::ConnectionError> {
     use std::sync::Arc;
     let (cert, key) = generate_self_signed()?;
     let mut server_cfg = quinn::ServerConfig::with_single_cert(vec![cert], key)
@@ -40,9 +42,8 @@ pub fn build_endpoint(bind: std::net::SocketAddr) -> Result<quinn::Endpoint, qui
         .keep_alive_interval(Some(std::time::Duration::from_millis(KEEP_ALIVE_MS)));
     server_cfg.transport = Arc::new(transport);
     let mut client_cfg = quinn::ClientConfig::new(Arc::new(
-        quinn::crypto::rustls::QuicClientConfig::try_new_from_server(server_cfg.clone()).map_err(
-            |_| quinn::ConnectionError::VersionNegotiation,
-        )?,
+        quinn::crypto::rustls::QuicClientConfig::try_new_from_server(server_cfg.clone())
+            .map_err(|_| quinn::ConnectionError::VersionNegotiation)?,
     ));
     let mut transport = quinn::TransportConfig::default();
     transport
@@ -60,7 +61,13 @@ pub fn build_endpoint(bind: std::net::SocketAddr) -> Result<quinn::Endpoint, qui
 /// Certificado autofirmado determinista (solo scaffold: F2 sustituye por la
 /// identidad del nodo).
 #[cfg(feature = "quic")]
-fn generate_self_signed() -> Result<(rustls::pki_types::CertificateDer<'static>, rustls::pki_types::PrivateKeyDer<'static>), quinn::ConnectionError> {
+fn generate_self_signed() -> Result<
+    (
+        rustls::pki_types::CertificateDer<'static>,
+        rustls::pki_types::PrivateKeyDer<'static>,
+    ),
+    quinn::ConnectionError,
+> {
     // rcgen no está en dependencias: el scaffold DECLARA el contrato y el P2
     // de F2 lo implementa con identidad Ed25519. Bloqueado con causa
     // documentada hasta la reanudación de F2.
@@ -68,6 +75,7 @@ fn generate_self_signed() -> Result<(rustls::pki_types::CertificateDer<'static>,
 }
 
 /// Verificación de constantes coherentes (gate de lógica sin red).
+#[must_use]
 pub const fn constants_coherent() -> bool {
     // keep-alive debe ser < mitad del idle timeout para NAT traversal
     KEEP_ALIVE_MS * 2 < IDLE_TIMEOUT_MS
@@ -77,11 +85,9 @@ pub const fn constants_coherent() -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn constantes_coherentes() {
-        assert!(constants_coherent());
-        assert!(CONNECTION_ID_LEN >= 4 && CONNECTION_ID_LEN <= 20);
-        assert!(MAX_CONTROL_MSG_BYTES >= 193 * 32);
-        assert!(MAX_CONTROL_STREAMS >= 8);
-    }
+    // constantes: verificación en TIEMPO DE COMPILACIÓN (assert_on_const)
+    const _: () = assert!(KEEP_ALIVE_MS * 2 < IDLE_TIMEOUT_MS);
+    const _: () = assert!(CONNECTION_ID_LEN >= 4 && CONNECTION_ID_LEN <= 20);
+    const _: () = assert!(MAX_CONTROL_MSG_BYTES >= 193 * 32);
+    const _: () = assert!(MAX_CONTROL_STREAMS >= 8);
 }

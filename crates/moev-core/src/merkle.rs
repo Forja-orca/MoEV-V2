@@ -20,9 +20,11 @@ pub struct MerkleTree {
     n_leaves: u8,
 }
 
-/// Prueba de inclusión de una hoja: una entrada por nivel. `None` = el nodo
-/// fue PROMOCIONADO en ese nivel (sin hermano); `Some((hash, es_izquierdo))` =
-/// hermano con su hash y su posición (true = hermano a la izquierda).
+/// Prueba de inclusión de una hoja: una entrada por nivel.
+///
+/// `None` = el nodo fue PROMOCIONADO en ese nivel (sin hermano);
+/// `Some((hash, es_izquierdo))` = hermano con su hash y su posición
+/// (true = hermano a la izquierda).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MerkleProof {
     /// Índice de la hoja probada.
@@ -99,7 +101,11 @@ impl MerkleTree {
                 cur /= 2;
             }
         }
-        Ok(MerkleProof { leaf_index: idx, n_leaves: self.n_leaves, siblings })
+        Ok(MerkleProof {
+            leaf_index: idx,
+            n_leaves: self.n_leaves,
+            siblings,
+        })
     }
 }
 
@@ -131,9 +137,17 @@ impl MerkleProof {
                     n = (n - 1) / 2 + 1;
                 }
                 Some((h, is_left)) => {
-                    cur = if is_left { hash_pair(&h, &cur) } else { hash_pair(&cur, &h) };
+                    cur = if is_left {
+                        hash_pair(&h, &cur)
+                    } else {
+                        hash_pair(&cur, &h)
+                    };
                     idx /= 2;
-                    n = if n % 2 == 1 && idx == n / 2 { idx + 1 } else { n.div_ceil(2) };
+                    n = if n % 2 == 1 && idx == n / 2 {
+                        idx + 1
+                    } else {
+                        n.div_ceil(2)
+                    };
                 }
             }
         }
@@ -149,10 +163,11 @@ impl MerkleProof {
 ///
 /// # Errors
 /// Devuelve [`CoreError::BadLength`] si hay más hojas de las representables.
-pub fn tree_from_leaf_hashes(
-    leaves: Vec<[u8; 32]>,
-    n_leaves: u8,
-) -> Result<MerkleTree, CoreError> {
+///
+/// # Panics
+/// Nunca hace panic: el `expect("nivel presente")` opera sobre el último
+/// nivel acaban de insertarlo (`is_some_and` garantiza su presencia).
+pub fn tree_from_leaf_hashes(leaves: Vec<[u8; 32]>, n_leaves: u8) -> Result<MerkleTree, CoreError> {
     if leaves.is_empty() {
         return Err(CoreError::BadLength(1, 0));
     }
@@ -170,7 +185,11 @@ pub fn tree_from_leaf_hashes(
         levels.push(next);
     }
     let root = levels.last().expect("raíz")[0];
-    Ok(MerkleTree { root, levels, n_leaves })
+    Ok(MerkleTree {
+        root,
+        levels,
+        n_leaves,
+    })
 }
 
 /// Hash de un par de nodos (izquierda || derecha).
@@ -183,6 +202,9 @@ fn hash_pair(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
 
 #[cfg(test)]
 mod tests {
+    // fixtures con índices acotados (≤16 hojas): los casts no pierden rango
+    #![allow(clippy::cast_possible_truncation)]
+
     use super::{tree_from_leaf_hashes, LEAF_SIZE};
 
     fn prop_config() -> proptest::prelude::ProptestConfig {
@@ -222,17 +244,22 @@ mod tests {
 
     #[test]
     fn inclusion_exclusion_y_promocion() {
-        let data: Vec<u8> =
-            (0..7 * LEAF_SIZE).map(|i| (i.wrapping_mul(7919) % 251) as u8).collect();
+        let data: Vec<u8> = (0..7 * LEAF_SIZE)
+            .map(|i| (i.wrapping_mul(7919) % 251) as u8)
+            .collect();
         let tree = super::MerkleTree::from_data(&data);
         assert_eq!(tree.n_leaves(), 7);
         for idx in 0..7usize {
             let proof = tree.proof(idx).expect("prueba");
             let start = idx * LEAF_SIZE;
-            assert!(proof.verify(&tree.root(), &data[start..start + LEAF_SIZE]).is_ok());
+            assert!(proof
+                .verify(&tree.root(), &data[start..start + LEAF_SIZE])
+                .is_ok());
             let other = (idx + 1) % 7;
             let s2 = other * LEAF_SIZE;
-            assert!(proof.verify(&tree.root(), &data[s2..s2 + LEAF_SIZE]).is_err());
+            assert!(proof
+                .verify(&tree.root(), &data[s2..s2 + LEAF_SIZE])
+                .is_err());
         }
         let proof6 = tree.proof(6).expect("prueba");
         assert!(proof6.siblings.iter().any(std::option::Option::is_none));

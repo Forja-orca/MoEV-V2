@@ -26,7 +26,9 @@ impl MoevBuffer {
     /// Asigna un buffer de `len` bytes a cero.
     #[must_use]
     pub fn new(len: usize) -> Self {
-        Self { data: vec![0_u8; len] }
+        Self {
+            data: vec![0_u8; len],
+        }
     }
 
     /// Copia `src` al inicio del buffer. INVARIANTE 1: la longitud se valida
@@ -35,6 +37,8 @@ impl MoevBuffer {
     ///
     /// # Errors
     /// Devuelve [`CoreError::BadLength`] si `src` no cabe.
+    // `copy_from_slice` no es const; el lint no puede verlo (R-16)
+    #[allow(clippy::missing_const_for_fn)]
     pub fn copy_into(&mut self, src: &[u8]) -> Result<(), CoreError> {
         if src.len() > self.data.len() {
             return Err(CoreError::BadLength(self.data.len(), src.len()));

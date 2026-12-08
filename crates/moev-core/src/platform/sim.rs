@@ -11,7 +11,9 @@ impl SimClock {
     /// Crea el reloj en t=0.
     #[must_use]
     pub fn new() -> Self {
-        Self { inicio: std::time::Instant::now() }
+        Self {
+            inicio: std::time::Instant::now(),
+        }
     }
 
     /// Milisegundos simulados transcurridos.
