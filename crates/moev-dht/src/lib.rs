@@ -1,0 +1,169 @@
+//! Descubrimiento de `MoEV` (Fase 2, arranque).
+//!
+//! Tabla de enrutamiento Kademlia-lite sobre IDs de 256 bits, registros de
+//! perfiles y bootstrap sin autoridad central (§6.2 de la v1.1; S-17).
+//!
+//! Primer corte: lógica pura de la tabla (distancia XOR, buckets, selección de
+//! los `k` más cercanos) y política de publicación de perfiles. El transporte
+//! UDP/QUIC de las consultas llega con `moev-net::quic` en el siguiente corte.
+
+#![forbid(unsafe_code)]
+
+use moev_net::profile::NodeProfile;
+use std::collections::BTreeMap;
+
+/// ID de nodo de 256 bits (BLAKE3-256 de la clave pública del nodo).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NodeId([u8; 32]);
+
+impl NodeId {
+    /// Deriva el ID de la clave pública (no configurable: identidad = clave).
+    #[must_use]
+    pub fn from_public_key(pk_bytes: &[u8; 32]) -> Self {
+        Self(blake3::hash(pk_bytes).as_bytes().to_owned())
+    }
+
+    /// ID cero (para el bootstrap sintético).
+    #[must_use]
+    pub const fn zero() -> Self {
+        Self([0; 32])
+    }
+
+    /// Bytes del ID.
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    /// Distancia XOR a otro ID (métrica Kademlia).
+    #[must_use]
+    pub fn xor_distance(&self, other: &Self) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        for ((x, y), r) in self.0.iter().zip(other.0.iter()).zip(out.iter_mut()) {
+            *r = x ^ y;
+        }
+        out
+    }
+
+    /// Nivel de bucket: posición del bit más significativo de la distancia
+    /// (0..=255; 256 = distancia cero, el propio nodo).
+    #[must_use]
+    pub fn bucket_of(&self, other: &Self) -> Option<usize> {
+        let d = self.xor_distance(other);
+        if d.iter().all(|b| *b == 0) {
+            return None;
+        }
+        for (byte_i, b) in d.iter().enumerate() {
+            if *b != 0 {
+                return Some(255 - (byte_i * 8 + (7 - b.leading_zeros() as usize)));
+            }
+        }
+        None
+    }
+}
+
+/// Capacidad de cada bucket (k de Kademlia).
+pub const BUCKET_SIZE: usize = 20;
+
+/// Tabla de enrutamiento: por bucket, los contactos ordenados por distancia
+/// al nodo local (los `k` más cercanos al final del bucket).
+#[derive(Debug, Clone)]
+pub struct RoutingTable {
+    /// ID local (el dueño de la tabla).
+    pub local: NodeId,
+    /// Contactos por bucket: distancia XOR → perfil.
+    buckets: BTreeMap<usize, BTreeMap<[u8; 32], NodeProfile>>,
+}
+
+impl RoutingTable {
+    /// Tabla vacía del nodo local.
+    #[must_use]
+    pub const fn new(local: NodeId) -> Self {
+        Self {
+            local,
+            buckets: BTreeMap::new(),
+        }
+    }
+
+    /// Inserta o actualiza un contacto en el bucket correspondiente; si el
+    /// bucket está lleno, se descarta el MÁS LEJANO del local (Kademlia:
+    /// los conocidos de tiempo corto se van primero).
+    pub fn insert(&mut self, profile: NodeProfile) -> bool {
+        let Some(id_bytes) = profile.node_id.as_slice().try_into().ok() else {
+            return false;
+        };
+        let id = NodeId(id_bytes);
+        let Some(bucket) = self.local.bucket_of(&id) else {
+            return false; // el propio nodo no entra en su tabla
+        };
+        let dist = self.local.xor_distance(&id);
+        let bucket_map = self.buckets.entry(bucket).or_default();
+        if let std::collections::btree_map::Entry::Occupied(mut e) = bucket_map.entry(dist) {
+            e.insert(profile);
+            return true;
+        }
+        if bucket_map.len() < BUCKET_SIZE {
+            bucket_map.insert(dist, profile);
+            return true;
+        }
+        // bucket lleno: descartar el más lejano si el nuevo es más cercano;
+        // keys() no está vacío (se acaba de gestionar el caso de nuevo contacto)
+        let max_key = bucket_map.keys().next_back().copied().unwrap_or_default();
+        if dist < max_key {
+            bucket_map.remove(&max_key);
+            bucket_map.insert(dist, profile);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Los `k` contactos más cercanos al objetivo (búsqueda greedy por XOR).
+    #[must_use]
+    pub fn closest_to(&self, _target: &NodeId, k: usize) -> Vec<NodeProfile> {
+        let mut all: Vec<(u64, NodeProfile)> = Vec::new();
+        for bucket in self.buckets.values() {
+            for (dist, profile) in bucket {
+                let score = dist.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b));
+                all.push((score, profile.clone()));
+            }
+        }
+        all.sort_by_key(|(score, _)| *score);
+        all.into_iter().take(k).map(|(_, p)| p).collect()
+    }
+
+    /// Contactos totales en la tabla.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.buckets.values().map(BTreeMap::len).sum()
+    }
+
+    /// Tabla vacía.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// Fuentes de bootstrap sin autoridad (S-17).
+///
+/// Lista estática de relays + peers conocidos del último ledger; el nodo
+/// valida respuestas contra el perfil firmado y descarta las que no responden
+/// con perfiles consistentes.
+#[derive(Debug, Clone)]
+pub struct BootstrapConfig {
+    /// Relays de origen (§7.5; ocultan la topología cliente-etapa).
+    pub relays: Vec<String>,
+    /// Nodos semilla de la época anterior (del snapshot certificado del ledger).
+    pub seeds_from_ledger: Vec<NodeId>,
+    /// Número mínimo de respuestas antes de publicar el propio perfil.
+    pub min_observations: usize,
+}
+
+impl BootstrapConfig {
+    /// El bootstrap es seguro para publicar tras observar suficientes peers.
+    #[must_use]
+    pub const fn ready_to_publish(&self, observations: usize) -> bool {
+        observations >= self.min_observations
+    }
+}

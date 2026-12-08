@@ -1,0 +1,16 @@
+[package]
+name = "moev-consensus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HotStuff BFT: bloques, votos, QCs y view-change"
+
+[dependencies]
+ed25519-dalek = { workspace = true }
+blake3.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints.rust]
+unsafe_code = "forbid"

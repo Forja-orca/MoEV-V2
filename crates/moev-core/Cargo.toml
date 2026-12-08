@@ -1,0 +1,17 @@
+[package]
+name = "moev-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Nucleo portable de MoEV"
+
+[dependencies]
+blake3.workspace = true
+ed25519-dalek.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints.rust]
+unsafe_code = "forbid"

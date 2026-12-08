@@ -1,0 +1,210 @@
+# DECISIONES.md — Registro de decisiones arquitectónicas (ADR) de MoEV v1.1
+
+Formato: Contexto → Decisión → Justificación → Consecuencias/Alternativas descartadas.
+
+## ADR-001 — Sustituir Raft por HotStuff BFT en el plano de guardianes
+
+- **Contexto:** la v1.0 coordinaba guardianes con "quórum Raft 3f+1… tolera f=2 bizantinos".
+  Incorrecto: Raft tolera f caídas (mayoría 4/7), no f fallos bizantinos; un nodo que vota dos
+  historiales rompe su seguridad.
+- **Decisión:** HotStuff de 3 fases [B1] con 3f+1 réplicas, commit por 3 QCs anidados, QCs de
+  firma umbral BLS12-381 (2f+1), cambio de vista con NEW_LEADER/qc_máx, checkpoints firmados
+  cada L=100 y recuperación por snapshot + certificado. Guardianes off-path.
+- **Justificación:** finalidad explícita (la liquidación de CU la necesita), prueba de seguridad
+  estándar (intersección 2f+1 ⇒ ≥ f+1 honestos), coste O(n) de mensajes (25/bloque con n=7
+  frente a 56 en PBFT plano [B9]), y pseudocódigo con propiedades suficientes sin depender de un
+  stack blockchain completo (Tendermint [B8] descartado por su acoplamiento a validadores con
+  stake y su ABCI).
+- **Consecuencias:** finalidad ≤ 150 ms off-path; el arriendo rotativo del líder es obligatorio
+  (nadie propone indefinidamente); se mantiene la tabla de escenarios de fallo de la v1.0 con
+  las respuestas corregidas (§9.5).
+
+## ADR-002 — Muestreo de auditoría decidido por beacon posterior a la ronda
+
+- **Contexto:** la v1.0 incluía las "semillas de auditoría" en el PLAN. Un ejecutor que conoce
+  la semilla anticipa qué rondas serán auditadas y trampa solo fuera de la muestra: el esquema
+  es evadible por diseño.
+- **Decisión:** la decisión de muestrear la ronda r se toma después de que la ronda finalice,
+  con `beacon_h = H(BLS_agg(firmas 2f+1 de la altura h))` del comité de guardianes e
+  `HKDF(beacon_h, session_id, r)`. La tasa es adaptativa: `p = clamp(p0·risk, 0,01, 0,5)`.
+- **Justificación:** la beacon es impredecible antes de la finalización del bloque (umbral BLS)
+  y verificable después; el ejecutor solo conoce la distribución p, y con escalada la evasión
+  requiere (1−p)^C con C = todas las etapas tramposas de la sesión. El EV del fraude queda en
+  4,2·10⁻⁶ de equilibrio frente a p_min = 0,01 (margen ×2.400, script §6).
+- **Consecuencias:** los guardianes participan (off-path) en cada ronda muestreada; el PLAN
+  deja de llevar semillas de auditoría y pasa a llevar el compromiso de beacon de la época.
+
+## ADR-003 — Rechazo del blinding de activaciones (Tier B honesto)
+
+- **Contexto:** el mandato pide un Tier B con "blinded activations + no colusión". Se evaluó.
+- **Decisión:** rechazar el blinding criptográfico de activaciones; Tier B = división de
+  sensibilidad + no colusión declarada + rotación de tramos (§7.5), con la debilidad declarada.
+- **Justificación (demostración):** la máscara aditiva solo sobrevive a operadores lineales.
+  El bloque experto es `y = W₂·SiLU(W₁·x)`. Enviando `x' = x + r` el nodo obtiene
+  `W₁·x' = W₁·x + W₁·r` y `SiLU(W₁·x + W₁·r) ≠ SiLU(W₁·x) + f(r)`: no existe corrección que el
+  cliente pueda aplicar sin conocer `W₁`. Si el cliente conoce `W₁·r`, el nodo puede restarla
+  él mismo (la máscara no protege nada); si el nodo debe conocerla para corregir, ve `W₁·x`.
+  El secret-sharing correcto (Beaver/2PC) exige rondas de interacción por capa no lineal: con
+  la ley de §3.1, multiplica el RTT efectivo por un factor que saca cualquier modelo del
+  espacio viable.
+- **Consecuencias:** Tier B no promete anti-inversión (declarado en §7.5); el trilema
+  privacidad–latencia–coste se resuelve con Tier A como primario. Si el mandato exige revisar:
+  la vía correcta es MPC sobre hardware específico o Tier A, no blinding parcial.
+
+## ADR-004 — QCs con firmas umbral BLS12-381 y fallback Ed25519
+
+- **Decisión:** los QCs y checkpoints de guardianes usan `blst` [B5] (umbral 2f+1, un QC = 1
+  firma + bitmap); la beacon es el hash de la firma agregada. Fallback normativo: vectores de
+  firmas Ed25519 (protocolo idéntico, QC mayor) si la plataforma no compila blst.
+- **Justificación:** la beacon de §7.2 requiere una firma agregada pública e imprevista — la
+  agregación BLS es el mecanismo estándar; blst está auditado y es el crate de referencia.
+  Guardianes son off-path, así que el coste de emparejamiento (~1 ms) no toca el presupuesto.
+- **Consecuencias:** dependencia C en algunas plataformas (Android/MinGW) — probada en CI antes
+  de aceptar el atajo (§11.4); el nodo de cómputo no depende de BLS en absoluto.
+
+## ADR-005 — Receipts con compromisos Merkle BLAKE3-256 y verificación cruzada de insumos
+
+- **Contexto:** la v1.0 firmaba un hash plano BLAKE3-128 de la salida completa.
+- **Decisión:** `in_root`/`out_root` como raíces Merkle BLAKE3-256 (hojas 4 KiB), campo
+  `n_leaves`, validación `in_root[i+1] == out_root[i]` en la ledger app, y desafíos de hoja
+  (`CHALLENGE_LEAF`).
+- **Justificación:** (a) el corte a 128 bits dejaba seguridad de cumpleaños de 2^64 para un
+  compromiso económico — inaceptable contra colusión; (b) la prueba de inclusión por hoja
+  permite auditar y disputar sin recomputar el forward; (c) la verificación cruzada detecta
+  mentiras sobre el insumo (colusión ejecutor previo/siguiente) y las atribuye por recomputo.
+  Coste: 48 B por receipt (193 B total) y microsegundos de hashing en pipeline.
+- **Consecuencias:** los auditores necesitan los insumos retenidos 24 h (obligación del
+  contrato de etapa, §6.5).
+
+## ADR-006 — Término T_stream en la fórmula de latencia
+
+- **Contexto:** la v1.0 contaba con T_proto = 4 ms el envío de "logits de verificación", pero
+  la distribución completa de vocab (125 KiB Int8 por posición) no cabe en 4 ms en un uplink
+  doméstico asimétrico.
+- **Decisión:** por posición solo `argmax` (~6 B); distribución completa Int8 solo de la primera
+  posición rechazada; término explícito `E[T_stream] = P(rechazo)·(vocab/uplink)` en la fórmula
+  de §10.1. En Tier A viaja cifrado de extremo a extremo.
+- **Justificación:** sin esto, el presupuesto de la v1.0 estaba subestimado en 1,6–2,6 ms/token
+  (GPU, 100 Mbps) y más en uplinks lentos; con esto, todos los escenarios GPU siguen cumpliendo
+  (tabla 12) y el degradado sube de 81,0→83,0 / 167,7→169,8 / 455,9→458,0 (sigue cumpliendo).
+- **Consecuencias:** el cliente muestrea con su sampler como manda la privacidad; el coste queda
+  visible y auditable en la fórmula.
+
+## ADR-007 — Corrección de la tabla de capacidad (doble conteo) y política 70/10/10/10
+
+- **Contexto:** la tabla 13 de la v1.0 declaraba 10 comités 20B simultáneos en 100 nodos y a la
+  vez 50–60 nodos para pools: 10 comités de K=10 ya consumen 100 etapas.
+- **Decisión:** política explícita ≤70 % comités / ≥10 % prefill / ≥10 % auditores / ≥10 %
+  frío+throughput; comités de producción con r_s ≥ 2 (tabla de fiabilidad de §9.6: 97,6 % para
+  K=10); el "techo físico" sin réplicas ni pools queda como cota superior no producible.
+- **Consecuencias:** números de producción honestos: 3 comités 20B (100 nodos) / 35 (1000 nodos)
+  con r_s=2; 7/70 con r_s=1 asumiendo el riesgo documentado.
+
+## ADR-008 — Economía CU: fianzas, clawback y τ_audit
+
+- **Decisión:** fianza de nodo 10 CU y de guardián 50 CU; crédito ganado bloqueado 1 h; ventana
+  de fraude 24 h con clawback; τ_audit = 3 % del consumo financia la auditoría (coste real
+  1,2·p̄ ≈ 2,4 %, excedente quemado); slashing automático en la ledger app (tabla de §8.4).
+- **Justificación:** el muestreo es probabilístico; la economía debe volverlo EV-negativo
+  incluso en el límite p_min (§7.4). El impuesto explícito evita financiar la auditoría con
+  emisión descontrolada (anti-inflación: excedente quemado).
+- **Consecuencias:** un nodo nuevo puede trabajar desde el día 1 pero no retirar fianza hasta
+  50 etapas verificadas; los parámetros son política de genesis, ajustables por QC.
+
+## ADR-009 — Perfiles V_u declarados explícitamente
+
+- **Contexto:** la v1.0 usaba V_u = 1,8 (perfil 2 GB) y un valor no declarado para 8 GB (la
+  fila 230B/8GB solo cuadra con V_u = 7,0).
+- **Decisión:** V_u = 1,8 GB y 7,0 GB como regla normativa (§3.2); usable para pesos =
+  0,7·V_u (30 % a KV y buffers).
+- **Consecuencias:** todas las filas de la tabla 11 se reproducen exactamente; el tamaño máximo
+  de modelo a RTT 10 ms se re-imprime como ~240,7 GB (la v1.0 decía ~239 por redondeo).
+
+## ADR-010 — Portabilidad estricta y cero unsafe fuera de moev-ffi
+
+- **Decisión:** un binario `moev` (node/client/audit/bench/selftest) + cdylib `libmoev` para
+  Android; `#![forbid(unsafe_code)]` en todo el workspace salvo `moev-ffi`
+  (`deny(unsafe_op_in_unsafe_fn)` + comentarios de seguridad + Miri); plataformas: Linux
+  x86_64/aarch64 (musl+glibc), Windows MSVC/MinGW, Android aarch64/armv7 API ≥ 26; cero
+  warnings (`-D warnings`), clippy pedantic, Miri/TSan, fuzzing 10⁶ por objetivo.
+- **Justificación:** mandato de cross-platform y cero errores; el nodo parsea binario hostil de
+  extraños — la memoria segura no negociable ya justificaba Rust (v1.0 tabla 15).
+- **Consecuencias:** el FFI a llama.cpp es la única puerta unsafe y queda aislado con pruebas;
+  las abstracciones de plataforma viven detrás de traits con tres implementaciones probadas en
+  CI.
+
+## ADR-011 — Dependencias y su justificación
+
+- **Decisión:** núcleo: `quinn` (QUIC) [B6], `rustls`, `tokio` (solo runtime), `prost`,
+  `blake3` [B10], `ed25519-dalek`, `serde`, `thiserror`, `zstd` (opcional). Guardianes
+  (off-path): `blst` [B5]. FFI: `llama-cpp-2`. Nada de C salvo llama.cpp y blst. Cada alta o
+  baja de dependencia requiere su ADR.
+- **Justificación:** mínimas para las propiedades exigidas; sin dependencias opcionales en la
+  ruta crítica; Python queda en el SDK, nunca en el binario.
+
+## ADR-012 — Realidad del entorno de esta fase y política de CI
+
+- **Contexto:** este entorno (sandbox de redacción) no dispone de toolchain Rust ni acceso
+  pleno a crates.io; las fases F1+ no pueden compilarse aquí.
+- **Decisión:** la Fase 0 entrega especificación + cálculos reproducibles + estructura de
+  repositorio; F1+ se desarrolla contra CI externa (GitHub Actions) con la matriz de
+  plataformas del §11.2, y ningún criterio de salida de fase se declara cumplido sin evidencia
+  de esa CI (runs verdes de build/test/clippy/fmt/miri/fuzz).
+- **Justificación:** regla operativa 7 del mandato (no bloquear fases, no declarar terminado lo
+  que no cumple); SUPUESTOS E-1/E-2 y RIESGOS R-9 lo documentan.
+- **Actualización Fase 1:** el entorno ganó toolchain (rustup stable 1.100.1 + nightly/miri y
+  5 targets cruzados) y red abierta a crates.io; la verificación local real (Linux x86_64 y
+  aarch64 bajo QEMU user-mode estático) complementa, no sustituye, la CI externa. E-1 y R-9
+  actualizados.
+
+## ADR-013 — Fondo de arranque y gracia para financiar la redundancia en espejo (corrección C2)
+
+- **Contexto:** la redundancia preventiva (nodos nuevos < 50 etapas verificadas y sesiones de
+  alto valor) duplica cómputo sin que el pool de auditoría (τ_audit = 3 %) lo cubra. Sin
+  financiación explícita, el espejo trabaja gratis o nadie acepta el rol.
+- **Decisión:** fondo de arranque con τ_arranque = 2 % del consumo; prima de espejo s_m = 0,2
+  de la emisión de etapa cuando ejecuta preventivamente; sesiones de alto valor se autofinancian
+  con su recargo ×1,25; gracia sin slashing por mismatch no atribuible para nodos < 50 etapas
+  (re-ejecución + registro; 3.er no atribuible → congelación y veredicto de comité). Las etapas
+  espejo disparadas por fallo real se autofinancian (la etapa caída no cobra esa ronda).
+- **Justificación (cifras reproducibles, script §10/Tabla E):** coste onboarding
+  0,10·0,2·0,95·B = 0,0190·B frente a ingreso 0,0200·B (margen ×1,05; d_onb máximo 10,5 %);
+  alto valor 0,1900·B frente a premium 0,25·B (margen ×1,32). Se eligió fondo (no slashing
+  diferido puro) porque la demanda de redundancia es estructural (crecimiento de la flota), no
+  un episodio.
+- **Consecuencias:** la emisión de trabajadores pasa de (1−τ_audit) a
+  (1−τ_audit−τ_arranque) = 0,95·B (etapa decode 0,095 CU por 1.000 tokens del MoE-20B); el
+  margen ×1,05 es deliberadamente fino y monitoreado (`moev_fund_ratio`); excedente quemado.
+
+## ADR-014 — Tier A no disponible en Android; Tier B es el tier de Android (corrección C3)
+
+- **Contexto:** el mandato exige declarar qué TEE se usa en Android o renunciar a Tier A allí.
+- **Decisión:** **Tier A no está disponible en Android en 2026** y no se promete. Trusty [B12]
+  (el TEE documentado de AOSP) no admite aplicaciones de terceros, exige re-firmar la imagen
+  completa del kernel ante el bootloader y su alcance son operaciones con secretos (claves,
+  DRM, pagos) — no workloads de GB de pesos; StrongBox es un elemento seguro a nivel keystore,
+  no un entorno de cómputo; ARM CCA (Realms) no tiene despliegue en móviles de consumo en esta
+  fecha. En Android el tier disponible es **Tier B** (división de sensibilidad + no colusión)
+  con su garantía explícita y sus límites (no anti-inversión) declarados en §7.5.
+- **Justificación:** regla "no prometas lo que no puedas medir"; documentación oficial de
+  Trusty consultada (SUPUESTOS S-33).
+- **Consecuencias:** el planificador no acepta sesiones Tier A con etapas Android; el perfil de
+  nodo Android anuncia `tier_a = false` en la DHT; si ARM CCA llega a móviles con attestation
+  remota para workloads arbitrarios, esta decisión se revisa.
+
+## ADR-016 — Votos Ed25519 por réplica en el primer corte de HotStuff; BLS umbral en el corte del beacon
+
+- **Contexto:** el §9.3 de la v1.1 usa BLS12-381 umbral para QCs y beacon. El
+  corte inicial de `moev-consensus` es una máquina de estados pura sin
+  transporte; implementar la agregación umbral sin el beacon ni la red añadiría
+  superficie no verificada.
+- **Decisión:** el primer corte usa Ed25519 individual por voto (mismo contrato
+  de seguridad 2f+1, cota de tamaño +64·n bytes por QC), conforme al fallback
+  de C1/ADR-015. La agregación BLS12-381 umbral sustituye la lista de votos
+  cuando el beacon (§9.3) aterrice en F2.
+- **Justificación:** el tamaño del QC no está en la ruta crítica de latencia
+  (§7.6); el riesgo de una implementación temprana de criptografía umbral sin
+  redes de prueba supera el coste de bytes.
+- **Consecuencias:** los QCs de este corte son más grandes y la verificación de
+  un QC es O(n) firmas; el corte BLS reduce ambas a O(1) con verificación de
+  par — el cambio es interno de `QC` y los tests de seguridad no cambian.

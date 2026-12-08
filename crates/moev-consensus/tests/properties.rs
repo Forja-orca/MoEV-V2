@@ -1,0 +1,223 @@
+//! Property tests de `HotStuff` (Fase 2, gates del mandato): seguridad de
+//! commit, contigüidad, view-change y checkpoints. ≥1000 casos, semilla fija,
+//! reducción a 16 bajo Miri (S-35).
+
+use moev_consensus::{Block, ConsensusConfig, HotStuffState, NodeId, CHECKPOINT_INTERVAL};
+use proptest::prelude::*;
+use std::collections::BTreeMap;
+
+const PROP_SEED: u64 = 0x5EED_2026_1207;
+#[cfg(not(miri))]
+const PROP_CASES: u32 = 1000;
+#[cfg(miri)]
+const PROP_CASES: u32 = 16;
+
+fn prop_config() -> ProptestConfig {
+    ProptestConfig {
+        cases: PROP_CASES,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(PROP_SEED),
+        ..ProptestConfig::default()
+    }
+}
+
+/// Comité simulado: `n` réplicas con claves deterministas por `NodeId`.
+fn committee(
+    n: usize,
+) -> (
+    Vec<ed25519_dalek::SigningKey>,
+    BTreeMap<NodeId, ed25519_dalek::VerifyingKey>,
+) {
+    let mut keys = Vec::with_capacity(n);
+    let mut pks = BTreeMap::new();
+    for i in 0..n {
+        let mut seed = [0u8; 32];
+        seed[..8].copy_from_slice(&(i as u64).wrapping_mul(0x9E37_79B9).to_le_bytes());
+        let key = ed25519_dalek::SigningKey::from_bytes(&seed);
+        pks.insert(NodeId(i as u64), key.verifying_key());
+        keys.push(key);
+    }
+    (keys, pks)
+}
+
+/// Una ronda honesta: el líder propone extender el tip, el quórum vota, se
+/// forma el QC y se aplica a todas las réplicas.
+fn honest_round(
+    states: &mut [HotStuffState],
+    leader: usize,
+    payload: u64,
+) -> Result<(), moev_consensus::ConsensusError> {
+    let tip = states[leader]
+        .blocks
+        .values()
+        .map(|b| b.height)
+        .max()
+        .unwrap_or(0);
+    // el líder extiende el bloque certificado por high_qc (su tip real)
+    let parent = states[leader]
+        .blocks
+        .values()
+        .find(|b| b.height == tip)
+        .ok_or(moev_consensus::ConsensusError::InvalidProposal)?
+        .hash();
+    let block = Block {
+        height: tip + 1,
+        parent,
+        payload_hash: blake3::hash(&payload.to_le_bytes()).as_bytes().to_owned(),
+        proposer: NodeId(leader as u64),
+    };
+    // flujo HotStuff real: la propuesta llega a TODAS las réplicas (todas la
+    // registran y firman su voto), el líder recolecta el quórum y difunde el QC
+    let quorum = states[leader].config.quorum();
+    let mut votes = Vec::new();
+    for st in states.iter_mut() {
+        votes.push(st.on_proposal(&block)?);
+    }
+    let quorum_votes: Vec<moev_consensus::Vote> = votes[..quorum].to_vec();
+    for st in &mut *states {
+        for v in &quorum_votes {
+            let _ = st.on_vote(v)?;
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(prop_config())]
+
+    /// Seguridad: rondas honestas comprometen alturas CONTIGUAS y un solo
+    /// bloque por altura en todas las réplicas (sin bifurcación).
+    #[test]
+    fn prop_safety_contiguous_commits(rounds in 3usize..=40usize, leader_shift in 0u64..7u64) {
+        let cfg = ConsensusConfig { n: 7, f: 2 };
+        let (keys, pks) = committee(cfg.n);
+        let mut states: Vec<HotStuffState> = (0..cfg.n)
+            .map(|i| {
+                HotStuffState::new(cfg, pks.clone(), NodeId(i as u64), keys[i].clone())
+                    .expect("config")
+            })
+            .collect();
+        for st in &mut states {
+            st.install_genesis([1u8; 32]);
+        }
+        for r in 0..rounds {
+            #[allow(clippy::cast_possible_truncation)]
+            let leader = ((r as u64 + leader_shift) % cfg.n as u64) as usize;
+            honest_round(&mut states, leader, r as u64).expect("ronda honesta");
+        }
+        for st in &states {
+            let heights: Vec<u64> = st.committed.keys().copied().collect();
+            // contiguas desde 1
+            for (i, h) in heights.iter().enumerate() {
+                prop_assert_eq!(h, &(i as u64 + 1));
+            }
+            // todas las réplicas con el mismo committed_height
+            prop_assert_eq!(st.committed_height, heights.len() as u64);
+        }
+    }
+
+    /// Liveness bajo view-change: forzar view-change a mitad de la simulación
+    /// no rompe el prefijo comprometido ni la monotonicidad de alturas.
+    #[test]
+    fn prop_view_change_preserves_prefix(rounds in 4usize..=30usize, vc_at in 1usize..=15usize) {
+        let cfg = ConsensusConfig { n: 4, f: 1 };
+        let (keys, pks) = committee(cfg.n);
+        let mut states: Vec<HotStuffState> = (0..cfg.n)
+            .map(|i| {
+                HotStuffState::new(cfg, pks.clone(), NodeId(i as u64), keys[i].clone())
+                    .expect("config")
+            })
+            .collect();
+        for st in &mut states {
+            st.install_genesis([2u8; 32]);
+        }
+        let mut committed_before_vc = 0u64;
+        for r in 0..rounds {
+            if r == vc_at {
+                // el líder cae: view-change en todas las réplicas
+                let leader_sig = &keys[0];
+                let mut vcs = Vec::new();
+                for st in &mut states {
+                    vcs.push(st.on_timeout(NodeId(1), leader_sig));
+                }
+                for st in &mut states {
+                    for vc in &vcs {
+                        let _ = st.apply_view_change(vc);
+                    }
+                }
+                committed_before_vc = states[0].committed_height;
+            }
+            let leader = r % cfg.n;
+            honest_round(&mut states, leader, r as u64).expect("ronda");
+        }
+        for st in &states {
+            prop_assert!(st.committed_height >= committed_before_vc);
+        }
+    }
+
+    /// Checkpoints: la altura del próximo checkpoint es múltiplo de L=100 y la
+    /// señal se dispara solo al cruzarlo.
+    #[test]
+    fn prop_checkpoints(committed in 0u64..250u64) {
+        let cfg = ConsensusConfig { n: 4, f: 1 };
+        let (keys, pks) = committee(cfg.n);
+        let mut st = HotStuffState::new(cfg, pks, NodeId(0), keys[0].clone()).expect("config");
+        st.install_genesis([3u8; 32]);
+        st.committed_height = committed;
+        let next = st.next_checkpoint_height();
+        prop_assert_eq!(next % CHECKPOINT_INTERVAL, 0);
+        prop_assert!(next > committed);
+        prop_assert_eq!(st.checkpoint_due(), committed >= next);
+    }
+
+    /// Rechazos de la máquina: propuestas con altura/padre inválidos, votantes
+    /// forasteros y votos duplicados producen error, jamás estado corrupto.
+    #[test]
+    fn prop_rejections(height_skip in 0u8..3u8, foreign in 0u8..2u8) {
+        let cfg = ConsensusConfig { n: 4, f: 1 };
+        let (keys, pks) = committee(cfg.n);
+        let mut st = HotStuffState::new(cfg, pks, NodeId(0), keys[0].clone()).expect("config");
+        let genesis = st.install_genesis([4u8; 32]);
+        // propuesta con altura incorrecta
+        let bad_height = Block {
+            height: u64::from(height_skip), // 0 o 2 cuando el tip es 0 → inválido
+            parent: genesis,
+            payload_hash: [9; 32],
+            proposer: NodeId(0),
+        };
+        if bad_height.height == 0 || bad_height.height > 1 {
+            prop_assert!(matches!(
+                st.on_proposal(&bad_height),
+                Err(moev_consensus::ConsensusError::BadHeight)
+            ));
+        } else {
+            st.on_proposal(&bad_height).expect("altura correcta");
+        }
+        // votante forastero
+        let foreign_key = ed25519_dalek::SigningKey::from_bytes(&[0xEE; 32]);
+        let vote = moev_consensus::Vote::sign(&genesis, 0, NodeId(99), &foreign_key);
+        if foreign == 1 {
+            prop_assert!(matches!(
+                st.on_vote(&vote),
+                Err(moev_consensus::ConsensusError::BadVoter)
+            ));
+        }
+        // duplicado: la misma réplica vota dos veces
+        let legit = moev_consensus::Vote::sign(&genesis, 0, NodeId(0), &keys[0]);
+        st.on_vote(&legit).expect("primer voto");
+        prop_assert!(matches!(
+            st.on_vote(&legit),
+            Err(moev_consensus::ConsensusError::BadVoter)
+        ));
+    }
+
+    /// Config inválida: n ≠ 3f+1 rechazado siempre.
+    #[test]
+    fn prop_config_validation(n in 4usize..=31usize, f in 0usize..=10usize) {
+        let cfg = ConsensusConfig { n, f };
+        match ConsensusConfig::validate(cfg) {
+            Ok(()) => prop_assert_eq!(n, 3 * f + 1),
+            Err(moev_consensus::ConsensusError::Config) => prop_assert_ne!(n, 3 * f + 1),
+            Err(_) => prop_assert!(false, "error inesperado"),
+        }
+    }
+}

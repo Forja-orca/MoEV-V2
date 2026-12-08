@@ -1,0 +1,192 @@
+# CHANGELOG.md — MoEV
+
+Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
+y de motor (v1.0.0-rc en F6).
+
+## [0.2.0] — Arranque de Fase 2 — 2026-12-07
+
+### Añadido
+- `moev-consensus`: máquina de estados `HotStuff` pura (bloques, votos Ed25519
+  por réplica según el fallback de C1/ADR-015, quórum 2f+1, commit de
+  dos-cadenas, view-change con `high_qc`, checkpoints L=100) con 5 propiedades
+  × ≥1000 casos y semilla fija.
+- `moev-net`: protobuf de control (prost), perfiles de nodo con políticas
+  (gracia, guardián, tiers), constantes QUIC §5.1 y endpoint `quinn` detrás de
+  la feature `quic`; 4 propiedades × ≥1000 casos.
+- `moev-dht`: tabla Kademlia-lite (XOR, buckets, descarte del más lejano),
+  bootstrap sin autoridad (S-17); 5 propiedades × ≥1000 casos.
+- `DECISIONES.md` ADR-016 (Ed25519 por voto en el corte HotStuff; agregación
+  BLS umbral en el corte del beacon).
+
+### Verificado
+- Workspace completo: 14 suites verdes (59 tests + 19 propiedades × ≥1000
+  casos), clippy pedantic+nursery **0 errores/0 avisos**, fmt limpio.
+- Fuzzing F1 re-corrido con harnesses revisados: 3 × 10⁶ iteraciones sin
+  crashes de librería (harness anterior clasificado como bug del harness en
+  `evidence/fuzz-resultados.txt`).
+
+## [0.1.2] — Cierre real de Fase 1 (T1–T5) — 2026-12-08
+
+### Hecho crítico
+- El sandbox se recicló y perdió `moev-core/src`, `moev-ffi`, `moev-node`,
+  `benches/`, harnesses de fuzz y `scripts/`. Reconstrucción completa guiada
+  por el fichero de property tests superviviente como especificación
+  (R-18). Toda la evidencia anterior se re-ejecuta sobre el código
+  reconstruido; los logs del 2026-12-07 quedan como históricos.
+
+### T1 — CI externa (Camino B: sin credenciales)
+- `.github/workflows/ci.yml` NUEVO con los 8 jobs del mandato (x86_64,
+  aarch64, windows-msvc, windows-gnu, android-aarch64, android-armv7, miri,
+  fuzz), validado YAML. `act` imposible en sandbox (sin docker) — la
+  validación local equivalente: los comandos de los jobs linux/miri/fuzz son
+  exactamente los ejecutados en el sandbox. Comando exacto de push + fecha +
+  criterio de pase: ESTADO-FASE1 §5 (cinco columnas).
+
+### T2 — Miri alcance declarado
+- `scripts/miri-scoped.sh`: core --lib (sin property tests, S-36), ffi
+  COMPLETO, consensus --lib, node --lib. Checklist manual de los 3 bloques
+  unsafe como sustitución de las propiedades bajo Miri.
+
+### T3 — Auditoría de propiedades
+- `evidence/AUDITORIA-PROPIEDADES.md`: conteo canónico 26 (antes "19"/"13"
+  erróneos); AUDIT-1 (rama vacua en cross_check → aislamiento real de
+  RootMismatch con último receipt re-firmado); AUDIT-2 (clave por índice
+  plano → por campo stage). Nueva `prop_adversarial_regressions` (clamp,
+  promoción None, bytes del primer receipt, cruzada aislada).
+- Semántica fijada y documentada: `verify_chain` es estructural (sin firmas);
+  la cruzada aplica solo DENTRO de la misma ronda (§5.3).
+
+### T4/T5 — Plan de desbloqueo y estado
+- ESTADO-FASE1 §5: cinco columnas (bloqueo/responsable/comando/fecha/criterio)
+  para Windows MSVC+MinGW, Android arm64+armv7, repo+CI, Miri y BLS en
+  silicio. Windows/Android: REQUIERE-HUMANO. R-17, R-18, S-36, S-37 nuevos.
+- Fase 2 CONGELADA con backlog P1/P2/P3 (ESTADO-FASE2).
+
+## [0.1.1] — Cierre honesto de Fase 1 — 2026-12-07
+
+
+
+### Estado
+- **Fase 1 BLOQUEADA, no terminada**: Windows (MSVC/MinGW) y Android requieren
+  ejecución real que este sandbox no puede dar (sin docker/sudo/Wine/emulador,
+  verificado 2026-12-07). Plan de cierre con fechas y responsables en
+  `evidence/ESTADO-FASE1.md` §7.
+
+### Añadido
+- Property tests `tests/properties.rs`: 11 propiedades × ≥1000 casos con semilla
+  fija (Merkle: inclusión/exclusión/promoción/forja; receipts: manipulación de
+  cuerpo y firma, verificación cruzada; cuantización: roundtrip con cotas y
+  conservación de argmax; comité: sesiones K=1..4 con igualdad a la referencia
+  densa y detección de receipt inválido). Reducción a 16 casos bajo Miri (S-35).
+- Selftest ejecutado y verde en **armv7 bajo qemu-arm** (además de aarch64).
+- Checklist manual de los 3 bloques `unsafe` de `moev-ffi` (ESTADO-FASE1 §4).
+- Clasificación honesta de crashes de fuzzing: librería vs harness (R-16).
+
+### Corregido
+- Cuatro propiedades mal formuladas (rango de escala fuera del representable,
+  mutación sobre promoción `None`, bytes del primer receipt) — eran bugs del
+  test, no de la librería.
+
+## [0.1.0] — Fase 1 (núcleo portable) — 2026-12-07
+
+
+### Añadido
+- Workspace Rust con `#![forbid(unsafe_code)]` salvo `moev-ffi`: `moev-core`
+  (códec Int8 §5.1, árbol Merkle BLAKE3-256 con hojas de 4 KiB y pruebas de
+  inclusión, receipts encadenados Ed25519 de 193 B con verificación cruzada
+  `in_root`/`out_root`, TinyMoE sintético determinista, comité local de K etapas
+  con receipts firmados, motor de verificación especulativa con draft model,
+  auditoría por recomputo `MOEVLOG1`), `moev-ffi` (wrappers de búfer con
+  `SAFETY` probados con Miri, declaraciones llama.cpp y JNI acotadas por
+  features) y `moev-node` (binario `moev` con `selftest/bench/audit/client/node`
+  + cdylib `libmoev` para Android).
+- Traits de plataforma con implementaciones POSIX (Linux/Android), Windows y
+  `sim` determinista: reloj, entropía (`getrandom`, sin degradación silenciosa),
+  almacenamiento atómico (temporal+rename, permisos 0o700) y logs.
+- CI externa (`.github/workflows/ci.yml`): matriz linux-x86_64 / aarch64-QEMU /
+  windows-msvc / windows-gnu / android (NDK, feature `jni`) con fmt, clippy
+  pedantic+nursery `-D warnings`, tests, Miri, fuzzing 10⁶ por objetivo y ASan.
+- `scripts/ci-local.sh` (reproduce la matriz localmente) y
+  `scripts/get_qemu_static.py`.
+- Correcciones obligatorias del mandato F1: C1 (ADR-015, medición BLS/Ed25519
+  nativo + qemu-aarch64 con proxy de factor de emulación y evidencia en
+  `benches/bls-bench/results/`), C2 (ADR-013, fondo de arranque, Tabla E del
+  script, S-31), C3 (ADR-014, Tier A no disponible en Android, S-33), C4
+  (`docs/ADR-003_blinding.md`, derivación formal con contraejemplo exacto).
+
+### Verificado en este entorno (evidencia local, Linux x86_64)
+- `cargo test`: 37 tests + 2 proptest suites, todas verdes.
+- `cargo clippy --all-targets -- -D warnings -W clippy::pedantic -W clippy::nursery`: **0 errores**.
+- `cargo fmt --all --check`: limpio.
+- Miri (`cargo +nightly miri test -p moev-core`): sin UB.
+- Fuzzing: 10⁶ iteraciones por objetivo (parse_activation, parse_receipt,
+  verify_merkle_proof) **sin crashes**.
+- Cross aarch64-musl estático (rust-lld, BLAKE3 puro) y `moev selftest` **verde
+  bajo qemu-aarch64** (α=0,682, b=3,73 con draft 6 bits — reproduce empíricamente
+  el supuesto α=0,7/b=3,8 de la v1.1 §3.3).
+- `cargo check --all-targets` limpio para x86_64-pc-windows-msvc,
+  aarch64-linux-android y armv7-linux-androideabi.
+- Pendiente de CI externa (REGLA CERO): runs verdes de la matriz en GitHub
+  Actions (Windows nativo, Android NDK, miri/fuzz en runners); esta Fase 1 NO se
+  declara "terminada" hasta que esos runs existan. Evidencia local registrada en
+  `evidence/`.
+
+## [1.1] — 2026-12-07 (Fase 0)
+
+
+### Añadido
+- **§9 Coordinación BFT real:** guardianes HotStuff 3 fases (3f+1 réplicas, commit 2f+1, QCs de
+  firma umbral BLS12-381 con fallback Ed25519, view-change, checkpoints cada L=100, recuperación
+  por snapshot certificado), modelo de amenaza, análisis de seguridad/vivacidad, coste de
+  mensajes (25/bloque con n=7 frente a 56 en PBFT), expulsión de guardianes bizantinos y
+  pseudocódigo completo de propuesta/prepare/commit/view-change/checkpoint/recuperación.
+- **§7.2–7.4 Verificación en capas resistente a adversarios estratégicos:** compromisos Merkle
+  BLAKE3-256 por etapa con `in_root`/`out_root` y verificación cruzada entre etapas; beacon de
+  QC por ronda que hace el muestreo no anticipable (corrige la semilla-in-PLAN de la v1.0);
+  muestreo adaptativo `p = clamp(p0·risk, 0,01, 0,5)` con tabla de perfiles; redundancia
+  selectiva en espejo con probabilidad 1 para nodos nuevos/alto valor; ventana de fraude de
+  24 h; pseudocódigo challenge/verdict; análisis de EV del adversario estratégico
+  (equilibrio 4,2·10⁻⁶ vs p_min 0,01).
+- **§7.5 Privacidad con coste explícito:** tiers A (TEE + attestation remota, primario de
+  producción, overhead 5–15 %, attestation 100–300 ms 1×/sesión, disponibilidad declarada),
+  B (división de sensibilidad + no colusión; blinding rechazado con demostración en ADR-3),
+  C (público); trilema privacidad–latencia–coste documentado; precios ×1,25/1,0/0,9.
+- **§8.4–8.5 Economía CU:** fianzas (10/50 CU), ventana de fraude, bloqueo de ganancias,
+  tabla de slashing automática en la ledger app, τ_audit = 3 % con excedente quemado,
+  precios por tier.
+- **§5.1/§10.1 Término T_stream:** logits Int8 de la primera posición rechazada contabilizados
+  en la fórmula de latencia (la v1.0 no los desglosaba).
+- **§6.4–6.5–6.6** pseudocódigos normativos de formación de comité, contrato de etapa y
+  migración/reconstrucción.
+- **§11.2 Portabilidad estricta y cero errores** como criterios de aceptación de primera clase
+  (Linux/Windows/Android, un binario + cdylib, `forbid(unsafe_code)` salvo `moev-ffi`,
+  fuzzing/Miri/TSan/clippy pedantic).
+- **Documentos de gobierno:** `SUPUESTOS.md` (S-1..S-30 + E-1/E-2), `DECISIONES.md`
+  (ADR-001..012), `RIESGOS.md` (R-1..R-14), `docs/tablas_presupuesto_v1.1.md` generado por
+  `calculos_moev.py`.
+- **Referencias verificadas [B1]–[B10]** (HotStuff, PBFT, Tendermint, SEV-SNP, TDX, NVIDIA CC,
+  blst, quinn, iroh, BLAKE3).
+
+### Cambiado
+- Receipt: hash plano BLAKE3-128 → compromisos Merkle BLAKE3-256 con `in_root`, `out_root`,
+  `n_leaves` (193 B).
+- Muestreo de auditoría: fijo 2–5 % anticipable → adaptativo 1–50 % no anticipable (beacon).
+- Fórmula de latencia v1.1 con `T_stream`; valores GPU suben 1,6–2,6 ms/token; degradado
+  81,0→83,0 / 167,7→169,8 / 455,9→458,0 ms/token (sigue cumpliendo ≤500).
+- Guardianes Raft → HotStuff BFT (finalidad explícita, slashing de guardianes).
+- w_modelo de la clase 40B definido como 2,0 (interpolación declarada, S-16).
+
+### Corregido
+- Tabla de capacidad de la v1.0 (doble conteo de nodos): política 70/10/10/10 + r_s ≥ 2 para
+  producción; 100 nodos → 3 comités 20B (r_s=2), techo físico 10 como cota no producible.
+- Perfiles V_u declarados explícitamente (1,8/7,0 GB); tamaño máximo de modelo a RTT 10 ms:
+  ~240,7 GB (v1.0: ~239 por redondeo de 0,7·1,8).
+- KV por etapa para contexto 8k (MoE-20B, K=10): 161,1 MB decimales — coincide con la v1.0; el
+  guion anterior mezclaba MiB/MB en la re-validación.
+
+## [1.0] — documento de origen (entregado aparte, no reeditado aquí)
+
+- Especificación base: leyes físicas (§3), arquitectura de 8 componentes (§4), transporte y
+  receipts (§5), MoE distribuido (§6), esquema criptográfico (§7), CU (§8), fallos con Raft
+  (§9), presupuesto de latencia (§10), plan F0–F4 y decisión de lenguaje (§11), criterios de
+  aceptación (§12), referencias [1]–[17] (§13).

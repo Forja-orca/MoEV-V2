@@ -1,0 +1,17 @@
+[package]
+name = "moev-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Nodo MoEV: selftest y bench"
+
+[dependencies]
+moev-core = { path = "../moev-core" }
+moev-ffi = { path = "../moev-ffi" }
+
+[[bin]]
+name = "moev"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "forbid"

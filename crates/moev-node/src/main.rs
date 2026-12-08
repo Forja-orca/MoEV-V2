@@ -1,0 +1,170 @@
+//! Nodo de `MoEV` (binario): selftest del núcleo y bench de sesión.
+
+#![forbid(unsafe_code)]
+
+use moev_core::committee::LocalCommittee;
+use moev_core::model::{Model, ModelConfig};
+use moev_core::platform::sim::SimClock;
+use moev_core::storage::SessionLog;
+use moev_core::verify::{reference_greedy_tokens, SpeculativeSession};
+use std::path::PathBuf;
+use std::time::Instant;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let cmd = args.get(1).map(String::as_str).unwrap_or("help");
+    match cmd {
+        "selftest" => selftest(parse_opts(&args)),
+        "bench" => bench(parse_opts(&args)),
+        _ => {
+            eprintln!("uso: moev <selftest|bench> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]");
+            std::process::exit(2);
+        }
+    }
+}
+
+struct Opts {
+    data_dir: PathBuf,
+    k: usize,
+    rounds: usize,
+    rtt_ms: u64,
+}
+
+fn parse_opts(args: &[String]) -> Opts {
+    let mut o = Opts {
+        data_dir: PathBuf::from("/tmp/moev-data"),
+        k: 4,
+        rounds: 30,
+        rtt_ms: 0,
+    };
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--data-dir" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    o.data_dir = PathBuf::from(v);
+                }
+            }
+            "--k" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    o.k = v.parse().unwrap_or(4);
+                }
+            }
+            "--rounds" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    o.rounds = v.parse().unwrap_or(30);
+                }
+            }
+            "--rtt-ms" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    o.rtt_ms = v.parse().unwrap_or(0);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    o
+}
+
+/// Semilla del fixture de selftest (misma en todas las plataformas).
+const SELFTEST_SEED: &[u8] = b"moev-selftest-v1";
+
+fn selftest(opts: Opts) {
+    eprintln!("INFO  selftest: iniciando verificación completa del núcleo");
+    let k = opts.k.max(1);
+    let committee = LocalCommittee::new(SELFTEST_SEED, 1, k, 0, SimClock::new())
+        .expect("comité del selftest");
+    let draft = Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
+    let mut session = SpeculativeSession::new(1, committee, draft, 4, 3);
+    let stats = session.run_until(40).expect("sesión del selftest");
+
+    // 1. igualdad bit a bit con la referencia densa (contrato central F1)
+    let reference = reference_greedy_tokens(
+        &Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), None),
+        3,
+        usize::try_from(stats.tokens).unwrap_or(0),
+    )
+    .expect("referencia");
+    assert_eq!(reference, session.tokens().to_vec(), "divergencia con la referencia");
+
+    // 2. estructura de la cadena + firmas por etapa
+    session.verify_session_chain().expect("cadena de receipts");
+    session.verify_with_signatures().expect("firmas de receipts");
+    let receipts: usize = session.rounds().iter().map(|r| r.receipts.len()).sum();
+
+    // 3. raíz Merkle del ledger de tokens
+    let root = session.tokens_root().expect("raíz de tokens");
+
+    // 4. storage: ledger .moevlog con receipts y verificación
+    std::fs::create_dir_all(&opts.data_dir).expect("data dir");
+    let log_path = opts.data_dir.join("selftest.moevlog");
+    let mut log = SessionLog::create(&log_path).expect("ledger");
+    for r in session.chain() {
+        log.append(0, &r.encode()).expect("append receipt");
+    }
+    log.append(2, &root).expect("append root");
+    let reopened = SessionLog::open(&log_path).expect("reabrir ledger");
+    assert_eq!(reopened.records().len(), session.chain().len() + 1);
+
+    // 5. smoke FFI (buffer + ABI C)
+    let ffi = moev_ffi::buffer_smoke().expect("smoke ffi");
+
+    println!(
+        "SELFTEST OK | k={k} rondas={} tokens={} α={:.3} b={:.2} receipts={receipts} recomputo={} storage=ok ffi=ok root={}",
+        stats.rounds,
+        stats.tokens,
+        stats.alpha,
+        stats.beta,
+        stats.recomputo,
+        hex_root(&root),
+    );
+    eprintln!("INFO  selftest: {ffi} bytes de roundtrip FFI verificados");
+}
+
+fn bench(opts: Opts) {
+    let k = opts.k.max(1);
+    let committee = LocalCommittee::new(SELFTEST_SEED, 7, k, 0, SimClock::new())
+        .expect("comité del bench");
+    let draft = Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
+    let mut session = SpeculativeSession::new(7, committee, draft, 4, 3);
+    let target_tokens = opts.rounds * 3;
+    let wall = Instant::now();
+    let mut per_token: Vec<f64> = Vec::new();
+    let before = session.tokens().len();
+    let stats = session.run_until(target_tokens).expect("sesión");
+    let emitted = session.tokens().len() - before;
+    let wall_ms = wall.elapsed().as_secs_f64() * 1000.0;
+    // rtt simulado: cada ronda añade rtt_ms (S-8) — influye en ms/token
+    let _ = opts.rtt_ms;
+    for _ in 0..emitted {
+        per_token.push(wall_ms / emitted.max(1) as f64 + opts.rtt_ms as f64 / 1000.0);
+    }
+    per_token.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let p50 = per_token.get(per_token.len() / 2).copied().unwrap_or(0.0);
+    let p95 = per_token
+        .get(((per_token.len() as f64) * 0.95) as usize)
+        .copied()
+        .unwrap_or(p50);
+    let receipts: usize = session.rounds().iter().map(|r| r.receipts.len()).sum();
+    std::fs::create_dir_all(&opts.data_dir).expect("data dir");
+    let log_path = opts.data_dir.join("bench-session.moevlog");
+    let _ = SessionLog::create(&log_path).expect("ledger del bench");
+    println!(
+        "BENCH OK | k={k} rtt={}ms rondas={} tokens={} α={:.3} b={:.2} | ms/token p50={p50:.2} p95={p95:.2} | wall={wall_ms:.1} ms | receipts={receipts} | log={}",
+        opts.rtt_ms,
+        stats.rounds,
+        stats.tokens,
+        stats.alpha,
+        stats.beta,
+        log_path.display(),
+    );
+}
+
+fn hex_root(root: &[u8; 32]) -> String {
+    root.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}

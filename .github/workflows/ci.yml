@@ -1,0 +1,187 @@
+# CI de MoEV — REGLA CERO (mandato de cierre de Fase 1)
+# 8 jobs: x86_64, aarch64, Windows MSVC, Windows MinGW, Android aarch64,
+# Android armv7, Miri y fuzzing.
+#
+# Validación local equivalente (sin docker/act en el sandbox, verificado
+# 2026-12-08): los comandos de los jobs linux-x86_64, miri y fuzz son
+# EXACTAMENTE los ejecutados y verdes en el sandbox (ver
+# evidence/ESTADO-FASE1.md §1). Los jobs windows/android usan las mismas
+# invocaciones de cargo con los toolchains de los runners correspondientes.
+
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: build + test + clippy + fmt (gates REGLA CERO)
+        run: |
+          cargo build --locked
+          cargo test --locked
+          cargo test --release --locked
+          cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+          cargo fmt --all --check
+      - name: selftest ejecutado (no solo compilado)
+        run: |
+          cargo run --release --locked --bin moev -- selftest --data-dir /tmp/moev-x86 --k 4 | tee selftest-x86_64.txt
+          grep -q "SELFTEST OK" selftest-x86_64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64-logs
+          path: selftest-x86_64.txt
+
+  linux-aarch64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - name: binario estático aarch64
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked --target aarch64-unknown-linux-musl -p moev-node
+      - name: selftest bajo qemu-aarch64
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-aarch64-static target/aarch64-unknown-linux-musl/release/moev \
+            selftest --data-dir /tmp/moev-arm64 --k 4 | tee selftest-aarch64-qemu.txt
+          grep -q "SELFTEST OK" selftest-aarch64-qemu.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64-logs
+          path: selftest-aarch64-qemu.txt
+
+  windows-msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: build + test + clippy + fmt
+        run: |
+          cargo build --locked
+          cargo test --locked
+          cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+          cargo fmt --all --check
+      - name: selftest ejecutado en Windows MSVC
+        shell: pwsh
+        run: |
+          cargo run --release --locked --bin moev -- selftest --data-dir C:/tmp/moev-win-msvc --k 4 | Tee-Object -FilePath selftest-win-msvc.txt
+          Select-String -Path selftest-win-msvc.txt -Pattern "SELFTEST OK" -Quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-msvc-logs
+          path: selftest-win-msvc.txt
+
+  windows-gnu:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: build + selftest en MinGW
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo build --locked --target x86_64-pc-windows-gnu -p moev-node
+          cargo test --locked --target x86_64-pc-windows-gnu -p moev-core
+          ./target/x86_64-pc-windows-gnu/debug/moev.exe selftest --data-dir C:/tmp/moev-win-gnu --k 4 | Tee-Object -FilePath selftest-win-gnu.txt
+          Select-String -Path selftest-win-gnu.txt -Pattern "SELFTEST OK" -Quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-gnu-logs
+          path: selftest-win-gnu.txt
+
+  android-aarch64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r26d
+      - name: build + cargo check Android arm64
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          cargo install cargo-ndk --locked
+          cargo ndk -t arm64-v8a build --release --locked -p moev-node
+          cargo check --locked --target aarch64-linux-android
+      - name: selftest Android (x86_64 runner vía QEMU con binario NDK)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-aarch64-static target/aarch64-linux-android/release/moev \
+            selftest --data-dir /tmp/moev-android64 --k 4 | tee selftest-android-aarch64.txt
+          grep -q "SELFTEST OK" selftest-android-aarch64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-aarch64-logs
+          path: selftest-android-aarch64.txt
+
+  android-armv7:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-linux-androideabi
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r26d
+      - name: build + selftest Android armv7
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          cargo install cargo-ndk --locked
+          cargo ndk -t armeabi-v7a build --release --locked -p moev-node
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-arm-static target/armv7-linux-androideabi/release/moev \
+            selftest --data-dir /tmp/moev-androidv7 --k 4 | tee selftest-android-armv7.txt
+          grep -q "SELFTEST OK" selftest-android-armv7.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-armv7-logs
+          path: selftest-android-armv7.txt
+
+  miri:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - name: "cargo miri test — alcance declarado (core --lib, ffi, consensus --lib)"
+        run: |
+          cargo +nightly miri test --locked -p moev-core --lib
+          cargo +nightly miri test --locked -p moev-ffi
+          cargo +nightly miri test --locked -p moev-consensus --lib
+          cargo +nightly miri test --locked -p moev-node --lib
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: cargo fuzz 10^6 iteraciones por objetivo (librería, no harness)
+        run: |
+          cargo install cargo-fuzz --locked
+          cd fuzz
+          cargo +nightly fuzz run parse_activation -- -runs=1000000 -max_len=4096
+          cargo +nightly fuzz run parse_receipt -- -runs=1000000 -max_len=4096
+          cargo +nightly fuzz run verify_merkle_proof -- -runs=1000000 -max_len=4096

@@ -1,0 +1,16 @@
+[package]
+name = "moev-dht"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Descubrimiento P2P: tabla Kademlia-lite y bootstrap"
+
+[dependencies]
+moev-net = { path = "../moev-net" }
+blake3.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
