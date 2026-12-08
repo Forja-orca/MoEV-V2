@@ -1,0 +1,7 @@
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running tests/properties.rs (/tmp/trel/release/build/moev-core/346df8280d7bedbc/out/properties-346df8280d7bedbc)
+
+running 12 tests
+test prop_adversarial_regressions ... proptest: FileFailurePersistence::SourceParallel set, but failed to find lib.rs or main.rs
+ok
+test prop_committee_detects_invalid_receipt ... proptest: FileFailurePersistence::SourceParallel set, but failed to find lib.rs or main.rs

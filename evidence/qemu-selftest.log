@@ -1,0 +1,9 @@
++ export 'RUSTFLAGS=-C target-feature=+crt-static -C linker=rust-lld'
++ RUSTFLAGS='-C target-feature=+crt-static -C linker=rust-lld'
++ tail -1
++ nice -n 19 cargo build --release --target aarch64-unknown-linux-musl -p moev-node
+    Finished `release` profile [optimized] target(s) in 54m 08s
++ echo BUILD_AARCH64_EXIT=0
+BUILD_AARCH64_EXIT=0
++ nice -n 19 cargo build --release --target armv7-unknown-linux-musleabihf -p moev-node
++ tail -1

@@ -1,6 +1,5 @@
-=== [BENCH-A] BUILD RELEASE bench-prefill 2026-12-08T21:37:52Z ===
-    Finished `release` profile [optimized] target(s) in 14.67s
-=== [BENCH-A] EXIT 0 ===
+=== [BENCH-A] BUILD RELEASE bench-prefill 2026-12-08Ttest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+T 0 ===
 === [BENCH-B] MATRIZ splitzip4 (36 puntos) 2026-12-08T21:38:06Z ===
 # bench-prefill v1.2 seed=20261208 rtt=50ms chunk=8192 kv=splitzip4
 {"prompt_len":8192,"nodes":10,"bw":"100Mbps","chunk":8192,"kv":"splitzip4","seed":20261208,"n_chunks":1,"n_part":1,"prefill_wall_s":0.423,"ring_s":0.000,"ring_lower_s":0.000,"kv_transfer_s":2.776,"ttft_s":3.250,"ttft_lower_s":3.250,"agg_tok_s":19351,"kv_bytes":272629761}
@@ -84,4 +83,6 @@ JSON escrito en evidence/prefill-bench-int8.json
 {"prompt_len":1000000,"nodes":100,"bw":"10Gbps","chunk":8192,"kv":"int8","seed":20261208,"n_chunks":123,"n_part":100,"prefill_wall_s":116.551,"ring_s":16.040,"ring_lower_s":11.090,"kv_transfer_s":0.162,"ttft_s":132.803,"ttft_lower_s":116.763,"agg_tok_s":8580,"kv_bytes":66048000100}
 {"prompt_len":1000000,"nodes":100,"bw":"10Gbps","chunk":8192,"kv":"int8","seed":20261208,"n_chunks":123,"n_part":100,"prefill_wall_s":116.551,"ring_s":16.040,"ring_lower_s":11.090,"kv_transfer_s":0.162,"ttft_s":132.803,"ttft_lower_s":116.763,"agg_tok_s":8580,"kv_bytes":66048000100}
 === [BENCH-C] EXIT 0 ===
-=== [GATE-A] TEST WORKSPACE 2026-12-08T21:38:06Z ===
+=== [GATE-A] TEST WORKSPACE 2026-12-08T21:38:     Running unittests src/lib.rs (target/debug/build/moev-consensus/0a50f737f40186db/out/moev_consensus-0a50f737f40186db)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/properties.rs (target/debug/build/moev-consensus/a5cd9b4c8e18bb30/out/properties-a5cd9b4c8e18bb30)

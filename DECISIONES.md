@@ -221,3 +221,21 @@ como referencia de kernels y llama.cpp PR #27058 (ABIERTA, sin merge —
 citada con su estado exacto) como backend RPC experimental con health check.
 Fuente normativa: docs/PREFILL_ARCHITECTURE.md; números:
 docs/PREFILL_BENCHMARKS.md; límites honestos: docs/PREFILL_LIMITS.md.
+
+## D-13 (iter-7, 2026-12-08) — Cierre del release-only: era el harness F1-2, no el motor
+
+El experimento del ultimatum aisló la causa: (1.1) el caso mínimo del único
+fallo release real (prop_adversarial_regressions con el bug del harness
+F1-2, caso minimizado por el shrinker y guardado en
+evidence/prop-adversarial-debug.log) pasa HOY en dev Y release tras la
+corrección del harness de iter-5; (1.2) los experimentos de punto flotante
+quedan N/A CON RAZÓN: el fallo era una aserción mal formulada del test
+(troceo a 64 B en vez de LEAF_SIZE), no reordenamiento float; (1.3) grep de
+debug_assert en moev-core/src: CERO ocurrencias (no hay aserciones
+solo-dev); (1.4) hallazgo adicional S-49: prop_config fijaba cases=1000 y
+PROPTEST_CASES se ignoraba — el ">26 min" era DURACIÓN, no fallo; arreglado
+para que la env var funcione. VEREDICTO: no hay bug release-only del motor;
+la suite completa de 1000 casos sigue corriendo como verificación
+definitiva (comando de reanudación en ITERACION-7-ESTADO.md). T2 Miri: 4/4
+stages exit 0 tras dos fixes del SCRIPT (node bin-only → --bins; aislamiento
+getcwd de proptest → -Zmiri-disable-isolation, documentado en el script).

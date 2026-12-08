@@ -1,0 +1,7 @@
+    Finished `release` profile [optimized] target(s) in 0.22s
+     Running tests/properties.rs (/tmp/trel/release/build/moev-core/346df8280d7bedbc/out/properties-346df8280d7bedbc)
+
+running 12 tests
+test prop_adversarial_regressions ... ok
+test prop_committee_detects_invalid_receipt has been running for over 60 seconds
+test prop_committee_session has been running for over 60 seconds

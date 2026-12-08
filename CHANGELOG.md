@@ -3,6 +3,20 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.2.1] — iter-7: cierre del release-only + Miri verde + saldo CU — 2026-12-08
+
+- **T1**: sin bug release-only del motor; causa aislada (harness F1-2
+  corregido en iter-5) + hallazgo S-49 (PROPTEST_CASES ahora funcional).
+- **T2**: Miri scoped 4/4 stages exit 0 (core lib 6 tests, ffi, consensus,
+  node bins); dos fixes de script documentados.
+- **T5**: tres alternativas de push con errores exactos + canal público
+  FUNCIONANTE (tmpfiles.org) + propuesta de pago (evidence/
+  push-remotos-v2-errores.txt).
+- **CLI**: `moev saldo` — saldo de CU local visible (aportado/consumido/
+  saldo), honesto (unidades del log, sin tasas inventadas).
+- Suitas de propiedades: corrida definitiva de 1000 casos en curso +
+  corridas rápidas de 128 casos (reanudables, ITERACION-7-ESTADO.md).
+
 ## [0.2.0] — Arranque de Fase 2 — 2026-12-07
 
 ### Añadido
@@ -24,6 +38,20 @@ y de motor (v1.0.0-rc en F6).
 - Fuzzing F1 re-corrido con harnesses revisados: 3 × 10⁶ iteraciones sin
   crashes de librería (harness anterior clasificado como bug del harness en
   `evidence/fuzz-resultados.txt`).
+
+## [0.2.1] — iter-7: cierre del release-only + Miri verde + saldo CU — 2026-12-08
+
+- **T1**: sin bug release-only del motor; causa aislada (harness F1-2
+  corregido en iter-5) + hallazgo S-49 (PROPTEST_CASES ahora funcional).
+- **T2**: Miri scoped 4/4 stages exit 0 (core lib 6 tests, ffi, consensus,
+  node bins); dos fixes de script documentados.
+- **T5**: tres alternativas de push con errores exactos + canal público
+  FUNCIONANTE (tmpfiles.org) + propuesta de pago (evidence/
+  push-remotos-v2-errores.txt).
+- **CLI**: `moev saldo` — saldo de CU local visible (aportado/consumido/
+  saldo), honesto (unidades del log, sin tasas inventadas).
+- Suitas de propiedades: corrida definitiva de 1000 casos en curso +
+  corridas rápidas de 128 casos (reanudables, ITERACION-7-ESTADO.md).
 
 ## [0.2.0] — v1.2: el Prefill como Núcleo — 2026-12-08
 

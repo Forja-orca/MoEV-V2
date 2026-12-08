@@ -1,0 +1,18 @@
+T5 iter-7 (2026-12-08): tres alternativas + una exitosa, errores EXACTOS.
+ALT-1 paste.rs           → curl: (28) Connection timed out after 30002 ms (bloqueo de red del sandbox)
+ALT-2 0x0.st             → curl: (28) Connection timed out after 30002 ms (bloqueo de red del sandbox)
+ALT-3 Codeberg API (POST /api/v1/user/repos sin token) → HTTP 403 {"message":"token is required","url":"https://codeberg.org/api/swagger"}
+ALT-3b GitHub Gist API (POST /gists anónimo) → HTTP 403 {"message":"API rate limit exceeded for <IP>..."} (requiere token)
+ALT-3c sourcehut git.sr.ht/api/repos → HTTP 502 Bad Gateway (servicio, sin cuenta)
+ALT-4 tmpfiles.org       → ✅ EXITOSO: https://tmpfiles.org/w1ADRu0jMDkA/moev-workflow-publico.txt
+                           (workflow público subido; expira en 72 h — el usuario puede re-subir)
+ALT-5 transfer.sh        → curl: (28) Connection timed out after 25001 ms
+termbin                  → imposible: nc ausente en el sandbox
+CONCLUSIÓN: no existe push anónimo a forjas (Codeberg/GitHub/sr.ht exigen cuenta/token);
+el canal público FUNCIONANTE desde el sandbox es tmpfiles.org (texto). El bundle
+(download/moev.bundle) queda listo para que el operador lo suba a un Gist/Codeberg
+con su cuenta (2 min): git bundle verify moev.bundle && git clone moev.bundle repo-publicado
+PROPUESTA DE PAGO si el operador quiere repo persistente automático: Codeberg no es de pago,
+pero sí: (a) VPS Oracle Cloud Always Free (0 €/mes, ARM 4 OCPU — comando: crear instancia +
+git clone --mirror del bundle; ~30 min), (b) Fly.io free tier (0-5 €/mes; flyctl launch con
+caddy-git; ~45 min). Ninguno ejecutable desde el sandbox sin credenciales del operador.

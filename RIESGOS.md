@@ -22,3 +22,9 @@ Formato: Riesgo → Probabilidad → Impacto → Mitigación → Detección.
 | R-16 | Harness de fuzzing con bugs propios contamina la señal | Ocurrió (panic `rest[32]` en verify_merkle_proof, 2026-12-07) | Bajo: dispara falsos "crashes" de la librería | Regla: el harness se revisa antes de cada corrida y cualquier crash se clasifica como librería o harness con el artefacto adjunto; el reporte nunca mezcla ambos | fuzz-resultados.txt con clasificación explícita |
 | R-17 | CI externa imposible desde el sandbox (sin credenciales/docker) | Gestionada | Alto si no se resuelve: Fase 1 no puede cerrarse | Camino B ejecutado (workflow 8 jobs validado YAML + comando/fecha/criterio de pase en ESTADO-FASE1 §5); responsable humano nombrado | El job `linux-x86_64` verde con URL adjunta es el hito que degrada este riesgo |
 | R-18 | Pérdida de código por reciclaje del sandbox | OCURRIDO 2026-12-08 (perdidos moev-core/src, ffi, node, benches, fuzz, scripts) | Alto: resetea la verificación de Fase 1 | Reconstrucción guiada por el fichero de propiedades superviviente como especificación; TODO entregable bajo download/ (persistente); push del repo quita la dependencia del sandbox | verificacion-post-rebuild.txt verde + git push (elimina la clase de riesgo) |
+
+- R-16bis (iter-7): el diagnóstico del release-only (T1) confirmó que el
+  único fallo release real fue el harness F1-2 (test mal formulado),
+  corregido en iter-5; el resto era duración (1000 casos fijados por
+  prop_config, S-49). Mitigación: suite release completa en background con
+  `--test-threads=2` y log persistente (evidence/prop-release-full.log).

@@ -30,8 +30,14 @@ const PROP_CASES: u32 = 1000;
 const PROP_CASES: u32 = 16;
 
 fn prop_config() -> ProptestConfig {
+    // S-49: PROPTEST_CASES AHORA sí se respeta (diagnóstico de iter-7); el
+    // default sigue siendo PROP_CASES=1000 con semilla fija.
+    let cases = std::env::var("PROPTEST_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(PROP_CASES);
     ProptestConfig {
-        cases: PROP_CASES,
+        cases,
         rng_seed: proptest::test_runner::RngSeed::Fixed(PROP_SEED),
         ..ProptestConfig::default()
     }

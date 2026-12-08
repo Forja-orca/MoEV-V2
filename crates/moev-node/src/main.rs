@@ -17,9 +17,10 @@ fn main() {
         "selftest" => selftest(&parse_opts(&args)),
         "bench" => bench(&parse_opts(&args)),
         "profile" => profile(&parse_opts(&args), args.get(2).map(String::as_str)),
+        "saldo" => saldo(&parse_opts(&args)),
         _ => {
             eprintln!(
-                "uso: moev <selftest|bench|profile> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]"
+                "uso: moev <selftest|bench|profile|saldo> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]"
             );
             std::process::exit(2);
         }
@@ -35,6 +36,38 @@ const ROLES: [&str; 3] = ["prefill", "decode", "both"];
 /// aprovecha mejor el hardware heterogéneo); `decode` queda como servicio de
 /// continuación opcional. El rol se persiste en `<data-dir>/profile` para que
 /// arranques sucesivos lo reutilicen.
+/// Saldo de `CU` visible para el operador (mandato v1.2 3.4): lee el log
+/// local de sesión y muestra cuánto aporta y cuánto consume.
+///
+/// Unidades HONESTAS del log local: 1 receipt verificado = 1 unidad de
+/// cómputo donado (prefill/decode); 1 token decodificado = 1 unidad
+/// consumida (este modelo usa 1 byte por token, así que el payload de los
+/// registros de tipo 1 son tokens). El ledger de red con tasas reales de
+/// `CU` llega con el DHT de v1.3 — aquí se muestra el saldo LOCAL sin
+/// inventar conversiones.
+fn saldo(opts: &Opts) {
+    use moev_core::storage::SessionLog;
+    let path = opts.data_dir.join("selftest.moevlog");
+    let Ok(log) = SessionLog::open(&path) else {
+        println!("saldo CU: log local vacío en {}", path.display());
+        println!("  aportado: 0 receipts · consumido: 0 tokens · saldo: 0");
+        println!("  (ejecuta `moev bench` o `moev selftest` para generar aportación real)");
+        return;
+    };
+    let records = log.records();
+    let aportado = records.iter().filter(|r| r.kind == 0).count();
+    let consumido: usize = records
+        .iter()
+        .filter(|r| r.kind == 1)
+        .map(|r| r.payload.len())
+        .sum();
+    let saldo = aportado.saturating_sub(consumido);
+    println!(
+        "saldo CU (log local {}): aportado {aportado} receipts · consumido {consumido} tokens · saldo {saldo}",
+        path.display()
+    );
+}
+
 fn profile(opts: &Opts, sub: Option<&str>) {
     let path = opts.data_dir.join("profile");
     let current = std::fs::read_to_string(&path)

@@ -120,3 +120,16 @@ gather), CADA participante termina moviendo Ω(bytes de `KV` del prompt) por
 su enlace — la compresión y la topología cambian constantes, no el orden.
 Por eso los criterios con 100 Mbps fallan para contextos largos y se
 documentan con números en `PREFILL_LIMITS.md` en vez de maquillarse.
+
+## S-49 PROPTEST_CASES es ignorado por prop_config (v1.2, hallazgo del diagnóstico T1)
+
+`crates/moev-core/tests/properties.rs` fija `cases: PROP_CASES (=1000, semilla
+fija PROP_SEED)` dentro de `prop_config()`; la variable de entorno
+`PROPTEST_CASES` NO lo sobreescribe (el literal `cases:` gana). Consecuencia:
+los "diagnósticos con 64 casos" de iter-5 en realidad corrieron los 1000 —
+el patrón ">26 min" era DURACIÓN de la suite completa, no fallo. El fallo
+release-only real de iter-4 fue `prop_adversarial_regressions` con el bug
+del harness F1-2 (caso mínimo documentado en evidence/prop-adversarial-debug.log),
+que tras la corrección del harness pasa en dev Y release (verificado en la
+iter-7 con ambos diag2). Cualquier diagnóstico futuro debe usar `--exact` en
+la propiedad concreta o cambiar PROP_CASES, no la env var.
