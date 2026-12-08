@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/moev-core",
+    "crates/moev-prefill",
     "crates/moev-ffi",
     "crates/moev-node",
     "crates/moev-net",

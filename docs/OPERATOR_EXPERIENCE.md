@@ -71,6 +71,15 @@ slashing por incumplir lo prometido. El comando `moev profile set
 eco|balanced|max` renegocia en caliente sin reiniciar [F2: renegociación
 con guardianes; el cambio local ya es operativo].
 
+Además del perfil de rendimiento (eco/balanced/máximo), desde v1.2 el
+operador elige el **ROL de donación**: `moev profile set
+prefill|decode|both`. El rol por defecto es `prefill` — el prefill es
+compute-bound y paralelizable, así que aprovecha mejor el hardware
+heterogéneo; el decode queda como servicio de continuación opcional
+(mandato v1.2 C1). El rol se persiste en `<data-dir>/profile` y los
+arranques siguientes lo reutilizan (verificado con smoke-test en la
+iteración v1.2: `perfil actual: prefill` por defecto y `set both` persiste).
+
 ## 2. Qué NO ve el operador (y por qué es una decisión de diseño)
 
 Tres cosas están deliberadamente fuera de la interfaz del operador. Primero,

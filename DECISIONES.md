@@ -208,3 +208,16 @@ Formato: Contexto → Decisión → Justificación → Consecuencias/Alternativa
 - **Consecuencias:** los QCs de este corte son más grandes y la verificación de
   un QC es O(n) firmas; el corte BLS reduce ambas a O(1) con verificación de
   par — el cambio es interno de `QC` y los tests de seguridad no cambian.
+
+## D-12 (v1.2, 2026-12-08) — El prefill es el núcleo; el decode, continuación opcional
+
+C1: perfil por defecto `prefill` (compute-bound y paralelizable); roles
+prefill/decode/both en el arranque (`moev profile set`, persistido).
+C2: chunking 8K–32K con ring attention y scheduler heterogéneo por goodput.
+C3: `KV` comprimida (`Int8`/`SplitZip` 4-bit) y transferida UNA sola vez en
+paralelo. C4: el comité de decode de v1.1 NO se toca; solo cambia su papel.
+C5: se reutilizan Ring Attention, DistServe/Mooncake/Parallax, vLLM/SGLang
+como referencia de kernels y llama.cpp PR #27058 (ABIERTA, sin merge —
+citada con su estado exacto) como backend RPC experimental con health check.
+Fuente normativa: docs/PREFILL_ARCHITECTURE.md; números:
+docs/PREFILL_BENCHMARKS.md; límites honestos: docs/PREFILL_LIMITS.md.

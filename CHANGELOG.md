@@ -25,6 +25,38 @@ y de motor (v1.0.0-rc en F6).
   crashes de librería (harness anterior clasificado como bug del harness en
   `evidence/fuzz-resultados.txt`).
 
+## [0.2.0] — v1.2: el Prefill como Núcleo — 2026-12-08
+
+### Nuevo crate `moev-prefill`
+- Chunking causal (8K–32K) con invariante probado (suma = `LL`, proptest).
+- `KV` comprimida: `Int8` y `SplitZip` 4-bit (0,5 B/elem) con escala por
+  bloque de 512; roundtrip acotado por escala/2; tamaños exactos para 1M
+  tokens verificados (33 280 000 001 B con `SplitZip`).
+- Ring attention como modelo de coste con cota superior (sin solapado) e
+  inferior (solapamiento perfecto).
+- Transferencia de `KV` PARALELA (max sobre productores) con contrafactual
+  en serie para medir la mejora del diseño.
+- Scheduler: `assign_lpt` (homogéneo) y `assign_het` (heterogéneo por
+  goodput) — deterministas.
+- Simulador `sim.rs` determinista (LCG, semilla 20261208): `TTFT` de
+  contexto, pared de cómputo, anillo, `KV`, throughput agregado.
+- `bench-prefill`: matriz 4 longitudes × 3 tamaños de pool × 3 anchos de
+  banda, JSON reproducible con semilla.
+
+### Perfil de operador prefill-first (C1)
+- `moev profile [set prefill|decode|both]` — por defecto `prefill`,
+  persistido en `<data-dir>/profile`; verificado con smoke-test.
+
+### Documentación
+- `docs/PREFILL_ARCHITECTURE.md` (normativo, 10 fuentes verificadas).
+- `docs/PREFILL_BENCHMARKS.md` (números medidos desde el JSON de evidencia).
+- `docs/PREFILL_LIMITS.md` (límites honestos de 1M tokens en red voluntaria).
+
+### Calidad (REGLA CERO)
+- `cargo test -p moev-prefill`: 15/15 `test result: ok`.
+- `cargo clippy --all-targets` pedantic+nursery: 0 errores (workspace).
+- `cargo fmt --check`: OK. Selftest del nodo: `SELFTEST OK` tras el cambio.
+
 ## [0.1.4] — Iter-5: capa de operador (RF1–RF7) — 2026-12-08
 
 ### Documentos normativos (entregables 1–4 del mandato)

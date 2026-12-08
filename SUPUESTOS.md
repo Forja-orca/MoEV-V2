@@ -92,3 +92,31 @@ exacto capturado en `evidence/qemu-selftests.log`). Alternativa verificada:
 pool de Debian (qemu-user-static 7.2+dfsg-7+deb12u18+b3_amd64.deb; los debs
 de trixie 10.x son metapaquetes con entradas de 0 B). `scripts/get_qemu_static.py`
 usa la alternativa Debian.
+
+## S-46 Modelo y pool de referencia del prefill (v1.2)
+
+Todos los benchmarks del `PPD` usan el modelo declarado `MoEV-Ref-M2`:
+`MoE` con 2.0e9 parámetros activos por token (prefill = 2 × esto FLOP/token),
+32 capas, `d_kv` = 1024 (`GQA`), `d_model` = 4096. `KV` por token: fp16
+128 KiB, `Int8` 64 KiB, `SplitZip` 4-bit 32 KiB (+0,8% de escalas). Pool
+voluntario: mezcla fija por semilla 15% `gpu-high` (80 TFLOPS, 10 Gbps),
+45% `gpu-mid` (40 TFLOPS, 1 Gbps), 40% `cpu` (0,8 TFLOPS, 100 Mbps); RTT
+50 ms uniforme (criterio del mandato). Son PARÁMETROS DECLARADOS del
+simulador, no mediciones de hardware real: cambiar la mezcla o el modelo
+cambia los números (el simulador es determinista y reproducible).
+
+## S-47 Cotas del modelo de coste del anillo (v1.2)
+
+El simulador reporta DOS cotas: superior (anillo sin solapado: cada paso
+transfiere + espera RTT) e inferior (solapamiento perfecto: max(bytes, RTT
+acumulado)). El `TTFT` real de un backend con kernels solapados caerá entre
+ambas. Los criterios del mandato se evalúan contra la COTA SUPERIOR
+(conservadora): si la cota superior cumple, el sistema cumple.
+
+## S-48 El límite de la `KV` no desaparece con topología (v1.2)
+
+En cualquier esquema de atención cruzada de chunks (ring, jerárquico,
+gather), CADA participante termina moviendo Ω(bytes de `KV` del prompt) por
+su enlace — la compresión y la topología cambian constantes, no el orden.
+Por eso los criterios con 100 Mbps fallan para contextos largos y se
+documentan con números en `PREFILL_LIMITS.md` en vez de maquillarse.

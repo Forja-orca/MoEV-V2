@@ -1,0 +1,47 @@
+   Compiling moev-prefill v0.1.0 (/home/z/my-project/download/moev/crates/moev-prefill)
+warning: the `must_use` attribute cannot be used on constants
+  --> crates/moev-prefill/src/lib.rs:40:3
+   |
+40 | #[must_use]
+   |   ^^^^^^^^
+   |
+   = help: the `must_use` attribute can be applied to data types, functions, and traits
+   = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+   = note: `#[warn(unused_attributes)]` (part of `#[warn(unused)]`) on by default
+
+warning: `moev-prefill` (lib test) generated 1 warning (1 duplicate)
+warning: `moev-prefill` (lib) generated 1 warning (run `cargo fix --lib -p moev-prefill` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running unittests src/lib.rs (target/debug/build/moev-prefill/6c158d7ab614cd11/out/moev_prefill-6c158d7ab614cd11)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/bench-prefill.rs (target/debug/build/moev-prefill/98be199fc6dfe6fb/out/bench_prefill-98be199fc6dfe6fb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/prefill_properties.rs (target/debug/build/moev-prefill/eb50703ebe2e1f86/out/prefill_properties-eb50703ebe2e1f86)
+
+running 15 tests
+test flops_formulas_estandar ... ok
+test chunk_errores_validos ... ok
+test kv_blob_corrupto_da_error ... ok
+test kv_roundtrip_int8_error_acotado ... ok
+test kv_tamanos_exactos_y_monotonos ... ok
+test kv_roundtrip_splitzip4_error_acotado ... ok
+test prop_sim_ttft_componentes_ordenados ... ok
+test prop_transfer_paralela_menor_o_igual_que_serie ... ok
+test ring_acotado_y_monotono ... ok
+test sched_asigna_todos_los_chunks ... ok
+test sim_determinista_con_semilla_fija ... ok
+test sim_mas_ancho_de_banda_ttft_no_crece ... ok
+test sim_participacion_y_mix_correctos ... ok
+test sim_pool_vacio_da_error ... ok
+test prop_chunks_suman_y_acotan ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

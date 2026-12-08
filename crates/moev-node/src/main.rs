@@ -16,11 +16,51 @@ fn main() {
     match cmd {
         "selftest" => selftest(&parse_opts(&args)),
         "bench" => bench(&parse_opts(&args)),
+        "profile" => profile(&parse_opts(&args), args.get(2).map(String::as_str)),
         _ => {
             eprintln!(
-                "uso: moev <selftest|bench> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]"
+                "uso: moev <selftest|bench|profile> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]"
             );
             std::process::exit(2);
+        }
+    }
+}
+
+/// Roles de donación del nodo (mandato v1.2 C1: prefill-first).
+const ROLES: [&str; 3] = ["prefill", "decode", "both"];
+
+/// Perfil de donación del operador: `moev profile [set prefill|decode|both]`.
+///
+/// El rol por defecto es `prefill` (el prefill es compute-bound y paralelizable:
+/// aprovecha mejor el hardware heterogéneo); `decode` queda como servicio de
+/// continuación opcional. El rol se persiste en `<data-dir>/profile` para que
+/// arranques sucesivos lo reutilicen.
+fn profile(opts: &Opts, sub: Option<&str>) {
+    let path = opts.data_dir.join("profile");
+    let current = std::fs::read_to_string(&path)
+        .map(|s| s.trim().to_string())
+        .ok()
+        .filter(|s| ROLES.contains(&s.as_str()))
+        .unwrap_or_else(|| "prefill".to_string());
+    match sub {
+        // `moev profile set ROLE`: persiste el rol para los arranques siguientes
+        Some("set") => match std::env::args().nth(3).as_deref() {
+            Some(role) if ROLES.contains(&role) => {
+                std::fs::create_dir_all(&opts.data_dir).expect("data dir");
+                std::fs::write(&path, role).expect("persistir perfil");
+                println!("perfil fijado: {role} (persistido en {})", path.display());
+            }
+            Some(other) => {
+                eprintln!("rol inválido: {other} (roles: prefill|decode|both)");
+                std::process::exit(2);
+            }
+            None => {
+                eprintln!("uso: moev profile set prefill|decode|both");
+                std::process::exit(2);
+            }
+        },
+        _ => {
+            println!("perfil actual: {current} (roles: prefill|decode|both — por defecto prefill)");
         }
     }
 }
