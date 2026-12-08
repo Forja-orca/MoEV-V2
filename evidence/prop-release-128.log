@@ -38,3 +38,8 @@
    Compiling ed25519 v2.2.3
    Compiling sha2 v0.10.9
    Compiling wait-timeout v0.2.1
+   Compiling bit-vec v0.10.2
+   Compiling arrayvec v0.7.9
+   Compiling quick-error v1.2.3
+   Compiling fnv v1.0.7
+   Compiling rusty-fork v0.3.1
