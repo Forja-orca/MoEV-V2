@@ -1,0 +1,22 @@
+[package]
+name = "moev-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Transporte de MoEV: protobuf de control y perfiles de nodo"
+
+[features]
+default = []
+# Transporte QUIC real con quinn + tokio (se activa en CI y en la integración F2)
+quic = ["dep:quinn", "dep:tokio"]
+
+[dependencies]
+prost = "0.13"
+quinn = { version = "0.11", optional = true }
+tokio = { version = "1", optional = true, features = ["net", "rt", "time"] }
+
+[dev-dependencies]
+proptest = "1"
+
+[lints.rust]
+unsafe_code = "forbid"

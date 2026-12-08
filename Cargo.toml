@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/moev-core",
+    "crates/moev-ffi",
+    "crates/moev-node",
+    "crates/moev-net",
+    "crates/moev-consensus",
+    "crates/moev-dht",
+]
+# `benches/bls-bench` es un proyecto independiente (depende de blst-C opcional)
+# y se compila fuera del workspace: no es parte del motor.
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+blake3 = { version = "1", default-features = false, features = ["pure"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["fast", "std"] }
+thiserror = "2"
+getrandom = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+overflow-checks = true
+
+[profile.release.package."*"]
+overflow-checks = true

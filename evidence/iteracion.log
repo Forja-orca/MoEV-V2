@@ -1,0 +1,5 @@
+=== [T1-A] CARGO TEST RELEASE ALL-TARGETS 2026-12-08T17:11:06Z ===
+error[E0583]: file not found for module `quic_config`
+error: could not compile `moev-net` (lib) due to 1 previous error
+error: could not compile `moev-net` (lib test) due to 1 previous error
+/home/z/my-project/scripts/iteracion.sh: 14: Bad substitution

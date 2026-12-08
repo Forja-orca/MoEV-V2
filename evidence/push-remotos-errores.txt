@@ -1,0 +1,31 @@
+=== T5: INTENTOS DE PUSH PÚBLICO 2026-12-08T17:08:02Z ===
+--- push a codeberg (https://codeberg.org/moev-agent/moev.git) ---
+error: src refspec main does not match any
+error: failed to push some refs to 'https://codeberg.org/moev-agent/moev.git'
+exit: 0
+--- push a gitlab (https://gitlab.com/moev-agent/moev.git) ---
+error: src refspec main does not match any
+error: failed to push some refs to 'https://codeberg.org/moev-agent/moev.git'
+exit: 0
+--- push a sourcehut (https://git.sr.ht/~moev-agent/moev) ---
+error: src refspec main does not match any
+error: failed to push some refs to 'https://codeberg.org/moev-agent/moev.git'
+exit: 0
+=== herramientas de emulación/CI local ===
+act: NO_ENCONTRADO
+podman: NO_ENCONTRADO
+nerdctl: NO_ENCONTRADO
+docker: NO_ENCONTRADO
+cross: NO_ENCONTRADO
+cargo-xwin: NO_ENCONTRADO
+=== T5-bis: PUSH CON COMMIT LOCAL (errores reales del servidor) 2026-12-08T17:08:09Z ===
+--- push a codeberg ---
+remote: Not found.
+fatal: repository 'https://codeberg.org/moev-agent/moev.git/' not found
+exit: 0
+--- push a gitlab ---
+fatal: unable to access 'https://gitlab.com/moev-agent/moev.git/': The requested URL returned error: 403
+exit: 0
+--- push a github ---
+fatal: could not read Username for 'https://github.com': No such device or address
+exit: 0

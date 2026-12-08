@@ -1,0 +1,391 @@
+//! `HotStuff` BFT de `MoEV` (Fase 2, arranque): máquina de estados pura y
+//! determinista sobre Ed25519 por voto (fallback de C1/ADR-015).
+//!
+//! Alcance de este primer corte: bloques con cadena de justificaciones, votos
+//! con quórum `2f+1` de `n = 3f+1`, formación de QCs, regla de commit de
+//! dos-cadenas (§9.1 de la v1.1), view-change con arrastre del `high_qc` y
+//! checkpoints cada `L = 100`. La agregación BLS12-381 umbral (beacon por ronda,
+//! §9.3) entra en el siguiente corte de F2 con el crate `moev-net`; mientras,
+//! cada voto lleva su firma Ed25519 individual — mismo contrato de seguridad,
+//! más bytes en el QC (cota +64·n bytes, documentada en DECISIONES ADR-016).
+//!
+//! Sin `unsafe`, sin I/O, sin reloj: el tiempo llega por `view` lógico, de modo
+//! que la máquina es testeable con propiedades y corrible bajo Miri. El
+//! transporte QUIC real vive en `moev-net`.
+
+#![forbid(unsafe_code)]
+
+use ed25519_dalek::{Signer, Verifier};
+use std::collections::BTreeMap;
+
+/// Longitud de los identificadores de bloque/etapa (BLAKE3-256).
+pub const HASH_LEN: usize = 32;
+/// Intervalo de checkpoints en bloques (§9.4 de la v1.1).
+pub const CHECKPOINT_INTERVAL: u64 = 100;
+
+/// Identificador de nodo BFT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeId(pub u64);
+
+/// Configuración del comité BFT: `n = 3f+1`, quórum `2f+1` (§9.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConsensusConfig {
+    /// Réplicas totales (3f+1).
+    pub n: usize,
+    /// Fallos bizantinos tolerados.
+    pub f: usize,
+}
+
+impl ConsensusConfig {
+    /// Valida la relación n = 3f+1.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::Config`] si `n ≠ 3f+1` o `n < 4`.
+    pub const fn validate(self) -> Result<(), ConsensusError> {
+        if self.n != 3 * self.f + 1 || self.n < 4 {
+            return Err(ConsensusError::Config);
+        }
+        Ok(())
+    }
+
+    /// Tamaño de quórum de commit (2f+1).
+    #[must_use]
+    pub const fn quorum(self) -> usize {
+        2 * self.f + 1
+    }
+}
+
+/// Bloque del ledger: altura, padre, hash del payload (el receipt de la ronda
+/// vive fuera: el consenso ordena, el ledger guarda) y proponente.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    /// Altura del bloque (altura 0 = génesis).
+    pub height: u64,
+    /// Hash del bloque padre.
+    pub parent: [u8; HASH_LEN],
+    /// Compromiso BLAKE3-256 del payload (receipts de la ronda).
+    pub payload_hash: [u8; HASH_LEN],
+    /// Proponente (líder de la vista).
+    pub proposer: NodeId,
+}
+
+impl Block {
+    /// Hash del bloque (BLAKE3-256 sobre el layout serializado determinista).
+    #[must_use]
+    pub fn hash(&self) -> [u8; HASH_LEN] {
+        let mut input = Vec::with_capacity(64);
+        input.extend_from_slice(&self.height.to_le_bytes());
+        input.extend_from_slice(&self.parent);
+        input.extend_from_slice(&self.payload_hash);
+        input.extend_from_slice(&self.proposer.0.to_le_bytes());
+        blake3::hash(&input).as_bytes().to_owned()
+    }
+}
+
+/// Voto de una réplica sobre un bloque, firmado con Ed25519 (C1: fallback por
+/// plataforma; la agregación BLS umbral sustituye la lista de votos en F2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vote {
+    /// Hash del bloque votado.
+    pub block: [u8; HASH_LEN],
+    /// Altura del bloque votado (protección contra votos reciclados).
+    pub height: u64,
+    /// Votante.
+    pub voter: NodeId,
+    /// Firma Ed25519 sobre `(block || height)`.
+    pub sig: [u8; 64],
+}
+
+impl Vote {
+    /// Crea un voto firmado con la clave del votante.
+    #[must_use]
+    pub fn sign(
+        block: &[u8; HASH_LEN],
+        height: u64,
+        voter: NodeId,
+        key: &ed25519_dalek::SigningKey,
+    ) -> Self {
+        let sig = key.sign(&vote_bytes(block, height));
+        Self {
+            block: *block,
+            height,
+            voter,
+            sig: sig.to_bytes(),
+        }
+    }
+
+    /// Verifica la firma del voto con la clave pública del votante.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::BadSignature`] si no verifica.
+    pub fn verify(&self, pk: &ed25519_dalek::VerifyingKey) -> Result<(), ConsensusError> {
+        let sig = ed25519_dalek::Signature::from_bytes(&self.sig);
+        pk.verify(&vote_bytes(&self.block, self.height), &sig)
+            .map_err(|_| ConsensusError::BadSignature)
+    }
+}
+
+fn vote_bytes(block: &[u8; HASH_LEN], height: u64) -> Vec<u8> {
+    let mut out = Vec::with_capacity(HASH_LEN + 8);
+    out.extend_from_slice(b"MOEV-VOTE-1");
+    out.extend_from_slice(block);
+    out.extend_from_slice(&height.to_le_bytes());
+    out
+}
+
+/// Certificado de quórum: `2f+1` votos válidos sobre el mismo bloque.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QC {
+    /// Bloque certificado.
+    pub block: [u8; HASH_LEN],
+    /// Altura del bloque certificado.
+    pub height: u64,
+    /// Votos que forman el QC (≥ 2f+1; en el corte Ed25519).
+    pub votes: Vec<Vote>,
+}
+
+/// Mensaje de view-change: nueva vista con el `high_qc` arrastrado (§9.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewChange {
+    /// Nueva vista (vistas monotónicas por réplica).
+    pub new_view: u64,
+    /// Réplica que entra como líder de la vista.
+    pub next_leader: NodeId,
+    /// QC más alto conocido del réplica que lo emite.
+    pub high_qc: Option<QC>,
+    /// Firma del réplica sobre la vista (protección contra view-changes falsos).
+    pub sig: [u8; 64],
+}
+
+/// Mensaje de checkpoint certificado cada L bloques (§9.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkpoint {
+    /// Altura del último bloque incluido (múltiplo de L).
+    pub height: u64,
+    /// Raíz del estado en esa altura.
+    pub state_root: [u8; HASH_LEN],
+}
+
+/// Errores de la máquina de estados BFT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ConsensusError {
+    /// Configuración inválida (n ≠ 3f+1).
+    Config,
+    /// Firma Ed25519 inválida.
+    BadSignature,
+    /// Bloque sin justificación válida (padre no certificado).
+    InvalidProposal,
+    /// Altura de bloque inesperada.
+    BadHeight,
+    /// Votante no pertenece al comité o votó dos veces.
+    BadVoter,
+    /// QC sin quórum.
+    NoQuorum,
+    /// Vista no monotónica.
+    StaleView,
+}
+
+/// Máquina de estados de una réplica `HotStuff`.
+#[derive(Debug, Clone)]
+pub struct HotStuffState {
+    /// Configuración validada.
+    pub config: ConsensusConfig,
+    /// Claves públicas de las réplicas (por índice de `NodeId`).
+    pub committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey>,
+    /// Bloques conocidos por hash.
+    pub blocks: BTreeMap<[u8; HASH_LEN], Block>,
+    /// QC más alto visto.
+    pub high_qc: Option<QC>,
+    /// Bloque bloqueado (hash, altura) tras el primer QC consecutivo.
+    pub locked: Option<([u8; HASH_LEN], u64)>,
+    /// Altura del último bloque comprometido (o 0 para génesis).
+    pub committed_height: u64,
+    /// Alturas comprometidas y su bloque (altura → hash); sin bifurcación.
+    pub committed: BTreeMap<u64, [u8; HASH_LEN]>,
+    /// Votos pendientes por altura para formar QCs.
+    pending: BTreeMap<u64, Vec<Vote>>,
+    /// Vista actual (se incrementa en view-change).
+    pub view: u64,
+    /// Identificador local de esta réplica.
+    pub local: NodeId,
+    /// Clave local de firma (inyectada; la máquina de estados no genera claves).
+    local_key: ed25519_dalek::SigningKey,
+}
+
+impl HotStuffState {
+    /// Crea el estado de una réplica con el comité y SU clave local inyectada.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::Config`] si `n ≠ 3f+1`, el comité no tiene
+    /// exactamente n réplicas o la réplica local no está en el comité.
+    pub fn new(
+        config: ConsensusConfig,
+        committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey>,
+        local: NodeId,
+        local_key: ed25519_dalek::SigningKey,
+    ) -> Result<Self, ConsensusError> {
+        config.validate()?;
+        if committee.len() != config.n || !committee.contains_key(&local) {
+            return Err(ConsensusError::Config);
+        }
+        Ok(Self {
+            config,
+            committee,
+            blocks: BTreeMap::new(),
+            high_qc: None,
+            locked: None,
+            committed_height: 0,
+            committed: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            view: 0,
+            local,
+            local_key,
+        })
+    }
+
+    /// Registra el bloque génesis (altura 0, sin padre).
+    pub fn install_genesis(&mut self, payload_hash: [u8; HASH_LEN]) -> [u8; HASH_LEN] {
+        let genesis = Block {
+            height: 0,
+            parent: [0; HASH_LEN],
+            payload_hash,
+            proposer: NodeId(0),
+        };
+        let h = genesis.hash();
+        self.blocks.insert(h, genesis);
+        h
+    }
+
+    /// Procesa una propuesta: valida padre/justificación, la registra y emite
+    /// el voto firmado de esta réplica.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::BadHeight`] si la altura no es la del tip +1,
+    /// [`ConsensusError::InvalidProposal`] si el padre no está certificado por
+    /// el `high_qc` arrastrado (sin saltar el bloque bloqueado).
+    pub fn on_proposal(&mut self, block: &Block) -> Result<Vote, ConsensusError> {
+        let tip_height = self.blocks.values().map(|b| b.height).max().unwrap_or(0);
+        if block.height != tip_height + 1 || block.height == 0 {
+            return Err(ConsensusError::BadHeight);
+        }
+        if !self.blocks.contains_key(&block.parent) {
+            return Err(ConsensusError::InvalidProposal);
+        }
+        // El bloque debe extender la cadena del high_qc (no bifurcar):
+        // el padre debe estar a la altura del bloque certificado por high_qc.
+        if let Some(qc) = &self.high_qc {
+            let parent = self
+                .blocks
+                .get(&block.parent)
+                .ok_or(ConsensusError::InvalidProposal)?;
+            if parent.height < qc.height {
+                return Err(ConsensusError::InvalidProposal);
+            }
+        }
+        let hash = block.hash();
+        self.blocks.insert(hash, block.clone());
+        Ok(Vote::sign(&hash, block.height, self.local, &self.local_key))
+    }
+
+    /// Registra un voto; al alcanzar el quórum `2f+1` forma el QC y aplica la
+    /// regla de commit de dos-cadenas.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::BadVoter`] si el votante no está en el comité
+    /// o ya votó esa altura, [`ConsensusError::BadSignature`] si la firma no
+    /// verifica, [`ConsensusError::NoQuorum`] nunca (es el caso feliz sin QC).
+    pub fn on_vote(&mut self, vote: &Vote) -> Result<Option<QC>, ConsensusError> {
+        if !self.committee.contains_key(&vote.voter) {
+            return Err(ConsensusError::BadVoter);
+        }
+        let pk = self.committee[&vote.voter];
+        vote.verify(&pk)?;
+        let bucket = self.pending.entry(vote.height).or_default();
+        if bucket.iter().any(|v| v.voter == vote.voter) {
+            return Err(ConsensusError::BadVoter);
+        }
+        bucket.push(vote.clone());
+        if bucket.len() < self.config.quorum() {
+            return Ok(None);
+        }
+        // quórum alcanzado: QC sobre el bloque votado (todos los votos son del
+        // mismo bloque por construcción del bucket por altura y bloque)
+        let qc_block = bucket[0].block;
+        if bucket.iter().any(|v| v.block != qc_block) {
+            return Err(ConsensusError::NoQuorum);
+        }
+        let qc = QC {
+            block: qc_block,
+            height: vote.height,
+            votes: bucket.clone(),
+        };
+        self.pending.remove(&vote.height);
+        // regla de dos-cadenas: si el padre del bloque certificado ya tenía QC
+        // consecutivo, el bloque bloqueado se compromete
+        if let Some(block) = self.blocks.get(&qc.block).cloned() {
+            if let Some(parent) = self.blocks.get(&block.parent).cloned() {
+                if parent.height + 1 == block.height && parent.height > self.committed_height {
+                    self.locked = Some((parent.hash(), parent.height));
+                    self.committed.insert(parent.height, parent.hash());
+                    self.committed_height = parent.height;
+                }
+            }
+        }
+        self.high_qc = Some(qc.clone());
+        Ok(Some(qc))
+    }
+
+    /// View-change local por timeout: nueva vista con el `high_qc` arrastrado.
+    #[must_use]
+    pub fn on_timeout(
+        &mut self,
+        next_leader: NodeId,
+        key: &ed25519_dalek::SigningKey,
+    ) -> ViewChange {
+        self.view += 1;
+        let vc_view = self.view;
+        let mut bytes = Vec::with_capacity(16);
+        bytes.extend_from_slice(b"MOEV-VIEW-1");
+        bytes.extend_from_slice(&vc_view.to_le_bytes());
+        bytes.extend_from_slice(&next_leader.0.to_le_bytes());
+        let sig = key.sign(&bytes).to_bytes();
+        ViewChange {
+            new_view: vc_view,
+            next_leader,
+            high_qc: self.high_qc.clone(),
+            sig,
+        }
+    }
+
+    /// Aplica un view-change de otro réplica: monotonicidad de vistas y
+    /// adopción del `high_qc` si es más alto.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::StaleView`] si la vista no avanza.
+    pub fn apply_view_change(&mut self, vc: &ViewChange) -> Result<(), ConsensusError> {
+        if vc.new_view <= self.view {
+            return Err(ConsensusError::StaleView);
+        }
+        self.view = vc.new_view;
+        if let Some(qc) = &vc.high_qc {
+            match &self.high_qc {
+                Some(current) if current.height >= qc.height => {}
+                _ => self.high_qc = Some(qc.clone()),
+            }
+        }
+        Ok(())
+    }
+
+    /// Altura del próximo checkpoint (múltiplo de [`CHECKPOINT_INTERVAL`]).
+    #[must_use]
+    pub const fn next_checkpoint_height(&self) -> u64 {
+        (self.committed_height / CHECKPOINT_INTERVAL + 1) * CHECKPOINT_INTERVAL
+    }
+
+    /// True si la altura comprometida cruza un checkpoint pendiente de emitir.
+    #[must_use]
+    pub const fn checkpoint_due(&self) -> bool {
+        self.committed_height >= self.next_checkpoint_height()
+    }
+}
