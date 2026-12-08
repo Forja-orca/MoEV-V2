@@ -1,5 +1,646 @@
-=== [T1-A] CARGO TEST RELEASE ALL-TARGETS 2026-12-08T17:11:06Z ===
-error[E0583]: file not found for module `quic_config`
-error: could not compile `moev-net` (lib) due to 1 previous error
-error: could not compile `moev-net` (lib test) due to 1 previous error
-/home/z/my-project/scripts/iteracion.sh: 14: Bad substitution
+=== [T1-A] CARGO TEST RELEASE ALL-TARGETS 2026-12-08T17:12:01Z ===
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.94s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test prop_adversarial_regressions ... FAILED
+error: test failed, to rerun pass `-p moev-core --test properties`
+=== [T1-A] EXIT 101 ===
+=== [T1-B] CLIPPY 2026-12-08T18:28:12Z ===
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#missing_panics_doc
+
+error: could not compile `moev-core` (lib) due to 27 previous errors
+=== [T1-B] CLIPPY ERRORES: 31 ===
+=== [T1-C] FMT 2026-12-08T18:28:13Z ===
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/committee.rs:56:
+                 input.extend_from_slice(seed);
+                 input.extend_from_slice(&u64::from(stage_base + s as u32).to_le_bytes());
+                 let key = SigningKey::from_bytes(&blake3::hash(&input).as_bytes().to_owned());
+-                StageCommittee { stage: u16::try_from(s).unwrap_or(0), from_layer: 0, to_layer: 0, key }
++                StageCommittee {
++                    stage: u16::try_from(s).unwrap_or(0),
++                    from_layer: 0,
++                    to_layer: 0,
++                    key,
++                }
+             })
+             .collect();
+-        Ok(Self { stages, session_id, clock })
++        Ok(Self {
++            stages,
++            session_id,
++            clock,
++        })
+     }
+ 
+     /// Claves públicas de las etapas (para `verify_chain_with_keys`).
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/int8.rs:46:
+         for v in &values[..len] {
+             data.push(quantize_one(*v, scale));
+         }
+-        Ok(Self { data, dim0, dim1, dim2, scale })
++        Ok(Self {
++            data,
++            dim0,
++            dim1,
++            dim2,
++            scale,
++        })
+     }
+ 
+     /// Dequantiza: `q · scale` en f32 exacto (sin `mul_add`).
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/int8.rs:53:
+     #[must_use]
+     pub fn dequantize(&self) -> Vec<f32> {
+-        self.data.iter().map(|q| f32::from(*q) * self.scale).collect()
++        self.data
++            .iter()
++            .map(|q| f32::from(*q) * self.scale)
++            .collect()
+     }
+ 
+     /// Total de elementos.
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/int8.rs:145:
+ 
+     #[test]
+     fn saturacion_a_127() {
+-        let t = Tensor::quantize_with_scale(1, 0, 0, &[10.0_f32, -10.0], 2, 0.01).expect("cuantiza");
++        let t =
++            Tensor::quantize_with_scale(1, 0, 0, &[10.0_f32, -10.0], 2, 0.01).expect("cuantiza");
+         assert_eq!(t.data, vec![127, -127]);
+     }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/lib.rs:8:
+ 
+ #![forbid(unsafe_code)]
+ 
++/// Comité local de verificación.
++pub mod committee;
+ /// Errores del núcleo.
+ pub mod error;
+-/// Árbol y pruebas de Merkle.
+-pub mod merkle;
+-/// Receipts firmados y cadenas de verificación.
+-pub mod receipt;
+ /// Cuantización Int8 con escala declarada.
+ pub mod int8;
++/// Árbol y pruebas de Merkle.
++pub mod merkle;
+ /// Modelo TinyMoE del fixture.
+ pub mod model;
+-/// Comité local de verificación.
+-pub mod committee;
++/// Receipts firmados y cadenas de verificación.
++pub mod receipt;
+ /// Reloj simulado (§8.1).
+ pub mod platform {
+     /// Simulación de tiempo determinista.
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/lib.rs:26:
+     pub mod sim;
+ }
+-/// Sesión especulativa y referencia densa.
+-pub mod verify;
+ /// Ledger de sesión `.moevlog`.
+ pub mod storage;
++/// Sesión especulativa y referencia densa.
++pub mod verify;
+ 
+ pub use error::CoreError;
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/merkle.rs:99:
+                 cur /= 2;
+             }
+         }
+-        Ok(MerkleProof { leaf_index: idx, n_leaves: self.n_leaves, siblings })
++        Ok(MerkleProof {
++            leaf_index: idx,
++            n_leaves: self.n_leaves,
++            siblings,
++        })
+     }
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/merkle.rs:131:
+                     n = (n - 1) / 2 + 1;
+                 }
+                 Some((h, is_left)) => {
+-                    cur = if is_left { hash_pair(&h, &cur) } else { hash_pair(&cur, &h) };
++                    cur = if is_left {
++                        hash_pair(&h, &cur)
++                    } else {
++                        hash_pair(&cur, &h)
++                    };
+                     idx /= 2;
+-                    n = if n % 2 == 1 && idx == n / 2 { idx + 1 } else { n.div_ceil(2) };
++                    n = if n % 2 == 1 && idx == n / 2 {
++                        idx + 1
++                    } else {
++                        n.div_ceil(2)
++                    };
+                 }
+             }
+         }
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/merkle.rs:149:
+ ///
+ /// # Errors
+ /// Devuelve [`CoreError::BadLength`] si hay más hojas de las representables.
+-pub fn tree_from_leaf_hashes(
+-    leaves: Vec<[u8; 32]>,
+-    n_leaves: u8,
+-) -> Result<MerkleTree, CoreError> {
++pub fn tree_from_leaf_hashes(leaves: Vec<[u8; 32]>, n_leaves: u8) -> Result<MerkleTree, CoreError> {
+     if leaves.is_empty() {
+         return Err(CoreError::BadLength(1, 0));
+     }
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/merkle.rs:170:
+         levels.push(next);
+     }
+     let root = levels.last().expect("raíz")[0];
+-    Ok(MerkleTree { root, levels, n_leaves })
++    Ok(MerkleTree {
++        root,
++        levels,
++        n_leaves,
++    })
+ }
+ 
+ /// Hash de un par de nodos (izquierda || derecha).
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/merkle.rs:222:
+ 
+     #[test]
+     fn inclusion_exclusion_y_promocion() {
+-        let data: Vec<u8> =
+-            (0..7 * LEAF_SIZE).map(|i| (i.wrapping_mul(7919) % 251) as u8).collect();
++        let data: Vec<u8> = (0..7 * LEAF_SIZE)
++            .map(|i| (i.wrapping_mul(7919) % 251) as u8)
++            .collect();
+         let tree = super::MerkleTree::from_data(&data);
+         assert_eq!(tree.n_leaves(), 7);
+         for idx in 0..7usize {
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/merkle.rs:230:
+             let proof = tree.proof(idx).expect("prueba");
+             let start = idx * LEAF_SIZE;
+-            assert!(proof.verify(&tree.root(), &data[start..start + LEAF_SIZE]).is_ok());
++            assert!(proof
++                .verify(&tree.root(), &data[start..start + LEAF_SIZE])
++                .is_ok());
+             let other = (idx + 1) % 7;
+             let s2 = other * LEAF_SIZE;
+-            assert!(proof.verify(&tree.root(), &data[s2..s2 + LEAF_SIZE]).is_err());
++            assert!(proof
++                .verify(&tree.root(), &data[s2..s2 + LEAF_SIZE])
++                .is_err());
+         }
+         let proof6 = tree.proof(6).expect("prueba");
+         assert!(proof6.siblings.iter().any(std::option::Option::is_none));
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/model.rs:28:
+     /// Fixture TinyMoE: 4 capas, d=8, vocab=64, escala 0,01.
+     #[must_use]
+     pub const fn tiny() -> Self {
+-        Self { layers: 4, d_model: 8, vocab: 64, scale: 0.01 }
++        Self {
++            layers: 4,
++            d_model: 8,
++            vocab: 64,
++            scale: 0.01,
++        }
+     }
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/model.rs:55:
+     /// `Some(bits)` (draft) los pesos se cuantizan a esa resolución gruesa.
+     #[must_use]
+     pub fn from_seed(seed: &[u8], config: ModelConfig, quant_bits: Option<u8>) -> Self {
+-        let stream = blake3::Hasher::new_derive_key("moev-model-v1").update(seed).finalize();
+-        let mut gen = ByteStream { state: stream.as_bytes().to_owned(), pos: 0 };
++        let stream = blake3::Hasher::new_derive_key("moev-model-v1")
++            .update(seed)
++            .finalize();
++        let mut gen = ByteStream {
++            state: stream.as_bytes().to_owned(),
++            pos: 0,
++        };
+         let d = config.d_model;
+         let mk = |gen: &mut ByteStream, n: usize| -> Vec<f32> {
+             (0..n).map(|_| gen.next_f32()).collect()
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/model.rs:80:
+         let unembedding: Vec<Vec<f32>> = (0..config.vocab)
+             .map(|_| canon(&mk(&mut gen, d), config.scale, quant_bits))
+             .collect();
+-        Self { seed: seed.to_vec(), config, weights, biases, embedding, unembedding }
++        Self {
++            seed: seed.to_vec(),
++            config,
++            weights,
++            biases,
++            embedding,
++            unembedding,
++        }
+     }
+ 
+     /// Forward de UNA capa (compartida por todas las rutas — R-15):
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/model.rs:93:
+             .iter()
+             .enumerate()
+             .map(|(j, _)| {
+-                let dot: f32 = w[j].iter().zip(input.iter()).map(|(wij, xi)| wij * xi).sum();
++                let dot: f32 = w[j]
++                    .iter()
++                    .zip(input.iter())
++                    .map(|(wij, xi)| wij * xi)
++                    .sum();
+                 relu(dot + b[j]) + input[j]
+             })
+             .collect()
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/model.rs:169:
+             self.pos = 0;
+         }
+         let word = u32::from_le_bytes(
+-            self.state[self.pos..self.pos + 4].try_into().expect("ventana de 4 B"),
++            self.state[self.pos..self.pos + 4]
++                .try_into()
++                .expect("ventana de 4 B"),
+         );
+         self.pos += 4;
+         (word >> 8) as f32 / u16::MAX as f32 - 0.5_f32
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/platform/sim.rs:11:
+     /// Crea el reloj en t=0.
+     #[must_use]
+     pub fn new() -> Self {
+-        Self { inicio: std::time::Instant::now() }
++        Self {
++            inicio: std::time::Instant::now(),
++        }
+     }
+ 
+     /// Milisegundos simulados transcurridos.
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/receipt.rs:127:
+         }
+         let body = &bytes[..RECEIPT_BODY_LEN];
+         let sig = Signature::from_bytes(
+-            bytes[RECEIPT_BODY_LEN..].try_into().expect("longitud fijada por el check"),
++            bytes[RECEIPT_BODY_LEN..]
++                .try_into()
++                .expect("longitud fijada por el check"),
+         );
+         Ok(Self {
+             node_id: u64::from_le_bytes(body[0..8].try_into().expect("layout fijo")),
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/receipt.rs:137:
+             drafts: body[15],
+             flags: u16::from_le_bytes(body[16..18].try_into().expect("layout fijo")),
+             cu_used: u32::from_le_bytes(body[18..22].try_into().expect("layout fijo")),
+-            prev_hash: body[PREV_HASH_OFF..PREV_HASH_OFF + 32].try_into().expect("layout fijo"),
++            prev_hash: body[PREV_HASH_OFF..PREV_HASH_OFF + 32]
++                .try_into()
++                .expect("layout fijo"),
+             in_root: body[54..86].try_into().expect("layout fijo"),
+             out_root: body[86..118].try_into().expect("layout fijo"),
+             ts: u64::from_le_bytes(body[118..126].try_into().expect("layout fijo")),
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/receipt.rs:156:
+     /// # Errors
+     /// Devuelve [`CoreError::BadSignature`] si no verifica.
+     pub fn verify_signature(&self, pk: &ed25519_dalek::VerifyingKey) -> Result<(), CoreError> {
+-        pk.verify(&self.body_bytes(), &self.sig).map_err(|_| CoreError::BadSignature)
++        pk.verify(&self.body_bytes(), &self.sig)
++            .map_err(|_| CoreError::BadSignature)
+     }
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/receipt.rs:256:
+         let key = ed25519_dalek::SigningKey::from_bytes(&[5_u8; 32]);
+         let mut r0 = Receipt::new(1, 0, 0, [0; 32], [1; 32], [2; 32], 1, 4, 0);
+         r0.sign_with(&key);
+-        let mut r1 = Receipt::new(1, 0, 1, blake3::hash(&r0.encode()).as_bytes().to_owned(), [2; 32], [3; 32], 1, 4, 1);
++        let mut r1 = Receipt::new(
++            1,
++            0,
++            1,
++            blake3::hash(&r0.encode()).as_bytes().to_owned(),
++            [2; 32],
++            [3; 32],
++            1,
++            4,
++            1,
++        );
+         r1.sign_with(&key);
+         // con claves de etapa: ambas firmas verifican contra key.pub
+         let pks = vec![key.verifying_key(), key.verifying_key()];
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/storage.rs:38:
+     /// Devuelve [`CoreError::Storage`] en fallo de I/O.
+     pub fn create(path: &Path) -> Result<Self, CoreError> {
+         let mut f = std::fs::File::create(path).map_err(|e| CoreError::Storage(e.to_string()))?;
+-        f.write_all(MAGIC).map_err(|e| CoreError::Storage(e.to_string()))?;
+-        f.sync_all().map_err(|e| CoreError::Storage(e.to_string()))?;
+-        Ok(Self { path: path.to_path_buf(), records: Vec::new() })
++        f.write_all(MAGIC)
++            .map_err(|e| CoreError::Storage(e.to_string()))?;
++        f.sync_all()
++            .map_err(|e| CoreError::Storage(e.to_string()))?;
++        Ok(Self {
++            path: path.to_path_buf(),
++            records: Vec::new(),
++        })
+     }
+ 
+     /// Abre y verifica un ledger existente.
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/storage.rs:58:
+         let mut records = Vec::new();
+         let mut off = 8;
+         while off + 8 <= buf.len() {
+-            let len = u32::from_le_bytes(buf[off..off + 4].try_into().expect("ventana de 4 B")) as usize;
++            let len =
++                u32::from_le_bytes(buf[off..off + 4].try_into().expect("ventana de 4 B")) as usize;
+             let crc = u32::from_le_bytes(buf[off + 4..off + 8].try_into().expect("ventana de 4 B"));
+             if len > buf.len() - off - 8 {
+                 return Err(CoreError::Storage("registro truncado".into()));
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/storage.rs:67:
+             if crc32(&payload) != crc {
+                 return Err(CoreError::Storage("crc inválido".into()));
+             }
+-            records.push(LogRecord { kind: payload.first().copied().unwrap_or(0), payload: payload[1..].to_vec() });
++            records.push(LogRecord {
++                kind: payload.first().copied().unwrap_or(0),
++                payload: payload[1..].to_vec(),
++            });
+             off += 8 + len;
+         }
+-        Ok(Self { path: path.to_path_buf(), records })
++        Ok(Self {
++            path: path.to_path_buf(),
++            records,
++        })
+     }
+ 
+     /// Añade un registro y lo persiste (append + crc).
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/storage.rs:81:
+         let mut full = Vec::with_capacity(payload.len() + 1);
+         full.push(kind);
+         full.extend_from_slice(payload);
+-        let len = u32::try_from(full.len()).map_err(|_| CoreError::Storage("registro demasiado grande".into()))?;
++        let len = u32::try_from(full.len())
++            .map_err(|_| CoreError::Storage("registro demasiado grande".into()))?;
+         let mut f = std::fs::OpenOptions::new()
+             .append(true)
+             .open(&self.path)
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/storage.rs:88:
+             .map_err(|e| CoreError::Storage(e.to_string()))?;
+-        f.write_all(&len.to_le_bytes()).map_err(|e| CoreError::Storage(e.to_string()))?;
+-        f.write_all(&crc32(&full).to_le_bytes()).map_err(|e| CoreError::Storage(e.to_string()))?;
+-        f.write_all(&full).map_err(|e| CoreError::Storage(e.to_string()))?;
+-        f.sync_all().map_err(|e| CoreError::Storage(e.to_string()))?;
+-        self.records.push(LogRecord { kind, payload: payload.to_vec() });
++        f.write_all(&len.to_le_bytes())
++            .map_err(|e| CoreError::Storage(e.to_string()))?;
++        f.write_all(&crc32(&full).to_le_bytes())
++            .map_err(|e| CoreError::Storage(e.to_string()))?;
++        f.write_all(&full)
++            .map_err(|e| CoreError::Storage(e.to_string()))?;
++        f.sync_all()
++            .map_err(|e| CoreError::Storage(e.to_string()))?;
++        self.records.push(LogRecord {
++            kind,
++            payload: payload.to_vec(),
++        });
+         Ok(())
+     }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/verify.rs:14:
+ 
+ use crate::committee::LocalCommittee;
+ use crate::error::CoreError;
+-use crate::merkle::MerkleTree;
+ use crate::int8::stable_argmax;
++use crate::merkle::MerkleTree;
+ use crate::model::{Model, ModelConfig};
+ use crate::receipt::{Receipt, RECEIPT_BODY_LEN};
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/verify.rs:118:
+     /// Devuelve [`CoreError`] si el enlace de la cadena falla (invariante
+     /// interna: nunca ocurre en F1).
+     pub fn run_round(&mut self) -> Result<SessionStats, CoreError> {
+-        let round_no = u32::try_from(self.rounds.len()).map_err(|_| CoreError::Storage("demasiadas rondas".into()))?;
++        let round_no = u32::try_from(self.rounds.len())
++            .map_err(|_| CoreError::Storage("demasiadas rondas".into()))?;
+         let mut state_draft = self.state.clone();
+         let mut proposals: Vec<usize> = Vec::with_capacity(self.k_drafts);
+         for _ in 0..self.k_drafts {
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/verify.rs:148:
+         let mut round_receipts = Vec::with_capacity(self.committee.stages.len());
+         let stages = self.committee.stages.len();
+         for s in 0..stages {
+-            let (from, to) = (self.committee.stages[s].from_layer, self.committee.stages[s].to_layer);
++            let (from, to) = (
++                self.committee.stages[s].from_layer,
++                self.committee.stages[s].to_layer,
++            );
+             let mut h = state_master.clone();
+             for l in from..to {
+                 h = slab_layer_forward(&self.master, l, &h);
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/verify.rs:155:
+             }
+             let in_root = if from == 0 {
+-                blake3::hash(&serialize(&state_master)).as_bytes().to_owned()
++                blake3::hash(&serialize(&state_master))
++                    .as_bytes()
++                    .to_owned()
+             } else {
+-                round_receipts.last().map(|r: &Receipt| r.out_root).unwrap_or([0_u8; 32])
++                round_receipts
++                    .last()
++                    .map(|r: &Receipt| r.out_root)
++                    .unwrap_or([0_u8; 32])
+             };
+             let out_root = blake3::hash(&serialize(&h)).as_bytes().to_owned();
+             let receipt = self.committee.issue_receipt(
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/verify.rs:174:
+         // el estado del master avanza SOLO con tokens aceptados (el token
+         // rechazado NO entra: la referencia densa tampoco lo aplicaría)
+         self.state = state_master;
+-        let round = Round { round: round_no, receipts: round_receipts.clone(), accepted, proposed: proposals.len() };
++        let round = Round {
++            round: round_no,
++            receipts: round_receipts.clone(),
++            accepted,
++            proposed: proposals.len(),
++        };
+         self.rounds.push(round);
+         self.chain.extend(round_receipts);
+         Ok(self.stats())
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/verify.rs:221:
+         let accepted: usize = self.rounds.iter().map(|r| r.accepted).sum();
+         let proposed: usize = self.rounds.iter().map(|r| r.proposed).sum();
+         let rounds = u32::try_from(self.rounds.len()).unwrap_or(u32::MAX);
+-        let alpha = if proposed == 0 { 1.0 } else { f32::from(accepted as u16) / f32::from(proposed as u16) };
+-        let beta = if self.rounds.is_empty() { 0.0 } else { accepted as f32 / self.rounds.len() as f32 };
+-        SessionStats { tokens: u32::try_from(self.tokens.len()).unwrap_or(u32::MAX), rounds, alpha, beta, recomputo: rounds }
++        let alpha = if proposed == 0 {
++            1.0
++        } else {
++            f32::from(accepted as u16) / f32::from(proposed as u16)
++        };
++        let beta = if self.rounds.is_empty() {
++            0.0
++        } else {
++            accepted as f32 / self.rounds.len() as f32
++        };
++        SessionStats {
++            tokens: u32::try_from(self.tokens.len()).unwrap_or(u32::MAX),
++            rounds,
++            alpha,
++            beta,
++            recomputo: rounds,
++        }
+     }
+ 
+     /// Raíz Merkle del ledger de tokens de la sesión.
+Diff in /home/z/my-project/download/moev/crates/moev-ffi/src/buffer.rs:26:
+     /// Asigna un buffer de `len` bytes a cero.
+     #[must_use]
+     pub fn new(len: usize) -> Self {
+-        Self { data: vec![0_u8; len] }
++        Self {
++            data: vec![0_u8; len],
++        }
+     }
+ 
+     /// Copia `src` al inicio del buffer. INVARIANTE 1: la longitud se valida
+Diff in /home/z/my-project/download/moev/crates/moev-ffi/src/cabi.rs:60:
+     if back == b"MOEV-FFI-OK" {
+         Ok(back.len())
+     } else {
+-        Err(moev_core::error::CoreError::Storage("ffi roundtrip falló".into()))
++        Err(moev_core::error::CoreError::Storage(
++            "ffi roundtrip falló".into(),
++        ))
+     }
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/quic_config.rs:27:
+ /// Helper de configuración TLS para el endpoint (certificado autofirmado del
+ /// nodo; en F2 real se sustituye por la identidad Ed25519 del nodo).
+ #[cfg(feature = "quic")]
+-pub fn build_endpoint(bind: std::net::SocketAddr) -> Result<quinn::Endpoint, quinn::ConnectionError> {
++pub fn build_endpoint(
++    bind: std::net::SocketAddr,
++) -> Result<quinn::Endpoint, quinn::ConnectionError> {
+     use std::sync::Arc;
+     let (cert, key) = generate_self_signed()?;
+     let mut server_cfg = quinn::ServerConfig::with_single_cert(vec![cert], key)
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/quic_config.rs:40:
+         .keep_alive_interval(Some(std::time::Duration::from_millis(KEEP_ALIVE_MS)));
+     server_cfg.transport = Arc::new(transport);
+     let mut client_cfg = quinn::ClientConfig::new(Arc::new(
+-        quinn::crypto::rustls::QuicClientConfig::try_new_from_server(server_cfg.clone()).map_err(
+-            |_| quinn::ConnectionError::VersionNegotiation,
+-        )?,
++        quinn::crypto::rustls::QuicClientConfig::try_new_from_server(server_cfg.clone())
++            .map_err(|_| quinn::ConnectionError::VersionNegotiation)?,
+     ));
+     let mut transport = quinn::TransportConfig::default();
+     transport
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/quic_config.rs:60:
+ /// Certificado autofirmado determinista (solo scaffold: F2 sustituye por la
+ /// identidad del nodo).
+ #[cfg(feature = "quic")]
+-fn generate_self_signed() -> Result<(rustls::pki_types::CertificateDer<'static>, rustls::pki_types::PrivateKeyDer<'static>), quinn::ConnectionError> {
++fn generate_self_signed() -> Result<
++    (
++        rustls::pki_types::CertificateDer<'static>,
++        rustls::pki_types::PrivateKeyDer<'static>,
++    ),
++    quinn::ConnectionError,
++> {
+     // rcgen no está en dependencias: el scaffold DECLARA el contrato y el P2
+     // de F2 lo implementa con identidad Ed25519. Bloqueado con causa
+     // documentada hasta la reanudación de F2.
+Diff in /home/z/my-project/download/moev/crates/moev-node/src/main.rs:17:
+         "selftest" => selftest(parse_opts(&args)),
+         "bench" => bench(parse_opts(&args)),
+         _ => {
+-            eprintln!("uso: moev <selftest|bench> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]");
++            eprintln!(
++                "uso: moev <selftest|bench> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]"
++            );
+             std::process::exit(2);
+         }
+     }
+Diff in /home/z/my-project/download/moev/crates/moev-node/src/main.rs:77:
+ fn selftest(opts: Opts) {
+     eprintln!("INFO  selftest: iniciando verificación completa del núcleo");
+     let k = opts.k.max(1);
+-    let committee = LocalCommittee::new(SELFTEST_SEED, 1, k, 0, SimClock::new())
+-        .expect("comité del selftest");
++    let committee =
++        LocalCommittee::new(SELFTEST_SEED, 1, k, 0, SimClock::new()).expect("comité del selftest");
+     let draft = Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
+     let mut session = SpeculativeSession::new(1, committee, draft, 4, 3);
+     let stats = session.run_until(40).expect("sesión del selftest");
+Diff in /home/z/my-project/download/moev/crates/moev-node/src/main.rs:90:
+         usize::try_from(stats.tokens).unwrap_or(0),
+     )
+     .expect("referencia");
+-    assert_eq!(reference, session.tokens().to_vec(), "divergencia con la referencia");
++    assert_eq!(
++        reference,
++        session.tokens().to_vec(),
++        "divergencia con la referencia"
++    );
+ 
+     // 2. estructura de la cadena + firmas por etapa
+     session.verify_session_chain().expect("cadena de receipts");
+Diff in /home/z/my-project/download/moev/crates/moev-node/src/main.rs:97:
+-    session.verify_with_signatures().expect("firmas de receipts");
++    session
++        .verify_with_signatures()
++        .expect("firmas de receipts");
+     let receipts: usize = session.rounds().iter().map(|r| r.receipts.len()).sum();
+ 
+     // 3. raíz Merkle del ledger de tokens
+Diff in /home/z/my-project/download/moev/crates/moev-node/src/main.rs:128:
+ 
+ fn bench(opts: Opts) {
+     let k = opts.k.max(1);
+-    let committee = LocalCommittee::new(SELFTEST_SEED, 7, k, 0, SimClock::new())
+-        .expect("comité del bench");
++    let committee =
++        LocalCommittee::new(SELFTEST_SEED, 7, k, 0, SimClock::new()).expect("comité del bench");
+     let draft = Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
+     let mut session = SpeculativeSession::new(7, committee, draft, 4, 3);
+     let target_tokens = opts.rounds * 3;
+=== [T1-C] EXIT 1 ===
+=== [T1-D] SELFTEST x86_64 2026-12-08T18:28:13Z ===
+warning: unused workspace dependency `getrandom`
+  --> Cargo.toml:23:1
+   |
+23 | getrandom = "0.3"
+   | ^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `getrandom`
+warning: workspace (manifest) generated 1 warning
+   Compiling moev-node v0.1.0 (/home/z/my-project/download/moev/crates/moev-node)
+    Finished `release` profile [optimized] target(s) in 3.94s
+     Running `target/release/moev selftest --data-dir /tmp/moev-x86 --k 4`
+INFO  selftest: iniciando verificación completa del núcleo
+SELFTEST OK | k=4 rondas=10 tokens=40 α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3
+INFO  selftest: 11 bytes de roundtrip FFI verificados
+=== [T1-D] EXIT 0 ===
+=== [T3-A] CROSS COMPILE aarch64 2026-12-08T18:28:17Z ===
+warning: `moev-ffi` (lib) generated 1 warning
+   Compiling moev-node v0.1.0 (/home/z/my-project/download/moev/crates/moev-node)
+    Finished `release` profile [optimized] target(s) in 8.25s
+=== [T3-A] EXIT 0 ===
+=== [T3-B] CROSS COMPILE armv7 2026-12-08T18:28:25Z ===
+warning: `moev-ffi` (lib) generated 1 warning
+   Compiling moev-node v0.1.0 (/home/z/my-project/download/moev/crates/moev-node)
+    Finished `release` profile [optimized] target(s) in 6.99s
+=== [T3-B] EXIT 0 ===
+=== [T3-C] QEMU EXTRACTION 2026-12-08T18:28:32Z ===
+AVISO: no se extrajeron todos los binarios pedidos
+=== [T3-D] SELFTEST aarch64 2026-12-08T18:28:33Z ===
+/home/z/my-project/scripts/iteracion.sh: line 40: /tmp/qemu-extract/qemu-aarch64-static: No such file or directory
+=== [T3-D] EXIT 127 ===
+=== [T3-E] SELFTEST armv7 2026-12-08T18:28:33Z ===
+/home/z/my-project/scripts/iteracion.sh: line 44: /tmp/qemu-extract/qemu-arm-static: No such file or directory
+=== [T3-E] EXIT 127 ===
+=== [T4] FUZZ 10^6 x3 2026-12-08T18:28:33Z ===

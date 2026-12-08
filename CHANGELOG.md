@@ -25,7 +25,35 @@ y de motor (v1.0.0-rc en F6).
   crashes de librería (harness anterior clasificado como bug del harness en
   `evidence/fuzz-resultados.txt`).
 
+## [0.1.3] — Iter-4: persistencia + verificación real — 2026-12-08
+
+### Persistencia (REGLA NUEVA, primero)
+- `git` commit del árbol completo (2 commits: iter-3 y restauración) +
+  tarball `download/moev-backup-20261208-1711.tar.gz` (81 KB, 8 manifests
+  verificados) + `RECOVERY.md` con comandos exactos + `git bundle`
+  (`download/moev.bundle`).
+- Intentos de push público con ERRORES EXACTOS documentados
+  (`evidence/push-remotos-errores.txt`): Codeberg `remote: Not found.`, GitLab
+  HTTP 403, GitHub `could not read Username ...: No such device or address`;
+  act/podman/nerdctl/docker/cross/cargo-xwin NO_ENCONTRADOS.
+
+### Incidentes y restauración
+- El reciclaje borró DENTRO de la sesión el `Cargo.toml` raíz (restaurado
+  desde contexto y re-commiteado) y `crates/moev-net/src/quic_config.rs`
+  (reconstruido fiel al scaffold congelado; F2 NO avanzó). R-18 elevado: el
+  push es el único mitigador real.
+- Orquestador `scripts/iteracion.sh` (bash, PIPESTATUS, T1→T3→T4→T2) +
+  `scripts/wait-and-run.sh` que espera la toolchain y ejecuta todo con logs
+  por etapa en `evidence/iteracion.log`.
+
+### Auditoría de reconstrucción
+- `evidence/AUDITORIA-RECONSTRUCCION.md`: código vs normativa superviviente
+  (§5.3/§6/§7.2/§11.4). 2 divergencias ⚠ documentadas para arbitraje del
+  operador (cruzada intra-ronda; `verify_chain` estructural sin firmas),
+  ambas fijadas por el fichero de propiedades superviviente.
+
 ## [0.1.2] — Cierre real de Fase 1 (T1–T5) — 2026-12-08
+
 
 ### Hecho crítico
 - El sandbox se recicló y perdió `moev-core/src`, `moev-ffi`, `moev-node`,

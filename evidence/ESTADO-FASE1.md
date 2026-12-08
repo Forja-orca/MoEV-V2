@@ -64,25 +64,48 @@ corregidos y con propiedad adversarial nueva (`prop_adversarial_regressions`)
 que habría detectado los 4 errores iniciales. Detalle completo:
 `AUDITORIA-PROPIEDADES.md`.
 
-## 5. Plan de desbloqueo (T4) — cinco columnas obligatorias
+## 5. Plan de desbloqueo (T4/T5, iter-4) — cinco columnas obligatorias
 
-Responsable nombrado: **@operador-de-sesión** (el propietario de esta sesión;
-es la única persona humana del loop — el agente no puede crear repos ni
-autenticarse: sin `gh`, sin credenciales, sin docker/sudo, verificado con
-`which`/`gh auth status` el 2026-12-08).
+**Alternativas de CI probadas por el agente con su ERROR EXACTO**
+(`evidence/push-remotos-errores.txt`, 2026-12-08T17:08Z):
+
+1. `git push https://codeberg.org/moev-agent/moev.git` → `remote: Not found.`
+   + `fatal: repository ... not found` (repo inexistente; sin cuenta no se
+   puede crear).
+2. `git push https://gitlab.com/moev-agent/moev.git` → `fatal: unable to
+   access ...: The requested URL returned error: 403`.
+3. `git push https://github.com/moev-agent/moev.git` → `fatal: could not
+   read Username for 'https://github.com': No such device or address`
+   (sin terminal/credenciales en el sandbox).
+4. `act`/`podman`/`nerdctl`/`docker`/`cross`/`cargo-xwin`: NO ENCONTRADOS en
+   el sandbox (`which`, verbatim en el mismo log) — CI local imposible.
+
+**Responsables:** las tareas ejecutables por el agente llevan como
+responsable **Agente ZCode (GLM en sandbox)** — NO el usuario. El usuario
+(@operador) solo conserva lo que exige una CUENTA: crear el repo y subir el
+bundle. `git bundle` ya preparado por el agente en el siguiente commit.
 
 | Bloqueo | Responsable nombrado | Comando exacto | Fecha de ejecución | Criterio de pase verificable |
 |---|---|---|---|---|
-| Crear repo y disparar CI (T1 Camino B) | @operador-de-sesión | `cd /home/z/my-project/download/moev && git init -b main && git add -A && git commit -m "moev fase1+cierre" && gh repo create moev --public --source . --remote origin --push && gh workflow run ci.yml && gh run watch` | 2026-12-12 antes de las 18:00 UTC | URL del run adjunta en `evidence/logs/`; jobs `linux-x86_64`, `linux-aarch64`, `miri`, `fuzz` VERDES (los 4 ejecutables sin secretos) |
-| Windows MSVC | @operador-de-sesión (job `windows-msvc` del workflow ya escrito) | (mismo push) `gh run watch --job windows-msvc` | 2026-12-12 antes de las 18:00 UTC | job `windows-msvc` verde con artifact `windows-msvc-logs` que contiene `SELFTEST OK` |
-| Windows MinGW | @operador-de-sesión (job `windows-gnu`) | `gh run watch --job windows-gnu` | 2026-12-12 antes de las 18:00 UTC | job `windows-gnu` verde con artifact `windows-gnu-logs` con `SELFTEST OK` |
-| Android aarch64 | @operador-de-sesión (job `android-aarch64`) | `gh run watch --job android-aarch64` | 2026-12-12 antes de las 18:00 UTC | job verde; artifact `android-aarch64-logs` con `SELFTEST OK` bajo QEMU sobre el binario NDK arm64 |
-| Android armv7 | @operador-de-sesión (job `android-armv7`) | `gh run watch --job android-armv7` | 2026-12-12 antes de las 18:00 UTC | job verde; artifact `android-armv7-logs` con `SELFTEST OK` sobre binario NDK armv7 |
-| Miri completo (T2 cierre) | agente ZCode | `sh scripts/miri-scoped.sh > evidence/miri-scoped.log` (sandbox) y job `miri` en CI | 2026-12-08 (sandbox) / 2026-12-12 (CI) | log con `=== MIRI SCOPE COMPLETE ===` y exit 0 por crate; job `miri` verde |
-| BLS en silicio ARM | agente ZCode + @operador-de-sesión | `cargo run --release --target aarch64-unknown-linux-musl -p bls-bench` en runner `linux-aarch64` o dispositivo | 2026-12-19 | tabla de ms/agregado en `evidence/bls-arm-real.txt`; RTT_g ≤45 ms deja de ser provisional |
+| Verificación post-rebuild x86 (T1) | Agente ZCode | `bash scripts/wait-and-run.sh` (orquestador `scripts/iteracion.sh`) | 2026-12-08 esta iteración | `evidence/iteracion.log` con `test result: ok` y `SELFTEST OK` |
+| Miri alcance declarado (T2) | Agente ZCode | etapa `[T2]` del orquestador → `bash scripts/miri-scoped.sh` | 2026-12-08 esta iteración | log con `=== MIRI SCOPE COMPLETE ===` y exits 0 por crate |
+| QEMU arm64+armv7 (T3) | Agente ZCode | etapas `[T3-*]` del orquestador (`python3 scripts/get_qemu_static.py both` incl.) | 2026-12-08 esta iteración | dos logs con `SELFTEST OK` y α/b impresos |
+| Fuzzing 10⁶×3 (T4) | Agente ZCode | etapas `[T4-*]` del orquestador | 2026-12-08 esta iteración | tres `exit 0` y 0 crashes de librería en `iteracion.log` |
+| Repo público + CI (T1 Camino A) | @operador (única tarea que exige CUENTA) | `cd download/moev && gh repo create moev --public --source . --push` (o subir `download/moev.bundle` con `git clone moev.bundle moev && git remote add origin <URL> && git push -u origin main`) | 2026-12-12 antes de las 18:00 UTC | URL del run en `evidence/logs/` con jobs `linux-x86_64`, `linux-aarch64`, `miri`, `fuzz` VERDES |
+| Windows MSVC + MinGW + Android arm64/armv7 | Agente ZCode (preparación: workflow YA escrito y validado) → @operador (disparo: exige cuenta) | `gh run watch` por job (el operador); el agente valida los artifacts contra los criterios | 2026-12-12 antes de las 18:00 UTC | 4 artifacts (`windows-msvc-logs`, `windows-gnu-logs`, `android-*-logs`) con `SELFTEST OK` |
+| BLS en silicio ARM | Agente ZCode + @operador (runner) | `cargo run --release --target aarch64-unknown-linux-musl -p bls-bench` | 2026-12-19 | `evidence/bls-arm-real.txt` con tabla ms/agregado |
 
-Mientras los jobs de Windows y Android no estén verdes con artifacts adjuntos,
-**la Fase 1 permanece BLOQUEADA (gestionada)** y la Fase 2 sigue CONGELADA.
+Mientras los 4 artifacts de Windows/Android no estén verdes, **Fase 1 sigue
+BLOQUEADA (gestionada)** y **Fase 2 CONGELADA**.
+
+## 5-bis. Incidentes de esta iteración (transparencia)
+
+- El reciclaje del sandbox volvió a borrar ficheros YA dentro de la sesión:
+  `Cargo.toml` raíz (restaurado desde contexto, re-commiteado) y
+  `crates/moev-net/src/quic_config.rs` (reconstruido fiel al scaffold
+  congelado; F2 NO avanzó, solo se restauró lo perdido). R-18 se eleva:
+  el push del repo deja de ser deseable y pasa a ser el ÚNICO mitigador
+  real de la clase de riesgo.
 
 ## 6. Riesgos y supuestos actualizados
 
