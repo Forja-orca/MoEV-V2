@@ -13,7 +13,7 @@ NO verificado (no se afirma). Cada tarea T1-T9 con su log.
 | T4 | QEMU mainline 9.0.2 xtensa carga limpio (20 deps musl resueltas) pero sin máquina esp32 (`unsupported machine type` verbatim); 0 puertos serie. Unlock: fork Espressif o placa | esp32-qemu-iter12.log | ❌ NO_COMPROBADO (límite sandbox) |
 | T5 | Nivel 3 con modelo REAL: Qwen2.5-0.5B Q2_K (415 MB) en llama.cpp efa8709c CPU: prefill 8K 10,16 ms/tok; chunked incremental (1954-2095 tok/chunk); KV f16 48,00 MiB → q8_0 25,50 MiB; RSS 1053 MB bajo ulimit 2 GB; receipts SHA256 encadenados | nivel3-qwen05b.log | ✅ PIPELINE_OK |
 | T6 | Robot observe-only 1 h simulada con motor real: 720 eventos @5 s, acciones_ejecutadas=0, falsos_positivos=0, wall 12 ms | robot-observe-1h.log | ✅ VERIFICADO |
-| T7 | Fuzz 10⁶ decode_strict (125.554/874.446, sin panic) + Miri exit 0 en moev-core + moev-dht + moev-net (fuzz reducidos 10³ bajo miri, S-35) | miri-iter12.log, T7_FUZZ pentest_net | ✅ VERIFICADO |
+| T7 | Fuzz 10⁶ decode_strict (125.554/874.446, sin panic) + Miri exit 0 en moev-core + moev-dht + moev-net (fuzz reducidos 10³ bajo miri, S-35) | miri-iter12.log + fuzz-iter12.log (verbatim, reproducido) | ✅ VERIFICADO |
 | T8 | AsnAttestation Ed25519 {asn, ip, ts, node_id} + verify con lookup inyectable; spoofing entre identidades DETECTADO (firmado 64459 vs ASN REAL del sandbox 45102 vía ipinfo HTTPS; whois:43 sin DNS: error exacto) | attestation-iter12.log | ✅ VERIFICADO (con S-57 sobre la fuente) |
 | T9 | Nivel 2 ESP32-S3 ×7: imposible sin placas (`ls /dev/ttyUSB*` verbatim) | nivel2-esp32s3-iter12.log | ❌ NO_COMPROBADO (límite sandbox) |
 | Regresión | Workspace completo release: 31 suites ok, exit 0, 0 FAILED; clippy 0 errores | workspace-release-iter12.log, clippy-iter12.log | ✅ VERIFICADO |

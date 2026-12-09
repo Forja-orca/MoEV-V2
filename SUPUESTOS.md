@@ -205,6 +205,12 @@ Rango del mandato: 2⁰..2⁴ hashes blake3 por identidad. La sonda operativa us
 tope por ASN (2) es la barrera dura del eclipse, la PoW solo encarece la
 inundación linealmente.
 
+**Actualización iter-12**: S-54 ya tiene mecanismo ejecutado —
+`moev-dht::attestation` (AsnAttestation Ed25519 {asn, ip, ts, node_id} +
+verify con lookup externo inyectable; incoherencia → AsnSpoof, coherencia →
+reputación). Spoofing entre identidades DETECTADO en test con el ASN real
+del sandbox (45102 vía ipinfo HTTPS). Log: attestation-iter12.log.
+
 ## S-56 (iter-12) Egreso del netns vía relay userspace
 
 El egreso externo verificado (egreso-veth.log, HTTP 200 con TLS verificado

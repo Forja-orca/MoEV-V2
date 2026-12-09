@@ -38,3 +38,82 @@ T8_STATUS: VERIFICADO (attestation con log; spoofing entre identidades
 detectado en test con fuente externa real = AS45102 vía HTTPS)
 T8_UNLOCK para producción: lookup via getaddrinfo/whois.cymru.com:43 en un
 host con DNS real; el código acepta cualquier `impl Fn([u8;4]) -> Option<u32>`.
+ Downloading crates ...
+  Downloaded base64ct v1.8.3
+  Downloaded arrayvec v0.7.9
+  Downloaded block-buffer v0.10.4
+  Downloaded constant_time_eq v0.6.2
+  Downloaded const-oid v0.9.6
+  Downloaded cpufeatures v0.2.17
+  Downloaded crypto-common v0.1.7
+  Downloaded subtle v2.6.1
+  Downloaded version_check v0.9.5
+  Downloaded rustc_version v0.4.1
+  Downloaded generic-array v0.14.7
+  Downloaded curve25519-dalek-derive v0.1.1
+  Downloaded signature v2.2.0
+  Downloaded ed25519 v2.2.3
+  Downloaded sha2 v0.10.9
+  Downloaded digest v0.10.7
+  Downloaded rustversion v1.0.23
+  Downloaded semver v1.0.28
+  Downloaded spki v0.7.3
+  Downloaded zeroize v1.9.2
+  Downloaded find-msvc-tools v0.1.17
+  Downloaded getrandom v0.2.17
+  Downloaded pkcs8 v0.10.2
+  Downloaded rand_core v0.6.4
+  Downloaded shlex v2.0.1
+  Downloaded ed25519-dalek v2.2.0
+  Downloaded der v0.7.10
+  Downloaded typenum v1.20.1
+  Downloaded cc v1.13.0
+  Downloaded blake3 v1.8.9
+  Downloaded curve25519-dalek v4.1.3
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling generic-array v0.14.7
+   Compiling syn v2.0.119
+   Compiling rustversion v1.0.23
+   Compiling semver v1.0.28
+   Compiling rustc_version v0.4.1
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling find-msvc-tools v0.1.17
+   Compiling shlex v2.0.1
+   Compiling cc v1.13.0
+   Compiling digest v0.10.7
+   Compiling constant_time_eq v0.6.2
+   Compiling curve25519-dalek v4.1.3
+   Compiling cpufeatures v0.2.17
+   Compiling prost-derive v0.13.5
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling blake3 v1.8.9
+   Compiling signature v2.2.0
+   Compiling subtle v2.6.1
+   Compiling zeroize v1.9.2
+   Compiling prost v0.13.5
+   Compiling ed25519 v2.2.3
+   Compiling sha2 v0.10.9
+   Compiling arrayvec v0.7.9
+   Compiling ed25519-dalek v2.2.0
+   Compiling moev-net v0.1.0 (/home/z/my-project/download/moev/crates/moev-net)
+   Compiling moev-dht v0.1.0 (/home/z/my-project/download/moev/crates/moev-dht)
+    Finished `release` profile [optimized] target(s) in 14.45s
+     Running tests/chaos_asn.rs (target/release/build/moev-dht/ff588104b18c4eb9/out/chaos_asn-ff588104b18c4eb9)
+
+running 6 tests
+CHAOS_SCENARIO name=asn_spoof inyeccion=mismo_node_id_con_asn_9999 detectado=true accion=rechazo(Err(AsnMismatch { seen: 1234, claimed: 9999 })) nota=validacion_externa_reverse_dns=S-54_NO_COMPROBADO
+CHAOS_RESULT 13 asn_spoof=DETECTADO(reverse_dns=NO_COMPROBADO,S-54)
+test chaos_asn_spoof_por_node_id ... ok
+T8_ATTESTATION coherente=Ok(())
+test t8_attestation::t8_attestation_coherente ... ok
+T8_ATTESTATION spoof_detectado=true (Err(AsnSpoof { claimed: 64459, actual: 45102 }))
+test t8_attestation::t8_attestation_spoof_detectado ... ok
+test t8_attestation::t8_attestation_stale ... ok
+test t8_attestation::t8_attestation_tampered_y_nodeid ... ok
+T8_ATTESTATION fuzz_100k_sin_panic=true
+test t8_attestation::t8_attestation_fuzz_100k ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
