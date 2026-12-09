@@ -123,3 +123,18 @@ test pentest_protobuf_truncation_y_desconocidos ... ok
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.13s
 
 MIRI_EXIT=0
+    Finished `test` profile [unoptimized + partial debuginfo] target(s) in 0.03s
+     Running tests/pentest_net.rs (target/miri/x86_64-unknown-linux-gnu/debug/build/moev-net/ee97a4decf674dfb/out/pentest_net-ee97a4decf674dfb)
+
+running 2 tests
+test fuzz_decode_strict_1e6 ... ok
+test pentest_protobuf_truncation_y_desconocidos ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.13s
+
+
+=== NOTA DEL ORQUESTADOR ===
+La 1.ª pasada de miri (3 crates, exit 0) corrió antes de tres arreglos de
+lint (remoción de mut/importes sin uso en pentest_net y chaos_iter11, sin
+cambio de lógica). La re-ejecución final de moev-net sobre el árbol del
+commit está arriba (MIRI_NET_EXIT=0).
