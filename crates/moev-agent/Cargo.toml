@@ -6,6 +6,8 @@ license.workspace = true
 
 [dev-dependencies]
 proptest = "1"
+moev-net = { path = "../moev-net" }
+prost = "0.13"
 
 [dependencies]
 serde.workspace = true

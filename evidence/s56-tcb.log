@@ -1,0 +1,50 @@
+=== [1] FUENTE ÚNICA: emisión de artefactos desde policy.json
+POLICY_SHA256=92faeba750e3f8a78debf2ef38c0b4337868e1412bcf9151309e5dcb85811810
+KERNEL_RULES_SHA256=50fc4c82ea72412cae2d75e4adf7e95a51ab1c53a321bddd012363b7cec57520 -> /tmp/s56tcb/kernel.rules
+BROKER_ALLOWLIST_SHA256=7d61286cfdd5124ce4ceaa339807e798bd5c237d17cd88489fd0515077543d01 -> /tmp/s56tcb/broker.allowlist
+ECHO_PID=5185
+BROKER_PID=5188
+=== [2a] token fresco + destino PERMITIDO → DIAL_OK + eco
+T14_CLIENT modo=fresh dest=127.0.0.1:8901 status=DIAL_OK eco=b'ping-t14'
+=== [2b] token fresco + destino PROHIBIDO → REJECT por espejo allowlist
+T14_CLIENT modo=fresh dest=93.184.216.34:443 status=REJECT
+=== [2c] SIN token → REJECT_TOKEN
+T14_CLIENT modo=no_token dest=127.0.0.1:8901 status=REJECT_TOKEN
+=== [2d-1] nonce fijo, 1.ª conexión → DIAL_OK
+T14_CLIENT modo=reuse dest=127.0.0.1:8901 status=DIAL_OK eco=b'ping-t14'
+=== [2d-2] MISMO nonce reutilizado → REJECT_TOKEN (anti-replay)
+T14_CLIENT modo=reuse dest=127.0.0.1:8901 status=REJECT_TOKEN
+=== [2e] nonce alterado tras firmar → REJECT_TOKEN firma inválida
+T14_CLIENT modo=tamper dest=127.0.0.1:8901 status=REJECT_TOKEN
+=== [2f] token de hace 2 min (ventana 30 s) → REJECT_TOKEN
+T14_CLIENT modo=stale dest=127.0.0.1:8901 status=REJECT_TOKEN
+=== [3] BINDING: hash canónico vs hash incrustado en artefactos
+canonico=92faeba750e3f8a78debf2ef38c0b4337868e1412bcf9151309e5dcb85811810
+kernel.rules incrusta=92faeba750e3f8a78debf2ef38c0b4337868e1412bcf9151309e5dcb85811810 → MATCH
+broker.allowlist incrusta=92faeba750e3f8a78debf2ef38c0b4337868e1412bcf9151309e5dcb85811810 → MATCH
+=== [4] DESYNC DETECTADO: policy alterada → el broker se NIEGA a arrancar
+EXIT_BROKER_DESYNC=3
+START policy_sha=92faeba750e3f8a78debf2ef38c0b4337868e1412bcf9151309e5dcb85811810 ports=[8901] nets=['127.0.0.0/8'] token=required
+[21:33:07] DIAL 127.0.0.1:8901 ok(token válido)
+[21:33:07] REJECT 93.184.216.34:443 reason=fuera_de_allowlist(espejo_kernel)
+[21:33:17] REJECT-TOKEN reason=token timeout/err: timed out
+[21:33:17] DIAL 127.0.0.1:8901 ok(token válido)
+[21:33:17] REJECT-TOKEN reason=token REUTILIZADO nonce=16045690984833335023
+[21:33:17] REJECT-TOKEN reason=token firma inválida nonce=10954505198655103333
+[21:33:18] REJECT-TOKEN reason=token fuera de ventana ts=1796851878036 now=1796851998044
+--- broker.log (verbatim) anejado ---
+
+-- [5] Bloque final S-56 TCB ----------------------------------------------
+S56_TCB_STATUS: CLOSED
+FUENTE_UNICA: kernel.rules y broker.allowlist derivan de policy.json y
+  INCROSTRAN su sha256; comparación de hashes = MATCH (sección [3]).
+DESYNC_DETECCION: policy alterada → broker exit 3 (se niega a arrancar;
+  desync = denegación, nunca hueco). Restaura y arranca.
+TOKEN_CONEXION: sin token / reutilizado / nonce alterado / ventana vencida
+  → REJECT_TOKEN (0x02); token fresco + destino permitido → DIAL_OK + eco.
+RESIDUO: carga de kernel.rules en netns no re-ejecutada en iter-14
+  (evidencia kernel de iter-12/13: egreso-veth.log, nftables-netns.log);
+  el binding kernel↔canónico aquí es por hash incrustado en el artefacto.
+REGLA_D28: el enforcement (kernel y relay) se DERIVA de una política
+  canónica firmada por hash y el broker se niega a arrancar ante desync;
+  toda conexión al relay exige token Ed25519 fresco de un solo uso.

@@ -588,7 +588,9 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
+ "moev-net",
  "proptest",
+ "prost",
  "serde",
  "serde_json",
  "toml",
@@ -661,6 +663,10 @@ name = "moev-relay"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "ed25519-dalek",
+ "moev-agent",
+ "moev-core",
+ "moev-dht",
  "serde",
  "serde_json",
 ]

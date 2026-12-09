@@ -88,3 +88,21 @@ ENTORNO
   tareas T3/T4/T9 no se desbloquean con VM cloud de todos modos (T4/T9
   necesitan hardware USB físico, T3 necesita licencia Windows). El trabajo
   iter-13 es 100 % local al sandbox.
+
+## Medición iter-14 (2026-12-09, sandbox tras reciclaje #4)
+
+- HEAD de partida: f6b4710 (iter-13), árbol limpio, 6,0 GB disco.
+- Reciclaje #4 borró rustup (~/.cargo) y /tmp (incluido /tmp/kv con el build
+  de llama.cpp y los gguf): toolchain reinstalada; kvext_finalize se apoya en
+  los artefactos crudos respaldados en evidence/kv-ext-runs/ (33 ficheros)
+  porque /tmp/kv ya no existe.
+- Scripts disponibles de iteraciones previas: t1_*/t13_*/s56_* (relay,
+  broker endurecido, evasiones), t5_*/kvext_* (KV, receipts GENESIS-KV13),
+  t4_qemu_resolve.py.
+- Puntos de anclaje del workspace: crates/moev-relay/tests/pipeline_l1.rs
+  (pipeline Nivel 1), crates/moev-agent/tests/{chaos,fault_sim,bench_loop,
+  properties}.rs (robot MAPE-K), crates/moev-dht/src/attestation.rs
+  (AsnAttestation, verify, lookup inyectable).
+- Orden del mandato: A4/T6 1 h real en background desde el minuto 1,
+  kvext_finalize en paralelo, S-57, P1 como bloqueante grande, P2/P3,
+  residuo S-56, docs, batería, tabla final.

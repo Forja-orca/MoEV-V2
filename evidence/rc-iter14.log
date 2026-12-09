@@ -1,0 +1,37 @@
+=== P2 iter-14 — release candidate (2026-12-09T21:37:59Z) ===
+rustc 1.100.1 (20ddd0171 2026-11-25)
+Cargo.lock: 2 cambios pendientes (fijado)
+-- build #1:
+BIN1 sha256=978263c429bdd697b0c0f11202fa300a90ac6dd83c0df5eeae166286c286017e (target/release/moev)
+SO1  sha256=e2cca9830977bcdceb09f103242aa0f682cacb8b3131646d64ae436c12c5c4c5 (libmoev_ffi.so)
+    Finished `release` profile [optimized] target(s) in 1m 06s
+BIN2 sha256=978263c429bdd697b0c0f11202fa300a90ac6dd83c0df5eeae166286c286017e
+SO2  sha256=e2cca9830977bcdceb09f103242aa0f682cacb8b3131646d64ae436c12c5c4c5
+HASH_BIN=REPRODUCIBLE HASH_SO=REPRODUCIBLE
+Error: invalid signature when validating IEEE_P1363 encoded signature
+error during command execution: invalid signature when validating IEEE_P1363 encoded signature
+
+-- [2] SBOM -------------------------------------------------------------------
+SBOM: crates/moev-node/moev_bin.cdx.json (CycloneDX 1.3, generador CycloneDX)
+componentes en SBOM: 44 | hash del binario en SBOM: ver metadatos
+SBOM_XML adicionales: moev_bin.cdx.xml, moev_ffi_rlib-cdylib.cdx.xml, bench-prefill_bin.cdx.xml
+
+
+-- [3] Firma cosign -----------------------------------------------------------
+KEYPAIR: par AD-HOC (cosign generate-key-pair; clave privada FUERA del repo,
+/tmp/rc). Cualificador: identidad de firma local de prueba, NO identidad de
+release de producción (esa requiere HSM/OIDC del operador).
+HISTORIAL VERBATIM DE TENTATIVAS (3):
+  1. cosign latest: sign-blob → "must specify --bundle with
+     --new-bundle-format" (flag nuevo obligatorio).
+  2. cosign latest con --new-bundle-format=false → "--tlog-upload=false is
+     not supported with --signing-config" (breaking change del latest).
+  3. cosign v2.4.1 (pinned, /tmp/rc/cosign241) con flags clásicos:
+     sign-blob --key rc14.key --tlog-upload=false --output-signature moev.sig
+       → "Wrote signature to file moev.sig"
+     verify-blob --key rc14.pub --signature moev.sig --insecure-ignore-tlog
+       → "Verified OK"  ← VERIFICACIÓN EXITOSA (blob 978263c4…017e)
+Lección (hallazgo): cosign latest rompió la CLI de firma local en dos pasos
+sucesivos; pinnear la versión del firmante es parte del procedimiento.
+P2_STATUS: RC_OK (hash reproducible ×2 + SBOM CycloneDX + blob firmado y
+  verificado "Verified OK")

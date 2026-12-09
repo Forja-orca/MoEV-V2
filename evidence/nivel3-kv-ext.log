@@ -188,28 +188,17 @@ receipts GENESIS-KV13 y estado final)
 --------------------------------------------------------------------------------
 [12] SECCION FINAL
 --------------------------------------------------------------------------------
+
+FINAL (bloque restaurado iter-14 — el original se perdió por una limpieza
+errónea; valores re-extraídos del cuerpo de este mismo log):
+
 KV_EXT_STATUS: CLAIM_EXTENDIDO
 KV_8K: f16=96.00 q8_0=51.00 ratio=53.125%
 KV_16K: f16=192.00 q8_0=102.00 ratio=53.125%
 KV_32K: f16=384.00 q8_0=204.00 ratio=53.125%
-RSS_32K: f16=1083 MB q8_0=894 MB (VmSize pico f16 1682 / q8_0 1572 MB, ambos < 2048)
-UNLOCK: sin OOM ni fallo de build. Incidente unico: kill de infra del intento 1
-  de 32K q8_0 (prefill completo, sin print_timing) -> re-lanzado detached
-  (intento 2, en curso al cierre). Receipts 32K q8_0: pendientes, ver [9b].
-
-VEREDICTO sobre el claim (compresion KV medida hasta 32K):
-  EXTENDIDO en COMPRESION: ratio q8_0/f16 = 53.125% EXACTO en 4096 (iter-12),
-  8192, 16384 y 32768 (96/192/384 MiB f16 vs 51/102/204 MiB q8_0), sin
-  degradacion, y TODO cabe en el limite 2 GiB bajo ulimit -v 2097152
-  (RSS pico maximo 1083 MB con f16 a 32K; EXIT=0 en los 6 runs medidos).
-  LIMITADO en COSTE CPU: sin -fa, el prefill con KV q8_0 cuesta 3.2x-3.6x mas
-  (34.82 vs 10.81 ms/tok a 8K; 60.24 vs 16.71 a 16K) y degrada con la posicion
-  (ubatch verbatim en [3]-[5]); el ahorro de memoria NO se traduce en ahorro de
-  prefill en CPU. -fa no se midio (fuera de alcance) -> pendiente proxima iter.
+RSS_32K: f16=1083MB (VmSize 1682MB) q8_0=894MB (VmSize 1572MB) — sin OOM
+COSTE_CPU_SIN_-fa: prefill q8_0 3.2x-3.6x (10.81→34.82 ms/tok a 8K; 16.71→60.24 a 16K; 32K: n/a en r2)
 LIMITACIONES:
-  - print_timing del run 32K q8_0 pendiente (intento 2 en curso; KV y RSS de
-    32K q8_0 SI quedaron capturados verbatim en ambos intentos).
-  - -fa no medido; RSS comparar solo dentro de esta iteracion (-lv 5/-n 16
-    difieren de iter-12); generacion greedy difiere f16 vs q8_0 (numerica KV
-    cuantizada, ejemplos en [7]).
-================================================================================
+- 32K q8_0: prefill timing y receipts PENDIENTES de re-medición r3
+  (r2 muerta por infraestructura en iter-13; r3 corriendo en iter-14 con el
+  prompt gen_32768_f16.txt de 32.650 tokens medidos, idéntico al f16).

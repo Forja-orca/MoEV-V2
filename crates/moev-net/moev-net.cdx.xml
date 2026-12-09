@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:2b4fc034-f517-4bfa-8bab-18b17a6f07c8" version="1">
+  <metadata>
+    <timestamp>2026-12-09T21:44:09.947367491Z</timestamp>
+    <tools>
+      <tool>
+        <vendor>CycloneDX</vendor>
+        <name>cargo-cyclonedx</name>
+        <version>0.5.10</version>
+      </tool>
+    </tools>
+    <component type="library" bom-ref="path+file:///home/z/my-project/download/moev/crates/moev-net#0.1.0">
+      <name>moev-net</name>
+      <version>0.1.0</version>
+      <description>Transporte de MoEV: protobuf de control y perfiles de nodo</description>
+      <scope>required</scope>
+      <licenses>
+        <expression>Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/moev-net@0.1.0?download_url=file://.</purl>
+      <components>
+        <component type="library" bom-ref="path+file:///home/z/my-project/download/moev/crates/moev-net#0.1.0 bin-target-0">
+          <name>moev_net</name>
+          <version>0.1.0</version>
+          <licenses>
+            <expression>Apache-2.0</expression>
+          </licenses>
+          <purl>pkg:cargo/moev-net@0.1.0?download_url=file://.#src/lib.rs</purl>
+        </component>
+      </components>
+    </component>
+    <properties>
+      <property name="cdx:rustc:sbom:target:triple">x86_64-unknown-linux-gnu</property>
+    </properties>
+  </metadata>
+  <components>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#anyhow@1.0.105">
+      <author>David Tolnay &lt;dtolnay@gmail.com></author>
+      <name>anyhow</name>
+      <version>1.0.105</version>
+      <description>Flexible concrete Error type built on std::error::Error</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902</hash>
+      </hashes>
+      <licenses>
+        <expression>MIT OR Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/anyhow@1.0.105</purl>
+      <externalReferences>
+        <reference type="documentation">
+          <url>https://docs.rs/anyhow</url>
+        </reference>
+        <reference type="vcs">
+          <url>https://github.com/dtolnay/anyhow</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#bytes@1.12.2">
+      <author>Carl Lerche &lt;me@carllerche.com>, Sean McArthur &lt;sean@seanmonstar.com></author>
+      <name>bytes</name>
+      <version>1.12.2</version>
+      <description>Types and traits for working with bytes</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c</hash>
+      </hashes>
+      <licenses>
+        <expression>MIT</expression>
+      </licenses>
+      <purl>pkg:cargo/bytes@1.12.2</purl>
+      <externalReferences>
+        <reference type="vcs">
+          <url>https://github.com/tokio-rs/bytes</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#either@1.19.0">
+      <name>either</name>
+      <version>1.19.0</version>
+      <description>The enum `Either` with variants `Left` and `Right` is a general purpose sum type with two cases. </description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be</hash>
+      </hashes>
+      <licenses>
+        <expression>MIT OR Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/either@1.19.0</purl>
+      <externalReferences>
+        <reference type="documentation">
+          <url>https://docs.rs/either/1/</url>
+        </reference>
+        <reference type="vcs">
+          <url>https://github.com/rayon-rs/either</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#itertools@0.14.0">
+      <author>bluss</author>
+      <name>itertools</name>
+      <version>0.14.0</version>
+      <description>Extra iterator adaptors, iterator methods, free functions, and macros.</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285</hash>
+      </hashes>
+      <licenses>
+        <expression>MIT OR Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/itertools@0.14.0</purl>
+      <externalReferences>
+        <reference type="documentation">
+          <url>https://docs.rs/itertools/</url>
+        </reference>
+        <reference type="vcs">
+          <url>https://github.com/rust-itertools/itertools</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107">
+      <author>David Tolnay &lt;dtolnay@gmail.com>, Alex Crichton &lt;alex@alexcrichton.com></author>
+      <name>proc-macro2</name>
+      <version>1.0.107</version>
+      <description>A substitute implementation of the compiler's `proc_macro` API to decouple token-based libraries from the procedural macro use case.</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9</hash>
+      </hashes>
+      <licenses>
+        <expression>MIT OR Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/proc-macro2@1.0.107</purl>
+      <externalReferences>
+        <reference type="documentation">
+          <url>https://docs.rs/proc-macro2</url>
+        </reference>
+        <reference type="vcs">
+          <url>https://github.com/dtolnay/proc-macro2</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#prost-derive@0.13.5">
+      <author>Dan Burkert &lt;dan@danburkert.com>, Lucio Franco &lt;luciofranco14@gmail.com>, Casper Meijn &lt;casper@meijn.net>, Tokio Contributors &lt;team@tokio.rs></author>
+      <name>prost-derive</name>
+      <version>0.13.5</version>
+      <description>Generate encoding and decoding implementations for Prost annotated types.</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">8a56d757972c98b346a9b766e3f02746cde6dd1cd1d1d563472929fdd74bec4d</hash>
+      </hashes>
+      <licenses>
+        <expression>Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/prost-derive@0.13.5</purl>
+      <externalReferences>
+        <reference type="vcs">
+          <url>https://github.com/tokio-rs/prost</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#prost@0.13.5">
+      <author>Dan Burkert &lt;dan@danburkert.com>, Lucio Franco &lt;luciofranco14@gmail.com>, Casper Meijn &lt;casper@meijn.net>, Tokio Contributors &lt;team@tokio.rs></author>
+      <name>prost</name>
+      <version>0.13.5</version>
+      <description>A Protocol Buffers implementation for the Rust Language.</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">2796faa41db3ec313a31f7624d9286acf277b52de526150b7e69f3debf891ee5</hash>
+      </hashes>
+      <licenses>
+        <expression>Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/prost@0.13.5</purl>
+      <externalReferences>
+        <reference type="vcs">
+          <url>https://github.com/tokio-rs/prost</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47">
+      <author>David Tolnay &lt;dtolnay@gmail.com></author>
+      <name>quote</name>
+      <version>1.0.47</version>
+      <description>Quasi-quoting macro quote!(...)</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001</hash>
+      </hashes>
+      <licenses>
+        <expression>MIT OR Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/quote@1.0.47</purl>
+      <externalReferences>
+        <reference type="documentation">
+          <url>https://docs.rs/quote/</url>
+        </reference>
+        <reference type="vcs">
+          <url>https://github.com/dtolnay/quote</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#syn@2.0.119">
+      <author>David Tolnay &lt;dtolnay@gmail.com></author>
+      <name>syn</name>
+      <version>2.0.119</version>
+      <description>Parser for Rust source code</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297</hash>
+      </hashes>
+      <licenses>
+        <expression>MIT OR Apache-2.0</expression>
+      </licenses>
+      <purl>pkg:cargo/syn@2.0.119</purl>
+      <externalReferences>
+        <reference type="documentation">
+          <url>https://docs.rs/syn</url>
+        </reference>
+        <reference type="vcs">
+          <url>https://github.com/dtolnay/syn</url>
+        </reference>
+      </externalReferences>
+    </component>
+    <component type="library" bom-ref="registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.27">
+      <author>David Tolnay &lt;dtolnay@gmail.com></author>
+      <name>unicode-ident</name>
+      <version>1.0.27</version>
+      <description>Determine whether characters have the XID_Start or XID_Continue properties according to Unicode Standard Annex #31</description>
+      <scope>required</scope>
+      <hashes>
+        <hash alg="SHA-256">a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563</hash>
+      </hashes>
+      <licenses>
+        <expression>(MIT OR Apache-2.0) AND Unicode-3.0</expression>
+      </licenses>
+      <purl>pkg:cargo/unicode-ident@1.0.27</purl>
+      <externalReferences>
+        <reference type="documentation">
+          <url>https://docs.rs/unicode-ident</url>
+        </reference>
+        <reference type="vcs">
+          <url>https://github.com/dtolnay/unicode-ident</url>
+        </reference>
+      </externalReferences>
+    </component>
+  </components>
+  <dependencies>
+    <dependency ref="path+file:///home/z/my-project/download/moev/crates/moev-net#0.1.0">
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#prost@0.13.5" />
+    </dependency>
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#anyhow@1.0.105" />
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#bytes@1.12.2" />
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#either@1.19.0" />
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#itertools@0.14.0">
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#either@1.19.0" />
+    </dependency>
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107">
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.27" />
+    </dependency>
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#prost-derive@0.13.5">
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#anyhow@1.0.105" />
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#itertools@0.14.0" />
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107" />
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47" />
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#syn@2.0.119" />
+    </dependency>
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#prost@0.13.5">
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#bytes@1.12.2" />
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#prost-derive@0.13.5" />
+    </dependency>
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47">
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107" />
+    </dependency>
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#syn@2.0.119">
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107" />
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47" />
+      <dependency ref="registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.27" />
+    </dependency>
+    <dependency ref="registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.27" />
+  </dependencies>
+</bom>

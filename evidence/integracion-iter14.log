@@ -1,0 +1,67 @@
+   Compiling moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay)
+warning: unused import: `ChainAnchor`
+  --> crates/moev-relay/tests/pipeline_integracion.rs:22:45
+   |
+22 | use moev_core::anchor::{session_anchor_key, ChainAnchor};
+   |                                             ^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/moev-relay/tests/pipeline_integracion.rs:158:9
+    |
+158 |     let mut model_b = Model::from_seed(&SESSION_SEED, ModelConfig::tiny(), None);
+    |         ----^^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `att_a`
+   --> crates/moev-relay/tests/pipeline_integracion.rs:169:13
+    |
+169 |         let att_a = attestation(&RELAY, seq, TOTAL_CHUNKS, &payload);
+    |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_att_a`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `moev-relay` (test "pipeline_integracion") generated 3 warnings (run `cargo fix --test "pipeline_integracion" -p moev-relay` to apply 3 suggestions)
+    Finished `release` profile [optimized] target(s) in 20.46s
+     Running tests/pipeline_integracion.rs (target/release/build/moev-relay/95e10452b911e174/out/pipeline_integracion-95e10452b911e174)
+
+running 1 test
+INTEGRATION paso=1 descubrimiento_tcp relay=1 nodos=2 acks=true
+INTEGRATION paso=2 pool_admision_pow pow_bits=4 nonce_a=11 nonce_b=13 admitidos=true
+INTEGRATION paso=3 prefill_chunked chunks=8 tokens=64 attest_e2e=true ms_prefill=0 receipts_firmados=8
+INTEGRATION paso=4 decode_especulativo tokens=32 rondas=8 alfa=1.000 beta=4.000 ms_decode=0
+INTEGRATION paso=5 receipts verificados: sesión hash+firmas+anchor=OK prefill hash+firmas=OK
+INTEGRATION paso=6 liquidacion_cu receipts=32 slots_total=160 drafts_total=96 tokens_sesion=32 cobertura_kR=OK
+INTEGRATION paso=7 robot_observe_only iteraciones=10 acciones_ejecutadas=0 metrics=prefill1.0ms_decode1.0ms_reales
+INTEGRATION paso=8 caos_fallo etapa_caida=2 inyeccion=no_firma_ronda_probe detectado=true (firmas 2/3) robot_deteccion=false accion=view_change_k2 cadena_extendida=true firma_vieja_reverificada=true decode_reanudado=true tokens_post=16 rondas_post=4 anchor_post=OK
+INTEGRATION_OK pasos=8 descubrimiento=OK pool_pow=OK prefill_chunked=OK decode_especulativo=OK receipts_anchor=OK cu=OK robot_observe_only=OK fallo_recuperado=true ms_total=6
+test pipeline_integracion_end_to_end ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+-- [2] Bloque final P1 -------------------------------------------------------
+P1_STATUS: INTEGRATION_OK
+CUALIFICADORES HONESTOS:
+- Comité LOCAL (Fase 1, committee.rs): la etapa caída es una etapa del comité
+  local, no un proceso remoto con muerte real de proceso; la inyección es
+  «no firma la ronda de sondeo».
+- Detección: sondeo del comité 2/3 firmas (assert); el robot NO clasifica
+  receipt_verification_failures en la config de test actual (robot_deteccion=
+  false en el log — hueco documentado, no ocultado; el robot sí mantiene
+  observe-only con acciones=0 durante el caos).
+- α=1.000: draft y master derivados de la misma semilla → aceptación total
+  esperable en F1; en producción α<1 (el contrato correcto es bit a bit con
+  el greedy, probado en properties).
+- Tiempos ms=0: el motor es el modelo sim de moev-core (tiny); el prefill con
+  modelo REAL (llama.cpp Q2_K) tiene sus propios logs (nivel3-*.log).
+- Dos cadenas de receipts independientes por diseño (prefill y sesión), cada
+  una arrancando en prev_hash cero y verificada por separado; el view-change
+  extiende la de sesión.
+MAPA P1: prefill_chunked = chunks TCP+attestation + apply_token secuencial del
+  prompt con receipt por chunk (moev-core no tiene rutina de prefill propia:
+  mapping documentado, no inventado); liquidacion_cu = contabilidad desde la
+  cadena firmada (cobertura k·R + totales slots/drafts).

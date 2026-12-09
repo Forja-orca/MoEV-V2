@@ -35,6 +35,15 @@ pub enum AttestationError {
     },
     /// La fuente externa no devolvió ASN para esa IP.
     LookupFailed,
+    /// Las DOS fuentes independientes discrepan (S-57, iter-14): no hay
+    /// confianza para afirmar coherencia ni spoofing — incertidumbre honesta
+    /// que NO alimenta la reputación en ningún sentido.
+    AsnUncertain {
+        /// ASN de la fuente A.
+        a: u32,
+        /// ASN de la fuente B.
+        b: u32,
+    },
 }
 
 impl core::fmt::Display for AttestationError {
@@ -47,6 +56,9 @@ impl core::fmt::Display for AttestationError {
                 write!(f, "spoofing de ASN: firmado {claimed}, fuente externa dice {actual}")
             }
             Self::LookupFailed => write!(f, "fuente externa sin ASN para esa IP"),
+            Self::AsnUncertain { a, b } => {
+                write!(f, "ASN incierto: las dos fuentes discrepan ({a} vs {b})")
+            }
         }
     }
 }
@@ -126,5 +138,143 @@ impl AsnAttestation {
             });
         }
         Ok(())
+    }
+
+    /// Verifica firma + frescura + node_id (igual que [`Self::verify`]) pero
+    /// exige CONSENSO entre DOS fuentes independientes de ASN (S-57,
+    /// iter-14): ambas coinciden con el firmado → Ok; discrepan entre sí →
+    /// [`AttestationError::AsnUncertain`]; una sola responde → LookupFailed;
+    /// coinciden entre sí pero difieren del firmado → AsnSpoof.
+    ///
+    /// # Errors
+    /// [`AttestationError`] con la razón exacta.
+    pub fn verify_dual(
+        &self,
+        vk: &VerifyingKey,
+        now_ms: u64,
+        lookup_a: impl Fn([u8; 4]) -> Option<u32>,
+        lookup_b: impl Fn([u8; 4]) -> Option<u32>,
+    ) -> Result<(), AttestationError> {
+        vk.verify(&self.to_be_signed(), &Signature::from_bytes(&self.sig))
+            .map_err(|_| AttestationError::BadSignature)?;
+        let id: [u8; 32] = blake3::hash(vk.as_bytes()).into();
+        if self.node_id != id {
+            return Err(AttestationError::NodeIdMismatch);
+        }
+        let age = now_ms.saturating_sub(self.ts_ms);
+        if age > ATTESTATION_FRESH_MS {
+            return Err(AttestationError::Stale { age_ms: age });
+        }
+        match asn_consensus(&lookup_a, &lookup_b, self.ip) {
+            AsnConsensus::Confirmed(actual) => {
+                if actual == self.asn {
+                    Ok(())
+                } else {
+                    Err(AttestationError::AsnSpoof {
+                        claimed: self.asn,
+                        actual,
+                    })
+                }
+            }
+            AsnConsensus::Uncertain { a, b } => Err(AttestationError::AsnUncertain { a, b }),
+            AsnConsensus::NoData => Err(AttestationError::LookupFailed),
+        }
+    }
+}
+
+/// Resultado del consenso entre DOS fuentes independientes de ASN (S-57).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsnConsensus {
+    /// Ambas fuentes respondieron y devolvieron el MISMO ASN.
+    Confirmed(u32),
+    /// Ambas respondieron pero discrepan: incertidumbre honesta.
+    Uncertain {
+        /// ASN de la fuente A.
+        a: u32,
+        /// ASN de la fuente B.
+        b: u32,
+    },
+    /// Alguna de las dos no respondió (no hay consenso con una sola fuente).
+    NoData,
+}
+
+/// Aplica el consenso S-57 sobre dos lookups inyectables independientes.
+#[must_use]
+pub fn asn_consensus(
+    lookup_a: &impl Fn([u8; 4]) -> Option<u32>,
+    lookup_b: &impl Fn([u8; 4]) -> Option<u32>,
+    ip: [u8; 4],
+) -> AsnConsensus {
+    match (lookup_a(ip), lookup_b(ip)) {
+        (Some(a), Some(b)) if a == b => AsnConsensus::Confirmed(a),
+        (Some(a), Some(b)) => AsnConsensus::Uncertain { a, b },
+        _ => AsnConsensus::NoData,
+    }
+}
+
+#[cfg(test)]
+mod s57_tests {
+    use super::{AsnAttestation, AsnConsensus, AttestationError, asn_consensus};
+    use ed25519_dalek::SigningKey;
+
+    const IP: [u8; 4] = [10, 0, 0, 2];
+    const ASN: u32 = 45_102;
+    const NOW: u64 = 1_000_000;
+
+    fn att(key: &SigningKey, asn: u32) -> AsnAttestation {
+        AsnAttestation::issue(asn, IP, NOW, key)
+    }
+
+    fn src(asn: u32) -> impl Fn([u8; 4]) -> Option<u32> {
+        move |_| Some(asn)
+    }
+
+    fn vacia() -> impl Fn([u8; 4]) -> Option<u32> {
+        |_| None
+    }
+
+    #[test]
+    fn consenso_coincidente_confirma() {
+        let key = SigningKey::from_bytes(&[7_u8; 32]);
+        let a = att(&key, ASN);
+        assert_eq!(
+            asn_consensus(&src(ASN), &src(ASN), IP),
+            AsnConsensus::Confirmed(ASN)
+        );
+        assert!(a.verify_dual(&key.verifying_key(), NOW, src(ASN), src(ASN)).is_ok());
+    }
+
+    #[test]
+    fn discrepancia_da_incierto_no_spoof() {
+        let key = SigningKey::from_bytes(&[7_u8; 32]);
+        let a = att(&key, ASN);
+        // Las fuentes discrepan ENTRE SÍ: el firmado es irrelevante hasta
+        // resolver la incertidumbre (no se afirma coherencia ni spoofing).
+        assert_eq!(
+            a.verify_dual(&key.verifying_key(), NOW, src(ASN), src(64_459)),
+            Err(AttestationError::AsnUncertain { a: ASN, b: 64_459 })
+        );
+    }
+
+    #[test]
+    fn una_sola_fuente_no_consensa() {
+        let key = SigningKey::from_bytes(&[7_u8; 32]);
+        let a = att(&key, ASN);
+        assert_eq!(asn_consensus(&src(ASN), &vacia(), IP), AsnConsensus::NoData);
+        assert!(matches!(
+            a.verify_dual(&key.verifying_key(), NOW, src(ASN), vacia()),
+            Err(AttestationError::LookupFailed)
+        ));
+    }
+
+    #[test]
+    fn consenso_contra_firmado_es_spoof() {
+        let key = SigningKey::from_bytes(&[7_u8; 32]);
+        // Spoofing clásico: ambas fuentes reales dicen 45102, el nodo firmó 64459.
+        let a = att(&key, 64_459);
+        assert!(matches!(
+            a.verify_dual(&key.verifying_key(), NOW, src(ASN), src(ASN)),
+            Err(AttestationError::AsnSpoof { claimed: 64_459, actual: ASN })
+        ));
     }
 }

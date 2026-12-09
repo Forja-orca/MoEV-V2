@@ -1,0 +1,43 @@
+   Compiling moev-dht v0.1.0 (/home/z/my-project/download/moev/crates/moev-dht)
+    Finished `release` profile [optimized] target(s) in 12.92s
+     Running unittests src/lib.rs (target/release/build/moev-dht/c9e8259407135db6/out/moev_dht-c9e8259407135db6)
+
+running 4 tests
+test attestation::s57_tests::consenso_contra_firmado_es_spoof ... ok
+test attestation::s57_tests::discrepancia_da_incierto_no_spoof ... ok
+test attestation::s57_tests::consenso_coincidente_confirma ... ok
+test attestation::s57_tests::una_sola_fuente_no_consensa ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+S57_EGRESS_IP=47.57.232.232
+S57_CYMRU_WHOIS_ERROR: gaierror: [Errno -3] Temporary failure in name resolution
+S57_RIPE_STAT asns=[45102] declarez=None
+S57_IPINFO org=AS45102 Alibaba (US) Technology Co., Ltd.
+S57_CYMRU(203.0.113.7)_ERROR: gaierror: [Errno -3] Temporary failure in name resolution
+S57_CYMRU(1.1.1.1)_ERROR: gaierror: [Errno -3] Temporary failure in name resolution
+S57_RIPE_STAT(1.1.1.1) asns=[13335]
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+-- [3] Bloque final S-57 ---------------------------------------------------
+S57_STATUS: VERIFICADO
+CONSENSO_REAL: fuente_A=RIPE RIS stat.ripe.net (45102) + fuente_B=ipinfo HTTPS (AS45102)
+  → AsnConsensus::Confirmed(45102) contra IP de egreso real 47.57.232.232
+CROSS_CHECK: 1.1.1.1 → RIPE 13335 (las sondas no están amarradas a 45102)
+DISCREPANCIA→AsnUncertain: probado en tests Rust (4/4: coincidente→Ok,
+  discrepan→AsnUncertain{a,b}, una_sola→NoData/LookupFailed, contra_firmado→AsnSpoof)
+FUENTE_CYMRU: whois.cymru.com:43 y DNS TXT asn.cymru.com NO resuelven en el
+  sandbox (gaierror -3 verbatim arriba); en producción el lookup es
+  inyectable → whois/DNS plug-in (igual que S-57 en SUPUESTOS.md).
+CUALIFICADOR: las dos fuentes verificables aquí son ambas HTTPS de terceros
+  (RIPE NCC ≠ ipinfo como organizaciones, pero mismo transporte); el
+  consenso anti-fuente-comprometida COMPLETO requiere el par whois:43+HTTPS,
+  disponible en host real. D-27:
+REGLA_D27: el consenso dual-source se aplica SIEMPRE en verify_dual; una
+  discrepancia entre fuentes es AsnUncertain (no afirma coherencia ni spoof,
+  no alimenta reputación); una sola fuente NO consensa (LookupFailed);
+  el consenso contra lo firmado es AsnSpoof.
