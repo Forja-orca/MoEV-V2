@@ -3,6 +3,33 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.3.1] — iter-14: cierre de bloqueantes y release candidate — 2026-12-09
+
+- **S-57 VERIFICADO** (s57-dual-source.log): consenso dual-source ASN en
+  `verify_dual` (D-27): RIPE RIS + ipinfo dicen AS45102 para la IP de egreso
+  real (consenso Confirmado); 1.1.1.1 → 13335 (cross-check); discrepancia →
+  `AsnUncertain` (4/4 tests). Cualificador: whois.cymru.com:43 no resuelve en
+  sandbox (gaierror verbatim); las dos fuentes verificables son HTTPS.
+- **P1 INTEGRATION_OK** (integracion-iter14.log): pipeline completo real —
+  descubrimiento TCP + pool PoW + prefill chunked con receipts por chunk +
+  decode especulativo + cadena/anchor + liquidación CU desde cadena firmada
+  + robot observe-only 0 acciones + caos (etapa cae → sondeo 2/3 →
+  view-change k=2 → decode reanudado, cadena extendida). 8/8 pasos.
+- **S-56 residuo CLOSED** (s56-tcb.log, D-28): política de fuente única
+  (kernel.rules y broker.allowlist derivan de policy.json con sha256
+  incrustado; desync → el broker no arranca) + token Ed25519 por conexión
+  (sin token / reutilizado / nonce alterado / ventana vencida → REJECT_TOKEN).
+- **P3 PROBADO** (runbooks-iter14.log + docs/RUNBOOKS.md, OPERATOR_GUIDE.md,
+  API.md): 4 runbooks ejecutados contra fallos reales. Hallazgo: stage 3
+  ejecuta RevertUpdate directamente; las propuestas sin ejecutar son stage 2.
+- **P2 RC_OK** (rc-iter14.log): hash reproducible ×2 (cargo clean entre
+  builds, bin y .so byte a byte iguales) + SBOM CycloneDX + cosign
+  sign/verify «Verified OK» (par ad-hoc, no identidad de producción;
+  hallazgo: cosign latest rompió la CLI local dos veces → pinnear v2.4.1).
+- **A4/T6**: test de reloj REAL (`#[ignore]`, 720×5 s) ejecutándose — log al
+  cerrar la iteración (si no termina, se recoge en la siguiente).
+- **Batería 125 passed / 0 failed**, clippy pedantic+nursery 0 errores.
+
 ## [0.3.0] — iter-13 (parcial): endurecimiento de cualificadores — 2026-12-09
 
 Solo se listan items con log. A2 (S-57 dual-source), A4 (T6 reloj real 1 h),

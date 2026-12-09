@@ -241,3 +241,12 @@ sandbox está bloqueado: getaddrinfo Errno -3). AS45102 (Alibaba) devuelto
 para la IP de egreso y usado en el test de coherencia. Es un servicio de
 terceros sin contrato; para producción: reverse DNS `asn.cymru.com` o RPKI
 (el código acepta cualquier `impl Fn([u8;4]) -> Option<u32>`).
+
+## S-57 (iter-14, actualizado) — consenso dual-source verificado
+
+`verify_dual` en producción con las dos fuentes HTTPS disponibles (RIPE RIS +
+ipinfo) aplicando D-27. Cualificador viviente: el par ideal (whois.cymru:43 +
+HTTPS) requiere resolución DNS externa al sandbox; en host real el lookup es
+inyectable. Una fuente comprometida aislada NO basta para pasar; se necesitan
+dos fuentes coherentes para afirmar y la discrepancia es incertidumbre
+explicita, no decisión.

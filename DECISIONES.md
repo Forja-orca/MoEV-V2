@@ -385,3 +385,20 @@ política (desincronización = hueco o bloqueo falso); (3) el relay es TCB:
 entra en el fuzz y en el threat model. Evidencia: bypass reproducido (TLS
 real con policy drop activa) + 11/11 evasiones rechazadas por el broker
 endurecido.
+
+## D-27 (iter-14): el consenso dual-source es la única vía para afirmar ASN
+
+Caso mínimo (s57-dual-source.log): una sola fuente externa puede mentir o
+estar comprometida. Regla: el ASN solo se afirma con DOS fuentes
+independientes en consenso (`verify_dual`); discrepancia → `AsnUncertain`
+(no alimenta reputación en ningún sentido); una sola fuente → `LookupFailed`
+(sin consenso); consenso contra lo firmado → `AsnSpoof`.
+
+## D-28 (iter-14): enforcement de una sola fuente + token por conexión
+
+Caso mínimo (s56-tcb.log): kernel.rules y broker.allowlist se DERIVAN de
+policy.json (sha256 incrustado en ambos; desync → el broker se niega a
+arrancar: denegación, nunca hueco) y toda conexión al relay exige token
+Ed25519 fresco de un solo uso (nonce+ts firmados; reutilización → rechazo).
+El relay y el kernel comparten el mismo origen canónico: la sincronización
+manual ya no puede derivar.

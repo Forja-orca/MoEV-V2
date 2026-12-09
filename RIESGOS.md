@@ -88,3 +88,13 @@ su presupuesto en ambos perfiles antes de sumarse a la batería.
 3. Fuentes externas (ipinfo.io) sin contrato: la attestación ASN debe
    funcionar con degradación controlada si la fuente cae (lookup → None →
    LookupFailed, no aceptación por defecto).
+
+## R-26 (iter-14): TCB del relay de egreso y firma de release
+
+- El broker endurecido es TCB: un bug de parser/allowlist es un hueco. Mitigado
+  con fuente única (D-28) y token por conexión; el fuzz del protocolo del
+  broker queda como trabajo futuro (el protocolo es de 80+6 bytes binarios).
+- Firma de release con par ad-hoc: la identidad de producción requiere
+  HSM/OIDC del operador (coste: soporte de firma en su infra).
+- cosign latest rompió la CLI local dos veces (rc-iter14.log): pinnear la
+  versión del firmante en el procedimiento de release.
