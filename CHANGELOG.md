@@ -3,6 +3,28 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.3.0] — iter-13 (parcial): endurecimiento de cualificadores — 2026-12-09
+
+Solo se listan items con log. A2 (S-57 dual-source), A4 (T6 reloj real 1 h),
+P1 (integración end-to-end), P2 (release candidate) y P3 (runbooks) NO tienen
+log todavía: no se afirman y se trabajan en la continuación de la iteración.
+
+- **S-56 CLOSED_WITH_MITIGATION** (s56-relay-socket.log): el bypass del relay
+  era REAL y se reprodujo (TLS a example.com:443 desde N_T con policy drop
+  activa, 0 pkts por el stack). Broker endurecido con espejo de allowlist:
+  11/11 evasiones rechazadas. Residuo declarado (TCB, espejo de una sola
+  fuente, token pendiente). Regla D-26.
+- **T5 KV CLAIM_EXTENDIDO** (nivel3-kv-ext.log): medición real 4K→8K→16K→32K
+  con Qwen2.5-0.5B Q2_K en llama.cpp efa8709c: compresión q8_0/f16 EXACTA
+  (53,125 %) en los 4 ctx, RSS pico 1083 MB (f16 32K) / 894 MB (q8_0 32K),
+  todo bajo el límite de 2 GB, sin OOM. Cualificador nuevo: el prefill con KV
+  q8_0 cuesta 3,2×–3,6× en CPU sin -fa (10,81→34,82 ms/tok a 8K). Receipts
+  32K q8_0 pendientes de un run interrumpido por infraestructura
+  (scripts/kvext_finalize.py).
+- **BLOQUEOS_EXTERNOS.md** (nuevo): T3/T4/T9 con coste/tiempo/responsable +
+  análisis de la vía cloud (se rechaza: free tiers exigen tarjeta por ToS y
+  no desbloquean hardware físico).
+
 ## [0.2.6] — iter-12: verificaciones pendientes cerradas con log — 2026-12-09
 
 - **T1 EGRESO EXTERNO VERIFICADO** (egreso-veth.log): veth entre dos netns de

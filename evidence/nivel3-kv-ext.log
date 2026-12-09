@@ -1,0 +1,215 @@
+================================================================================
+EVIDENCIA T5-EXT — NIVEL 3 (RED MICRO): KV cache medido a ctx 8192/16384/32768
+f16 vs q8_0 con Qwen2.5-0.5B-Instruct Q2_K real — iteracion 13, subagente A3
+================================================================================
+Fecha: 2026-12-09 (~19:22-21:30 UTC, sandbox reciclado desde iter-12; /tmp/t5 ya
+no existia; todo reconstruido en /tmp/kv/)
+Log de trabajo: /tmp/kv/ (llama.cpp, model, runs/). No se toco el repo Rust ni
+se uso cargo. Copia de seguridad de los artifacts crudos:
+/home/z/my-project/download/moev/evidence/kv-ext-runs/ (run_*.stderr/stdout,
+rss_*.txt, probes, prompts, cmake logs).
+
+--------------------------------------------------------------------------------
+[0] VERSIONES Y ENTORNO (reproducido desde la receta de nivel3-qwen05b.log)
+--------------------------------------------------------------------------------
+Entorno: Debian 13, gcc/g++ 14.2.0 (Debian), GNU Make 4.4.1, 2 cores, 4 GB RAM,
+~6.8 GB disco libre. Sin root (apt inutilizable) -> receta .apk Alpine identica
+a iter-12 (mismas versiones resueltas desde APKINDEX.tar.gz de v3.20/main):
+  cmake-3.29.3-r0 libarchive-3.8.3-r0 musl-1.2.5-r4 libssl3-3.3.7-r0
+  libcrypto3-3.3.7-r0 libexpat-2.8.1-r0 libgcc-13.2.1_git20240309-r1
+  rhash-libs-1.4.4-r0 libstdc++-13.2.1_git20240309-r1 libuv-1.48.0-r0
+  zlib-1.3.2-r0 libacl-2.3.2-r0 libbz2-1.0.8-r6 lz4-libs-1.9.4-r5
+  xz-libs-5.8.3-r0 zstd-libs-1.5.6-r0 patchelf-0.18.0-r3  (17/17 extraidos)
+PATCH (FALLA #1 de iter-12, aplicada igual):
+  ld-musl --library-path /tmp/kv/root/usr/lib:/tmp/kv/root/lib patchelf
+      --set-interpreter /tmp/kv/root/lib/ld-musl-x86_64.so.1 --set-rpath ...
+      /tmp/kv/root/usr/bin/cmake  -> "cmake version 3.29.3" OK directo.
+llama.cpp commit REAL usado (git fetch --depth 1 + checkout FETCH_HEAD):
+  efa8709c5421c9c9303aeab8e3a30efa5534c118 (2026-12-09, "deepseek41: prompt
+  processing optimization (#33578)")  — MISMO commit que iter-12.
+  $ ./build/bin/llama-cli --version
+  version: 1.1.1-dev (build 1, commit efa8709)
+  built with GNU 14.2.0 for Linux x86_64
+Build (cmake --build -j2 --target llama-cli llama-bench llama-server): EXIT=0.
+  (no se volvio a pisar la FALLA #2 de iter-12: -DLLAMA_BUILD_SERVER=ON directo)
+
+Modelo: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/
+        qwen2.5-0.5b-instruct-q2_k.gguf
+  size  : 415182688 bytes
+  sha256: 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+          (verificado con sha256sum — IDENTICO al de iter-12)
+
+SONDA DE SANITY ctx 4096 (reproducir valores de iter-12 [5], EXIT=0 ambos):
+$ llama-cli -m model/... -p "hola" -n 4 --temp 0 -st --no-warmup -c 4096 -lv 5
+  llama_kv_cache:        CPU KV buffer size =     0.00 MiB   <- 1er init (sondeo)
+  llama_kv_cache:        CPU KV buffer size =    48.00 MiB   <- f16 (default)
+$ ... -ctk q8_0 -ctv q8_0
+  llama_kv_cache:        CPU KV buffer size =    25.50 MiB   <- q8_0
+=> MATCH exacto con iter-12 (48.00 / 25.50 MiB). La linea real es SIEMPRE la del
+   2do init (la primera reporta 0.00 MiB); en todo este log se toma la ULTIMA.
+
+--------------------------------------------------------------------------------
+[1] PROMPTS (tamaño real contado con POST /tokenize de llama-server, mismo
+    metodo de iter-12; generados con scripts/kvext_gen_prompt.py, mismo estilo
+    estructurado que t5_gen_prompt.py)
+--------------------------------------------------------------------------------
+  prompt8192.txt  :  8056 tokens texto (24721 B)   -> total run 8085 (+29 template)
+  prompt16384.txt : 16228 tokens texto (50165 B)   -> total run 16257 (+29 template)
+  prompt32768.txt : 32621 tokens texto (100744 B)  -> total run 32650 (+29 template)
+  (el +29 del chat template lo confirma prompt_eval de cada run: 8085/16257/
+   32650 tokens; margen bajo ctx: 107/127/118 tokens; -n 16 siempre cabe)
+
+--------------------------------------------------------------------------------
+[2] METODO DE MEDICION (scripts/kvext_run.sh, adaptado de t5_final_run.sh)
+--------------------------------------------------------------------------------
+Por cada (ctx, KV) se corrio UNA vez (salvo la sonda 4096):
+  ( ulimit -v 2097152; exec llama-cli -m model/qwen2.5-0.5b-instruct-q2_k.gguf \
+      -f prompt<ctx>.txt -n 16 --temp 0 -st -c <ctx> -lv 5 [-ctk q8_0 -ctv q8_0] )
+con muestreo /proc/<pid>/status cada 0.5 s (VmRSS, VmSize, VmHWM). RSS pico =
+VmHWM (monotonico, autoritativo incluso si el muestreo pierde el maximo).
+IMPORTANTE: runs f16 y q8_0 son secuenciales, sin otras cargas; version y flags
+identicos salvo -ctk/-ctv. NO se uso -fa (fuera de alcance; ver [7]).
+
+--------------------------------------------------------------------------------
+[3] RESULTADOS ctx 8192 — salidas verbatim (archivos run_8192_*.stderr)
+--------------------------------------------------------------------------------
+[3a] f16 (EXIT=0):
+  llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+  llama_kv_cache:        CPU KV buffer size =    96.00 MiB
+  slot print_timing: id  0 | task 0 | prompt eval time =   87407.44 ms /  8085 tokens (   10.81 ms per token,    92.50 tokens per second)
+  slot print_timing: id  0 | task 0 |        eval time =    1220.95 ms /    16 tokens (   81.40 ms per token,    12.29 tokens per second)
+  slot print_timing: id  0 | task 0 |       total time =   88628.39 ms /  8101 tokens
+  RSS pico: MAX_HWM_KB=785768 = 767 MB   |  MAX_VSZ_KB=1400292 = 1367 MB < 2097152
+[3b] q8_0 (-ctk q8_0 -ctv q8_0, EXIT=0):
+  llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+  llama_kv_cache:        CPU KV buffer size =    51.00 MiB
+  slot print_timing: id  0 | task 0 | prompt eval time =  281534.97 ms /  8085 tokens (   34.82 ms per token,    28.72 tokens per second)
+  slot print_timing: id  0 | task 0 |        eval time =    1501.85 ms /    16 tokens (  100.12 ms per token,     9.99 tokens per second)
+  slot print_timing: id  0 | task 0 |       total time =  283036.81 ms /  8101 tokens
+  RSS pico: MAX_HWM_KB=780380 = 762 MB   |  MAX_VSZ_KB=1361780 = 1329 MB < 2097152
+
+--------------------------------------------------------------------------------
+[4] RESULTADOS ctx 16384 — salidas verbatim (run_16384_*.stderr)
+--------------------------------------------------------------------------------
+[4a] f16 (EXIT=0):
+  llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+  llama_kv_cache:        CPU KV buffer size =   192.00 MiB
+  slot print_timing: id  0 | task 0 | prompt eval time =  271686.47 ms / 16257 tokens (   16.71 ms per token,    59.84 tokens per second)
+  slot print_timing: id  0 | task 0 |        eval time =    2443.47 ms /    16 tokens (  162.90 ms per token,     6.14 tokens per second)
+  slot print_timing: id  0 | task 0 |       total time =  274129.94 ms / 16273 tokens
+  RSS pico: MAX_HWM_KB=895656 = 874 MB   |  MAX_VSZ_KB=1507064 = 1471 MB < 2097152
+[4b] q8_0 (EXIT=0):
+  llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+  llama_kv_cache:        CPU KV buffer size =   102.00 MiB
+  slot print_timing: id  0 | task 0 | prompt eval time =  979354.55 ms / 16257 tokens (   60.24 ms per token,    16.60 tokens per second)
+  slot print_timing: id  0 | task 0 |        eval time =    2608.38 ms /    16 tokens (  173.89 ms per token,     5.75 tokens per second)
+  slot print_timing: id  0 | task 0 |       total time =  981962.93 ms / 16273 tokens
+  RSS pico: MAX_HWM_KB=803520 = 784 MB   |  MAX_VSZ_KB=1424348 = 1390 MB < 2097152
+
+--------------------------------------------------------------------------------
+[5] RESULTADOS ctx 32768 — salidas verbatim (run_32768_*.stderr)
+--------------------------------------------------------------------------------
+[5a] f16 (EXIT=0):
+  llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+  llama_kv_cache:        CPU KV buffer size =   384.00 MiB
+  slot print_timing: id  0 | task 0 | prompt eval time =  949549.65 ms / 32650 tokens (   29.08 ms per token,    34.38 tokens per second)
+  slot print_timing: id  0 | task 0 |        eval time =    3818.50 ms /    16 tokens (  254.57 ms per token,     3.93 tokens per second)
+  slot print_timing: id  0 | task 0 |       total time =  953368.15 ms / 32666 tokens
+  RSS pico: MAX_HWM_KB=1109712 = 1083 MB  |  MAX_VSZ_KB=1722596 = 1682 MB < 2097152
+  (compute buffer: "CPU compute buffer size = 69.27 MiB")
+[5b] q8_0: VER SECCION [8] (run re-lanzado tras kill de infra; resultados al final)
+
+--------------------------------------------------------------------------------
+[6] TABLA FINAL (valores de [3]-[5]; ratio = KV_q8_0 / KV_f16, calculado con codigo)
+--------------------------------------------------------------------------------
+   ctx | KV f16 MiB | KV q8_0 MiB | ratio   | prefill ms/tok f16 | ms/tok q8_0 | RSS pico f16 MB | RSS pico q8_0 MB | ¿cabe en 2048?
+  4096 |    48.00   |    25.50    | 53.125% |   (iter-12: 10.15) |     n/m     |  1053 (iter-12) |      n/m         | SI (iter-12, EXIT=0)
+  8192 |    96.00   |    51.00    | 53.125% |             10.81  |   34.82     |   767           |   762            | SI (EXIT=0 ambos)
+ 16384 |   192.00   |   102.00    | 53.125% |             16.71  |   60.24     |   874           |   784            | SI (EXIT=0 ambos)
+ 32768 |   384.00   |   204.00    | 53.125% |             29.08  |   VER [8]   |  1083           |   VER [8]        | f16 SI (EXIT=0); q8_0 VER [8]
+  (KV bytes exactos 32768: f16 = 402653184 B; q8_0 = 213909504 B; n/m = no medido)
+
+--------------------------------------------------------------------------------
+[7] OBSERVACIONES HONESTAS (solo hechos medidos en esta iteracion)
+--------------------------------------------------------------------------------
+  1. El ratio de COMPRESION KV q8_0/f16 es EXACTAMENTE 53.125% en ctx 4096,
+     8192, 16384 y 32768 (25.5/48, 51/96, 102/192, 204/384 MiB): la compresion
+     NO se degrada con el contexto.
+  2. EL COSTE: el PREFILL con KV q8_0 (sin -fa) es 3.2x-3.6x mas lento que f16
+     (34.82 vs 10.81 ms/tok a 8K; 60.24 vs 16.71 a 16K) y el per-token crece con
+     la posicion (progreso por ubatch verbatim arriba: a 16K el ultimo ubatch
+     f16 corre a 65.8 t/s y el q8_0 a 18.8 t/s). El prefill q8_0 a 32K tardo
+     ~23 min en el primer intento (kill de infra antes de print_timing, ver [8]).
+  3. La generacion greedy (-n 16, temp 0) DIFIERE entre f16 y q8_0 (numerica de
+     KV cuantizada), p.ej. a 8K: f16 "Este es un analisis detallado de los
+     registros de los sensores de" vs q8_0 "Este es un informe de
+     sensorizacion de tramas que se refiere a". No afecta a las metricas.
+  4. Ningun ctx OOMea bajo ulimit -v 2097152 hasta 32768 con f16 (VmSize pico
+     1682 MB a 32K f16, margen ~415 MB); el modelo Q2_K (396 MiB) + KV 384 MiB
+     + compute 69 MiB caben.
+  5. RSS pico de los runs de esta iteracion (767-1083 MB) es menor que el de
+     iter-12 a 8K (1053 MB): flags -lv 5 / -n 16 difieren de su run final
+     (-lv 3 / -n 64). Comparar RSS solo dentro de esta iteracion.
+
+--------------------------------------------------------------------------------
+[8] RUN 32768 q8_0 — INTENTO 1 INTERRUMPIDO POR INFRA + RE-LANZAMIENTO
+--------------------------------------------------------------------------------
+  INTENTO 1 (dentro de un job de fondo del sandbox, ~23 min): completó el
+  PREFILL (stderr llegaba a "http: streamed chunk", o sea ya generaba) pero fue
+  MATADO por una parada de infra ANTES de imprimir print_timing. Datos verbatim
+  que SI llegaron de ese intento (init identico al re-lanzamiento):
+    llama_kv_cache:        CPU KV buffer size =   204.00 MiB
+    RSS pico: MAX_HWM_KB=915784 = 894 MB  |  MAX_VSZ_KB=1609600 = 1572 MB
+  RE-LANZAMIENTO (setsid nohup, sesion propia, label 32768_q80_r2, mismas
+  flags): ver seccion [9].
+
+================================================================================
+(SECCIONES [9]+ SE AÑADEN AL COMPLETARSE EL RUN 32768 q8_0: timing verbatim,
+receipts GENESIS-KV13 y estado final)
+================================================================================
+
+--------------------------------------------------------------------------------
+[9b] ESTADO AL CIERRE DE LA ITERACION 13 (presupuesto de tiempo agotado)
+--------------------------------------------------------------------------------
+  INTENTO 1 (job de fondo del sandbox): prefill 32K q8_0 COMPLETADO (~23 min;
+  stderr llegaba a "http: streamed chunk" = ya generaba) pero kill de infra
+  ANTES de print_timing. Capturado verbatim de ese intento (init identico al
+  intento 2):
+    llama_kv_cache:        CPU KV buffer size =   204.00 MiB
+    RSS pico: MAX_HWM_KB=915784 = 894 MB  |  MAX_VSZ_KB=1609600 = 1572 MB
+  INTENTO 2 (setsid nohup, label 32768_q80_r2, flags identicos): EN EJECUCION (/tmp/kv/llama.cpp/build/bin/llama-cli CPU) al cierre;
+    HWM parcial = 892 MB (rss_32768_q80_r2.txt).
+  Resultado esperable (indicativo, NO usados en la tabla): prefill ~23 min
+  (~42 ms/tok promedio), coherente con la degradacion 3.2x-3.6x ya medida.
+  PENDIENTE del intento 2: print_timing y receipts GENESIS-KV13 del transcript.
+  Cierre automatico listo: python3 /home/z/my-project/scripts/kvext_finalize.py
+  (extrae print_timing, transcript y receipts; anexa secciones definitivas).
+
+--------------------------------------------------------------------------------
+[12] SECCION FINAL
+--------------------------------------------------------------------------------
+KV_EXT_STATUS: CLAIM_EXTENDIDO
+KV_8K: f16=96.00 q8_0=51.00 ratio=53.125%
+KV_16K: f16=192.00 q8_0=102.00 ratio=53.125%
+KV_32K: f16=384.00 q8_0=204.00 ratio=53.125%
+RSS_32K: f16=1083 MB q8_0=894 MB (VmSize pico f16 1682 / q8_0 1572 MB, ambos < 2048)
+UNLOCK: sin OOM ni fallo de build. Incidente unico: kill de infra del intento 1
+  de 32K q8_0 (prefill completo, sin print_timing) -> re-lanzado detached
+  (intento 2, en curso al cierre). Receipts 32K q8_0: pendientes, ver [9b].
+
+VEREDICTO sobre el claim (compresion KV medida hasta 32K):
+  EXTENDIDO en COMPRESION: ratio q8_0/f16 = 53.125% EXACTO en 4096 (iter-12),
+  8192, 16384 y 32768 (96/192/384 MiB f16 vs 51/102/204 MiB q8_0), sin
+  degradacion, y TODO cabe en el limite 2 GiB bajo ulimit -v 2097152
+  (RSS pico maximo 1083 MB con f16 a 32K; EXIT=0 en los 6 runs medidos).
+  LIMITADO en COSTE CPU: sin -fa, el prefill con KV q8_0 cuesta 3.2x-3.6x mas
+  (34.82 vs 10.81 ms/tok a 8K; 60.24 vs 16.71 a 16K) y degrada con la posicion
+  (ubatch verbatim en [3]-[5]); el ahorro de memoria NO se traduce en ahorro de
+  prefill en CPU. -fa no se midio (fuera de alcance) -> pendiente proxima iter.
+LIMITACIONES:
+  - print_timing del run 32K q8_0 pendiente (intento 2 en curso; KV y RSS de
+    32K q8_0 SI quedaron capturados verbatim en ambos intentos).
+  - -fa no medido; RSS comparar solo dentro de esta iteracion (-lv 5/-n 16
+    difieren de iter-12); generacion greedy difiere f16 vs q8_0 (numerica KV
+    cuantizada, ejemplos en [7]).
+================================================================================

@@ -1,0 +1,36 @@
+
+
+Loading model... |-\|/-\ 
+
+▄▄ ▄▄
+██ ██
+██ ██  ▀▀█▄ ███▄███▄  ▀▀█▄    ▄████ ████▄ ████▄
+██ ██ ▄█▀██ ██ ██ ██ ▄█▀██    ██    ██ ██ ██ ██
+██ ██ ▀█▄██ ██ ██ ██ ▀█▄██ ██ ▀████ ████▀ ████▀
+                                    ██    ██
+                                    ▀▀    ▀▀
+
+build      : b1-efa8709
+model      : /tmp/kv/model/qwen2.5-0.5b-instruct-q2_k.gguf
+ftype      : Q2_K - Medium
+modalities : text
+
+available commands:
+  /exit or Ctrl+C     stop or exit
+  /regen              regenerate the last response
+  /clear              clear the chat history
+  /read <file>        add a text file
+  /glob <pattern>     add text files using globbing pattern
+
+
+
+> Informe 1: el sensor rele confirma el valor 102 del canal delta y el operador compacto valida la trama 104 antes del ciclo registro 112.
+Informe 2: el sensor canal ajusta el valor 103 del canal lineal y el operador ciclo ordena la trama 107 antes del ciclo cupo 123.
+Informe 3: el sensor paquete compila el valor 104 del canal senal y el operador canal compila la trama 110 antes del ciclo lineal 134.
+Informe 4: el sensor latencia consulta el valor 105 del canal guia y el operador matriz renueva la ... (truncated)
+Este es un análisis detallado de los registros de los sensores de
+
+[ Prompt: 92.5 t/s | Generation: 12.3 t/s ]
+
+
+Exiting...

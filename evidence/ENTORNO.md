@@ -72,3 +72,19 @@ ENTORNO
 - Disco, toolchain y RAM se miden al inicio de la iteración (ver comandos
   del log de arranque); lo que el sandbox no puede (sudo, placas, WSL/adb)
   se documenta con error exacto y comando de desbloqueo.
+
+## Medición iter-13 (2026-12-09, sandbox tras reciclaje #3)
+
+- HEAD de partida: 9cb3337 (iter-12 anotación), árbol limpio, 6,9 GB disco.
+- Reciclaje borró de nuevo rustup (~/.cargo) y /tmp/t5 (llama.cpp + modelo
+  Q2_K): se reinstala toolchain 1.100.1 y el build de llama.cpp se repite
+  desde las recetas persistidas (scripts/t5_*.py, evidence/nivel3-qwen05b.log).
+- Scripts persistidos de iteraciones anteriores disponibles: t1_broker.py,
+  t1_proxy.py, t1_gate.sh, t1_make_log.py (S-56), t5_*.py (KV ext),
+  t4_qemu_resolve.py.
+- Aviso del operador sobre servidores cloud gratuitos: se analiza en
+  BLOQUEOS_EXTERNOS.md — los free tiers legítimos (AWS/GCP/Oracle) exigen
+  registro + tarjeta por sus ToS; no se crean cuentas «sin alta», y las
+  tareas T3/T4/T9 no se desbloquean con VM cloud de todos modos (T4/T9
+  necesitan hardware USB físico, T3 necesita licencia Windows). El trabajo
+  iter-13 es 100 % local al sandbox.

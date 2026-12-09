@@ -223,6 +223,17 @@ unix del broker y saltarse la allowlist. Desbloqueo: broker con autenticación
 (token por conexión) o mover el broker fuera del alcance del fs compartido;
 en un host real, veth+pforward con CAP_NET_ADMIN hace innecesario el relay.
 
+**Actualización iter-13**: verificado que NO es teórico — el bypass se
+REPRODUJO (proceso de N_T conectó al socket unix del broker y obtuvo TLS real
+a example.com:443 con iptables policy drop activa y 0 paquetes por el stack:
+s56-relay-socket.log). Mitigación: broker endurecido con espejo de la
+allowlist → 11/11 evasiones rechazadas (directas, hostname, texto, decimal/
+hex/byte-swap, 3 abusos del dial permitido, cabecera corta). Estado
+CLOSED_WITH_MITIGATION con residuo declarado: el broker es TCB (bug de parser
+= hueco), espejo manual kernel↔broker debe generarse de una sola fuente
+(regla en D-26), sin token por conexión aún. Queda sin verificar: fuzz del
+protocolo del broker, IPv6, DoS local.
+
 ## S-57 (iter-12) Fuente externa de ASN vía HTTPS
 
 La fuente externa de ASN verificada es ipinfo.io (HTTPS; el DNS raw del

@@ -372,3 +372,16 @@ nftables-netns.log (1.ª corrida con timeout + 2.ª con 200).
    era falsa (esp-wifi 0.11 exige esp-hal ^0.22; xtensa-lx-rt 0.17.2 → 50×
    E0787 con ambos forks de rustc). rc.0+0.15.1 compila exit 0 (frío y
    release) con `-Z build-std=core,alloc`.
+
+## D-26 (iter-13): el relay que diala por un netns ESPEJA la allowlist
+
+Caso mínimo (s56-relay-socket.log): con nat REDIRECT activo, el enforcement
+TCP pasa del kernel al relay — un proceso del netns que alcanza el socket
+unix del broker diala cualquier destino con la policy drop del kernel intacta
+(0 paquetes contados). Regla: (1) el broker aplica el MISMO allowlist que el
+kernel antes de dialar (sin DNS ni texto en la trama, un dial por conexión,
+rechazo con log); (2) kernel y relay se generan de UNA SOLA fuente de
+política (desincronización = hueco o bloqueo falso); (3) el relay es TCB:
+entra en el fuzz y en el threat model. Evidencia: bypass reproducido (TLS
+real con policy drop activa) + 11/11 evasiones rechazadas por el broker
+endurecido.
