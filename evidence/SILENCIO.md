@@ -35,8 +35,8 @@ Las filas de iter-9 las añade el orquestador tras verificar los logs; este arch
 | Afirmación prohibida en iter-10 | Por qué | Desbloqueo |
 |---|---|---|
 | ~~"Pentesting 13/13 DETECTADO"~~ **LEVANTADA en iter-11**: decode_strict (codec estricto) rechaza 47/47 + node_id cero; sin PARCIAL colgando (ver SILENCIO iter-11) | — (criterio cumplido) |
-| "Firmware ESP32 compila" | NO COMPROBADO: target xtensa ausente en rustup + pinning esp-hal 1.3 ↔ esp-wifi 0.15 no resoluble (evidence/esp32-check.log) | espup + pinning real + cargo +esp check exit 0 |
-| "Puertas aplicadas con BLOCKED real en alguna plataforma" | unshare -rn funciona pero iptables/nft ausentes incluso en el netns (evidence/plataformas.log) | iptables estático en el netns, o host con root + nft |
+| ~~"Firmware ESP32 compila"~~ **PARCIALMENTE LEVANTADA en iter-11**: `cargo +esp check -Z build-std=core,alloc --target xtensa-esp32-none-elf` exit 0 (frío+release) con esp-hal =1.0.0-rc.0 + esp-wifi 0.15.1 (esp32-check-iter11.log). El hardware/flasheo sigue SILENCIO | flasheo + ESP-NOW real |
+| ~~"Puertas aplicadas con BLOCKED real en alguna plataforma"~~ **LEVANTADA en iter-11**: iptables 1.8.10 (apk Alpine) + loader musl dentro de unshare -rn → DROP con contador del kernel (3 pkts) = BLOCKED + allowlist ALLOWED (iptables-netns.log). Egreso externo del netns: NO COMPROBADO | veth + forward en host |
 | "El motor es seguro" | caos 20/20 + codec estricto CUMPLIDOS en iter-11; la campaña Kali/microVM sigue pendiente (mantener la cautela: «seguro» sin Kali solo con cualificador explícito) | microVM Kali (roadmap) |
 | "Resistencia Sybil garantizada" | ASN auto-declarado (sin attestación); PoW calibrable 2⁰..2⁴ | Attestación de ASN + calibración operativa |
 | "Detector de skew 5 s validado en producción" | Implementado en el Monitor con reloj simulado en tests | Despliegue con relojes reales |
