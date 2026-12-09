@@ -34,3 +34,15 @@ midió queda como estimación etiquetada.
   orquestador), fuentes B2 (URLs citadas solo si abiertas), seccomp
   (baseline de atribución en el log), planes (solo diseño), firmware
   (vector dorado blake3 cruzado con moev-relay).
+
+## Iter-10 (2026-12-09)
+
+- Lote temprano: B2 (ESP32 cargo check) y B3 (plataformas) CONCURRENTES.
+  Duraciones medidas: B2 268 s, B3 139 s → wall ≈ 268 s vs secuencial
+  estimado 407 s → **speedup ≈ 1.52×**.
+- A1 (ISS-1) y A2 (ISS-3) los ejecutó el ORQUESTADOR en línea (no subagentes):
+  son cambios de código crítico que afectan al wire-format y al verificador —
+  la regla "sin solapamiento" y la verificación inmediata exigían un solo
+  editor. Declarado: NO se paralelizó A1/A2.
+- B4/B5/B6 y clippy: orquestador en serie (lock de cargo sobre el único
+  target dir; concurrencia efectiva 1).

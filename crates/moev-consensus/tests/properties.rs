@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! Property tests de `HotStuff` (Fase 2, gates del mandato): seguridad de
 //! commit, contigüidad, view-change y checkpoints. ≥1000 casos, semilla fija,
 //! reducción a 16 bajo Miri (S-35).

@@ -45,6 +45,9 @@ pub struct LedgerEntry {
 pub enum LedgerError {
     BadChain { at_seq: u64 },
     BadSignature { at_seq: u64 },
+    /// Tope de entradas alcanzado (caos disk-full): el ledger rechaza
+    /// escribir y queda degradado en vez de crecer sin límite.
+    Full,
 }
 
 /// Génesis: 32 bytes cero como `prev_hash` de la primera entrada.
@@ -52,6 +55,11 @@ const GENESIS: [u8; 32] = [0u8; 32];
 
 pub struct Ledger {
     entries: Vec<LedgerEntry>,
+    /// ISS caos iter-10: tope de entradas (simula disco lleno); `None` =
+    /// sin tope (default de `from_seed`).
+    limit: Option<usize>,
+    /// Se activa cuando un append se descarta por tope alcanzado.
+    degraded: bool,
     key: SigningKey,
     vk: VerifyingKey,
 }
@@ -63,15 +71,50 @@ fn kind_payload(kind: &LedgerKind, ts_ms: u64) -> Vec<u8> {
 impl Ledger {
     /// Clave determinista desde semilla (reproducibilidad: misma semilla →
     /// mismo ledger; la clave de producción entra por config del operador).
+    /// Clave determinista desde semilla (reproducibilidad: misma semilla →
+    /// mismo ledger; la clave de producción entra por config del operador).
     #[must_use]
     pub fn from_seed(seed: [u8; 32]) -> Self {
         let key = SigningKey::from_bytes(&seed);
         let vk = key.verifying_key();
         Self {
             entries: Vec::new(),
+            limit: None,
+            degraded: false,
             key,
             vk,
         }
+    }
+
+    /// Ledger con tope de entradas (caos disk-full): al alcanzar el tope,
+    /// `try_append` falla y el ledger queda marcado como degradado.
+    #[must_use]
+    pub fn with_limit(seed: [u8; 32], max_entries: usize) -> Self {
+        Self {
+            limit: Some(max_entries),
+            ..Self::from_seed(seed)
+        }
+    }
+
+    /// ¿Se descartó alguna entrada por tope? (disk-full simulado)
+    #[must_use]
+    pub const fn is_degraded(&self) -> bool {
+        self.degraded
+    }
+
+    /// Append que respeta el tope: `Err(LedgerFull)` al llenarse (el agente
+    /// degrada a no-ejecutar en vez de perder auditoría silenciosamente).
+    ///
+    /// # Errors
+    /// [`LedgerError::Full`] si el tope de entradas está alcanzado.
+    pub fn try_append(&mut self, ts_ms: u64, kind: LedgerKind) -> Result<&LedgerEntry, LedgerError> {
+        if let Some(cap) = self.limit {
+            if self.entries.len() >= cap {
+                self.degraded = true;
+                return Err(LedgerError::Full);
+            }
+        }
+        Ok(self.append(ts_ms, kind))
     }
 
     /// Reconstruye el ledger desde entradas externas (replay/auditoría).
@@ -86,6 +129,8 @@ impl Ledger {
         l.verify_entries(&entries)?;
         Ok(Self {
             entries,
+            limit: None,
+            degraded: false,
             key: l.key,
             vk: l.vk,
         })

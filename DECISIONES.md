@@ -294,3 +294,41 @@ root anclado) e ISS-3 (Sybil/eclipse en DHT sin control de admisión). Los
 huecos del Monitor que el caos iba a encontrar (cota vram, staleness) se
 CORRIGIERON antes de la campaña en vez de documentarse como bugs abiertos:
 value/omission/latency quedaron en DETECTADO con log.
+
+## D-19 (iter-10): estrategia clippy pedantic/nursery
+
+Comando del mandato ejecutado: `cargo clippy --workspace --all-targets --
+-D warnings -W clippy::pedantic -W clippy::nursery` → **0 errores** (log
+evidence/clippy-iter10.log). Decisión: el código de BIBLIOTECA pasa limpio
+sin allows; el código de TESTS lleva allow JUSTIFICADO
+(`clippy::pedantic/nursery/too_many_arguments`) porque los tests priorizan
+legibilidad, trazas --nocapture y fixtures de 10 campos. Hallazgo del
+propio clippy corregido: ATK5 de receipts verificaba la ancla ORIGINAL
+en vez de la forjada (aserción vacua inadvertida) — arreglado antes del log.
+
+## D-20 (iter-10): umbral de staleness 5 s
+
+`STALENESS_MAX_MS` baja de 300 s a **5 s** (mandato caos: reloj desviado 5 s
+debe detectarse). Efecto: snapshots de sensores con reloj >5 s desfasado se
+rechazan (MonitorError::OutOfRange) — los snapshots del futuro también. El
+caos verifica: skew 6 s → rechazado; skew 1 s → tolerado (diseño).
+
+## D-21 (iter-10): ancla de cadena — variante "alternativa" del mandato
+
+Se elige la variante del mandato: ancla firmada con NÚMERO ESPERADO de
+receipts + root final (blake3 encadenado), emitida al cerrar la sesión y
+verificada en toda lectura — frente a mutar el layout de Receipt (rompería
+RECEIPT_LEN, fuzz y el root de selftest aceptado eb66a86c). El root se
+recalcula cubriendo TODA la cadena. La expulsión formal del líder bizantino
+queda como roadmap (la iter-10 garantiza solo la DETECCIÓN: BadHeight en
+doble propuesta, InvalidProposal en fork).
+
+## D-22 (iter-10): admisión DHT — PoW + ASN + k-diversos
+
+Capas: (1) PoW ligera por identidad, calibración por defecto 2⁰..2⁴ — en la
+sonda operativa se usa 2⁴ (16 hashes/identidad: trivial para honestos, reduce
+la suerte del nonce fijo a 1/16); (2) tope `max_per_asn_per_bucket=2` — la
+barrera DURA contra eclipse de un solo host; (3) `closest_diverse` garantiza
+vecindad con diversidad. Limitación declarada: ASN auto-declarado (S-54);
+`insert()` sin guardas se conserva SOLO para compatibilidad de tests — el
+camino de producción es `insert_admitted`.

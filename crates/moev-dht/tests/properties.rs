@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! Property tests de la tabla DHT (Fase 2): distancia XOR simétrica, política
 //! de buckets y closest-to. ≥1000 casos, semilla fija, 16 bajo Miri (S-35).
 
@@ -40,6 +45,7 @@ fn profile_with_id(id: NodeId) -> NodeProfile {
         tiers: vec![1],
         reliability: 90,
         verified_stages: 100,
+        asn: 100 + (id.as_bytes()[0] as u32),
     }
 }
 
@@ -94,5 +100,74 @@ proptest! {
             min_observations: min_obs,
         };
         prop_assert_eq!(cfg.ready_to_publish(observations), observations >= min_obs);
+    }
+
+    /// ISS-3 (iter-10): 100 Sybil del mismo ASN con admisión (PoW ligera +
+    /// tope por ASN). Invariante: EN CADA BUCKET, el número de Sybil (ASN
+    /// del atacante) ≤ max_per_asn_per_bucket, verificado con los accesores
+    /// de auditoría sobre el bucket REAL de cada aceptada (node_id = id,
+    /// sin doble hash).
+    #[test]
+    fn prop_sybil_capped_by_asn(seed_u8 in 0u8..8u8, sybil_count in 10usize..100usize) {
+        use moev_dht::admission::{mine_nonce, AdmissionPolicy};
+        let vid_b: [u8; 32] = blake3::hash(format!("victim-{seed_u8}").as_bytes()).as_bytes().to_owned();
+        let victim = moev_dht::NodeId::from_public_key(&vid_b);
+        let mut table = moev_dht::RoutingTable::new(victim);
+        let policy = AdmissionPolicy::default();
+
+        let mk = |tag: String| {
+            let pk: [u8; 32] = blake3::hash(tag.as_bytes()).as_bytes().to_owned();
+            let id = moev_dht::NodeId::from_public_key(&pk);
+            (id, profile_with_id_bytes(id, 0_u32))
+        };
+
+        // legítimos: ASNs distintos, con PoW minada (sin filtro de bucket:
+        // se reparten por la tabla como en una red real).
+        let mut legit = 0usize;
+        for i in 0..8usize {
+            let (_id, mut p) = mk(format!("legit-{seed_u8}-{i}"));
+            p.asn = 1000 + i as u32;
+            if let Some(n) = mine_nonce(&p.node_id, policy.pow_bits, 64) {
+                if table.insert_admitted(p, n, &policy).unwrap_or(false) {
+                    legit += 1;
+                }
+            }
+        }
+        prop_assume!(legit >= 4);
+
+        // Sybil: UN solo ASN (un atacante), con PoW minada.
+        let mut aceptadas = 0usize;
+        for i in 0..sybil_count {
+            let (_id, mut p) = mk(format!("sybil-{seed_u8}-{i}"));
+            p.asn = 6666;
+            if let Some(n) = mine_nonce(&p.node_id, policy.pow_bits, 64) {
+                if let Ok(true) = table.insert_admitted(p, n, &policy) {
+                    aceptadas += 1;
+                    // INVARIANTE: el bucket REAL de esta Sybil respeta el tope.
+                    let id_bytes: [u8; 32] = blake3::hash(format!("sybil-{seed_u8}-{i}").as_bytes()).as_bytes().to_owned();
+                    let bucket = table.bucket_of_candidate(&id_bytes).expect("bucket");
+                    prop_assert!(
+                        table.count_asn_in_bucket(bucket, 6666)
+                            <= usize::from(policy.max_per_asn_per_bucket),
+                        "bucket {bucket} excede el tope por ASN"
+                    );
+                }
+            }
+        }
+        // El total aceptado no puede superar tope × buckets reales de Sybil.
+        prop_assert!(aceptadas <= usize::from(policy.max_per_asn_per_bucket) * 8);
+    }
+}
+
+fn profile_with_id_bytes(id: moev_dht::NodeId, _asn: u32) -> NodeProfile {
+    NodeProfile {
+        node_id: id.as_bytes().to_vec(),
+        hardware: 0,
+        vram_gb: 7,
+        rtt_ms: 20,
+        tiers: vec![1],
+        reliability: 90,
+        verified_stages: 100,
+        asn: 0,
     }
 }

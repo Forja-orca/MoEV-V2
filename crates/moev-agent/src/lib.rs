@@ -157,37 +157,58 @@ impl MapeKAgent {
             .planner
             .propose(&decision, &self.actions, self.rules.stage, now_ms); // C3
                                                                           // Ledger: TODA decisión queda registrada (executed=false en stage 1).
+        // C4 caos iter-10 (disk-full): ledger lleno → degradación CONTROLADA:
+        // se registra el intento imposible como GuardFailed hacia ticket y NO
+        // se ejecuta acción alguna (no crash, no pérdida silenciosa).
+        if self.ledger.is_degraded() {
+            let step = PlanStep::GuardFailed {
+                action: crate::actions::AgentAction::OpenDiagnosticTicket,
+                reason: "ledger lleno (disk full): degradación controlada a no-ejecutar".to_string(),
+            };
+            let t_loop = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
+            return Ok(IterationReport {
+                decision,
+                step,
+                loop_us: t_loop,
+            });
+        }
         let (rule, action, executed) = match (&step, &decision.primary) {
             (PlanStep::Execute { action, .. }, Some(o)) => {
                 (o.rule_id.clone(), action.name().to_string(), true)
             }
-            (PlanStep::WouldExecute { action, .. }, Some(o)) => {
-                (o.rule_id.clone(), action.name().to_string(), false)
-            }
-            // C4 caos iter-9: GuardFailed y EscalateTicket deben registrar la
-            // acción concreta (auditoría del caos: qué acción fue guardada o
-            // escalada), no un "none" opaco.
-            (PlanStep::GuardFailed { action, .. }, Some(o)) => {
-                (o.rule_id.clone(), action.name().to_string(), false)
-            }
-            (PlanStep::EscalateTicket { action, .. }, Some(o)) => {
+            // WouldExecute + GuardFailed/EscalateTicket (caos iter-9/10):
+            // el ledger registra la acción CONCRETA propuesta/guardada/
+            // escalada (auditoría), no un "none" opaco; executed=false en
+            // los tres.
+            (PlanStep::WouldExecute { action, .. } | PlanStep::GuardFailed { action, .. }
+            | PlanStep::EscalateTicket { action, .. }, Some(o)) => {
                 (o.rule_id.clone(), action.name().to_string(), false)
             }
             (_, Some(o)) => (o.rule_id.clone(), "none".to_string(), false),
             (_, None) => ("none".to_string(), "none".to_string(), false),
         };
-        self.ledger.append(
-            now_ms,
-            LedgerKind::Decision {
-                rule_id: rule,
-                action,
-                executed,
-            },
-        );
+        let registro = LedgerKind::Decision {
+            rule_id: rule,
+            action,
+            executed,
+        };
+        let loop_us = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
+        if self.ledger.try_append(now_ms, registro).is_err() {
+            // Primer append que desborda: la iteración ya se clasificó; se
+            // devuelve degradación para que la SIGUIENTE iteración no ejecute.
+            return Ok(IterationReport {
+                decision,
+                step: PlanStep::GuardFailed {
+                    action: crate::actions::AgentAction::OpenDiagnosticTicket,
+                    reason: "ledger lleno (disk full): degradación controlada a no-ejecutar".to_string(),
+                },
+                loop_us,
+            });
+        }
         Ok(IterationReport {
             decision,
             step,
-            loop_us: u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX),
+            loop_us,
         })
     }
 

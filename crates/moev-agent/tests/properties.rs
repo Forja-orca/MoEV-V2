@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! Propiedades del Agente Reactivo Determinista (proptest, semilla fija):
 //! determinismo 100 %, rechazo de acciones no declaradas, stage 1 nunca
 //! ejecuta y el verificador es puro.

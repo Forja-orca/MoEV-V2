@@ -29,3 +29,17 @@ Las filas de iter-9 las añade el orquestador tras verificar los logs; este arch
 | "Fue más rápido gracias a subagentes" sin números | Prohibido sin PARALELISMO.md | Medido: evidence/PARALELISMO.md (speedup real 1.59x del lote B; cargo serializado) |
 | "MTTR del breaker <30 s en producción" | Medido en reloj SIMULADO del planner (ventana 3600 s) — nota honesta en chaos-5 | Campaña con procesos reales y reloj de pared |
 | "clippy 0 en iter-9" | No se ejecutó clippy en esta iteración | cargo clippy --workspace -D warnings con log |
+
+## SILENCIO de iter-10 (orquestador, verificado contra logs)
+
+| Afirmación prohibida en iter-10 | Por qué | Desbloqueo |
+|---|---|---|
+| "Pentesting 13/13 DETECTADO" | protobuf truncado = PARCIAL (7/47 prefijos decodifican como mensajes cortos válidos de prost — tolerancia documentada, sin panic) | Cambiar a codec estricto que rechace unknown-field prefixes |
+| "Firmware ESP32 compila" | NO COMPROBADO: target xtensa ausente en rustup + pinning esp-hal 1.3 ↔ esp-wifi 0.15 no resoluble (evidence/esp32-check.log) | espup + pinning real + cargo +esp check exit 0 |
+| "Puertas aplicadas con BLOCKED real en alguna plataforma" | unshare -rn funciona pero iptables/nft ausentes incluso en el netns (evidence/plataformas.log) | iptables estático en el netns, o host con root + nft |
+| "El motor es seguro" | ISS-1/ISS-3 cerrados PERO caos 10/20, sin campaña Kali, protobuf PARCIAL | 20/20 caos + microVM Kali + codec estricto |
+| "Resistencia Sybil garantizada" | ASN auto-declarado (sin attestación); PoW calibrable 2⁰..2⁴ | Attestación de ASN + calibración operativa |
+| "Detector de skew 5 s validado en producción" | Implementado en el Monitor con reloj simulado en tests | Despliegue con relojes reales |
+| "MTTR del breaker <30 s real" | Reloj simulado (S-53, ventana 3600 s) | Campaña con procesos reales |
+| "Caos 20/20" | 10/20 escenarios con log verde | 10 escenarios restantes del CHAOS_PLAN |
+| "Suite completa del workspace verde" | ISS-4: prop_view_change_preserves_prefix con deadlock (CPU 0, también en aislado) — código preexistente de consenso | Depurar el bucle de view-change (patrón F1-4) y re-ejecutar batería |

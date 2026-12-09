@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! Property tests de la Fase 1 (mandato de cierre, tarea 8).
 //!
 //! Cada propiedad ejecuta **≥1000 casos** (16 bajo Miri: el intérprete es dos
@@ -460,7 +465,51 @@ proptest! {
         chain[last].sign_with(&key);
         prop_assert!(matches!(verify_chain(&chain), Err(CoreError::RootMismatch)));
     }
+
+    /// ISS-1 (iter-10): el ancla firmada detecta SIEMPRE el truncado de
+    /// cola (antes NO DETECTADO con verify_chain solo). La cadena completa
+    /// verifica; cualquier pérdida de ≥1 receipt del final → LengthMismatch.
+    #[test]
+    fn prop_anchor_detects_truncation(seed_u8 in 0u8..8u8, cut in 1usize..12usize) {
+        let seed: &[u8] = match seed_u8 {
+            0 => b"anchor-0",
+            1 => b"anchor-1",
+            2 => b"anchor-2",
+            3 => b"anchor-3",
+            4 => b"anchor-4",
+            5 => b"anchor-5",
+            6 => b"anchor-6",
+            _ => b"anchor-7",
+        };
+        let sid = u128::from(seed_u8) + 900;
+        let committee = LocalCommittee::new(seed, sid, 2, 0, SimClock::new()).expect("comité");
+        let draft = Model::from_seed(seed, ModelConfig::tiny(), Some(6));
+        let mut session = SpeculativeSession::new(sid, committee, draft, 4, 3);
+        session.run_until(16).expect("sesión");
+        let chain: Vec<Receipt> = session
+            .rounds()
+            .iter()
+            .flat_map(|r| r.receipts.iter().cloned())
+            .collect();
+        prop_assume!(chain.len() >= 4);
+        let key = crate_anchor_key(seed);
+        let anchor = moev_core::anchor::ChainAnchor::issue(sid, &chain, &key);
+        let vk = key.verifying_key();
+        prop_assert!(anchor.verify(&chain, &vk).is_ok(), "cadena completa debe verificar contra su ancla");
+        let cut = cut.min(chain.len() - 1);
+        let truncated: Vec<Receipt> = chain[..chain.len() - cut].to_vec();
+        let res = anchor.verify(&truncated, &vk);
+        prop_assert!(res.is_err(), "truncado de {cut} receipts NO detectado por el ancla");
+        match res.unwrap_err() {
+            moev_core::anchor::AnchorError::LengthMismatch { expected, found } => {
+                prop_assert_eq!(found, u32::try_from(chain.len() - cut).unwrap_or(0));
+                prop_assert_eq!(expected, u32::try_from(chain.len()).unwrap_or(0));
+            }
+            e => prop_assert!(false, "error inesperado: {e:?}"),
+        }
+    }
 }
+
 
 /// Aplica un cuerpo serializado sobre un receipt (para manipulación en pruebas).
 fn apply_body(receipt: &mut Receipt, body: [u8; moev_core::receipt::RECEIPT_BODY_LEN]) {
@@ -478,4 +527,8 @@ fn moev_core_receipt_key(seed: &[u8], stage: usize) -> ed25519_dalek::SigningKey
     input.extend_from_slice(seed);
     input.extend_from_slice(&(stage as u64).to_le_bytes());
     ed25519_dalek::SigningKey::from_bytes(&blake3::hash(&input).into())
+}
+
+fn crate_anchor_key(seed: &[u8]) -> ed25519_dalek::SigningKey {
+    moev_core::anchor::session_anchor_key(seed)
 }

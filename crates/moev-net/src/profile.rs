@@ -54,6 +54,11 @@ pub struct NodeProfile {
     /// Etapas verificadas (para el periodo de gracia, ADR-013).
     #[prost(uint32, tag = "7")]
     pub verified_stages: u32,
+    /// Número de sistema autónomo declarado (ISS-3: diversidad por ASN en
+    /// buckets y k-cercanos). Auto-declarado en v2 del perfil; la attest-
+    /// ation criptográfica del ASN es roadmap (S-54).
+    #[prost(uint32, tag = "8")]
+    pub asn: u32,
 }
 
 impl NodeProfile {

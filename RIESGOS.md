@@ -55,3 +55,12 @@ Formato: Riesgo → Probabilidad → Impacto → Mitigación → Detección.
 - R-23 (iter-9): el MTTR del breaker se midió en reloj SIMULADO (ventana
   3600 s); en producción el MTTR real puede diferir. Campaña con procesos
   reales pendiente (roadmap CHAOS_PLAN.md).
+- R-24 (iter-10): el ASN del perfil es AUTO-DECLARADO — un atacante con
+  múltiples ASNs (redes distribuidas) vuelve a poder eclipsar. Mitigación
+  roadmap: attestación criptográfica de ASN (S-54).
+- R-25 (iter-10): la tolerancia de prost a prefijos decodificables permite
+  "mensajes cortos válidos" (7/47 en la sonda) — no es un crash, pero
+  endurece la puerta si el codec pasa a estricto.
+- R-26 (iter-10): el ancla vive junto a la cadena; si un atacante compromete
+  AMBOS (cadena + ancla + clave de sesión), el anclaje no protege. La clave
+  de sesión debe residir fuera del almacén de receipts.

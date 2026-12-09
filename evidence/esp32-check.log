@@ -1,0 +1,188 @@
+================================================================
+moev — iteración 10 — subagente B2 — verificación de compilación
+Firmware: firmware/esp32-relay (skeleton standalone, [workspace] vacío)
+Log: evidence/esp32-check.log
+================================================================
+
+Fecha de ejecución: 2026-12-09 (sandbox Linux x86_64)
+Toolchain: rustc 1.100.1 (20ddd0171 2026-11-25) / cargo 1.100.1
+           / rustup 1.29.3 — canal stable-x86_64-unknown-linux-gnu
+           (active, default). ÚNICO toolchain instalado.
+Regla aplicada: "No se declara firmware funcional. Solo se declara
+compila o NO_COMPROBADO." No se instaló espup ni ninguna toolchain
+esp (prohibido por la iteración). No se editó NINGÚN archivo del
+repo: ni Cargo.toml ni src/main.rs (verificado: sin Cargo.lock ni
+target/ residuales tras los checks).
+
+----------------------------------------------------------------
+1) rustup target list / --installed  (paso 2)
+----------------------------------------------------------------
+$ rustc --version
+rustc 1.100.1 (20ddd0171 2026-11-25)
+$ cargo --version
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+$ rustup toolchain list
+stable-x86_64-unknown-linux-gnu (active, default)
+
+$ rustup target list | grep -Ei 'esp|xtensa|riscv32'
+riscv32i-unknown-none-elf
+riscv32im-unknown-none-elf
+riscv32imac-unknown-none-elf
+riscv32imafc-unknown-none-elf
+riscv32imc-unknown-none-elf
+(lista completa: 119 targets; grep -F 'esp' → SIN NINGUNA
+coincidencia, exit 1. NO existe xtensa-esp32-none-elf ni
+riscv32imc-esp-espidf en el catálogo de rustup estándar:
+son upstream esp-rs, como se esperaba.)
+
+$ rustup target list --installed
+x86_64-unknown-linux-gnu
+(único target instalado: el host.)
+
+Nota de precisión (sonda adicional de solo lectura): rustc upstream
+SÍ reconoce el NOMBRE del triple —
+$ rustc --print target-list | grep -i xtensa
+xtensa-esp32-espidf
+xtensa-esp32-none-elf
+xtensa-esp32s2-espidf
+xtensa-esp32s2-none-elf
+xtensa-esp32s3-espidf
+xtensa-esp32s3-none-elf
+(= target tier 3 conocido por el compilador, PERO sin std
+precompilada en rustup y sin toolchain esp instalada.)
+
+----------------------------------------------------------------
+2) cargo check --target xtensa-esp32-none-elf  (paso 3)
+----------------------------------------------------------------
+$ timeout 120 cargo check --target xtensa-esp32-none-elf
+EXIT: 101
+
+Error EXACTO (stderr completo; cargo falló en la RESOLUCIÓN de
+dependencias, antes de invocar rustc — por eso el error de target
+no llegó a aparecer en este comando; el error a nivel rustc se
+capturó aparte con una sonda, ver sección 2b):
+
+    Updating crates.io index
+error: failed to select a version for `esp-hal`.
+    ... required by package `esp-wifi v0.15.0`
+    ... which satisfies dependency `esp-wifi = "^0.15"` of package `moev-esp32-relay v0.1.0 (/home/z/my-project/download/moev/firmware/esp32-relay)`
+versions that meet the requirements `^1.0.0-rc.0` are: 1.3.0, 1.2.3, 1.2.2, 1.2.1, 1.2.0, 1.1.2, 1.1.1, 1.1.0, 1.0.0, 1.0.0-rc.1, 1.0.0-rc.0
+
+package `esp-wifi` depends on `esp-hal` with feature `__esp_wifi_builtin_scheduler` but `esp-hal` does not have that feature.
+help: there is a feature `__esp_wifi_builtin_scheduler` with a similar name
+
+
+all possible versions conflict with previously selected packages
+
+  previously selected package `esp-hal v1.3.0`
+    ... which satisfies dependency `esp-hal = "^1.3"` of package `moev-esp32-relay v0.1.0 (/home/z/my-project/download/moev/firmware/esp32-relay)`
+
+failed to select a version for `esp-hal` which could resolve this conflict
+
+DIAGNÓSTICO (hecho verificable, no hipótesis): el emparejamiento
+PLACEHOLDER del Cargo.toml (esp-hal ^1.3 + esp-wifi ^0.15 con
+default features) es NO resoluble: esp-wifi 0.15.x expone la
+feature default `builtin-scheduler = [esp-hal/__esp_wifi_builtin_scheduler]`
+y esp-hal 1.3.0 NO tiene esa feature (lista de features de esp-hal
+1.3.0 capturada con `cargo info esp-hal@1.3.0`: default/critical-
+section/exception-handler/float-save-restore/rt/__bluetooth/
+__ethernet/__sdmmc/__usb_otg/defmt/embassy-time-05/esp32*/log-04/
+requires-unstable/unstable — ninguna `__esp_wifi_builtin_scheduler`).
+Dato auxiliar: `cargo info esp-wifi@0.15.1` exit 0 (la 0.15.1 SÍ
+existe; el resolver seleccionó 0.15.0 por backtracking al chocar
+con esp-hal ^1.3). Corrección del pinning = parte del desbloqueo;
+NO se tocó el Cargo.toml (regla de la iteración).
+
+2b) Sonda rustc (solo lectura, crate trivial en /tmp, NO en el repo)
+----------------------------------------------------------------
+$ printf 'pub fn f() -> u32 { 1 }\n' > /tmp/.../probe.rs
+$ rustc --target xtensa-esp32-none-elf --crate-type=lib \
+    --emit=metadata -o /tmp/.../probe.rmeta probe.rs
+EXIT: 1
+Error EXACTO:
+error[E0463]: can't find crate for `std`
+  |
+  = note: the `xtensa-esp32-none-elf` target may not be installed
+  = help: consider building the standard library from source with `cargo build -Zbuild-std`
+
+error: aborting due to 1 previous error
+
+(Confirma: el rustc stable instalado NO puede compilar para xtensa
+— sin std del target. La vía -Zbuild-std exige nightly; la vía
+soportada por esp-rs es la toolchain fork de espup, NO instalada.)
+
+----------------------------------------------------------------
+3) cargo check — host x86_64, sin --target  (paso 4)
+----------------------------------------------------------------
+$ timeout 120 cargo check
+EXIT: 101
+
+Error EXACTO: IDÉNTICO al de la sección 2 (mismo conflicto de
+resolución esp-hal/esp-wifi, mismo texto de stderr). Causa: cargo
+resuelve el grafo COMPLETO de dependencias (incluidas las de
+[target.'cfg(target_arch = "xtensa")'.dependencies]) aunque el
+build sea de host; el resolver falla antes de compilar cualquier
+crate.
+
+CONSECUENCIA (honestidad epistémica): las partes cfg no-xtensa del
+crate propio (protocol/codec/relay en src/main.rs, con heapless +
+blake3 "pure") NO LLEGARON A COMPILARSE — ni en host ni en xtensa.
+NO existe ningún "check host exit 0" que declarar. El conflicto del
+resolver es INDEPENDIENTE del target: sin corregir el pinning no
+hay verificación posible de este skeleton en ningún target.
+
+----------------------------------------------------------------
+4) espup  (paso 5)
+----------------------------------------------------------------
+$ which espup
+(exit 1 — NO instalado, como se esperaba. No se instaló: la
+iteración prohíbe desbloquear.)
+
+----------------------------------------------------------------
+5) Estado del árbol tras la verificación
+----------------------------------------------------------------
+- firmware/esp32-relay/: SIN Cargo.lock, SIN target/ — los checks
+  fallidos no dejaron artefactos; el repo quedó intacto.
+- Único archivo creado por B2: evidence/esp32-check.log (este log).
+
+================================================================
+ESP32_STATUS: NO_COMPROBADO
+================================================================
+ESP32_UNLOCK: comandos exactos de desbloqueo (VERIFICAR en este
+orden; el orden importa porque el conflicto del resolver es el
+PRIMER bloqueo, antes incluso de la toolchain):
+  1. `cargo install espup && espup install` (instala la toolchain
+     fork 'esp' de esp-rs con soporte xtensa).
+  2. Corregir el pinning real de esp-hal/esp-wifi/esp-alloc en el
+     Cargo.toml de firmware/esp32-relay: resolver el conflicto
+     documentado arriba (esp-wifi 0.15.x default-features exige
+     esp-hal/__esp_wifi_builtin_scheduler, ausente en esp-hal 1.3.0).
+     Rutas a evaluar al desbloquear (NINGUNA verificada): pinear la
+     pareja exacta esp-hal↔esp-wifi que cargo acepte, o probar
+     esp-wifi con default-features = false (gestionando esp-alloc a
+     mano). Generar Cargo.lock y confirmar que `cargo check
+     --target xtensa-esp32-none-elf` pasa la resolución.
+  3. `cargo +esp check --target xtensa-esp32-none-elf` dentro de
+     firmware/esp32-relay.
+  4. Criterio de cierre: exit 0 + log de evidencia = COMPILO. Con
+     cualquier otro resultado seguirá siendo NO_COMPROBADO.
+
+Mini-silencio (lo que B2 NO verificó):
+- NO se compiló NINGÚN crate: ni el propio skeleton (protocol/
+  codec/relay/hal) ni sus dependencias — el resolver abortó antes
+  de compilar. `cargo check` de host NO produjo exit 0.
+- NO se verificó que la pareja esp-hal↔esp-wifi tenga ALGUNA
+  combinación resoluble (p. ej. esp-hal con la feature
+  __esp_wifi_builtin_scheduler en otra versión, o esp-wifi sin
+  default features): no se tocó el Cargo.toml.
+- NO se instaló espup ni la toolchain 'esp': no hay evidencia de
+  que el fork xtensa compile este código.
+- NO se verificó la macro de entry #[esp_hal::main] (línea 689 de
+  src/main.rs está marcada "AJUSTAR" en el propio skeleton), ni la
+  firma real de serde-json-core 0.7 (módulo json), ni las APIs
+  concretas de esp-wifi 0.15.x del módulo hal (STUBS con TODO).
+- NO se ejecutaron los tests de host (`cargo test`): quedan
+  bloqueados por el mismo conflicto de resolución (el grafo se
+  resuelve entero).
+- NO hay hardware ESP32 ni ejecución: ni flasheo ni ESP-NOW.
+================================================================

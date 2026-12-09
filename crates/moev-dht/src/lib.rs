@@ -12,6 +12,8 @@
 use moev_net::profile::NodeProfile;
 use std::collections::BTreeMap;
 
+pub mod admission;
+
 /// ID de nodo de 256 bits (BLAKE3-256 de la clave pública del nodo).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NodeId([u8; 32]);
@@ -118,6 +120,94 @@ impl RoutingTable {
         }
     }
 
+    /// ISS-3 (iter-10): admisión CON control — `PoW` ligera por identidad +
+    /// tope de nodos del mismo ASN en el bucket objetivo. Devuelve Err con
+    /// la razón exacta del rechazo (`NoPow` / `AsnCapExceeded`).
+    ///
+    /// # Errors
+    /// [`admission::AdmissionError`] si la `PoW` no alcanza o el ASN excede el
+    /// tope del bucket.
+    pub fn insert_admitted(
+        &mut self,
+        profile: NodeProfile,
+        nonce: u64,
+        policy: &admission::AdmissionPolicy,
+    ) -> Result<bool, admission::AdmissionError> {
+        let Some(id_bytes) = profile.node_id.as_slice().try_into().ok() else {
+            return Ok(false);
+        };
+        let id = NodeId(id_bytes);
+        if !admission::pow_satisfies(&profile.node_id, nonce, policy.pow_bits) {
+            return Err(admission::AdmissionError::NoPow);
+        }
+        let Some(bucket) = self.local.bucket_of(&id) else {
+            return Ok(false); // el propio nodo no entra en su tabla
+        };
+        let asn_count = self
+            .buckets
+            .get(&bucket)
+            .map_or(0, |m| m.values().filter(|p| p.asn == profile.asn).count());
+        if asn_count >= usize::from(policy.max_per_asn_per_bucket) {
+            return Err(admission::AdmissionError::AsnCapExceeded {
+                asn: profile.asn,
+                cap: policy.max_per_asn_per_bucket,
+            });
+        }
+        Ok(self.insert(profile))
+    }
+
+    /// ISS-3 (iter-10): los `k` más cercanos al objetivo CON diversidad de
+    /// ASN (no más de `max_per_asn_per_bucket` del mismo ASN en la selección;
+    /// si no se llenan `k` con diversidad, se relaja el tope en una segunda
+    /// pasada). Mitiga el eclipse: la vecindad no puede ser de un solo
+    /// atacante/ASN.
+    #[must_use]
+    pub fn closest_diverse(
+        &self,
+        target: &NodeId,
+        k: usize,
+        policy: &admission::AdmissionPolicy,
+    ) -> Vec<NodeProfile> {
+        // distancia XOR real al TARGET (no al nodo local).
+        let mut all: Vec<([u8; 32], NodeProfile)> = Vec::new();
+        for bucket in self.buckets.values() {
+            for profile in bucket.values() {
+                if let Ok(id) = profile.node_id.as_slice().try_into() {
+                    let d = target.xor_distance(&NodeId(id));
+                    all.push((d, profile.clone()));
+                }
+            }
+        }
+        all.sort_by_key(|(d, _)| *d);
+        let cap = usize::from(policy.max_per_asn_per_bucket).max(1);
+        let mut per_asn: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
+        let mut picked: Vec<NodeProfile> = Vec::new();
+        for (_, p) in &all {
+            if picked.len() >= k {
+                break;
+            }
+            let c = per_asn.entry(p.asn).or_insert(0);
+            if *c < cap {
+                *c += 1;
+                picked.push(p.clone());
+            }
+        }
+        // segunda pasada relajada si faltan contactos (red pequeña).
+        if picked.len() < k {
+            let elegidos: std::collections::HashSet<Vec<u8>> =
+                picked.iter().map(|p| p.node_id.clone()).collect();
+            for (_, p) in &all {
+                if picked.len() >= k {
+                    break;
+                }
+                if !elegidos.contains(&p.node_id) {
+                    picked.push(p.clone());
+                }
+            }
+        }
+        picked
+    }
+
     /// Los `k` contactos más cercanos al objetivo (búsqueda greedy por XOR).
     #[must_use]
     pub fn closest_to(&self, _target: &NodeId, k: usize) -> Vec<NodeProfile> {
@@ -130,6 +220,22 @@ impl RoutingTable {
         }
         all.sort_by_key(|(score, _)| *score);
         all.into_iter().take(k).map(|(_, p)| p).collect()
+    }
+
+    /// ISS-3 (iter-10, auditoría): bucket LOCAL de un id candidato (la
+    /// misma función que usan `insert`/`insert_admitted` — sin doble hash).
+    #[must_use]
+    pub fn bucket_of_candidate(&self, id_bytes: &[u8; 32]) -> Option<usize> {
+        self.local.bucket_of(&NodeId(*id_bytes))
+    }
+
+    /// ISS-3 (iter-10, auditoría): cuántos perfiles de un ASN hay en un
+    /// bucket. Permite verificar el tope de diversidad desde fuera.
+    #[must_use]
+    pub fn count_asn_in_bucket(&self, bucket: usize, asn: u32) -> usize {
+        self.buckets
+            .get(&bucket)
+            .map_or(0, |m| m.values().filter(|p| p.asn == asn).count())
     }
 
     /// Contactos totales en la tabla.

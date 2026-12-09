@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! Property tests de `moev-prefill` (mandato v1.2: reproducibilidad e
 //! invariantes del modelo de coste). Semilla fija de proptest para que
 //! cualquier fallo sea reproducible.

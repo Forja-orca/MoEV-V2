@@ -1,0 +1,104 @@
+warning: unused dependency `serde_json`
+ --> crates/moev-relay/Cargo.toml:9:1
+  |
+9 | serde_json.workspace = true
+  | ^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `serde_json`
+help: to still use for development builds, move to `dev-dependencies`
+warning: `moev-relay` (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (target/debug/build/moev-agent/dbdaf3e05baf2d87/out/moev_agent-dbdaf3e05baf2d87)
+
+running 17 tests
+test actions::tests::enum_cerrado_siete_variantes ... ok
+test egress::tests::allowlist_solo_tres_destinos ... ok
+test egress::tests::endpoint_no_autorizado_se_descarta ... ok
+test actions::tests::rechaza_accion_no_declarada ... ok
+test execute::tests::backend_debil_denega_accion_high ... ok
+test execute::tests::stage1_nunca_ejecuta ... ok
+test ledger::tests::mutar_una_entrada_rompe_cadena ... ok
+test metrics::tests::esquema_acepta_json_valido ... ok
+test ledger::tests::cadena_firmada_y_verificable ... ok
+test metrics::tests::rechaza_campos_desconocidos ... ok
+test metrics::tests::rechaza_nan_y_rango ... ok
+test metrics::tests::valida_snapshot_sano ... ok
+test plan::tests::fsm_estados_nombres ... ok
+test rules::tests::parse_condiciones_toml ... ok
+test verify::tests::golden_accepta_reparacion_buena ... ok
+test verify::tests::revierte_en_menos_de_30s_por_campo_roto ... ok
+test verify::tests::revierte_por_timeout_a_los_30s ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/bench_loop.rs (target/debug/build/moev-agent/df43fc138ee0fc73/out/bench_loop-df43fc138ee0fc73)
+
+running 1 test
+test bucle_mapek_por_debajo_de_100ms ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/chaos.rs (target/debug/build/moev-agent/83e712670dbc4405/out/chaos-83e712670dbc4405)
+
+running 1 test
+test chaos_5_escenarios ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/fault_sim.rs (target/debug/build/moev-agent/f33c95eef5fbb687/out/fault_sim-f33c95eef5fbb687)
+
+running 6 tests
+test escenario_actualizacion_rota_revierte_en_menos_de_30s ... ok
+test escenario_reparacion_fallida_se_revierte_y_escalado_con_breaker ... ok
+test escenario_subsistema_caido_requiere_recurso_y_stage3 ... ok
+test golden_state_reconstruye_verificador_externo ... ok
+test stage1_observe_only_registra_sin_ejecutar ... ok
+test escenario_par_bizantino_y_red_degradada ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/golden_dataset.rs (target/debug/build/moev-agent/73bb910514343ae3/out/golden_dataset-73bb910514343ae3)
+
+running 2 tests
+test dataset_tiene_los_seis_tipos_de_fallo ... ok
+test golden_dataset_precision_mayor_igual_95 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/properties.rs (target/debug/build/moev-agent/cb74361af8ea8dd6/out/properties-cb74361af8ea8dd6)
+
+running 2 tests
+test prop_clasificacion_determinista ... ok
+test prop_bucle_determinista_stage1 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running unittests src/lib.rs (target/debug/build/moev-consensus/0a50f737f40186db/out/moev_consensus-0a50f737f40186db)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chaos_consensus.rs (target/debug/build/moev-consensus/4905e79d1209cebf/out/chaos_consensus-4905e79d1209cebf)
+
+running 1 test
+test chaos_lider_bizantino ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pentest_consensus.rs (target/debug/build/moev-consensus/82a3317878fe869e/out/pentest_consensus-82a3317878fe869e)
+
+running 1 test
+test pentest_consensus ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/properties.rs (target/debug/build/moev-consensus/a5cd9b4c8e18bb30/out/properties-a5cd9b4c8e18bb30)
+
+running 5 tests
+test prop_config_validation ... ok
+test prop_checkpoints ... ok
+test prop_rejections ... ok
+test prop_safety_contiguous_commits has been running for over 60 seconds
+test prop_view_change_preserves_prefix has been running for over 60 seconds

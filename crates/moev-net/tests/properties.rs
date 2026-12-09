@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! Property tests del plano de control (Fase 2): roundtrip protobuf con
 //! mensajes válidos y basura hostil; perfiles y políticas. ≥1000 casos,
 //! semilla fija, reducción a 16 bajo Miri (S-35).
@@ -77,6 +82,7 @@ proptest! {
             tiers: vec![PrivacyTier::TierA as i32, PrivacyTier::TierB as i32],
             reliability: rel,
             verified_stages: verified,
+            asn: 100 + rtt,
         };
         prop_assert_eq!(android.in_grace_period(), verified < 50);
         prop_assert!(!android.serves_tier(PrivacyTier::TierA));

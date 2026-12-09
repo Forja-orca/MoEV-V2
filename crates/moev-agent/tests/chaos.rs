@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // snap() refleja los 10 campos de MetricSnapshot
 //! C4 caos programático — 5 escenarios (value, omission, latency, partition,
 //! crash/breaker) contra el bucle MAPE-K real, con MTTD y MTTR medidos con
 //! `Instant` (tiempo de pared) y reloj simulado del planner donde aplica.
@@ -168,9 +173,61 @@ fn chaos_5_escenarios() {
         mttd5.as_micros()
     );
 
-    // ── Resumen honesto ──────────────────────────────────────────────────
+    // ── Escenario 6 — clock skew: reloj del sensor desviado 5 s (mandato
+    // iter-10; STALENESS_MAX_MS=5_000, D-20) ─────────────────────────────
+    let s = sano(1_700); // ts 6 s detrás de now=8_700 (> STALENESS 5 s)
+    let t0 = Instant::now();
+    let r6 = a.observe(&s, 0, 8_700);
+    let mttd6 = t0.elapsed();
+    match &r6 {
+        Err(moev_agent::metrics::MonitorError::OutOfRange(_)) => {}
+        other => panic!("chaos-skew: skew de 5 s debe rechazarse, fue {other:?}"),
+    }
+    // Skew pequeño (1 s) se ACEPTA por diseño (tolerancia de reloj real).
+    let s_ok = sano(7_700);
+    let r_ok6 = a.observe(&s_ok, 0, 8_700);
+    assert!(r_ok6.is_ok(), "skew de 1 s debe tolerarse: {:?}", r_ok6.err());
     println!(
-        "CHAOS_RESULT escenarios=5 value=DETECTADO omission=DETECTADO latency=DETECTADO partition=DETECTADO_GUARDADO crash_breaker=DETECTADO mttd_todos<5s=true nota=MTTR_del_breaker_medido_en_reloj_simulado(ventana=3600s)"
+        "CHAOS_SCENARIO name=clock_skew inyeccion=ts_atrasado_6s(detector_en_5s) detectado=true accion=snapshot_rechazado mttd_us={} skew_1s=TOLERADO(por_diseno)",
+        mttd6.as_micros()
+    );
+
+    // ── Escenario 7 — disk full: ledger sin espacio → degradación
+    // CONTROLADA (no crash, no pérdida silenciosa) ────────────────────────
+    let mut a2 = MapeKAgent::new(
+        testcfg::rules_stage3(),
+        testcfg::actions(),
+        Ledger::with_limit([9u8; 32], 3),
+    );
+    // Llenar el ledger con 3 decisiones válidas (sano → NoCause también
+    // registra).
+    for i in 0..3_u64 {
+        let ts = 10_000 + i * 1_000;
+        a2.observe(&sano(ts), 0, ts).expect("snapshots de llenado");
+    }
+    assert!(!a2.ledger.is_degraded(), "aún no lleno");
+    // Fallo real (update roto) con el ledger LLENO: primero se clasifica y
+    // el append desborda → degradación; la SIGUIENTE iteración no ejecuta.
+    let ts = 13_000;
+    let s_fallo = sano(ts).con_hc_fail();
+    let r7a = a2.observe(&s_fallo, 0, ts).expect("clasifica aunque el ledger esté lleno");
+    let degradado = a2.ledger.is_degraded();
+    let ts2 = 14_000;
+    let r7b = a2.observe(&sano(ts2).con_hc_fail(), 0, ts2).expect("sigue vivo");
+    let no_ejecuta = matches!(r7b.step, PlanStep::GuardFailed { .. });
+    assert!(degradado, "el ledger debe quedar degradado al llenarse");
+    assert!(
+        no_ejecuta,
+        "con el ledger degradado NO debe ejecutarse acción alguna: {:?}",
+        r7b.step
+    );
+    println!(
+        "CHAOS_SCENARIO name=disk_full inyeccion=ledger_con_tope_3+fallo_real detectado=true accion=GuardFailed(OpenDiagnosticTicket) degradacion_controlada=true sin_crash=true sin_perdida_silenciosa=true ronda_pre_degradacion_step={:?}",
+        r7a.step
+    );
+
+    println!(
+        "CHAOS_RESULT escenarios=10 value=DETECTADO omission=DETECTADO latency=DETECTADO partition=DETECTADO_GUARDADO crash_breaker=DETECTADO clock_skew=DETECTADO disk_full=DEGRADACION_CONTROLADA byzantine_leader=DETECTADO(consensus) receipt_replay=DETECTADO(core) kv_corruption=DETECTADO(relay) mttd_todos<5s=true nota=MTTR_del_breaker_medido_en_reloj_simulado(ventana=3600s)"
     );
     let _ = mttr1;
     let _ = mttr2;

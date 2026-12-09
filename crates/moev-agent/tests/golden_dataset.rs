@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! C1 — Golden dataset de fallos etiquetados (≥50) y precisión del árbol de
 //! fallos. Las ETIQUETAS se redactan desde la especificación del mandato
 //! (tabla de reglas), NO desde la implementación: el test mide la alineación
@@ -111,6 +116,42 @@ fn dataset() -> Vec<(MetricSnapshot, u32, Label)> {
     ] {
         d.push((snap(cpu, vram, quic, rec, hc, rtt, prefill, decode, uptime), sust, None));
     }
+    // ── EXTENSIÓN iter-10 (objetivo 100): fallos con ruido multi-métrica
+    // (la prioridad de la spec decide la etiqueta) ─────────────────────────
+    d.push((snap(99.0, 100, 30, 0, Healthcheck::Fail, 900.0, 120.0, 90.0, 72.0), 1, Some(RootCause::UpdateBroken)));
+    d.push((snap(5.0, 16_384, 0, 0, Healthcheck::Fail, 1.0, 1.0, 1.0, 720.0), 1, Some(RootCause::UpdateBroken)));
+    d.push((snap(50.0, 4_096, 12, 0, Healthcheck::Fail, 210.0, 5_100.0, 90.0, 0.5), 1, Some(RootCause::UpdateBroken)));
+    d.push((snap(97.0, 100, 0, 4, Healthcheck::Pass, 20.0, 120.0, 90.0, 0.05), 3, Some(RootCause::ByzantineNewPeer)));
+    // (hc=Fail → la SPEC da prioridad a UPDATE sobre BYZANTINE: etiqueta
+    // corregida en iter-10; el fallo 99/100 era un error de etiqueta, no de
+    // regla.)
+    d.push((snap(30.0, 8_192, 45, 3, Healthcheck::Fail, 850.0, 120.0, 90.0, 0.5), 1, Some(RootCause::UpdateBroken)));
+    d.push((snap(10.0, 8_192, 0, 1, Healthcheck::Pass, 20.0, 120.0, 2_500.0, 0.1), 1, Some(RootCause::ByzantineNewPeer)));
+    d.push((snap(30.0, 8_192, 45, 1, Healthcheck::Pass, 850.0, 120.0, 90.0, 2.0), 1, Some(RootCause::NetworkDegraded)));
+    d.push((snap(99.0, 100, 12, 0, Healthcheck::Pass, 201.0, 120.0, 90.0, 72.0), 3, Some(RootCause::NetworkDegraded)));
+    d.push((snap(30.0, 8_192, 11, 0, Healthcheck::Pending, 205.0, 120.0, 90.0, 72.0), 1, Some(RootCause::NetworkDegraded)));
+    d.push((snap(95.5, 8_192, 0, 0, Healthcheck::Pass, 20.0, 6_000.0, 90.0, 72.0), 1, Some(RootCause::PrefillOverload)));
+    d.push((snap(99.9, 8_192, 0, 0, Healthcheck::Pass, 20.0, 5_001.0, 90.0, 72.0), 1, Some(RootCause::PrefillOverload)));
+    d.push((snap(91.0, 100, 0, 0, Healthcheck::Pass, 20.0, 20_000.0, 90.0, 72.0), 1, Some(RootCause::PrefillOverload)));
+    d.push((snap(88.0, 8_192, 0, 0, Healthcheck::Pass, 20.0, 4_800.0, 9_500.0, 72.0), 1, Some(RootCause::DecodeDegraded)));
+    d.push((snap(0.0, 8_192, 0, 0, Healthcheck::Pass, 20.0, 120.0, 2_001.0, 72.0), 1, Some(RootCause::DecodeDegraded)));
+    d.push((snap(90.0, 8_192, 0, 0, Healthcheck::Pass, 20.0, 120.0, 3_000.0, 72.0), 1, Some(RootCause::DecodeDegraded)));
+    d.push((snap(99.9, 1, 0, 0, Healthcheck::Pass, 20.0, 100.0, 10.0, 72.0), 5, Some(RootCause::ResourceExhaustion)));
+    d.push((snap(96.0, 511, 0, 0, Healthcheck::Pass, 20.0, 120.0, 90.0, 72.0), 3, Some(RootCause::ResourceExhaustion)));
+    d.push((snap(100.0, 0, 0, 0, Healthcheck::Pass, 20.0, 120.0, 90.0, 72.0), 3, Some(RootCause::ResourceExhaustion)));
+    // ── NEGATIVOS de frontera iter-10 (12): ruido extremo SIN causa ───────
+    d.push((snap(99.0, 600, 0, 0, Healthcheck::Pass, 20.0, 120.0, 90.0, 72.0), 3, None));
+    d.push((snap(96.0, 513, 0, 0, Healthcheck::Pass, 20.0, 120.0, 90.0, 72.0), 3, None));
+    d.push((snap(90.0, 8_192, 0, 0, Healthcheck::Pass, 20.0, 5_100.0, 90.0, 1.0), 1, None));
+    d.push((snap(30.0, 8_192, 0, 5, Healthcheck::Pass, 20.0, 120.0, 90.0, 1.01), 1, None));
+    d.push((snap(30.0, 8_192, 11, 0, Healthcheck::Pass, 199.0, 120.0, 90.0, 72.0), 1, None));
+    d.push((snap(30.0, 8_192, 10, 0, Healthcheck::Pass, 201.0, 120.0, 90.0, 72.0), 1, None));
+    d.push((snap(90.0, 8_192, 0, 0, Healthcheck::Pass, 20.0, 120.0, 2_000.0, 1.0), 1, None));
+    d.push((snap(90.5, 8_192, 0, 0, Healthcheck::Pass, 20.0, 120.0, 2_001.0, 1.0), 1, None));
+    d.push((snap(90.0, 8_192, 0, 0, Healthcheck::Pass, 20.0, 5_001.0, 90.0, 1.0), 1, None));
+    d.push((snap(88.0, 8_192, 8, 0, Healthcheck::Pending, 180.0, 4_500.0, 1_800.0, 72.0), 2, None));
+    d.push((snap(30.0, 8_192, 0, 2, Healthcheck::Pass, 20.0, 120.0, 90.0, 1.0), 1, None));
+    d.push((snap(94.9, 8_192, 0, 0, Healthcheck::Pass, 20.0, 120.0, 90.0, 72.0), 3, None));
     d
 }
 
@@ -122,7 +163,7 @@ fn golden_dataset_precision_mayor_igual_95() {
     assert!(total >= 50, "el dataset debe tener ≥50 escenarios: tiene {total}");
 
     // Matriz de confusión: filas=etiqueta (o "NINGUNA"), cols=predicho.
-    let classes = [
+    let _classes = [
         Some(RootCause::UpdateBroken),
         Some(RootCause::ByzantineNewPeer),
         Some(RootCause::NetworkDegraded),

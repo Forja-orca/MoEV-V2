@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! C2 Nivel 1 — PIPELINE entre DOS nodos Linux reales a través de un relay:
 //! nodo A envía chunks de pipeline por TCP de loopback → relay valida
 //! attestation y reenvía SIN ejecutar inferencia → nodo B verifica
@@ -189,8 +194,8 @@ fn pipeline_nivel1_relay_entre_dos_nodos_linux() {
         let att_msg: Msg = from_slice(l2.as_bytes()).expect("att msg");
         if let (Msg::Chunk { seq: s2, total: t2, data: d2 }, Msg::Attestation { relay_id, chunk_hash }) = (&chunk, &att_msg) {
             assert_eq!((*s2, *t2), (seq, TOTAL_CHUNKS));
-            assert_eq!(&d2[..], &payload[..], "el relay NO debe alterar el payload");
-            match verify_chunk(&relay_id, *s2, *t2, d2, chunk_hash) {
+            assert_eq!(d2.as_slice(), payload.as_slice(), "el relay NO debe alterar el payload");
+            match verify_chunk(relay_id, *s2, *t2, d2, chunk_hash) {
                 Ok(()) => attest_ok += 1,
                 Err(e) => panic!("attestation end-to-end falló en chunk {seq}: {e}"),
             }

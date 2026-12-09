@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery)]
 //! C1 — Demo del sandbox: cada intento PROHIBIDO debe ser rechazado (el
 //! intento devuelve Err = "exit != 0 esperado en el intento"). El demo en
 //! conjunto termina exit 0 SOLO si todas las prohibiciones se mantuvieron;

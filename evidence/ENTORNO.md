@@ -42,3 +42,24 @@ Fecha de medición: 2026-12-09. Todo lo que no se midió aquí se declara NO COM
 - Consecuencia: nftables NO COMPROBADO — desbloqueo: host con root y `nft -f config/nftables-moev.sh` + `nft list ruleset` con policy drop + journalctl con registros BLOCKED.
 - seccomp: kernel 5.10 permite filtro sin privilegios vía prctl(PR_SET_NO_NEW_PRIVS) + seccomp(SECCOMP_SET_MODE_FILTER) → se PROBARÁ con sonda real (scripts/seccomp_probe.c) antes de afirmar.
 - WFP (Windows) y VpnService (Android): NO COMPROBADO (no existe la plataforma).
+
+## Medición iter-10 (2026-12-09, sandbox reciclado)
+
+- Toolchain REINSTALADA tras reciclaje: rustc 1.100.1 (20ddd0171), cargo
+  1.100.1, clippy 0.1.100 — misma versión exacta que iter-9. cargo check
+  --workspace exit 0 (23 s).
+- CPU 2 núcleos / RAM 4041 MB (sin cambios). QEMU estáticos RE-EXTRAÍBLES
+  con scripts/get_qemu_static.py (/tmp volátil entre turnos).
+- Sin cambios en privilegios (uid 1001, sin CAP_NET_ADMIN) ni hardware.
+ENTORNO
+
+## Medición iter-11 (2026-12-09, mismo sandbox que iter-10)
+
+- Sin reciclaje nuevo: toolchain 1.100.1 viva, commit iter-10 (e1104d2) en HEAD.
+- CORRECCIÓN iter-11: gdb NO está disponible (which gdb vacío — la nota
+  anterior era falsa y se retira). El stack del deadlock ISS-4 se diagnostica
+  por lectura de código + /proc/PID/task/*/wchan como máximo.
+- Reciclaje DETECTADO entre iter-10 e iter-11: el commit e1104d2 se perdió
+  del historial git pero el working tree conservó los 157 cambios; se
+  re-commitean (hash nuevo) tras cargo check.
+

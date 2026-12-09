@@ -87,13 +87,15 @@ impl MetricSnapshot {
 }
 
 /// Cota física de `vram_free` en MB (16 TiB): nada real la supera; el
-/// sentinel u64::MAX de un sensor que omite el campo, sí.
+/// sentinel `u64::MAX` de un sensor que omite el campo, sí.
 pub const VRAM_FREE_MAX_MB: u64 = 1 << 24;
 
-/// Edad máxima aceptable de un snapshot (ms): el reloj del monitor (now_ms)
-/// debe estar a <5 min del reloj del sensor (ts_ms). MTTD del caos <5 s exige
-/// cadencia de observación muy inferior a esto.
-pub const STALENESS_MAX_MS: u64 = 300_000;
+/// Edad máxima aceptable de un snapshot (ms).
+///
+/// 5 s según el mandato iter-10 (caos: reloj desviado 5 s debe detectarse y
+/// rechazarse; D-20). El reloj del monitor (`now_ms`) debe estar a menos de
+/// esto del reloj del sensor (`ts_ms`).
+pub const STALENESS_MAX_MS: u64 = 5_000;
 
 #[cfg(test)]
 mod tests {

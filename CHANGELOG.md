@@ -3,6 +3,45 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.2.4] — iter-10: ISS-1/ISS-3 cerrados, pentest/caos ampliados, clippy 0 — 2026-12-09
+
+- **ISS-1 CERRADO (integridad de receipts)**: `ChainAnchor` (moev-core/src/anchor.rs)
+  — ancla firmada Ed25519 con la clave de sesión: número esperado de receipts +
+  root final blake3 encadenado. `verify` rechaza truncado de cola, ancla forjada
+  y mutaciones. Pentest: truncado de cola NO_DETECTADO→DETECTADO; proptest
+  `prop_anchor_detects_truncation` 1000 casos ok.
+- **ISS-3 CERRADO (Sybil/eclipse)**: `moev-dht::admission` — PoW ligera
+  (`blake3(node_id||nonce)`, calibración 2⁴) + tope por ASN en bucket (2) +
+  `closest_diverse` (k-cercanos con diversidad). `insert_admitted` rechaza con
+  NoPow/AsnCapExceeded. Pentest: sybil NO_DETECTADO→BLOQUEADO (58/58 sin minar
+  rechazadas, 2 Sybil en bucket objetivo, 0 desplazados); proptest
+  `prop_sybil_capped_by_asn` 1000 casos ok. `NodeProfile` gana `asn` (wire tag 8).
+- **Clippy 0 errores**: `cargo clippy --workspace --all-targets -- -D warnings
+  -W clippy::pedantic -W clippy::nursery` exit 0 (evidence/clippy-iter10.log);
+  allows justificados en tests (D-19). El propio clippy halló un bug real:
+  el ATK5 verificaba la ancla ORIGINAL en vez de la forjada — corregido.
+- **Pentest ampliados (+5)**: replay guard en relay (`ReplayGuard`,
+  chunk capturado → ReplayDetected), KV corruption en tránsito
+  (AttestationMismatch + re-solicitud verificada), resource exhaustion
+  (10 000 conexiones → 64 aceptadas/9 936 rechazadas, BLOQUEADO), protobuf
+  truncado (47/47 truncaciones sin panic; 7 prefijos válidos = tolerancia
+  prost documentada → PARCIAL), ancla forjada (BadSignature). Total iter-10:
+  12 DETECTADO/BLOQUEADO + 1 PARCIAL documentado.
+- **Caos ampliados (10/20)**: clock skew 6 s (umbral `STALENESS_MAX_MS` 300 s→5 s,
+  D-20), disk full (`Ledger::with_limit` + degradación controlada a
+  no-ejecutar, sin crash), líder bizantino (doble propuesta altura 1 →
+  BadHeight; fork huérfano → InvalidProposal; expulsión formal = D-21 roadmap),
+  receipt replay (cadena rota), KV corruption (relay).
+- **Golden dataset 70→100**: precisión 100 % (100/100, ≥95 % criterio) tras
+  corregir UNA etiqueta que contradecía el orden de la propia especificación
+  (hc=Fail → UPDATE precede a BYZANTINE).
+- **Plataformas**: ESP32 NO COMPROBADO (rustup sin target xtensa + pinning
+  esp-hal↔esp-wifi no resoluble — esp32-check.log); nftables/WFP/VpnService
+  NO COMPROBADO (unshare -rn da CAP_NET_ADMIN pero sin binario iptables —
+  plataformas.log); seccomp seguía COMPROBADO de iter-9.
+- **Gobierno**: ISSUES.md (ISS-1/3 cerrados), SILENCIO.md filas iter-10,
+  DECISIONES D-19..D-22, RIESGOS R-24..R-26, SUPUESTOS S-54/S-55.
+
 ## [0.2.3] — iter-9: cierre Fase 1 + pentest/caos + puertas + guarded — 2026-12-09
 
 - **BUG F1-4 (crítico, hallado por la suite a 128 casos)**: `run_until` giraba

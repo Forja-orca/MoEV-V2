@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery, clippy::too_many_arguments)] // fixtures tipo snap() reflejan los 10 campos de MetricSnapshot
 //! Simulación de fallos de extremo a extremo: el agente DETECTA la causa,
 //! PROPONE la acción correcta y el Verificador ACEPTA o REVIERTE con ledger
 //! firmado. Escenarios del mandato: subsistema caído, actualización rota,

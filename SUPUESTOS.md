@@ -180,3 +180,16 @@ La ventana del breaker (3600 s, config) hace inviable medir su MTTR con
 reloj de pared en un test; el harness avanza el reloj simulado del planner
 (now_ms) a ventana+1. El MTTD sí es reloj de pared (Instant). Declarado en
 el log de caos (chaos-5) y en R-23.
+## S-54 (iter-10) ASN auto-declarado
+
+El campo `asn` de NodeProfile (wire tag 8) es auto-declarado por el nodo. El
+tope por ASN mitiga eclipse de un SOLO host/operador; un atacante con ASNs
+múltiples y attestación no existe aún. Desbloqueo: attestación criptográfica
+de ASN (certificado del operador o RPKI) + re-ejecutar la sonda.
+
+## S-55 (iter-10) Calibración de la PoW
+
+Rango del mandato: 2⁰..2⁴ hashes blake3 por identidad. La sonda operativa usa
+2⁴ (suerte de nonce fijo = 1/16). La calibración final es del operador; el
+tope por ASN (2) es la barrera dura del eclipse, la PoW solo encarece la
+inundación linealmente.

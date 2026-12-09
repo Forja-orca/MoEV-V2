@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 /// Comité local de verificación.
+pub mod anchor;
 pub mod committee;
 /// Errores del núcleo.
 pub mod error;

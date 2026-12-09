@@ -210,6 +210,16 @@ impl SpeculativeSession {
         crate::receipt::verify_chain(&self.chain)
     }
 
+    /// ISS-1 (iter-10): emite el [`crate::anchor::ChainAnchor`] de la cadena
+    /// actual firmado con la clave de sesión (derivada del seed con
+    /// [`crate::anchor::session_anchor_key`]). El pipeline lo almacena junto
+    /// a la cadena; toda lectura posterior verifica contra él (truncado de
+    /// cola → rechazo).
+    #[must_use]
+    pub fn issue_anchor(&self, key: &ed25519_dalek::SigningKey) -> crate::anchor::ChainAnchor {
+        crate::anchor::ChainAnchor::issue(self.session_id, &self.chain, key)
+    }
+
     /// Igual que [`Self::verify_session_chain`] pero verificando también las
     /// firmas con las claves del comité.
     ///

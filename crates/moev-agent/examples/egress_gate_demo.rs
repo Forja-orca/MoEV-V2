@@ -1,3 +1,8 @@
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests: los tests priorizan legibilidad, trazas `--nocapture` y
+// aserciones explícitas sobre estilo estricto; el código de biblioteca SÍ
+// pasa clippy limpio sin allows.
+#![allow(clippy::pedantic, clippy::nursery)]
 //! Demo ejecutable de las puertas default-deny (C5): endpoint no autorizado
 //! BLOCKED antes de cualquier syscall de red y registrado en el ledger;
 //! endpoint autorizado (par del comité declarado) ALLOWED con handshake TCP

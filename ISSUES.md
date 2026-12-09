@@ -1,6 +1,16 @@
 # ISSUES.md — issues abiertos que PROHÍBEN afirmaciones
 
-## ISS-1 (abierto, iter-9): truncado de cola de la cadena de receipts NO DETECTADO
+## ISS-1 (CERRADO en iter-10): truncado de cola de la cadena de receipts
+
+**Cierre (iter-10)**: implementado `ChainAnchor` (crates/moev-core/src/anchor.rs)
+— compromiso firmado Ed25519 con la clave de sesión: número esperado de
+receipts + root final (blake3 encadenado sobre toda la cadena). El verificador
+`ChainAnchor::verify` rechaza longitud o root que no coincidan y anclas
+forjadas (BadSignature). Evidencia: evidence/pentest-caos-iter10.log
+(`receipt_tail_truncation result=DETECTADO`, `anchor_forged result=DETECTADO`)
++ proptest `prop_anchor_detects_truncation` 1000 casos exit 0
+(evidence/tests-iter10.log). Limitación documentada: `verify_chain` SOLO
+sigue sin detectar truncado de cola — el anclaje es la mitigación.
 
 - Evidencia: evidence/pentest-caos.log (`receipt_tail_truncation
   result=NO_DETECTADO`).
@@ -22,7 +32,16 @@ crates/moev-agent/src/lib.rs: STALENESS_MAX_MS). Los escenarios
 value/omission/latency terminaron en DETECTADO con log
 (evidence/pentest-caos.log). Sin issue abierto.
 
-## ISS-3 (abierto, iter-9): Sybil/eclipse en moev-dht NO DETECTADO
+## ISS-3 (CERRADO en iter-10): Sybil/eclipse en moev-dht
+
+**Cierre (iter-10)**: admisión con control — `insert_admitted` con PoW ligera
+(calibración 2⁴ hashes por identidad) + tope por ASN en cada bucket (2) +
+`closest_diverse` (los k-más-cercanos con diversidad de ASN). Evidencia:
+evidence/pentest-caos-iter10.log (`dht_sybil_eclipse result=BLOQUEADO`:
+58/58 sin minar rechazadas, solo 2 Sybil en el bucket del objetivo <5,
+0 legítimos desplazados, eclipse imposible) + proptest
+`prop_sybil_capped_by_asn` 1000 casos exit 0. Limitación: el ASN es
+AUTO-DECLARADO (attestación criptográfica del ASN = roadmap S-54).
 
 - Evidencia: evidence/pentest-caos.log (`dht_sybil_eclipse
   result=NO_DETECTADO sybil_aceptados=58 sybil_en_5_cercanos=5/5
@@ -31,6 +50,19 @@ value/omission/latency terminaron en DETECTADO con log
   antigüedad, sin rate-limit) — la regla de cercanía de Kademlia deja que
   un atacante con claves ilimitadas ocupe la vecindad de un objetivo.
 - Impacto: eclipse de un nodo por inundación de prefijo.
-- PROHÍBE afirmar: "resistencia Sybil", "motor seguro".
-- Desbloqueo: perfiles firmados + antigüedad mínima + rate-limit por
-  prefijo; re-ejecutar la sonda y obtener DETECTADO o PARCIAL documentado.
+- Estado anterior (iter-9): NO DETECTADO → ver cierre arriba.
+
+## ISS-4 (abierto, iter-10): deadlock en propiedades del consenso en batería completa
+
+- Evidencia: evidence/tests-iter10.log — la batería `cargo test --workspace`
+  se estanca en `prop_view_change_preserves_prefix` (y `prop_safety_contiguous_commits`
+  >60 s) con CPU 0.0; en ISOLADO también (`--test-threads=1`, timeout 124).
+- Alcance: moev-consensus/tests/properties.rs, código PREEXISTENTE (el lib de
+  consenso no se tocó en iter-10). Es el primer intento de batería completa
+  del workspace (iteraciones previas corrieron per-crate).
+- Impacto: NO bloquea los logs per-crate (pentest/caos/1000-cases core verdes),
+  pero impide una única puerta verde del workspace completo.
+- PROHÍBE afirmar: "suite completa del workspace verde".
+- Desbloqueo: reproducir `cargo test -p moev-consensus --test properties
+  prop_view_change_preserves_prefix -- --test-threads=1` y depurar el bucle
+  (sospecha: bucle de view-change sin tope de rondas, mismo patrón que F1-4).
