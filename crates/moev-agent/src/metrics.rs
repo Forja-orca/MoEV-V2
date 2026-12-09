@@ -76,9 +76,24 @@ impl MetricSnapshot {
         {
             return Err(MonitorError::OutOfRange("negativo".to_string()));
         }
+        // C4 caos iter-9 (chaos-omission): cota física de vram — un sensor
+        // mentiroso con el sentinel u64::MAX (campo omitido) antes envenenaba
+        // silenciosamente la regla de recurso.
+        if self.vram_free > VRAM_FREE_MAX_MB {
+            return Err(MonitorError::OutOfRange("vram_free fuera de cota física".to_string()));
+        }
         Ok(())
     }
 }
+
+/// Cota física de `vram_free` en MB (16 TiB): nada real la supera; el
+/// sentinel u64::MAX de un sensor que omite el campo, sí.
+pub const VRAM_FREE_MAX_MB: u64 = 1 << 24;
+
+/// Edad máxima aceptable de un snapshot (ms): el reloj del monitor (now_ms)
+/// debe estar a <5 min del reloj del sensor (ts_ms). MTTD del caos <5 s exige
+/// cadencia de observación muy inferior a esto.
+pub const STALENESS_MAX_MS: u64 = 300_000;
 
 #[cfg(test)]
 mod tests {

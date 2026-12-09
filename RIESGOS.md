@@ -41,3 +41,17 @@ Formato: Riesgo → Probabilidad → Impacto → Mitigación → Detección.
   es verificable en el sandbox de desarrollo (sin root/CAP_NET_ADMIN). El
   motor declara S-51: scripts entregados, LÓGICA testada, aplicación y test
   en vivo = tarea del host objetivo (ISOLATION_MATRIX §5).
+- R-20 (iter-9, EVIDENCIADO): eclipse Sybil en moev-dht — la sonda insertó
+  58 identidades gratuitas y desplazó a los 5 legítimos más cercanos
+  (evidence/pentest-caos.log). Mitigación propuesta (ISS-3): perfiles
+  firmados + antigüedad mínima + rate-limit por prefijo. PROHIBIDO afirmar
+  resistencia Sybil hasta cerrar el issue.
+- R-21 (iter-9, EVIDENCIADO): truncado de cola de la cadena de receipts
+  indetectable por verify_chain solo (ISS-1). Mitigación: anclar root
+  esperado en ledger y comparar en cada lectura.
+- R-22 (iter-9): firmware ESP32 es skeleton NO COMPILADO (sin toolchain
+  xtensa en sandbox); el pinning de esp-hal/esp-wifi es placeholder. Riesgo
+  de incompatibilidad de API al desbloquear.
+- R-23 (iter-9): el MTTR del breaker se midió en reloj SIMULADO (ventana
+  3600 s); en producción el MTTR real puede diferir. Campaña con procesos
+  reales pendiente (roadmap CHAOS_PLAN.md).

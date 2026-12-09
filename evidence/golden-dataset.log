@@ -1,0 +1,33 @@
+   Compiling moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent)
+warning: unused variable: `classes`
+   --> crates/moev-agent/tests/golden_dataset.rs:125:9
+    |
+125 |     let classes = [
+    |         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_classes`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `moev-agent` (test "golden_dataset") generated 1 warning (run `cargo fix --test "golden_dataset" -p moev-agent` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.23s
+     Running tests/golden_dataset.rs (target/debug/build/moev-agent/9cc0061001192eeb/out/golden_dataset-9cc0061001192eeb)
+
+running 2 tests
+test dataset_tiene_los_seis_tipos_de_fallo ... ok
+=== GOLDEN DATASET ===
+escenarios_etiquetados=70
+=== MATRIZ DE CONFUSION (etiqueta -> predicho) ===
+CONF ByzantineNewPeer -> ByzantineNewPeer: 10
+CONF DecodeDegraded -> DecodeDegraded: 8
+CONF NINGUNA -> NINGUNA: 14
+CONF NetworkDegraded -> NetworkDegraded: 10
+CONF PrefillOverload -> PrefillOverload: 10
+CONF ResourceExhaustion -> ResourceExhaustion: 8
+CONF UpdateBroken -> UpdateBroken: 10
+=== PRECISION ===
+aciertos=70/70 precision=100.0% criterio>=95%
+GOLDEN_DATASET_PRECISION_OK
+test golden_dataset_precision_mayor_igual_95 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+GOLDEN_EXIT=0

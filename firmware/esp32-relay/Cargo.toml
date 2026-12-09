@@ -1,0 +1,77 @@
+# moev-esp32-relay — firmware no_std del NIVEL 1 de la red micro de moev:
+# relay de validación para ESP32 (xtensa-esp32-none-elf), ESP-NOW, SIN
+# inferencia. Paridad de protocolo con crates/moev-relay/src/lib.rs.
+#
+# ⚠️ ESQUELETO DE REFERENCIA — NO COMPILADO / NO COMPROBADO.
+# El sandbox que generó este paquete NO tiene toolchain xtensa (y la
+# iteración prohíbe instalarla): este Cargo.toml NUNCA fue resuelto por
+# cargo. Las versiones son PLACEHOLDER genéricos consultados de crates.io
+# el 2026-12-09; el pinning exacto (esp-hal ↔ esp-wifi ↔ esp-alloc
+# emparejados por versión) se fija AL DESBLOQUEAR.
+# Ver README.md, sección "Comando de desbloqueo exacto".
+#
+# Paquete STANDALONE: NO es miembro del workspace de moev (members =
+# crates/*) y NO hereda [workspace.dependencies]: define sus propias
+# versiones genéricas. La tabla [workspace] vacía lo aísla del workspace
+# padre (mismo tratamiento que benches/bls-bench).
+
+[package]
+name = "moev-esp32-relay"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# Vacío A PROPÓSITO: firmware fuera del workspace de moev (toolchain propia).
+[workspace]
+
+[features]
+default = []
+# Formato canónico JSON compartido con moev-relay (serde, externamente
+# etiquetado). OPCIONAL y NO COMPROBADO: el wire de ESP-NOW usa el codec
+# binario de src/main.rs (módulo codec).
+json = ["dep:serde", "dep:serde-json-core", "heapless/serde"]
+
+[dependencies]
+# TODO buffer de protocolo es heapless/stack — sin heap, sin alloc.
+# Consulta crates.io (2026-12-09): heapless 0.9.4.
+heapless = { version = "0.9", default-features = false }
+# Attestation blake3. Backend "pure" portable (sin intrinsics SIMD/asm,
+# seguro en xtensa) — mismas features que usa el workspace de moev
+# ([workspace.dependencies] blake3, features ["pure"]).
+# Consulta crates.io (2026-12-09): blake3 1.8.9.
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+# OPCIONAL (feature "json"): formato canónico serde compartido con moev-relay.
+serde = { version = "1", default-features = false, features = ["derive"], optional = true }
+# Consulta crates.io (2026-12-09): serde-json-core 0.7.0. La firma exacta de
+# to_vec/to_string (buffers const-generic) se AJUSTA al desbloquear
+# (marcado en src/main.rs, módulo json).
+serde-json-core = { version = "0.7", default-features = false, optional = true }
+
+# Dependencias SOLO para el target xtensa — los tests de host
+# (`cargo test`, sin toolchain esp) no las compilan.
+[target.'cfg(target_arch = "xtensa")'.dependencies]
+# ⚠️ PLACEHOLDER DE VERSIÓN — pinning exacto AL DESBLOQUEAR (espup instala
+# la toolchain 'esp'). Emparejamiento por versión OBLIGATORIO. Consulta de
+# crates.io (2026-12-09):
+#   esp-hal 1.3.0 (publicada 2026-12-08) — feature "esp32" disponible;
+#   esp-wifi 0.15.1 (2025-10-14) — features "esp32" y "esp-now" disponibles;
+#     según su metadata, requiere esp-hal ^1.0.0-rc.0 (compatible con 1.3.0)
+#     y esp-alloc ^0.8;
+#   esp-alloc 0.12.0 existe, PERO no encaja con el req ^0.8 de esp-wifi
+#     0.15.1 ⇒ se pinea 0.8 hasta validar la pareja definitiva.
+esp-hal = { version = "1.3", features = ["esp32"] }
+esp-wifi = { version = "0.15", features = ["esp32", "esp-now"] }
+# Heap MÍNIMO para los buffers INTERNOS de esp-wifi (red/wifi): el ÚNICO
+# heap permitido en este firmware. NINGÚN buffer de protocolo va a él (todo
+# el protocolo es static/stack heapless). Features exactas (compat /
+# global-allocator / otra): AJUSTAR según docs de esp-wifi 0.15.x al
+# desbloquear.
+esp-alloc = { version = "0.8" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+overflow-checks = true # paridad con [profile.release] del workspace de moev
+panic = "abort"        # firmware: sin unwinding

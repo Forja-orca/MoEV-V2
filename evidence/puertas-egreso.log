@@ -1,0 +1,8 @@
+   Compiling moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent)
+    Finished `release` profile [optimized] target(s) in 8.13s
+     Running `target/release/examples/egress_gate_demo`
+DOOR_TEST unauthorized host=example.com:443 -> BLOCKED (NotDeclared) registered_in_ledger=true connect_syscall=false
+DOOR_TEST declared_host_wrong_port host=peer1.moev.local:8080 -> BLOCKED (BadPort) registered_in_ledger=true
+DOOR_TEST authorized host=127.0.0.1:33937 -> ALLOWED (CommitteePeer) tcp_handshake_ok=true echo_ok=true
+DOORS_RESULT blocked=2 allowed=1 egress_denied_in_ledger=2 ledger_chain_ok=true
+PUERTAS_EXIT=0

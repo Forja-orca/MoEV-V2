@@ -95,7 +95,7 @@ pub mod testcfg {
 use actions::{ActionSet, AgentAction};
 use execute::{ExecContext, ExecReport, Executor};
 use ledger::{Ledger, LedgerKind};
-use metrics::{MetricSnapshot, MonitorError};
+use metrics::{MetricSnapshot, MonitorError, STALENESS_MAX_MS};
 use plan::{PlanStep, Planner};
 use rules::{Decision, RuleSet};
 use verify::{DeterministicVerifier, GoldenState, Verdict};
@@ -145,6 +145,12 @@ impl MapeKAgent {
         now_ms: u64,
     ) -> Result<IterationReport, MonitorError> {
         let t0 = std::time::Instant::now();
+        // C4 caos iter-9 (chaos-latency): staleness — un snapshot del futuro
+        // o viejo (> STALENESS_MAX_MS) es un reloj mentiroso y se rechaza
+        // antes de envenenar el árbol de fallos.
+        if snap.ts_ms > now_ms || now_ms.saturating_sub(snap.ts_ms) > STALENESS_MAX_MS {
+            return Err(MonitorError::OutOfRange("snapshot obsoleto o del futuro".to_string()));
+        }
         snap.validate()?; // C1 Monitor: rechaza sensores mentirosos
         let decision = rules::classify(snap, &self.rules, cpu_sustained_windows); // C2
         let step = self
@@ -156,6 +162,15 @@ impl MapeKAgent {
                 (o.rule_id.clone(), action.name().to_string(), true)
             }
             (PlanStep::WouldExecute { action, .. }, Some(o)) => {
+                (o.rule_id.clone(), action.name().to_string(), false)
+            }
+            // C4 caos iter-9: GuardFailed y EscalateTicket deben registrar la
+            // acción concreta (auditoría del caos: qué acción fue guardada o
+            // escalada), no un "none" opaco.
+            (PlanStep::GuardFailed { action, .. }, Some(o)) => {
+                (o.rule_id.clone(), action.name().to_string(), false)
+            }
+            (PlanStep::EscalateTicket { action, .. }, Some(o)) => {
                 (o.rule_id.clone(), action.name().to_string(), false)
             }
             (_, Some(o)) => (o.rule_id.clone(), "none".to_string(), false),

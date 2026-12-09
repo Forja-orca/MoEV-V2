@@ -48,3 +48,7 @@ PROPTEST_CASES=128 CARGO_TARGET_DIR=/tmp/tquick cargo test --release \
   -p moev-core --test properties -- --test-threads=2   # y sin --release para dev
 ```
 (Espera razonable: committee_session ≈ 30-60 min por suite en 2 núcleos.)
+
+## SILENCIO OBLIGATORIO (retroactivo, iter-9)
+
+Añadido a posteriori por el orquestador de iter-9. Las afirmaciones prohibidas de este entregable están listadas en evidence/SILENCIO.md (bloque SILENCIO RETROACTIVO de iter-8). Ninguna de esas afirmaciones puede citarse sin su desbloqueo.

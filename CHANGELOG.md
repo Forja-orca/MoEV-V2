@@ -3,6 +3,55 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.2.3] — iter-9: cierre Fase 1 + pentest/caos + puertas + guarded — 2026-12-09
+
+- **BUG F1-4 (crítico, hallado por la suite a 128 casos)**: `run_until` giraba
+  infinito cuando el master rechazaba la PRIMERA propuesta (ronda sin tokens
+  → estado congelado → misma divergencia para siempre). Fix: token de
+  corrección del master (patrón especulativo estándar) — el master emite su
+  token y el estado avanza; trayectoria idéntica al greedy del master.
+  Resultado: suites de 1000 casos ×12 propiedades verdes en release (0.97 s)
+  y dev (31.7 s) — evidence/prop-1000.log. Root de selftest QEMU INTACTO
+  (eb66a86c…) tras re-ejecución con exits reales (PIPESTATUS).
+- **Re-verificación post-fix**: Miri 4/4 stages exit 0; QEMU arm64+armv7
+  SELFTEST OK ×2 con exits reales; fuzz 3 objetivos ×10⁶ exit 0
+  (evidence/reverify-post-f14.log, evidence/qemu-t3-v2.log).
+- **C1 golden dataset**: 70 escenarios etiquetados (56 fallos + 14 negativos
+  de frontera), precisión 100 % (≥95 % criterio) con matriz de confusión
+  (evidence/golden-dataset.log) → **promoción a guarded (stage 2)** en
+  config/agent_rules.toml v4 (D-15). Sandbox: 5 intentos prohibidos
+  rechazados (Undeclared/Parse/WriteDenied/enums cerrados) + lote
+  observe-only con 0 acciones ejecutadas (evidence/sandbox-observe-only.log).
+- **C5 puertas**: demo con sockets reales — 2 BLOCKED (NotDeclared, BadPort)
+  registrados en ledger SIN syscall de connect + 1 ALLOWED con handshake TCP
+  (evidence/puertas-egreso.log). Seccomp aplicado REALMENTE sin privilegios
+  (filtro BPF: execve/socket → EPERM con baseline de atribución,
+  evidence/seccomp-nftables.log); nftables NO COMPROBADO (sin
+  CAP_NET_ADMIN — evidence/ENTORNO.md).
+- **C2 Nivel 1**: crate moev-relay (protocolo discovery/relay/attestation,
+  blake3 end-to-end) + PIPELINE OK entre 2 nodos (procesos Linux loopback
+  TCP) con 8 chunks/8 attest/8 acks (evidence/pipeline-nivel1.log); el
+  pipeline halló y corrigió 2 bugs del harness (BufReader desechado, \n
+  faltante). Firmware ESP32 no_std: skeleton con protocolo byte-idéntico
+  (vector dorado blake3 verificado) — NO COMPILADO/NO COMPROBADO
+  (firmware/esp32-relay/README.md). Nivel 2/3: NO COMPROBADO (sin hardware).
+- **C3 pentest** (evidence/pentest-caos.log): receipts tamper/remove-middle/
+  invalid-sig DETECTADO; truncado de cola NO DETECTADO (ISS-1); consenso
+  voto doble/no-miembro/firma inválida/altura reciclada DETECTADO; DHT
+  Sybil/eclipse NO DETECTADO (ISS-3: 58 Sybil, eclipse 5/5); puerta
+  BLOQUEADO×2.
+- **C4 caos** (5 escenarios, MTTD con Instant): value/omission/latency/
+  partition/crash-breaker — 5/5 DETECTADO tras 2 mejoras del Monitor
+  (cota física vram + staleness) y del ledger (registra acción guardada/
+  escalada); MTTD <5 s medido; MTTR del breaker en reloj simulado (nota
+  honesta) (evidence/pentest-caos.log + evidence/agent-tests.log).
+- **Gobierno**: SILENCIO.md retroactivo iter-8 (7 filas) + filas iter-9;
+  fuentes no verificables RETIRADAS y sustituidas por fuentes verificadas
+  (Kephart&Chess 2003 IEEE Computer 36(1); Cheng et al. 2009 LNCS 5525;
+  NUREG-0492; Helmert JAIR 2006) — SUPUESTOS S-50 corregido;
+  evidence/ENTORNO.md + evidence/PARALELISMO.md; docs/PENTESTING_PLAN.md +
+  docs/CHAOS_PLAN.md; ISSUES.md (ISS-1, ISS-3 abiertos).
+
 ## [0.2.2] — v1.3-diseño: Agente Reactivo Determinista (MAPE-K) — 2026-12-09
 
 - **docs/AGENT_REACTIVE_DESIGN.md**: arquitectura MAPE-K completa (C1-C5+C7),

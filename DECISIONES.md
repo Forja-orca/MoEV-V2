@@ -254,3 +254,43 @@ stage 1 observe-only es el default compilado (operational_stage=1 en
 agent_rules.toml) y el executor DENIEGA ejecutar en stage 1
 (ExecError::ObserveOnly, testeado). Sin CI verde final no hay release del
 agente, solo el crate verificado en el sandbox.
+
+## D-15 (iter-9): promoción del agente a guarded (stage 2)
+
+Criterio del mandato: paso a guarded SOLO si las reglas aciertan ≥95 % en el
+golden dataset. Resultado: 70 escenarios etiquetados (56 fallos de 6 clases +
+14 negativos de frontera), precisión 100 %, matriz de confusión diagonal
+perfecta (evidence/golden-dataset.log). Aplicado: operational_stage=2
+(config v4) — solo ClearCache y OpenDiagnosticTicket ejecutan; EvictPeer/
+RevertUpdate/QuarantineNode quedan guardados (GuardFailed, registrado en
+ledger con la acción concreta). La integración con el motor base queda
+validada por fault_sim+bench_loop+chaos (agent-tests exit 0).
+
+## D-16 (iter-9): BUG F1-4 — token de corrección del master
+
+`run_until` colgaba (la suite de 128 casos no moría por contención de CPU
+como se sospechó en iter-8: era un bucle infinito REAL cuando el master
+rechazaba la primera propuesta del draft). Decisión: al rechazo en posición
+i, el master EMITE su token (corrección) y el estado avanza — garantiza ≥1
+token por ronda y trayectoria idéntica al greedy del master (la propiedad
+de igualdad con la referencia lo verifica). El root del selftest QEMU NO
+cambió (eb66a86c…): las rondas del selftest no pasan por esa ruta. Los
+exits de QEMU se re-capturaron con PIPESTATUS (los de iter-8 enmascaraban
+el exit de tail).
+
+## D-17 (iter-9): retirada de fuentes no verificables
+
+bcinr-logic, selfheal y kavach se RETIRAN (B2: no localizables como fuentes
+de diseño; homónimos ajenos). Sustituidas por Kephart & Chess 2003 (venue
+corregido: Computer IEEE, NO IBM Systems Journal), Cheng et al. 2009
+(LNCS 5525), Vesely et al. 1981 (NUREG-0492) y Helmert 2006 (JAIR 26).
+Egret queda como verificado-por-búsqueda iter-8 (no re-verificado iter-9).
+
+## D-18 (iter-9): pentest/caos con veredictos honestos
+
+Regla aplicada: NO DETECTADO → issue abierto + prohibición de afirmar
+protección. Abiertos: ISS-1 (truncado de cola de receipts indetectable sin
+root anclado) e ISS-3 (Sybil/eclipse en DHT sin control de admisión). Los
+huecos del Monitor que el caos iba a encontrar (cota vram, staleness) se
+CORRIGIERON antes de la campaña en vez de documentarse como bugs abiertos:
+value/omission/latency quedaron en DETECTADO con log.

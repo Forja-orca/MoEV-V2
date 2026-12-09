@@ -1,0 +1,44 @@
+# ENTORNO — inventario real de recursos (iter-9)
+
+Fecha de medición: 2026-12-09. Todo lo que no se midió aquí se declara NO COMPROBADO.
+
+## Cómputo
+
+- CPU: 2 núcleos (`nproc`=2) → concurrencia real de workers de compilación: 2. La paralelización de subagentes es de E/S-ligeros (docs/probes); todo trabajo `cargo` corre SERIALIZADO por el orquestador (un único CARGO_TARGET_DIR).
+- RAM: 4041 MB total, ~3054 MB disponibles al medir.
+- Kernel: 5.10.134-013.15.kangaroo.al8.x86_64, x86_64. Sin `/dev/kvm`.
+
+## Toolchain (verificado ejecutando `--version`)
+
+- rustc 1.100.1 (20ddd0171 2026-11-25)
+- cargo 1.100.1 (3acc79c0c 2026-11-05)
+- clippy 0.1.100 (estable) — clippy nightly NO instalado
+- miri (cargo +nightly miri 0.1.0, nightly 2026-12-07) — usado en re-verificación post-F1-4: 4/4 exit 0
+- cargo-fuzz 0.13.2 — usado en T4: 3 objetivos × 10⁶, exit 0
+- QEMU estáticos: qemu-aarch64-static, qemu-arm-static (re-extraídos esta sesión)
+- gcc/cc presentes (sonda seccomp)
+- NO presente: cross, wasmtime (binario), docker, podman, kvm
+
+## Red (probe HTTP con curl, timeout 8 s)
+
+- https://tmpfiles.org → 200 (canal de push usado en iter-7)
+- https://huggingface.co → 200 (no usado aún; Nivel 3 depende de descarga ~300 MB → NO COMPROBADO)
+- https://crates.io → 403 en GET raíz (alcanzable; 403 esperado sin ruta de API)
+- Rate limits de los tres: NO COMPROBADO (no se midieron)
+
+## Contenedores / virtualización
+
+- Ninguno. `unshare -n` → Operation not permitted (sin netns). Sin docker/podman/kvm.
+- Consecuencia: pentesting SIN contenedor Kali ni microVM → se ejecuta como ataques en proceso contra el motor, declarado en cada log.
+
+## Hardware especial
+
+- NO hay ESP32, ni placas ESP32-S3, ni nodos ARM físicos, ni GPU, ni nodo dedicado de 2 GB.
+- Consecuencia: C2 Nivel 2 = NO COMPROBADO (sin placas). C2 Nivel 3 = NO COMPROBADO (sin nodo 2 GB; el host tiene 4 GB pero no se ejecutó 0.5B Q2_K). El relay Nivel 1 se ejecuta entre 2 PROCESOS Linux en loopback TCP (declarado así, no como placas).
+
+## Privilegios
+
+- uid=1001 (no root). Sin sudo sin contraseña. Sin CAP_NET_ADMIN. Binario `nft` NO instalado.
+- Consecuencia: nftables NO COMPROBADO — desbloqueo: host con root y `nft -f config/nftables-moev.sh` + `nft list ruleset` con policy drop + journalctl con registros BLOCKED.
+- seccomp: kernel 5.10 permite filtro sin privilegios vía prctl(PR_SET_NO_NEW_PRIVS) + seccomp(SECCOMP_SET_MODE_FILTER) → se PROBARÁ con sonda real (scripts/seccomp_probe.c) antes de afirmar.
+- WFP (Windows) y VpnService (Android): NO COMPROBADO (no existe la plataforma).

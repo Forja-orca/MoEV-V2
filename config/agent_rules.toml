@@ -2,8 +2,12 @@
 # Versionado junto al motor. El agente NO puede auto-modificar este archivo.
 # Las 9 métricas del esquema tienen umbral + ventana declarados aquí.
 
-version = 3                       # semántica: cambiar umbrales = bump + replay del golden dataset
-operational_stage = 1             # 1=observe-only (DEFAULT release 1), 2=guarded, 3=full
+version = 4                       # semántica: cambiar umbrales = bump + replay del golden dataset
+operational_stage = 2             # PROMOCIÓN v1.3-diseño: precisión 100% (70/70) en golden
+                                  # dataset ≥50 etiquetado (criterio ≥95% CUMPLIDO,
+                                  # evidence/golden-dataset.log) → guarded: solo ClearCache y
+                                  # OpenDiagnosticTicket ejecutan; el resto queda propuesto-
+                                  # rechazado por guarda de stage. Ver DECISIONES.md D-15.
 eval_order = ["R-UPD-001", "R-BYZ-002", "R-NET-003", "R-PREF-004", "R-DEC-005", "R-RES-006"]
                                   # el orden de evaluación ES parte de la semántica:
                                   # si dos reglas aplican, la de menor índice gana como

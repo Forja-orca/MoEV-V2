@@ -39,24 +39,25 @@ pub const fn egress_allow(dest: Option<EgressDest>, port: u16) -> Result<EgressD
     }
 }
 
-/// Parsea un endpoint tipo host:puerto a la allowlist si está DECLARADO
-/// (los hosts concretos entran por config del nodo; aquí se valida el
-/// puerto y el destino). Un endpoint no autorizado → Deny.
+/// Decide si un endpoint tipo host:puerto está DECLARADO en la allowlist
+/// (los hosts concretos entran por config del nodo). Un par del comité usa
+/// el puerto de su asignación; cualquier otro destino → Deny.
 ///
 /// # Errors
-/// [`EgressDeny::BadPort`] si el puerto no es 443; [`EgressDeny::NotDeclared`]
-/// si el host no figura en la lista del comité.
+/// [`EgressDeny::NotDeclared`] si el host no figura en la lista del comité;
+/// [`EgressDeny::BadPort`] si el host está declarado pero el puerto no
+/// coincide con el de su asignación.
 pub fn classify_endpoint(
     host: &str,
     port: u16,
     committee: &[(String, u16)],
 ) -> Result<EgressDest, EgressDeny> {
-    if port != 443 {
-        return Err(EgressDeny::BadPort);
-    }
     for (h, p) in committee {
-        if h == host && *p == port {
-            return Ok(EgressDest::CommitteePeer);
+        if h == host {
+            if *p == port {
+                return Ok(EgressDest::CommitteePeer);
+            }
+            return Err(EgressDeny::BadPort);
         }
     }
     Err(EgressDeny::NotDeclared)

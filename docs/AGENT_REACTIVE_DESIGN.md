@@ -200,7 +200,7 @@ DESCARTA y se registra; hay test que lo demuestra (la lógica de decisión
 allow/deny del agente es unit-testeada; la aplicación kernel se verifica en
 host con el script entregado).
 
-## 9. C7 — Modos de operación (selfheal)
+## 9. C7 — Modos de operación (observe-only / guarded / full)
 
 | Stage | nombre | qué hace | acciones habilitadas |
 | --- | --- | --- | --- |
@@ -239,11 +239,9 @@ sin rollback por falsa reparación. El stage vive en `agent_rules.toml`
 3. El golden dataset de 1000 snapshots para la promoción de stage se
    construye a partir de logs de sesiones reales + inyección sintética
    determinista (semilla fija); es un artefacto de la release 2, no de la 1.
-4. Fuentes citadas: `bcinr-logic` (MAPE-K en Rust: AutonomicKernel,
-   ActionKind, ActionRisk, PolicyGuard), `selfheal` (modos observe-only /
-   guarded / full, backoff y circuit-breaker), árboles de fallos y sistemas
-   expertos basados en reglas para auto-recuperación ubicua, `Egret`
-   (egress enforcement default-deny con eBPF + nftables), `kavach`
-   (abstracción de sandbox con 10 backends y strength scoring),
-   nftables fail-closed y XDP/eBPF. Las URLs se listan en SUPUESTOS.md con
-   su estado de verificación.
+4. Fuentes citadas (verificadas en iter-9, ver SUPUESTOS S-50): Kephart &
+   Chess 2003 (Computer 36(1):41-50, DOI 10.1109/MC.2003.1160055 — patrón
+   MAPE/K), Cheng et al. 2009 (LNCS 5525, DOI 10.1007/978-3-642-02161-9_1),
+   Vesely et al. 1981 (NUREG-0492, árboles de fallos), Helmert 2006 (JAIR
+   26:191-246, planificación determinista). Las citas `bcinr-logic`,
+   `selfheal` y `kavach` fueron RETIRADAS por no verificables (B2, iter-9).

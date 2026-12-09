@@ -1,0 +1,12 @@
+   Compiling moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running tests/pipeline_l1.rs (target/debug/build/moev-relay/79e5b562ebc257ea/out/pipeline_l1-79e5b562ebc257ea)
+
+running 1 test
+PIPELINE_N1 nodos=2(A,B) relay=1 chunks=8 attest_ok=8 acks=8 bytes_ensamblados=540 relay_errors=0
+PIPELINE OK | nivel=1 relay_sin_inferencia=true attestation_end_to_end=true
+test pipeline_nivel1_relay_entre_dos_nodos_linux ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+PIPELINE_L1_EXIT=0

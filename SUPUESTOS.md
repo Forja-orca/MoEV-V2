@@ -134,18 +134,28 @@ que tras la corrección del harness pasa en dev Y release (verificado en la
 iter-7 con ambos diag2). Cualquier diagnóstico futuro debe usar `--exact` en
 la propiedad concreta o cambiar PROP_CASES, no la env var.
 
-## S-50 Fuentes del Agente Reactivo — estado de verificación (v1.3-diseño)
+## S-50 Fuentes del Agente Reactivo — verificación iter-9 (corrección retroactiva)
 
-Egret: VERIFICADO por búsqueda (github.com/NX1X/Egret — "egress control,
-default-deny with a domain allowlist, backed by a local DNS proxy + nftables
-dynamic allow set"; coincide con el patrón citado por el operador).
-kavach: CANDIDATO por búsqueda (github.com/kavachlabs/kavach, SPEC.md;
-el detalle "10 backends + strength scoring" NO se auditó en profundidad en
-esta sesión — se cita por el nombre del operador con URL candidata).
-bcinr-logic y selfheal: NO LOCALIZADOS por búsqueda en esta sesión; se citan
-como referencias nombradas por el operador (diseño de referencia, no URL).
-MAPE-K general: emergentmind.com/topics/mape-k-loop (arquitectura estándar
-de Kephart & Chess, IBM 2003).
+Corrección epistémica iter-9 (verificación B2 con URLs abiertas): las citas
+`bcinr-logic` y `selfheal` se RETIRAN (no localizables como fuentes de diseño;
+los homónimos son un crate branchless ajeno y herramientas LLM-based) y
+`kavach` se RETIRA (no localizable como framework MAPE-K/self-healing).
+Fuentes VERIFICADAS en su lugar (URL abierta por el verificador):
+
+- Kephart & Chess, "The Vision of Autonomic Computing", Computer (IEEE
+  Computer Society) 36(1):41-50, enero 2003, DOI 10.1109/MC.2003.1160055
+  — origen del patrón MAPE (Monitor-Analyze-Plan-Execute + Knowledge).
+  https://ieeexplore.ieee.org/document/1160055
+- Cheng, B.H.C., de Lemos, R., Giese, H. et al., "Software Engineering for
+  Self-Adaptive Systems: A Research Roadmap", LNCS 5525, Springer 2009,
+  pp. 1-26, DOI 10.1007/978-3-642-02161-9_1.
+- Vesely, Goldberg, Roberts, Haasl, "Fault Tree Handbook", NUREG-0492,
+  U.S. NRC, 1981 — árboles de fallos (Analyze).
+  https://www.nrc.gov/regulations-legislation/nureg-series-publications/publications-prepared-by-nrc-staff/sr0492
+- Helmert, M., "The Fast Downward Planning System", JAIR 26:191-246, 2006 —
+  planificación determinista (Plan). https://www.fast-downward.org/latest/literature
+- Egret (github.com/NX1X/Egret): verificado por búsqueda en iter-8 (egress
+  default-deny con allowlist + nftables); NO re-verificado en iter-9.
 
 ## S-51 Aislamiento kernel vs. sandbox de desarrollo (v1.3-diseño)
 
@@ -155,3 +165,18 @@ desarrollo se entrega el artefacto versionado y se verifica LA LÓGICA del
 agente por tests (tipos cerrados, allowlist, FSM, ledger firmado, egreso
 default-deny); la aplicación kernel-bypass y su test en vivo son tarea del
 host objetivo. Declarado en ISOLATION_MATRIX.md §5 y NETWORK_POLICY.md §5.
+## S-52 (iter-9) Nodos del Nivel 1 = procesos Linux en loopback
+
+El "PIPELINE OK Nivel 1" (evidence/pipeline-nivel1.log) se ejecutó entre DOS
+PROCESOS Linux del mismo host (TCP loopback) con un relay en hilo separado.
+NO son placas ESP32 ni hosts distintos. La lógica de protocolo (constantes,
+mensajes, attestation blake3) es compartida por diseño con el firmware
+skeleton (vector dorado verificado por B6), pero la ejecución en hardware
+quede NO COMPROBADA.
+
+## S-53 (iter-9) MTTR del breaker en reloj simulado
+
+La ventana del breaker (3600 s, config) hace inviable medir su MTTR con
+reloj de pared en un test; el harness avanza el reloj simulado del planner
+(now_ms) a ventana+1. El MTTD sí es reloj de pared (Instant). Declarado en
+el log de caos (chaos-5) y en R-23.

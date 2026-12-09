@@ -1,0 +1,31 @@
+# SILENCIO.md — histórico de afirmaciones prohibidas
+
+Las filas de iter-9 las añade el orquestador tras verificar los logs; este archivo lo inicia B1 con el bloque retroactivo de iter-8.
+
+## SILENCIO RETROACTIVO de iter-8 (añadido en iter-9)
+
+| Afirmación de iter-8 | Por qué está prohibida | Desbloqueo |
+|---|---|---|
+| "moev-agent COMPLETO" | "Completo" implica C1–C7 + integración; C6 (integración con motor) y golden dataset no verificados en iter-8 | Golden dataset ≥50 fallos con matriz ≥95% + integración testeada con motor base |
+| "observe-only no requiere ejecutar nada" | Es predicción de producción, no observación real | Log de despliegue observe-only ≥1 h con 0 acciones y 0 falsos positivos |
+| "Prohibiciones por construcción y testeado" | Faltaba test de intento de shell/socket/escritura (no basta que el enum no los tenga) | Test con shell → exit ≠0, socket → Denied, /etc → WriteDenied, logs firmados |
+| "nftables-moev.sh y seccomp-moev.json entregados" | Entregar script ≠ aplicarlo | nft list ruleset con policy drop + journalctl con BLOCKED |
+| "Fuentes: bcinr-logic/selfheal (S-50)" | Fuente no localizable ≠ fuente | URL/DOI/repositorio verificable, o retirar cita |
+| "Puerta de CI sin fallo al corte" | "Sin fallo al corte" ≠ pasó | Log con test result: ok |
+| "Prefill-first construido" (implícito) | PREFILL_LIMITS.md dice 128K ≤30 s solo a ≥1 Gbps | Log a 100 Mbps o declarar régimen |
+
+## SILENCIO de iter-9 (orquestador, verificado contra logs)
+
+| Afirmación prohibida en iter-9 | Por qué | Desbloqueo |
+|---|---|---|
+| "Red de chips validada" | Nivel 1 ejecutado solo entre 2 procesos Linux loopback (no placas); Nivel 2 sin ESP32-S3; Nivel 3 sin nodo 2 GB ni 0.5B Q2_K ejecutado | Nivel 1 con placas ESP32 reales (espup+espflash, log PIPELINE OK en hardware); Nivel 2: 7 placas; Nivel 3: nodo 2 GB + ggml Q2_K ~300 MB |
+| "El motor es seguro" / "resistente a Sybil" | DHT Sybil/eclipse NO DETECTADO (ISS-3): 58 Sybil aceptados, 5/5 más cercanos Sybil, 5 legítimos desplazados (evidence/pentest-caos.log) | Control de admisión: perfiles firmados + antigüedad mínima + rate-limit por prefijo; luego re-ejecutar sonda |
+| "Cadena de receipts inmune a truncado de cola" | verify_chain NO detecta truncado de cola (ISS-1): la cadena restante es internamente consistente | Anclar root esperado en ledger y comparar en cada lectura; re-ejecutar sonda |
+| "La red (kernel) está cerrada" | nftables NO COMPROBADO: sin binario nft ni CAP_NET_ADMIN (evidence/ENTORNO.md, evidence/seccomp-nftables.log) | Host con root: nft -f config/nftables-moev.sh + nft list ruleset + journalctl con BLOCKED |
+| "Windows/Android aplican la política (WFP/VpnService)" | No existe la plataforma | Test en Windows/Android reales con log ALLOWED/BLOCKED |
+| "Firmware ESP32 funciona" | Skeleton no_std NO COMPILADO (sin toolchain xtensa) ni ejecutado | espup + cargo +esp build + espflash en placa; log PIPELINE OK seq=<n> hash |
+| "0.5B Q2_K en nodo 2 GB cumple prefill" | No ejecutado (no hay motor de inferencia ni nodo 2 GB dedicado) | Build llama.cpp + gguf Q2_K + log prefill→KV→receipt |
+| "Cero errores" / "motor robusto a todo" | Pentest con 2 NO DETECTADOS abiertos (ISS-1, ISS-3); caos solo 5 escenarios in-proceso | Cerrar ISS-1/ISS-3 + 20 escenarios con procesos reales + microVM Kali |
+| "Fue más rápido gracias a subagentes" sin números | Prohibido sin PARALELISMO.md | Medido: evidence/PARALELISMO.md (speedup real 1.59x del lote B; cargo serializado) |
+| "MTTR del breaker <30 s en producción" | Medido en reloj SIMULADO del planner (ventana 3600 s) — nota honesta en chaos-5 | Campaña con procesos reales y reloj de pared |
+| "clippy 0 en iter-9" | No se ejecutó clippy en esta iteración | cargo clippy --workspace -D warnings con log |

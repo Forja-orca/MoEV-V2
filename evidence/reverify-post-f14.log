@@ -1,0 +1,35 @@
+=== MIRI POST-F14 INICIO 02:45:17 ===
+fatal error: `cargo metadata` exited with an error: error: failed to load manifest for workspace member `/home/z/my-project/download/moev/crates/moev-relay`
+  No such file or directory (os error 2)
+MIRI_--lib_EXIT=0
+fatal error: `cargo metadata` exited with an error: error: failed to load manifest for workspace member `/home/z/my-project/download/moev/crates/moev-relay`
+  No such file or directory (os error 2)
+MIRI_--test_properties_EXIT=0
+fatal error: `cargo metadata` exited with an error: error: failed to load manifest for workspace member `/home/z/my-project/download/moev/crates/moev-relay`
+  No such file or directory (os error 2)
+MIRI_--test_fault_sim_--test_golden_dataset_EXIT=0
+fatal error: `cargo metadata` exited with an error: error: failed to load manifest for workspace member `/home/z/my-project/download/moev/crates/moev-relay`
+  No such file or directory (os error 2)
+MIRI_--test_bench_loop_EXIT=0
+=== MIRI COMPLETE ===
+=== QEMU REBUILD+SELFTEST POST-F14 02:45:43 ===
+  No such file or directory (os error 2)
+BUILD_AARCH64_EXIT=0
+  No such file or directory (os error 2)
+BUILD_ARMV7_EXIT=0
+find: ‘/tmp/tq2’: No such file or directory
+find: ‘/tmp/tq2’: No such file or directory
+=== QEMU COMPLETE ===
+=== FUZZ POST-F14 02:45:43 ===
+#1000000	DONE   cov: 106 ft: 234 corp: 35/1873b lim: 4096 exec/s: 200000 rss: 350Mb
+FUZZ_parse_activation_EXIT=0
+#1000000	DONE   cov: 64 ft: 66 corp: 2/194b lim: 4096 exec/s: 333333 rss: 317Mb
+FUZZ_parse_receipt_EXIT=0
+#1000000	DONE   cov: 232 ft: 355 corp: 19/18Kb lim: 4096 exec/s: 34482 rss: 420Mb
+FUZZ_verify_merkle_proof_EXIT=0
+=== REVERIFY ALL COMPLETE ===
+REVERIFY_EXIT=0
+SELFTEST_AARCH64_EXIT=1
+SELFTEST_ARMV7_EXIT=1
+BUILD_A64_EXIT=0
+BUILD_ARMV7_EXIT=0

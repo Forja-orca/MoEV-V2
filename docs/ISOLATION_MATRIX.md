@@ -1,6 +1,6 @@
 # ISOLATION_MATRIX.md — backend de aislamiento por plataforma (MoEV v1.3)
 
-Puntuación de aislamiento 0-100 (misma escala que kavach: 100 = proceso en
+Puntuación de aislamiento 0-100 (escala absoluta 0-100: 100 = proceso en
 microVM con hypervisor dedicado, sin syscall directa al host kernel; 0 = sin
 aislamiento). La columna "verificado" distingue lo que este proyecto ha
 podido verificar por test de lo que depende del host objetivo.

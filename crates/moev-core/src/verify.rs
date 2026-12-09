@@ -136,6 +136,15 @@ impl SpeculativeSession {
             let logits = self.master.forward_logits(&state_master);
             let expected = stable_argmax(&logits);
             if expected != *idx {
+                // BUG F1-4 (T1-A, 128 casos): si el draft falla en la PRIMERA
+                // propuesta, antes no se emitía token ni avanzaba el estado →
+                // la siguiente ronda repetía la misma divergencia y
+                // `run_until` giraba infinito. Fix (patrón especulativo
+                // estándar): el master EMITE su token de corrección y el
+                // estado avanza → ≥1 token por ronda y trayectoria idéntica
+                // al greedy del master.
+                state_master = self.master.apply_token(&state_master, expected);
+                self.tokens.push(token_bytes(expected));
                 break;
             }
             state_master = self.master.apply_token(&state_master, *idx);
