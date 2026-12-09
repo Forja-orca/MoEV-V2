@@ -228,7 +228,6 @@ fn chaos_5_escenarios() {
 
     // ── Escenario 8 (CAOS_PLAN iter-11 n.º 15) — ledger rollback: entradas
     // reordenadas retroceden el estado → rechazo por hash-chain ──────────
-    use moev_agent::ledger::{Ledger, LedgerKind};
     let mut ledger = Ledger::from_seed([0x11; 32]);
     for i in 0..4_u64 {
         ledger.append(

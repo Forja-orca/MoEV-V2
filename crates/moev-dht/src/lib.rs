@@ -13,6 +13,7 @@ use moev_net::profile::NodeProfile;
 use std::collections::BTreeMap;
 
 pub mod admission;
+pub mod attestation;
 
 /// ID de nodo de 256 bits (BLAKE3-256 de la clave pública del nodo).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

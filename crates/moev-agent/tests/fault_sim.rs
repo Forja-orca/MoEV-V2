@@ -205,3 +205,42 @@ fn golden_state_reconstruye_verificador_externo() {
     let g = GoldenState::golden();
     assert!(g.health_check_pass && g.selftest_ok && g.handshaked_peers >= 3);
 }
+
+/// T6 (iter-12): robot observe-only 1 hora con reloj acelerado y el motor
+/// real (classify + planner + ledger). 720 iteraciones a ritmo de 5 s →
+/// 3600 s simulados. Criterio del mandato: acciones_ejecutadas = 0,
+/// falsos_positivos_que_disparan_reparacion = 0, ≥10 eventos procesados.
+#[test]
+fn t6_observe_only_1h_reloj_acelerado() {
+    let mut a = agent_stage(1);
+    let ritmo_ms: u64 = 5_000;
+    let iteraciones: usize = 720; // 720 × 5 s = 3600 s = 1 h simulada
+    let mut eventos = 0_usize;
+    let mut would_execute = 0_usize;
+    let wall = std::time::Instant::now();
+    for i in 0..iteraciones {
+        let now_ms = (i as u64) * ritmo_ms;
+        let mut s = snap(Healthcheck::Pass, 30.0, 0, 20.0, 0, 72.0);
+        s.ts_ms = now_ms;
+        let it = a.observe(&s, 0, now_ms).expect("snapshot sano válido");
+        eventos += 1;
+        if matches!(it.step, PlanStep::WouldExecute { .. } | PlanStep::Execute { .. }) {
+            would_execute += 1; // falso positivo: snapshot sano que dispara reparación
+        }
+    }
+    let wall_ms = wall.elapsed().as_millis();
+    let ejecutadas = a
+        .ledger
+        .entries()
+        .iter()
+        .filter(|e| matches!(e.kind, LedgerKind::Decision { executed: true, .. }))
+        .count();
+    let simulado_s = (iteraciones as u64) * ritmo_ms / 1_000;
+    println!(
+        "T6_ROBOT acciones_ejecutadas={ejecutadas} falsos_positivos_que_disparan_reparacion={would_execute} eventos_procesados={eventos} simulado_s={simulado_s} ritmo=5s/iter wall_ms={wall_ms} stage=1(observe-only)"
+    );
+    assert_eq!(ejecutadas, 0, "observe-only no ejecuta NADA en 1 h");
+    assert_eq!(would_execute, 0, "0 falsos positivos con snapshots sanos");
+    assert!(eventos >= 10, "≥10 eventos procesados");
+    assert_eq!(simulado_s, 3_600);
+}

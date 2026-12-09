@@ -3,6 +3,48 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.2.6] — iter-12: verificaciones pendientes cerradas con log — 2026-12-09
+
+- **T1 EGRESO EXTERNO VERIFICADO** (egreso-veth.log): veth entre dos netns de
+  un userns + cadena userspace (nat REDIRECT → SO_ORIGINAL_DST → AF_UNIX →
+  broker): `curl https://example.com` DESDE el netns = HTTP 200 con TLS
+  verificado; política iptables con contadores del kernel (drop 3 pkts =
+  BLOCKED, allow 7 pkts = ALLOWED). passt/pasta: imposible aquí sin
+  /dev/net/tun (`mknod: Operation not permitted`, error exacto).
+- **T2 NFTABLES VERIFICADO** (nftables-netns.log): nft 1.0.9 (apk Alpine +
+  loader musl) en unshare -rn: tabla inet moev, chain out policy drop,
+  contadores por regla: bootstrap 8000 ALLOWED (HTTP 200), egress 443 BLOCKED
+  (exit 28, drop 3 pkts). Hallazgo D-24: policy drop exige `ct state
+  established,related accept`.
+- **T3 WFP/VpnService NO_COMPROBADO con error exacto** (plataformas-egreso-iter12.log):
+  netsh/wsl/adb inexistentes; kernel Linux-only. Unlock: comandos reales por
+  plataforma documentados.
+- **T4 ESP32/QEMU NO_COMPROBADO con error exacto** (esp32-qemu-iter12.log):
+  qemu-system-xtensa 9.0.2 mainline carga limpio (20 deps musl resueltas
+  automáticamente) pero NO tiene máquina esp32 (`unsupported machine type`
+  verbatim; solo vive en el fork de Espressif). 0 puertos serie para hardware.
+- **T5 NIVEL 3 PIPELINE_OK** (nivel3-qwen05b.log): Qwen2.5-0.5B-Instruct Q2_K
+  real (415 MB, sha256 registrado) en llama.cpp efa8709c CPU-only: prefill 8K
+  = 10,16 ms/token; prefill chunked/incremental medido con slots (1954-2095
+  tokens/chunk); KV 48,00 MiB f16 → 25,50 MiB q8_0 (53,1%); RSS 1053 MB bajo
+  límite 2 GB (ulimit -v, exit 0); cadena de receipts SHA256 encadenados con
+  hash final.
+- **T6 ROBOT OBSERVE-ONLY 1 H VERIFICADO** (robot-observe-1h.log): 720 eventos
+  a ritmo 5 s (3600 s simulados) con el motor real en stage 1:
+  acciones_ejecutadas=0, falsos_positivos=0, wall 12 ms.
+- **T7 MIRI + FUZZ POST-FIX** (miri-iter12.log + T7_FUZZ en pentest_net):
+  fuzz 10⁶ sobre decode_strict (125.554 aceptados / 874.446 rechazados, sin
+  panic); Miri sobre moev-core (anchor/replay/malleability), moev-dht
+  (admission PoW + attestation) y moev-net (decode_strict reducido 10³).
+- **T8 ATTESTATION ASN VERIFICADA** (attestation-iter12.log): AsnAttestation
+  Ed25519 {asn, ip, ts, node_id} + verify con lookup externo inyectable;
+  spoofing entre identidades DETECTADO (firmado 64459 vs fuente real 45102);
+  fuente externa real = ipinfo.io HTTPS (whois:43 imposible: DNS raw
+  bloqueado, error exacto).
+- **T9 NIVEL 2 NO_COMPROBADO con error exacto** (nivel2-esp32s3-iter12.log):
+  0 placas (sin /dev/ttyUSB*/ttyACM*); unlock documentado.
+- Docs: D-24/D-25, S-56/S-57, R-25, ISSUES, PARALELISMO (1,63×), CHANGELOG.
+
 ## [0.2.5] — iter-11: ISS-4 cerrado (falsa alarma), caos 20/20, pentest 13/13, red real en netns, ESP32 compila — 2026-12-09
 
 - **B1/ISS-4 CERRADO**: no había deadlock — presupuesto de debug (D-23). Batería del

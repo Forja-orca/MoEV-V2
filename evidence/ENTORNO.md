@@ -63,3 +63,12 @@ ENTORNO
   del historial git pero el working tree conservó los 157 cambios; se
   re-commitean (hash nuevo) tras cargo check.
 
+
+## Medición iter-12 (2026-12-09, sandbox tras reciclaje de iter-11→12)
+
+- Marco epistémico NUEVO del mandato: sin SILENCIO.md — trabajo verificado
+  (con log) vs trabajo no verificado (no se afirma). Los silencios de iter-11
+  se convierten en tareas T1-T9 con criterio de cierre por log.
+- Disco, toolchain y RAM se miden al inicio de la iteración (ver comandos
+  del log de arranque); lo que el sandbox no puede (sudo, placas, WSL/adb)
+  se documenta con error exacto y comando de desbloqueo.

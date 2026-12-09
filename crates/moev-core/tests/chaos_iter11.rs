@@ -2,7 +2,7 @@
 //!
 //! Ejecutar: cargo test -p moev-core --test chaos_iter11 -- --nocapture
 
-use ed25519_dalek::{Signer, SigningKey};
+use ed25519_dalek::Signer;
 use moev_core::anchor::{session_anchor_key, ChainAnchor};
 use moev_core::committee::LocalCommittee;
 use moev_core::model::{Model, ModelConfig};
@@ -14,7 +14,7 @@ fn seed_para(tag: &str) -> [u8; 32] {
     blake3::hash(tag.as_bytes()).into()
 }
 
-fn cadena_sesion(tag: &str) -> (Vec<Receipt>, ed25519_dalek::SigningKey, Vec<ed25519_dalek::VerifyingKey>) {
+fn cadena_sesion(tag: &str) -> (Vec<Receipt>, Vec<ed25519_dalek::VerifyingKey>) {
     let seed = seed_para(tag);
     let h = *blake3::hash(format!("{tag}-sid").as_bytes()).as_bytes();
     let sid = u128::from_le_bytes(h[..16].try_into().expect("16 bytes"));
@@ -29,7 +29,8 @@ fn cadena_sesion(tag: &str) -> (Vec<Receipt>, ed25519_dalek::SigningKey, Vec<ed2
         .flat_map(|r| r.receipts.iter().cloned())
         .collect();
     let key = session_anchor_key(&seed);
-    (chain, key, claves_publicas)
+    let _key_usada_en_orden = key;
+    (chain, claves_publicas)
 }
 
 fn clave_de_etapa(seed: &[u8], stage: usize) -> ed25519_dalek::SigningKey {
@@ -46,7 +47,7 @@ fn clave_de_etapa(seed: &[u8], stage: usize) -> ed25519_dalek::SigningKey {
 /// sesión → el verificador de B los rechaza (BadSignature).
 #[test]
 fn chaos_receipt_replay_cross_session() {
-    let (cadena_a, _key_a, _vks_a) = cadena_sesion("caos11-A");
+    let (cadena_a, _vks_a) = cadena_sesion("caos11-A");
     let seed_b = seed_para("caos11-B");
     // Verificador de la sesión B: claves de etapa de B para TODAS las etapas.
     let claves_b: Vec<ed25519_dalek::SigningKey> =
@@ -68,7 +69,7 @@ fn chaos_receipt_replay_cross_session() {
 /// root de la cadena (atacante re-ancla con SU clave).
 #[test]
 fn chaos_anchor_root_mismatch() {
-    let (chain, key, _vks) = cadena_sesion("caos12");
+    let (chain, _vks) = cadena_sesion("caos12");
     let key_atacante = session_anchor_key(&seed_para("caos12-atacante"));
     let h12 = *blake3::hash(b"caos12-sid").as_bytes();
     let sid12 = u128::from_le_bytes(h12[..16].try_into().expect("16 bytes"));
@@ -89,7 +90,7 @@ fn chaos_anchor_root_mismatch() {
 /// ed25519 de un receipt intermedio → rechazo estricto (ed25519-dalek).
 #[test]
 fn chaos_receipt_sig_malleability() {
-    let (chain, _key, vks) = cadena_sesion("caos17");
+    let (chain, vks) = cadena_sesion("caos17");
     assert!(verify_chain(&chain).is_ok(), "cadena base sana");
     assert!(verify_chain_with_keys(&chain, &vks).is_ok(), "firmas base sanas");
     // La cadena cubre las firmas en prev_hash (BLAKE3 del receipt completo

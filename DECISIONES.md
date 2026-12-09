@@ -343,3 +343,32 @@ DESCARTADAS por lectura del código (monohilo, sin locks ni canales) y por la
 ejecución release verde. Decisión: la batería de aceptación del workspace es
 `cargo test --workspace --all-targets --release` (también es el criterio del
 mandato); el perfil debug sigue siendo válido para suites unitarias cortas.
+
+## D-24 (iter-12): policy-drop exige rama `ct state established,related`
+
+Caso mínimo (nftables 1.0.9 en unshare -rn): chain out con `policy drop` +
+`tcp dport 8000 counter accept` → el SYN del curl se acepta (contador 1 pkt)
+pero el HTTP termina en timeout: los SYN-ACK/respuestas del LISTENER también
+atraviesan el hook output y caen en la policy. Regla: toda política de
+egreso con policy drop necesita `ct state established,related accept` como
+primera regla; en iptables legacy no ocurre si la política es ACCEPT y solo
+se añaden DROP puntuales (por eso iter-11 no lo detectó). Evidencia:
+nftables-netns.log (1.ª corrida con timeout + 2.ª con 200).
+
+## D-25 (iter-12): decisiones de diseño iter-11 formalizadas con caso mínimo
+
+1. **Re-encode canónico** (moev-net::decode_strict): un prefijo que corta en
+   frontera de campo ES un perfil válido más corto; la longitud mínima sola
+   no basta. La igualdad `encode(decode(buf)) == buf` rechaza todo
+   truncamiento sin vetar defaults legítimos (hardware=0=Gpu2To8Gb) +
+   `asn > 0` (RFC 7607 reserva el ASN 0) → 47/47 DETECTADO.
+2. **Firma del último receipt** (moev-core caos 17): la cadena cubre las
+   firmas en prev_hash (BLAKE3 del receipt completo codificado) — alterar un
+   receipt intermedio rompe prev_hash (BrokenChain) ANTES de llegar a la
+   firma. Para ejercitar el rechazo estricto ed25519 (malleability) se
+   altera el ÚLTIMO receipt; la cobertura prev_hash es tamper-evident por
+   dos vías.
+3. **Pin esp-hal =1.0.0-rc.0 + esp-wifi 0.15.1**: la pareja 0.16/0.11 sugerida
+   era falsa (esp-wifi 0.11 exige esp-hal ^0.22; xtensa-lx-rt 0.17.2 → 50×
+   E0787 con ambos forks de rustc). rc.0+0.15.1 compila exit 0 (frío y
+   release) con `-Z build-std=core,alloc`.

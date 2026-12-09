@@ -204,3 +204,23 @@ Rango del mandato: 2⁰..2⁴ hashes blake3 por identidad. La sonda operativa us
 2⁴ (suerte de nonce fijo = 1/16). La calibración final es del operador; el
 tope por ASN (2) es la barrera dura del eclipse, la PoW solo encarece la
 inundación linealmente.
+
+## S-56 (iter-12) Egreso del netns vía relay userspace
+
+El egreso externo verificado (egreso-veth.log, HTTP 200 con TLS verificado
+desde el netns) sale por una cadena userspace: nat REDIRECT → proxy
+SO_ORIGINAL_DST → socket AF_UNIX de filesystem (los AF_UNIX de /tmp cruzan
+netns) → broker en el netns del sandbox → TCP real. La política del netns se
+aplica en el KERNEL sobre esa ruta (contadores 3 drop / 7 accept) PERO un
+proceso malicioso dentro del netns podría conectar DIRECTAMENTE al socket
+unix del broker y saltarse la allowlist. Desbloqueo: broker con autenticación
+(token por conexión) o mover el broker fuera del alcance del fs compartido;
+en un host real, veth+pforward con CAP_NET_ADMIN hace innecesario el relay.
+
+## S-57 (iter-12) Fuente externa de ASN vía HTTPS
+
+La fuente externa de ASN verificada es ipinfo.io (HTTPS; el DNS raw del
+sandbox está bloqueado: getaddrinfo Errno -3). AS45102 (Alibaba) devuelto
+para la IP de egreso y usado en el test de coherencia. Es un servicio de
+terceros sin contrato; para producción: reverse DNS `asn.cymru.com` o RPKI
+(el código acepta cualquier `impl Fn([u8;4]) -> Option<u32>`).

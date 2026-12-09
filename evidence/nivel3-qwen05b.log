@@ -1,0 +1,204 @@
+================================================================================
+EVIDENCIA T5 — NIVEL 3 (RED MICRO): Qwen2.5-0.5B-Instruct Q2_K real sobre llama.cpp
+Prefill chunked + KV cache + hash-receipts — iteracion 12, subagente B2
+================================================================================
+Fecha: 2026-12-09 17:30 UTC
+Entorno sandbox: 2 cores (Intel Xeon, sin GPU — CPU ONLY, no hay backend CUDA/Vulkan
+en el build ni dispositivo en la maquina), 4 GB RAM, ~6.2 GB disco libre.
+Log de trabajo: /tmp/t5/ (model, llama.cpp, runs/). No se toco el repo salvo este log.
+
+--------------------------------------------------------------------------------
+[0] VERSIONES
+--------------------------------------------------------------------------------
+llama.cpp commit : efa8709c5421c9c9303aeab8e3a30efa5534c118 (clone --depth 1)
+llama-cli/llama-bench version string : "1.1.1-dev (build 1, commit efa8709)",
+                                       "built with GNU 14.2.0 for Linux x86_64"
+gcc : 14.2.0 (Debian)   cmake : 3.29.3 (Alpine 3.20 .apk, ver [1])
+Modelo: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/
+        qwen2.5-0.5b-instruct-q2_k.gguf
+  size  : 415182688 bytes (395.8 MiB)
+  sha256: 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+  metadata GGUF: qwen2, 24 layers, n_ctx_train 32768, emb 896, ff 4864,
+  head_count 14, ftype "Q2_K - Medium" (630.17M params, 390.28 MiB seg. llama-bench)
+
+--------------------------------------------------------------------------------
+[1] TOOLCHAIN — cmake no existia (receta .apk Alpine, como iptables-netns.log)
+--------------------------------------------------------------------------------
+$ which cmake            -> no encontrado
+$ head Makefile          -> el Makefile de este master esta deshabilitado:
+  $(error Build system changed:$(newline)\
+  The Makefile build has been replaced by CMake....)
+  => build via make IMPOSIBLE; cmake obligatorio.
+
+Receta usada (mismo patron .apk = tar.gz de evidence/iptables-netns.log):
+  APKINDEX.tar.gz de https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/
+  Paquetes descargados y extraidos con tar -xzf en /tmp/t5/root/:
+    cmake-3.29.3-r0  libarchive-3.8.3-r0  musl-1.2.5-r4  libssl3-3.3.7-r0
+    libcrypto3-3.3.7-r0  libexpat-2.8.1-r0  libgcc-13.2.1_git20240309-r1
+    rhash-libs-1.4.4-r0  libstdc++-13.2.1_git20240309-r1  libuv-1.48.0-r0
+    zlib-1.3.2-r0  libacl-2.3.2-r0  libbz2-1.0.8-r6  lz4-libs-1.9.4-r5
+    xz-libs-5.8.3-r0  zstd-libs-1.5.6-r0  patchelf-0.18.0-r3
+  Ejecucion via loader musl:
+  /tmp/t5/root/lib/ld-musl-x86_64.so.1 --library-path /tmp/t5/root/usr/lib:/tmp/t5/root/lib
+      /tmp/t5/root/usr/bin/cmake --version   -> "cmake version 3.29.3"  OK
+
+FALLA #1 (exacta): al configurar, los Makefiles generados invocan
+  /tmp/t5/root/usr/bin/cmake directamente (sin loader) y el ELF musl pide el
+  interprete /lib/ld-musl-x86_64.so.1 que no existe:
+  make: /tmp/t5/root/usr/bin/cmake: No such file or directory
+  make: *** [Makefile:93: all] Error 127
+  CMake Error: Generator: execution of make failed.
+FIX: patchelf (tambien .apk) sobre el binario cmake:
+  ld-musl --library-path ... patchelf --set-interpreter /tmp/t5/root/lib/ld-musl-x86_64.so.1
+          --set-rpath /tmp/t5/root/usr/lib:/tmp/t5/root/lib /tmp/t5/root/usr/bin/cmake
+  -> cmake corre directo; configure exitoso.
+
+FALLA #2 (exacta): -DLLAMA_BUILD_SERVER=OFF (como pide la tarea) ELIMINA llama-cli
+  en este master: tools/CMakeLists.txt hace add_subdirectory(cli) SOLO si
+  LLAMA_BUILD_SERVER, porque el nuevo cli enlaza llama-server-impl.
+  Sintoma: "No rule to make target 'llama-cli'. Stop."
+FIX: reconfigure con -DLLAMA_BUILD_SERVER=ON (documenta desviacion).
+
+Comandos finales exactos:
+  cd /tmp/t5/llama.cpp
+  /tmp/t5/root/usr/bin/cmake -B build -DCMAKE_MAKE_PROGRAM=/usr/bin/make \
+      -DGGML_NATIVE=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=ON \
+      -DLLAMA_BUILD_SERVER=ON
+  /tmp/t5/root/usr/bin/cmake --build build -j2 --target llama-cli llama-bench   # EXIT=0
+  /tmp/t5/root/usr/bin/cmake --build build -j2 --target llama-server            # EXIT=0
+
+--------------------------------------------------------------------------------
+[2] PROMPT ~8K (tokenizador por defecto de llama.cpp, contado por el server)
+--------------------------------------------------------------------------------
+Generado con /home/z/my-project/scripts/t5_gen_prompt.py (texto repetitivo estructurado,
+4550 palabras). Conteo via POST /tokenize de llama-server:
+  prompt8k.txt  : 8010 tokens (24762 bytes)
+  chunk1..4.txt : 1954 + 1963 + 1998 + 2095 = 8010 tokens (split por lineas)
+
+--------------------------------------------------------------------------------
+[3] PREFILL 8K EN UNA SOLA PASADA — salidas verbatim
+--------------------------------------------------------------------------------
+(a) llama-cli (comando canonico de la tarea; -f = forma archivo del mismo -p):
+$ ./build/bin/llama-cli -m model/qwen2.5-0.5b-instruct-q2_k.gguf -f prompt8k.txt \
+    -n 64 --temp 0 -st -lv 3
+  slot print_timing: id  0 | task 0 | prompt eval time =   81613.16 ms /  8039 tokens (   10.15 ms per token,    98.50 tokens per second)
+  slot print_timing: id  0 | task 0 |        eval time =    4666.76 ms /    64 tokens (   74.08 ms per token,    13.50 tokens per second)
+  slot print_timing: id  0 | task 0 |       total time =   86279.92 ms /  8103 tokens
+  NOTA: 8039 = 8010 del prompt + 29 del chat template que el nuevo llama-cli aplica.
+
+(b) llama-server /completion RAW (sin chat template, cache fria, server recien arrancado):
+  prompt_n=8010 prompt_ms=80680.0    -> 10.07 ms/token (94.72 t/s)   [server3, -lv 5]
+  prompt_n=8010 prompt_ms=79116.921  -> 9.88 ms/token (101.24 t/s)   [server1]
+  prompt_n=8010 prompt_ms=84560.861  -> 10.55 ms/token (94.72 t/s)   [server2]
+  Rango estable: 79.1-84.6 s para 8010 tokens en 1 pasada.
+
+--------------------------------------------------------------------------------
+[4] PREFILL CHUNKED / INCREMENTAL (metodo real usado, ver UNLOCK/NOTAS)
+--------------------------------------------------------------------------------
+--prompt-cache y --session NO EXISTEN en llama-cli 1.1.1-dev (efa8709): el flag
+provoca "error: unknown option" y no aparece en --help (help completo revisado).
+Metodo real: slots de llama-server con cache_prompt=true — el slot encuentra el
+prefijo comun y SOLO prefill de los tokens nuevos (verificado por prompt_n de
+cada respuesta; server con "prompt cache is enabled, size limit: 8192 MiB").
+
+Bateria 1 (server1, fria)  / Bateria 2 (server3, repro, mismas cifras ±5%):
+  R_c1 (chunk1 1954 tok nuevos)      prompt_n=1954 prompt_ms=11322.179 / 10743.336  (172.6 / 181.9 t/s)
+  R_c2 (acum 3917; nuevos 1963)      prompt_n=1963 prompt_ms=16472.615 / 16705.824  (119.2 / 117.5 t/s)
+  R_c3 (acum 5915; nuevos 1998)      prompt_n=1998 prompt_ms=23012.946 / 23268.860  (86.8 / 85.9 t/s)
+  R_c4 (acum 8010; nuevos 2095)      prompt_n=2095 prompt_ms=31698.949 / 32673.576  (66.1 / 64.1 t/s)
+  Variante 2 chunks (2a mitad 4093 tok nuevos):
+                                     prompt_n=4093 prompt_ms=51478.351 / 54145.669  (79.5 / 75.6 t/s)
+Lectura honesta: la suma del prefill incremental en 4 chunks (83.4 s) es ~3.4%
+MAS LENTA que la pasada unica (80.7 s) — el prefill por chunk se encarece porque
+la atencion crece con el KV acumulado y hay 4 tareas; la ventaja del chunking
+esta en REANUDAR (reanudar con 4093 tok nuevos cuesta 51 s vs 80 s full).
+Cache-hit total: reenviar el MISMO prompt -> prompt_n=1, prompt_ms=46-83
+(restore de estado del prompt cache unificado; la generacion greedy difiere en
+detalles menores del run frio — observacion documentada, no bloqueante).
+
+--------------------------------------------------------------------------------
+[5] KV CACHE — salidas verbatim (ctx 4096 explicito, -lv 5)
+--------------------------------------------------------------------------------
+$ ./build/bin/llama-cli -m model/... -p "hola" -n 4 --temp 0 -st --no-warmup -c 4096 -lv 5
+  llama_kv_cache:        CPU KV buffer size =    48.00 MiB          <- f16 (default)
+$ ... -ctk q8_0 -ctv q8_0  (flag soportado en esta version: -ctk/--cache-type-k,
+  -ctv/--cache-type-v; valores f32,f16,bf16,f8_e4m3,q8_0,q4_0,q4_1,iq4_nl,q5_0,q5_1)
+  llama_kv_cache:        CPU KV buffer size =    25.50 MiB          <- q8_0
+  Bytes exactos: f16 = 50331648 (24L * 4096 * 2kvhead * 64 * 2(K+V) * 2B)
+                 q8_0 = 26738688  -> 53.1% de f16 (-46.9%)
+  Por token: f16 12288 B/token, q8_0 6528 B/token.
+  (Los runs a ctx completo 32768 muestran en el primer contexto de sondeo
+  "CPU KV buffer size = 0.00 MiB"; el valor real se observa en el segundo init.)
+
+--------------------------------------------------------------------------------
+[6] LLAMA-BENCH (prefill only) — verbatim
+--------------------------------------------------------------------------------
+$ ./build/bin/llama-bench -m model/qwen2.5-0.5b-instruct-q2_k.gguf -p 512,2048 -n 0 -r 2
+| model                          |       size |     params | backend    | threads |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | ------: | --------------: | -------------------: |
+| qwen2 1B Q2_K - Medium         | 390.28 MiB |   630.17 M | CPU        |       2 |           pp512 |        231.33 ± 4.67 |
+| qwen2 1B Q2_K - Medium         | 390.28 MiB |   630.17 M | CPU        |       2 |          pp2048 |        182.06 ± 0.44 |
+build: efa8709 (1)
+
+--------------------------------------------------------------------------------
+[7] RUN FINAL BAJO ULIMIT 2 GB + RSS REAL
+--------------------------------------------------------------------------------
+$ bash /home/z/my-project/scripts/t5_final_run.sh   (muestreo /proc cada 0.5 s)
+  ( ulimit -v 2097152; exec llama-cli -m model/... -f prompt8k.txt -n 64 --temp 0 -st -lv 3 )
+  EXIT=0  (el run COMPLETO cabe en el limite virtual de 2 GiB)
+  prompt eval time =   81690.65 ms /  8039 tokens (   10.16 ms per token,    98.41 tokens per second)
+         eval time =    5101.02 ms /    64 tokens (   80.97 ms per token,    12.35 tokens per second)
+        total time =   86791.68 ms /  8103 tokens
+  MAX_VMHWM = 1078628 KB = 1053 MB  (RSS pico real, limite 2048 MB)
+  MAX_VmSize = 1719936 KB = 1679 MB (< 2097152 KB del ulimit -v, sin fallos de alloc)
+
+--------------------------------------------------------------------------------
+[8] RECEIPTS DEL TRANSCRIPT (SHA256 por segmento + cadena h_i = SHA256(h_{i-1}||seg_i),
+    genesis h_0 = SHA256("GENESIS-T5"); BLAKE3 no esta en hashlib de python3 -> SHA256)
+--------------------------------------------------------------------------------
+CADENA A — transcript del run final llama-cli (respuesta extraida de stdout, 224 bytes, 4 segmentos):
+RECEIPT seg=1/4 bytes=56 sha256=dcb6923de0ba3120af86a7619ce87b5fab6211060475ecda2436c2794ff78612 prev=5e5fb7a7dfc2a012b4f2be9b1a8fa5522b4c763916605d9eb87ee4f675e817dd chain=8bad4d476144127671f8431b6a22e76b43b2982f6c6863f6cdd89dba98f5f010
+RECEIPT seg=2/4 bytes=56 sha256=2d33823fab84e5adb67dfe14eb3eca220222b33f0fbb5995329c20252c79c375 prev=8bad4d476144127671f8431b6a22e76b43b2982f6c6863f6cdd89dba98f5f010 chain=6d89867075104f23d91a31a89fae944330a853a508e7f63e33155288227e0a0a
+RECEIPT seg=3/4 bytes=56 sha256=d31134cbc7ca4e1e105fdaa927e55a7a27f21ef958ae11f0502578f3de25bdfd prev=6d89867075104f23d91a31a89fae944330a853a508e7f63e33155288227e0a0a chain=45821c53fdcf8ed37b53e8f97e2bd396f7ac212f42f83e34f77cd552e171d00c
+RECEIPT seg=4/4 bytes=56 sha256=f220f373ed3de763a0d94c416c2e28f0c1e467325922eaa605f569eb0fd71366 prev=45821c53fdcf8ed37b53e8f97e2bd396f7ac212f42f83e34f77cd552e171d00c chain=e807b43081198ba8f80dfe8634f61a5ed592cbd162ffb3028ca4847f8b2448a7
+RECEIPT_FINAL(A)=e807b43081198ba8f80dfe8634f61a5ed592cbd162ffb3028ca4847f8b2448a7
+
+CADENA B — generacion RAW greedy del server (n_predict=64, temp=0, 198 bytes):
+RECEIPT seg=1/4 bytes=50 sha256=a5f0e2f9bff6a120e4608baa76e36442c352577d93f051c12317c10e886d9161 prev=5e5fb7a7dfc2a012b4f2be9b1a8fa5522b4c763916605d9eb87ee4f675e817dd chain=b531e677f50e07ad6adafd76fef5d539d1716cb8cabf437fe8247700431265a9
+RECEIPT seg=2/4 bytes=49 sha256=f45b7f56c5374e8a811ac6a7ca6b62e07a11a64fee9d9eda3dd6f13cf87ca507 prev=b531e677f50e07ad6adafd76fef5d539d1716cb8cabf437fe8247700431265a9 chain=511a267f1864c7e559baa91803a65ad95c981586e9a0e6cb51e7a57bb40e6a56
+RECEIPT seg=3/4 bytes=49 sha256=036954d70c2899e8f40a509f6cf88953ea7a285cd05f057cfd1decd14c0726ef prev=511a267f1864c7e559baa91803a65ad95c981586e9a0e6cb51e7a57bb40e6a56 chain=141958f4dceb12c0c2d3f02e5b10ec486f1039b1a0ef7487139a0f821a5a52e7
+RECEIPT seg=4/4 bytes=50 sha256=0705b9dc3ccf969881eabc9acb83959b7a1849fe0b43af0f2b0509729d284102 prev=141958f4dceb12c0c2d3f02e5b10ec486f1039b1a0ef7487139a0f821a5a52e7 chain=afbad4405652cd37c27a7cba066c8203ffee3c2e6c37fd94f92becf00fd1ca48
+RECEIPT_FINAL(B)=afbad4405652cd37c27a7cba066c8203ffee3c2e6c37fd94f92becf00fd1ca48
+
+Artifacts en /tmp/t5/runs/: cli8k_*.log, final_ulimit_*.log, final_rss_samples.txt,
+kv_f16.log, kv_q80.log, llamabench_out.txt, server2.log, server3.log, gen_cold.txt,
+final_gen_extracted.txt. Scripts: /home/z/my-project/scripts/t5_*.py, t5_final_run.sh.
+
+--------------------------------------------------------------------------------
+[9] SECCION FINAL
+--------------------------------------------------------------------------------
+NIVEL3_STATUS: PIPELINE_OK
+PREFILL_8K: 81690.65 ms (10.16 ms/token)   [llama-cli 1 pasada, 8039 tok, run bajo ulimit 2GB;
+                                            raw server frio: 80680.0 ms / 8010 tok = 10.07 ms/token]
+KV_SIZE: 50331648 bytes (q8_0: 26738688 bytes)   [ctx 4096; f16 48.00 MiB, q8_0 25.50 MiB = 53.1%]
+RSS: 1053 MB (limite 2048)   [VmHWM pico; VmSize pico 1679 MB; EXIT=0 con ulimit -v 2097152]
+RECEIPT_FINAL: e807b43081198ba8f80dfe8634f61a5ed592cbd162ffb3028ca4847f8b2448a7
+               (cadena A, transcript llama-cli; cadena B raw server: afbad4405652cd37c27a7cba066c8203ffee3c2e6c37fd94f92becf00fd1ca48)
+UNLOCK: N/A — pipeline completo. Pivotes documentados (no bloqueos):
+  1) cmake ausente -> .apk Alpine + patchelf (FALLA #1, fix en [1]).
+  2) Makefile eliminado en este master -> cmake obligatorio.
+  3) -DLLAMA_BUILD_SERVER=OFF rompe llama-cli en efa8709 -> ON (FALLA #2).
+  4) --prompt-cache/--session no existen en el nuevo llama-cli -> chunked medido
+     via slots de llama-server (cache_prompt, prefix reuse verificado con prompt_n).
+  5) /usr/bin/time -v no existe -> RSS via muestreo /proc/PID/status (VmHWM).
+
+NO VERIFICADO / LIMITACIONES:
+  - GPU: ninguna (sandbox CPU only, 2 cores); backend unico GGML CPU (AMX no usable).
+  - BLAKE3: no disponible en python3 hashlib; receipts con SHA256.
+  - KV medida a ctx 4096 explicito; a ctx 32768 el primer init de sondeo reporta
+    0.00 MiB (se extrapolan 384 MiB f16 / 204 MiB q8_0, NO medidos directamente).
+  - Chunked via --prompt-cache del llama-cli clasico: no existe en esta version;
+    el chunking se demuestra con slots/llama-server y con ubatch interno (512).
+  - Divergencia menor de generacion entre estado restaurado del prompt cache
+    (prompt_n=1) y run frio; no afecta las metricas de prefill reportadas.
+================================================================================

@@ -1,0 +1,30 @@
+# T4 — ESP32 hardware / QEMU Xtensa (iter-12, 2026-12-09)
+
+## 1. qemu-system-xtensa (mainline, Alpine community 9.0.2-r0, binario musl
+   con loader — resolvedor automático de deps: 20 paquetes, carga limpia)
+- `-M help` verbatim: máquinas = kc705, kc705-nommu, lx200, lx200-nommu,
+  lx60, lx60-nommu, ml605, ml605-nommu, none, sim, virt.
+- Intento con la máquina ESP32:
+  $ qemu-system-xtensa -M esp32 -nographic
+  qemu-system-xtensa: unsupported machine type
+  (exit 1 — la máquina ESP32/ESP32-S3 NO existe en QEMU mainline; vive solo
+  en el fork de Espressif: github.com/espressif/qemu, tag esp-develop-*)
+
+## 2. Hardware real
+- $ ls /dev/ttyUSB* /dev/ttyACM* /dev/ttyS0 → ls: cannot access
+  '/dev/ttyUSB*': No such file or directory; ídem /dev/ttyACM* y /dev/ttyS0
+  (el sandbox no expone puertos serie ni USB). espflash flash no tendría
+  dispositivo: el error de arranque sería «No serial ports found» — no se
+  instaló espflash porque el criterio ya falla antes (0 puertos serie).
+
+## Estado
+T4_STATUS: NO_COMPROBADO (dos intentos documentados con error exacto)
+T4_UNLOCK:
+  1. QEMU: usar el fork de Espressif — git clone
+     https://github.com/espressif/qemu && ./build.sh (o la imagen
+     docker espressif/qemu) → qemu-system-xtensa -M esp32 -drive
+     file=flash.bin → PIPELINE con el firmware esp-hal =1.0.0-rc.0 +
+     esp-wifi 0.15.1 (cargo +esp build -Z build-std=core,alloc --target
+     xtensa-esp32-none-elf, pinning documentado en esp32-check-iter11.log).
+  2. Hardware: placa ESP32-S3 conectada por USB (/dev/ttyACM0) +
+     cargo install espflash --locked && espflash flash firmware.elc.

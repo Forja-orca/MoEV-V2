@@ -1,0 +1,48 @@
+# T2 — nftables en netns (iter-12, 2026-12-09)
+
+Objetivo: motor nft REAL (no iptables) aplicando la política de egreso dentro
+de `unshare -rn`, con contadores del kernel como testigo.
+
+## Tooling
+- nftables v1.0.9 (apk Alpine 3.20 main) + libnftables/libnftnl/libmnl/gmp/
+  readline/jansson/libncursesw vía loader musl (receta iptables-netns.log).
+- nftables-static NO EXISTE en Alpine 3.20 (main ni community — APKINDEX
+  verificado por regex P:; lo más cercano: nftables-vim, nftlb). El binario
+  dinámico + libs funciona con el loader.
+
+## Error exacto documentado durante la carga
+- 1.ª carga: `Error loading shared library libreadline.so.8: No such file or
+  directory (needed by .../usr/sbin/nft)` + `libjansson.so.4 (needed by
+  libnftables.so.1)` → resuelto descargando readline/ncurses-libs/jansson.
+- 2.ª carga: `libgmp.so.10` + `libncursesw.so.6` → gmp + libncursesw.
+- 3.ª carga: `nftables v1.0.9 (Old Doc Yak #3)` exit 0.
+
+## Reglas aplicadas (RULES_APPLY_EXIT=0 — netlink aceptado por el kernel 5.10)
+```
+table inet moev {
+  chain out {
+    type filter hook output priority 0; policy drop;
+    ct state established,related counter accept comment "respuestas de conexiones permitidas"
+    oif "lo" tcp dport 8000 counter accept comment "bootstrap"
+    oif "lo" tcp dport 443 counter drop comment "egress_443"
+  }
+}
+```
+## Resultado (reloj real, listeners loopback 127.0.0.2)
+- GATE name=nft_bootstrap result=ALLOWED — http=200 exit=0 (accept 1 pkt/60 B,
+  established 11 pkts/1892 B)
+- GATE name=nft_egress_443 result=BLOCKED — http=000 exit=28 timeout 5 s
+  (drop counter 3 pkts/180 B: los 3 SYN retransmitidos interceptados)
+
+## Hallazgo técnico (caso mínimo)
+Con policy drop en un hook OUTPUT, las RESPUESTAS de un listener local también
+atraviesan la chain (los SYN-ACK del puerto 8000 caían en la policy → timeout
+con el ACCEPT contando los SYN entrantes). La semántica allowlist correcta
+exige `ct state established,related accept` ANTES de los drops. Regla para
+D-24: en policy-drop, todo gate necesita la rama established.
+
+## Estado
+T2_STATUS: VERIFICADO (motor nftables real, contadores kernel, ALLOWED+BLOCKED)
+T2_UNLOCK: N/A (no hace falta); límites: endpoints loopback (el egreso por
+interfaz externa ya está verificado con iptables en egreso-veth.log; nft usa
+los mismos hooks de netfilter).

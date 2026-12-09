@@ -8,9 +8,12 @@ description = "Descubrimiento P2P: tabla Kademlia-lite y bootstrap"
 [dependencies]
 moev-net = { path = "../moev-net" }
 blake3.workspace = true
+ed25519-dalek.workspace = true
 
 [dev-dependencies]
 proptest = "1"
+ed25519-dalek.workspace = true
+blake3.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

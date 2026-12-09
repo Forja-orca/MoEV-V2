@@ -75,3 +75,16 @@ solo en debug (o solo en release) y la batería release no lo vería — o al re
 Mitigación: `cargo clippy --workspace --all-targets --release` + `cargo check
 --workspace` (debug) se ejecutan en cada iteración; cualquier suite nueva debe medir
 su presupuesto en ambos perfiles antes de sumarse a la batería.
+
+## R-25 (iter-12): dependencias del pipeline de verificación en el sandbox
+
+1. El egreso externo del netns (T1) depende del relay userspace (S-56): si el
+   sandbox pierde /tmp compartido o cambia el broker, la verificación deja de
+   ser reproducible; en host real la ruta es veth+forward (más corta y sin
+   bypass unix-socket).
+2. QEMU mainline NO tiene máquina esp32 (`unsupported machine type`, verbatim
+   en esp32-qemu-iter12.log): toda verificación de firmware exige el fork de
+   Espressif o hardware; el CI no puede asumir QEMU upstream.
+3. Fuentes externas (ipinfo.io) sin contrato: la attestación ASN debe
+   funcionar con degradación controlada si la fuente cae (lookup → None →
+   LookupFailed, no aceptación por defecto).

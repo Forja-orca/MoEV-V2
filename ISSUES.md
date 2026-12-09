@@ -89,3 +89,21 @@ comparar CPU del hijo de test (moev_consensus-…), no del padre cargo.
 - **B6 (ASN)**: NO CERRADO por diseño — attestación externa NO COMPROBADO
   (S-54 actualizado, roadmap opción A del mandato); coherencia por node_id sí
   implementada y probada (caos 13).
+
+
+## T1-T9 (iter-12): estado por verificación (2026-12-09)
+
+| Tarea | Estado | Log |
+|-------|--------|-----|
+| T1 egreso externo netns | VERIFICADO | egreso-veth.log |
+| T2 nftables | VERIFICADO | nftables-netns.log |
+| T3 WFP/VpnService | NO_COMPROBADO (error exacto por plataforma) | plataformas-egreso-iter12.log |
+| T4 ESP32 hardware/QEMU | NO_COMPROBADO (qemu mainline sin -M esp32 verbatim) | esp32-qemu-iter12.log |
+| T5 Nivel 3 Q2_K 0.5B | PIPELINE_OK con tiempos | nivel3-qwen05b.log |
+| T6 robot observe-only 1 h | VERIFICADO (720 eventos, 0/0) | robot-observe-1h.log |
+| T7 Miri + fuzz post-fix | VERIFICADO (fuzz 10⁶ + miri 3 crates) | miri-iter12.log, T7_FUZZ |
+| T8 attestation ASN | VERIFICADO (spoof DETECTADO con ASN real 45102) | attestation-iter12.log |
+| T9 Nivel 2 ESP32-S3 | NO_COMPROBADO (0 placas) | nivel2-esp32s3-iter12.log |
+
+Sin nuevas incidencias abiertas: las tareas NO_COMPROBADO no son issues de
+código sino límites del sandbox (documentadas con su comando de desbloqueo).

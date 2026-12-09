@@ -56,3 +56,8 @@ Paralelización a nivel de ORQUESTACIÓN (2 subagentes en un batch):
 - Suma serial estimada: 1861 s; paralelo real: 1542 s → **1,21×** (medido, no estimado).
 -Nota: A1 (ISS-4) se resolvió por lectura de código + medición release/debug sin
  competir por CPU con los subagentes (bloqueante primero, regla del mandato).
+
+## Medición iter-12 (2026-12-09)
+
+Subagentes en un batch: A1/T1 (veth+egreso): 1418 s ∥ B2/T5 (Qwen2.5-0.5B Q2_K):
+2245 s. Serial=3663 s, paralelo=2245 s → **1,63×** (medido).
