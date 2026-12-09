@@ -1,0 +1,20 @@
+=== FUZZ parse_activation INICIO 01:29:33 ===
+"\025\000\000\000\000\000\000\000" # Uses: 7206
+"\027\000\000\000\000\000\000\000" # Uses: 2792
+###### End of recommended dictionary. ######
+Done 1000000 runs in 11 second(s)
+FUZZ_parse_activation_EXIT=0
+=== FUZZ parse_receipt INICIO 01:31:30 ===
+#19827	NEW    cov: 64 ft: 66 corp: 2/194b lim: 198 exec/s: 0 rss: 48Mb L: 193/193 MS: 5 InsertRepeatedBytes-CrossOver-CopyPart-ChangeByte-CopyPart-
+#524288	pulse  cov: 64 ft: 66 corp: 2/194b lim: 4096 exec/s: 174762 rss: 181Mb
+#1000000	DONE   cov: 64 ft: 66 corp: 2/194b lim: 4096 exec/s: 166666 rss: 308Mb
+Done 1000000 runs in 6 second(s)
+FUZZ_parse_receipt_EXIT=0
+=== FUZZ verify_merkle_proof INICIO 01:31:37 ===
+"\007\377\377\377\377\377\377\377" # Uses: 5662
+"2\326\017e\212\234\035t\302\364i\266\200\206zu8\363\270\363Ow\007\177\2203nI\375\340\304r" # Uses: 2814
+###### End of recommended dictionary. ######
+Done 1000000 runs in 44 second(s)
+FUZZ_verify_merkle_proof_EXIT=0
+=== T4 FUZZ COMPLETE ===
+T4_EXIT=0

@@ -28,3 +28,16 @@ Formato: Riesgo → Probabilidad → Impacto → Mitigación → Detección.
   corregido en iter-5; el resto era duración (1000 casos fijados por
   prop_config, S-49). Mitigación: suite release completa en background con
   `--test-threads=2` y log persistente (evidence/prop-release-full.log).
+
+- R-17 (v1.3-diseño): el Agente Reactivo NO puede auto-promoverse de stage
+  (operational_stage vive en config versionada del operador). Mitigación
+  activa: stage 1 observe-only compilado como default y el executor deniega
+  ejecutar en stage 1 (ExecError::ObserveOnly, test stage1_nunca_ejecuta).
+- R-18 (v1.3-diseño): sensores mentirosos (NaN, fuera de rango, campos
+  extra) envenenarían el árbol de fallos. Mitigación: MetricSnapshot con
+  serde deny_unknown_fields + validate() (finito/rango) + la violación se
+  registra en el ledger (SchemaViolation) y la iteración no clasifica.
+- R-19 (v1.3-diseño): la aplicación kernel de nftables/seccomp/landlock no
+  es verificable en el sandbox de desarrollo (sin root/CAP_NET_ADMIN). El
+  motor declara S-51: scripts entregados, LÓGICA testada, aplicación y test
+  en vivo = tarea del host objetivo (ISOLATION_MATRIX §5).
