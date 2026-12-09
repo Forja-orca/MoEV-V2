@@ -332,3 +332,14 @@ barrera DURA contra eclipse de un solo host; (3) `closest_diverse` garantiza
 vecindad con diversidad. Limitación declarada: ASN auto-declarado (S-54);
 `insert()` sin guardas se conserva SOLO para compatibilidad de tests — el
 camino de producción es `insert_admitted`.
+
+## D-23 (iter-11): ISS-4 era falsa alarma — release es el perfil de batería
+
+Medición reproducible: release `--test-threads=1` = 5/5 en 40 s (exit 0);
+debug = >60 s por propiedad (CPU del HIJO activa: 15,5 s user/60 s — la
+lectura "CPU 0" de iter-10 era del proceso cargo padre). Las 4 hipótesis del
+mandato (locks invertidos, mpsc sin lector, join circular, shrinker) quedan
+DESCARTADAS por lectura del código (monohilo, sin locks ni canales) y por la
+ejecución release verde. Decisión: la batería de aceptación del workspace es
+`cargo test --workspace --all-targets --release` (también es el criterio del
+mandato); el perfil debug sigue siendo válido para suites unitarias cortas.

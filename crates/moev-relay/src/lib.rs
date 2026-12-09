@@ -186,3 +186,28 @@ mod tests {
         assert_eq!(verify_chunk(&rid, 0, 1, &big, &a), Err(RelayError::ChunkTooLarge));
     }
 }
+
+
+/// CAOS iter-11 (escenario 19): watch de transferencia de chunk — si el
+/// chunk no llega dentro de [`CHUNK_TIMEOUT_MS`], la transferencia se
+/// reasigna a otro relay (el emisor re-solicita).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChunkWatch {
+    /// Seq del chunk pendiente.
+    pub seq: u32,
+    /// Total de chunks de la transferencia.
+    pub total: u32,
+    /// Marca temporal (ms) de la primera solicitud.
+    pub first_seen_ms: u64,
+}
+
+/// Timeout de chunk antes de reasignar (mandato caos: 30 s).
+pub const CHUNK_TIMEOUT_MS: u64 = 30_000;
+
+impl ChunkWatch {
+    /// ¿Venció el timeout y toca reasignar la transferencia?
+    #[must_use]
+    pub const fn reassign_due(&self, now_ms: u64) -> bool {
+        now_ms.saturating_sub(self.first_seen_ms) > CHUNK_TIMEOUT_MS
+    }
+}

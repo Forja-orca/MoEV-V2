@@ -85,3 +85,82 @@ impl NodeProfile {
         self.tiers.contains(&t)
     }
 }
+
+
+/// Error de la validación estricta de perfiles (iter-11, B3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileError {
+    /// Buffer demasiado corto para ser un perfil real (prefijo truncado).
+    TooShort {
+        /// Longitud recibida.
+        len: usize,
+        /// Mínimo exigido.
+        min: usize,
+    },
+    /// Decodificación prost falló (malformado, no solo corto).
+    Malformed,
+    /// node_id ausente, de longitud distinta a 32 o todo ceros.
+    BadNodeId,
+    /// Campos físicos fuera de cotas (vram/rtt/reliability absurdos).
+    OutOfPhysicalBounds,
+}
+
+impl core::fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::TooShort { len, min } => write!(f, "perfil truncado: {len} < {min} bytes"),
+            Self::Malformed => write!(f, "perfil malformado"),
+            Self::BadNodeId => write!(f, "node_id inválido (≠32 bytes o cero)"),
+            Self::OutOfPhysicalBounds => write!(f, "campos físicos fuera de cotas"),
+        }
+    }
+}
+
+impl std::error::Error for ProfileError {}
+
+/// Longitud mínima de un perfil REAL: campo 1 (node_id) requiere al menos
+/// 2 bytes de cabecera + 32 de id; cualquier perfil anunciado legítimo la
+/// supera con holgura (hardware, vram, rtt, tiers, reliability...).
+pub const MIN_PROFILE_BYTES: usize = 40;
+
+/// Decodificación ESTRICTA (B3 iter-11): cierra el PARCIAL de iter-10 —
+/// prost tolera prefijos cortos (decodifican como perfil con defaults);
+/// el gate del protocolo exige identidad completa y cotas físicas antes de
+/// confiar en el perfil.
+///
+/// # Errors
+/// [`ProfileError`] con la razón exacta del rechazo.
+pub fn decode_strict(buf: &[u8]) -> Result<NodeProfile, ProfileError> {
+    use prost::Message as _;
+    if buf.len() < MIN_PROFILE_BYTES {
+        return Err(ProfileError::TooShort {
+            len: buf.len(),
+            min: MIN_PROFILE_BYTES,
+        });
+    }
+    let p = NodeProfile::decode(buf).map_err(|_| ProfileError::Malformed)?;
+    if p.node_id.len() != 32 || p.node_id.iter().all(|&b| b == 0) {
+        return Err(ProfileError::BadNodeId);
+    }
+    // Un prefijo truncado decodifica con DEFAULTS prost (0) y al
+    // RE-ENCODE pierde los campos cortados: la igualdad canónica
+    // (re-encode == entrada) rechaza cualquier truncamiento sin vetar
+    // defaults legítimos (p. ej. hardware = Gpu2To8Gb = 0).
+    if p.vram_gb > 4_096 || p.rtt_ms > 600_000 || p.reliability > 100 {
+        return Err(ProfileError::OutOfPhysicalBounds);
+    }
+    // ASN 0 está reservado en BGP (RFC 7607): el campo asn es REQUERIDO del
+    // protocolo moev; un perfil sin ASN declarado (default 0 por un corte
+    // en frontera de campo) no es admisible.
+    if p.asn == 0 {
+        return Err(ProfileError::OutOfPhysicalBounds);
+    }
+    if p.node_id.is_empty() || p.tiers.is_empty() {
+        return Err(ProfileError::Malformed);
+    }
+    let re = p.encode_to_vec();
+    if re.as_slice() != buf {
+        return Err(ProfileError::Malformed);
+    }
+    Ok(p)
+}

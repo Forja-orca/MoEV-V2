@@ -187,6 +187,17 @@ tope por ASN mitiga eclipse de un SOLO host/operador; un atacante con ASNs
 múltiples y attestación no existe aún. Desbloqueo: attestación criptográfica
 de ASN (certificado del operador o RPKI) + re-ejecutar la sonda.
 
+ACTUALIZACIÓN iter-11 (escenario caos 13): la detección LOCAL de spoofing
+por coherencia de identidad está implementada — el mismo node_id que
+re-anuncia un ASN distinto al ya visto es rechazado en `insert_admitted`
+(`AdmissionError::AsnMismatch`). Lo que sigue NO COMPROBADO es la validación
+EXTERNA del ASN contra la tabla global (reverse DNS `asn.cymru.com` o RPKI):
+en el sandbox no hay una fuente verificable de mapeo ASN↔prefijo y ninguna
+attestación firmada por el operador. Roadmap: Opción A del mandato (el nodo
+firma {asn, ip, timestamp} con su clave Ed25519 y los peers verifican contra
+reverse DNS) — requiere red externa estable; se declara SILENCIO, no se
+afirma resistencia a spoofing de ASN ENTRE identidades distintas.
+
 ## S-55 (iter-10) Calibración de la PoW
 
 Rango del mandato: 2⁰..2⁴ hashes blake3 por identidad. La sonda operativa usa

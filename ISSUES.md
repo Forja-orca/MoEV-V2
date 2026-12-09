@@ -52,7 +52,19 @@ AUTO-DECLARADO (attestación criptográfica del ASN = roadmap S-54).
 - Impacto: eclipse de un nodo por inundación de prefijo.
 - Estado anterior (iter-9): NO DETECTADO → ver cierre arriba.
 
-## ISS-4 (abierto, iter-10): deadlock en propiedades del consenso en batería completa
+## ISS-4 (CERRADO en iter-11: falsa alarma — presupuesto de debug, no deadlock)
+
+**Cierre (iter-11)**: reproducción con el comando del mandato
+(`timeout 300 cargo test -p moev-consensus --release -- --nocapture --test-threads=1`)
+→ **exit 0, 5/5 propiedades verdes en 40 s**. Diagnóstico: NO hay lock
+invertido, ni canal sin lector, ni join circular, ni shrinker colgado — el
+código del test es monohilo y lineal (verificación por lectura). La señal
+"CPU 0.0" de iter-10 era el proceso `cargo` PADRE, no el binario de test: en
+DEBUG, 1000 casos con firma/verificación ed25519 por caso tardan >60 s
+(15,5 s de CPU user medidos en 60 s = computando activamente), y el timeout
+de 60 s del diagnóstico anterior los mató. Fix aplicado: la batería del
+workspace se ejecuta en RELEASE (criterio del mandato iter-11). Lección:
+comparar CPU del hijo de test (moev_consensus-…), no del padre cargo.
 
 - Evidencia: evidence/tests-iter10.log — la batería `cargo test --workspace`
   se estanca en `prop_view_change_preserves_prefix` (y `prop_safety_contiguous_commits`
@@ -62,7 +74,18 @@ AUTO-DECLARADO (attestación criptográfica del ASN = roadmap S-54).
   del workspace (iteraciones previas corrieron per-crate).
 - Impacto: NO bloquea los logs per-crate (pentest/caos/1000-cases core verdes),
   pero impide una única puerta verde del workspace completo.
-- PROHÍBE afirmar: "suite completa del workspace verde".
-- Desbloqueo: reproducir `cargo test -p moev-consensus --test properties
-  prop_view_change_preserves_prefix -- --test-threads=1` y depurar el bucle
-  (sospecha: bucle de view-change sin tope de rondas, mismo patrón que F1-4).
+- Estado: cerrado; ver arriba (D-23).
+
+
+## Cierres y estados iter-11 (2026-12-09)
+
+- **ISS-4**: CERRADO — falsa alarma (presupuesto de debug, no deadlock; D-23).
+- **B2 (caos 11-20)**: CERRADO — 20/20 con logs (pentest-caos-iter11.log).
+- **B3 (protobuf PARCIAL)**: CERRADO — decode_strict 47/47 DETECTADO; sin PARCIAL.
+- **B4 (ESP32)**: CERRADO parcial — cargo check exit 0 (pinning esp-hal =1.0.0-rc.0 +
+  esp-wifi 0.15.1); hardware/flasheo sigue SILENCIO (3 alternativas documentadas).
+- **B5 (netns)**: CERRADO parcial — BLOCKED/ALLOWED reales con contador del kernel;
+  egreso externo del netns NO COMPROBADO (sin veth de host).
+- **B6 (ASN)**: NO CERRADO por diseño — attestación externa NO COMPROBADO
+  (S-54 actualizado, roadmap opción A del mandato); coherencia por node_id sí
+  implementada y probada (caos 13).

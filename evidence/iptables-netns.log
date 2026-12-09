@@ -1,0 +1,202 @@
+================================================================================
+EVIDENCE LOG: iptables usable inside `unshare -rn` (user+net namespace) - moev
+Subagent: B5 / Iteration 11
+Date: 2026-12-09 (UTC start 13:53Z)
+Host: Debian 13 (trixie), uid=1001(z), no sudo, kernel 5.10.134-013.15.kangaroo.al8.x86_64
+Work dir: /tmp/ip11/ (nothing else in the repo was touched except this log)
+Status: SUCCESS - real iptables filtering demonstrated inside the netns
+================================================================================
+
+--------------------------------------------------------------------------------
+[0] ENVIRONMENT BASELINE
+--------------------------------------------------------------------------------
+$ id
+uid=1001(z) gid=1001(z) groups=1001(z)
+$ uname -a
+Linux c-6b195b19-1463cd94-9c74425d5493 5.10.134-013.15.kangaroo.al8.x86_64 #1 SMP Thu Jul 30 12:54:59 UTC 2026 x86_64 GNU/Linux
+
+$ unshare -rn sh -c 'echo NS_OK; ip link set lo up && echo LO_UP_OK; ip addr add 127.0.0.2/8 dev lo && echo ADDR_OK; ip addr show lo'
+NS_OK
+LO_UP_OK
+ADDR_OK
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet 127.0.0.2/8 scope host secondary lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host
+
+=> unshare -rn works in this sandbox: exit 0, net+user ns created, CAP_NET_ADMIN
+   effective inside (ip link/addr succeed).
+
+--------------------------------------------------------------------------------
+[1] VIA 1 (WINNER): Alpine 3.20 apk packages, musl loader, no root needed
+--------------------------------------------------------------------------------
+Packages (v3.20/main/x86_64, APKINDEX.tar.gz fetched 2026-11-05 snapshot):
+  iptables-1.8.10-r3.apk      (sbin/xtables-nft-multi, usr/lib/xtables/*.so extensions)
+  libxtables-1.8.10-r3.apk    (usr/lib/libxtables.so.12.7.0)
+  libmnl-1.0.5-r2.apk         (usr/lib/libmnl.so.0.2.0)
+  libnftnl-1.2.6-r0.apk       (usr/lib/libnftnl.so.11.6.0)
+  musl-1.2.5-r4.apk           (lib/ld-musl-x86_64.so.1)
+
+$ wget https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/{APKINDEX.tar.gz, iptables-1.8.10-r3.apk, libxtables-1.8.10-r3.apk, libmnl-1.0.5-r2.apk, libnftnl-1.2.6-r0.apk, musl-1.2.5-r4.apk}
+-> all HTTP 200, extracted with tar -xzf (apk = tar.gz)
+
+Layout assembled at /tmp/ip11/root/:
+  lib/ld-musl-x86_64.so.1
+  sbin/xtables-nft-multi  sbin/iptables -> xtables-nft-multi (symlink)
+  usr/lib/libxtables.so.12 -> .12.7.0, libmnl.so.0 -> .0.2.0, libnftnl.so.11 -> .11.6.0
+  usr/lib/xtables/  (all extension .so incl. libxt_tcp.so, libxt_standard.so)
+  etc/ethertypes
+
+NOTE: Alpine binaries are musl-linked; host is glibc without /lib/ld-musl-x86_64.so.1,
+so the binary MUST be invoked via the musl loader explicitly:
+  /tmp/ip11/root/lib/ld-musl-x86_64.so.1 <binary>
+with LD_LIBRARY_PATH=/tmp/ip11/root/usr/lib and XTABLES_LIBDIR=/tmp/ip11/root/usr/lib/xtables
+(XTABLES_LIBDIR env var is honored by iptables 1.8.10 for extension .so loading).
+
+--- Test OUTSIDE netns (binary must load; expect capability error) ---
+$ LD_LIBRARY_PATH=/tmp/ip11/root/usr/lib /tmp/ip11/root/lib/ld-musl-x86_64.so.1 /tmp/ip11/root/sbin/iptables --version
+iptables v1.8.10 (nf_tables)
+EXIT=0
+
+$ LD_LIBRARY_PATH=/tmp/ip11/root/usr/lib /tmp/ip11/root/lib/ld-musl-x86_64.so.1 /tmp/ip11/root/sbin/iptables -L
+iptables v1.8.10 (nf_tables): Could not fetch rule set generation id: Permission denied (you must be root)
+EXIT=4
+
+=> binary + libs load correctly; host lacks CAP_NET_ADMIN as expected.
+
+--- Test INSIDE netns ---
+$ unshare -rn sh -c 'ip link set lo up; ip addr add 127.0.0.2/8 dev lo;
+  env LD_LIBRARY_PATH=/tmp/ip11/root/usr/lib XTABLES_LIBDIR=/tmp/ip11/root/usr/lib/xtables \
+      /tmp/ip11/root/lib/ld-musl-x86_64.so.1 /tmp/ip11/root/sbin/iptables -L'
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination
+Chain FORWARD (policy ACCEPT)
+target     prot opt source               destination
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination
+EXIT_L=0
+
+$ unshare -rn sh -c '... iptables -A OUTPUT -p tcp --dport 443 -j DROP; iptables -L OUTPUT'
+EXIT_ADD=0
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination
+DROP       tcp  --  anywhere             anywhere             tcp dpt:https
+
+=> iptables FULLY OPERATIONAL inside unshare -rn. Kernel 5.10 nf_tables accepted
+   the netlink rule programmatically from a non-root user+net namespace.
+
+--------------------------------------------------------------------------------
+[2] BASELINE LIMITATION FOUND: fresh netns has NO external egress
+--------------------------------------------------------------------------------
+$ unshare -rn sh -c 'ip link set lo up; ip addr add 127.0.0.2/8 dev lo; ip route; curl -m 8 -so /dev/null -w "%{http_code}" https://example.com; echo " CURL_EXIT=$?"'
+(no route lines printed)
+HTTP=000 CURL_EXIT=6
+
+curl exit 6 = could not resolve host: a fresh user+net namespace has only lo and no
+external route/DNS. Therefore the literal gate "curl https://example.com" cannot be
+attributed to iptables filtering (it fails identically with and without rules).
+The mandate's alternative ALLOWED variant was used instead: loopback listeners on
+dport 443 and 8000 -> measures REAL kernel filtering on dport 443 with packet counters.
+
+--------------------------------------------------------------------------------
+[3] GATE RUN (exact transcript, 2026-12-09T13:55:56Z, script /home/z/my-project/scripts/ip11_gate.sh)
+--------------------------------------------------------------------------------
+### GATE RUN: 2026-12-09T13:55:56Z
+--- netns setup ---
+LO_UP_OK
+ADDR_OK
+    inet 127.0.0.1/8 scope host lo
+    inet 127.0.0.2/8 scope host secondary lo
+--- start listeners: plain HTTP on 127.0.0.2:443 and 127.0.0.2:8000 ---
+listeners started pids=5674,5675
+--- T0 baseline WITHOUT rules: curl 443 and 8000 (both should answer) ---
+T0 curl :443 -> HTTP=200 EXIT=0
+T0 curl :8000 -> HTTP=200 EXIT=0
+--- add DROP rule: OUTPUT -p tcp --dport 443 -j DROP ---
+EXIT_ADD=0
+Chain OUTPUT (policy ACCEPT 0 packets, 0 bytes)
+num   pkts bytes target     prot opt in     out     source               destination
+1        0     0 DROP       tcp  --  any    any     anywhere             anywhere             tcp dpt:https
+=== GATE BLOCKED: curl dport 443 WITH rule active (expect timeout, HTTP=000) ===
+BLOCKED_GATE: HTTP=000 EXIT=28 ELAPSED=5s
+DROP rule packet counter after blocked curl:
+ pkts bytes target     prot opt in     out     source               destination
+    3   180 DROP       tcp  --  any    any     anywhere             anywhere             tcp dpt:https
+=== GATE ALLOWED: curl dport 8000 WITH rule active (expect HTTP=200 EXIT=0) ===
+ALLOWED_GATE_PORT8000: HTTP=200 EXIT=0
+--- delete rule (allowlist removal) ---
+EXIT_DEL=0
+=== GATE ALLOWED after removal: curl dport 443 again (expect HTTP=200 EXIT=0) ===
+ALLOWED_GATE_443_AFTER_DEL: HTTP=200 EXIT=0
+Chain OUTPUT (policy ACCEPT 24 packets, 3843 bytes)
+ pkts bytes target     prot opt in     out     source               destination
+--- external egress check with rule semantics (informational): curl https://example.com with DROP 443 active ---
+EXTERNAL_EXAMPLE_COM: HTTP=000 EXIT=6 (note: fresh netns has no external egress at all - baseline exit 6)
+--- final chain state ---
+Chain OUTPUT (policy ACCEPT 24 packets, 3843 bytes)
+ pkts bytes target     prot opt in     out     source               destination
+    0     0 DROP       tcp  --  any    any     anywhere             anywhere             tcp dpt:https
+GATE_SCRIPT_EXIT=0
+
+Interpretation:
+- T0: both listeners answer 200 -> listeners and loopback healthy without rules.
+- WITH rule: curl to :443 timed out (EXIT=28, 5 s, HTTP=000) AND the kernel-side
+  packet counter of the DROP rule incremented 0 -> 3 packets / 180 bytes:
+  packets were really intercepted and dropped by nf_tables inside the netns.
+- WITH rule: curl to :8000 got 200 -> the rule only filters dport 443 (allowlist
+  semantics: non-matched traffic passes).
+- AFTER deleting the rule: curl to :443 got 200 again -> allowlist removal restores
+  egress on the previously blocked port.
+- example.com inside netns: exit 6 both with and without rules (no external egress
+  in a fresh netns) -> external-egress gate cannot be tested here; loopback dport-443
+  filtering is the real, kernel-verified substitute.
+
+--------------------------------------------------------------------------------
+[4] ERRORS DOCUMENTED ALONG THE WAY
+--------------------------------------------------------------------------------
+(a) First attempt, gate script bug: invoked `env LD_LIBRARY_PATH=... iptables`
+    WITHOUT the musl loader prefix. `env` execve'd the binary directly; its ELF
+    interpreter /lib/ld-musl-x86_64.so.1 does not exist on the glibc host -> ENOENT:
+    env: '/tmp/ip11/root/sbin/iptables': No such file or directory (exit 127).
+    Fix: always run `ld-musl-x86_64.so.1 <binary>` (or copy the loader into place).
+(b) Exporting LD_LIBRARY_PATH globally inside the netns shell breaks host glibc
+    binaries (ip): "ip: error while loading shared libraries: libc.musl-x86_64.so.1".
+    Fix: pass LD_LIBRARY_PATH only per-command via `env`.
+(c) Without XTABLES_LIBDIR, iptables cannot load match extensions and fails:
+    iptables v1.8.10 (nf_tables): unknown option "--dport" (exit 2).
+    Fix: XTABLES_LIBDIR=/tmp/ip11/root/usr/lib/xtables.
+(d) Not attempted further (not needed): VIA 2 nft (alpine nftables 1.0.9-r2, dynamic
+    deps libgmp/libjansson/libreadline) and VIA 3 static builds; alpine also ships
+    nftables-static 1.0.9-r2 (deps=none) identified as a ready fallback in APKINDEX.
+
+--------------------------------------------------------------------------------
+[5] VERDICT
+--------------------------------------------------------------------------------
+Working invocation recipe (from host, uid 1001, no sudo):
+
+  unshare -rn sh -c '
+    ip link set lo up
+    env LD_LIBRARY_PATH=/tmp/ip11/root/usr/lib \
+        XTABLES_LIBDIR=/tmp/ip11/root/usr/lib/xtables \
+        /tmp/ip11/root/lib/ld-musl-x86_64.so.1 /tmp/ip11/root/sbin/iptables \
+        -A OUTPUT -p tcp --dport 443 -j DROP'
+
+NETNS_GATE_STATUS: BLOQUEADO_REAL
+NETNS_GATE_UNLOCK: N/A - bloqueo real conseguido. (Condicionante documentado: un
+  netns recien creado no tiene egreso externo ni DNS; el gate contra example.com
+  solo puede evaluarse dentro del netns como filtrado loopback/dport, exit 6 con y
+  sin reglas. Si se requiere egreso externo real en el netns, falta resolver
+  conectividad externa del netns - p. ej. veth+forward en el host, que requiere
+  CAP_NET_ADMIN del host, no disponible sin sudo.)
+
+GATE name=egress_443 result=BLOCKED
+GATE name=egress_allowlisted result=ALLOWED
+
+Evidence basis for the GATE lines: kernel packet counter of the DROP rule
+incremented (3 pkts / 180 bytes) while curl to dport 443 timed out (EXIT=28,
+HTTP=000); dport 8000 returned 200 with the rule active; dport 443 returned 200
+after rule deletion.
+================================================================================

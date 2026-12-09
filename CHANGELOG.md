@@ -3,6 +3,35 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.2.5] — iter-11: ISS-4 cerrado (falsa alarma), caos 20/20, pentest 13/13, red real en netns, ESP32 compila — 2026-12-09
+
+- **B1/ISS-4 CERRADO**: no había deadlock — presupuesto de debug (D-23). Batería del
+  workspace ahora en RELEASE (criterio del mandato): `cargo test --workspace --all-targets
+  --release` (workspace-release-iter11.log).
+- **B2 — CAOS 20/20**: escenarios 11-20 nuevos (pentest-caos-iter11.log): receipt replay
+  cross-session (BadSignature por claves de etapa por sesión), ChainAnchor root mismatch,
+  ASN spoofing por node_id (`AsnMismatch`, S-54: reverse DNS NO COMPROBADO), handshake
+  flood 100→32 aceptadas/68 rechazadas, ledger rollback (BadChain), KV corruption
+  (re-log iter-10), sig malleability (ed25519 estricto, BadSignature), view-change con
+  líder caído ≤2 ms (presupuesto 2 s), chunk timeout 30 s → reasignación
+  (`ChunkWatch`), memory exhaustion 300/300 rechazadas (ACOTADO).
+- **B3 — pentest 13/13**: `decode_strict` en moev-net (longitud mínima ≥40 B + node_id
+  32 B no-cero + cotas físicas + ASN 0 reservado RFC 7607 + verificación canónica de
+  re-encode) → prefijos cortos 47/47 RECHAZADOS, node_id cero DETECTADO; PARCIAL de
+  iter-10 cerrado (S-56 no necesario: se eligió la vía de código).
+- **B4 — ESP32**: 3 alternativas probadas (espup 0.19.0 + fork Xtensa 1.100.0.0;
+  pinning; cross 0.2.5). `cargo +esp check -Z build-std=core,alloc --target
+  xtensa-esp32-none-elf` exit 0 en frío y release con esp-hal =1.0.0-rc.0 + esp-wifi
+  0.15.1 (esp32-check-iter11.log, ESP32_UNLOCK). Solo check: hardware/flasheo SILENCIO.
+- **B5 — puertas de egreso reales**: iptables 1.8.10 (apk Alpine) + loader musl
+  dentro de `unshare -rn`: DROP dport 443 con contador del kernel (3 pkts dropeados)
+  = BLOCKED; allowlist puerto 8000 = ALLOWED; restauración con -D verificada
+  (iptables-netns.log). Egreso externo del netns: SILENCIO (sin veth de host).
+- **B6 — ASN**: coherencia por node_id implementada (`AsnMismatch` en insert_admitted);
+  attestación externa NO COMPROBADO (S-54 actualizado + roadmap opción A).
+- Docs: D-23 (raíz del falso deadlock + release como perfil de batería), S-54
+  actualizado, SILENCIO iter-11, ISSUES (ISS-4 cerrado), RIESGOS R-24, PARALELISMO.
+
 ## [0.2.4] — iter-10: ISS-1/ISS-3 cerrados, pentest/caos ampliados, clippy 0 — 2026-12-09
 
 - **ISS-1 CERRADO (integridad de receipts)**: `ChainAnchor` (moev-core/src/anchor.rs)

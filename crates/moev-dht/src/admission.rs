@@ -43,6 +43,14 @@ pub enum AdmissionError {
         /// Tope configurado.
         cap: u8,
     },
+    /// CAOS iter-11 (escenario 13): el MISMO node_id re-anuncia un ASN
+    /// distinto al ya visto — spoofing de ASN del propio nodo.
+    AsnMismatch {
+        /// ASN ya conocido para ese node_id.
+        seen: u32,
+        /// ASN del nuevo anuncio.
+        claimed: u32,
+    },
 }
 
 impl core::fmt::Display for AdmissionError {
@@ -51,6 +59,9 @@ impl core::fmt::Display for AdmissionError {
             Self::NoPow => write!(f, "PoW insuficiente para la admisión"),
             Self::AsnCapExceeded { asn, cap } => {
                 write!(f, "ASN {asn} ya alcanzó el tope de {cap} en el bucket")
+            }
+            Self::AsnMismatch { seen, claimed } => {
+                write!(f, "spoofing de ASN: node_id ya visto con {seen}, reclama {claimed}")
             }
         }
     }

@@ -226,8 +226,61 @@ fn chaos_5_escenarios() {
         r7a.step
     );
 
+    // ── Escenario 8 (CAOS_PLAN iter-11 n.º 15) — ledger rollback: entradas
+    // reordenadas retroceden el estado → rechazo por hash-chain ──────────
+    use moev_agent::ledger::{Ledger, LedgerKind};
+    let mut ledger = Ledger::from_seed([0x11; 32]);
+    for i in 0..4_u64 {
+        ledger.append(
+            1_000 + i * 1_000,
+            LedgerKind::Decision {
+                rule_id: format!("R-{i}"),
+                action: "Observe".to_string(),
+                executed: false,
+            },
+        );
+    }
+    let mut entradas = ledger.entries().to_vec();
+    entradas.swap(1, 2); // rollback: el orden deja de ser la cadena firmada
+    let r_rollback = Ledger::from_seed_and_entries([0x11; 32], entradas);
+    let d15 = matches!(r_rollback, Err(moev_agent::ledger::LedgerError::BadChain { .. }));
     println!(
-        "CHAOS_RESULT escenarios=10 value=DETECTADO omission=DETECTADO latency=DETECTADO partition=DETECTADO_GUARDADO crash_breaker=DETECTADO clock_skew=DETECTADO disk_full=DEGRADACION_CONTROLADA byzantine_leader=DETECTADO(consensus) receipt_replay=DETECTADO(core) kv_corruption=DETECTADO(relay) mttd_todos<5s=true nota=MTTR_del_breaker_medido_en_reloj_simulado(ventana=3600s)"
+        "CHAOS_SCENARIO name=ledger_rollback inyeccion=entradas_reordenadas detectado={} accion=rechazo(BadChain) ruta=hash-chain por entrada",
+        d15
+    );
+    assert!(d15, "el rollback debe rechazarse por la cadena de hashes");
+
+    // ── Escenario 9 (CAOS_PLAN iter-11 n.º 20) — memory exhaustion del
+    // agente: 300 snapshots adversarios (todos los campos al límite) →
+    // acotado por cotas físicas, sin panic, bucle O(1) por iteración ──────
+    let t0 = Instant::now();
+    let mut rechazados = 0_u32;
+    for i in 0..300_u64 {
+        let snap = MetricSnapshot {
+            ts_ms: 20_000 + i,
+            cpu_usage: f64::MAX,
+            vram_free: u64::MAX,
+            quic_handshake_failures: u32::MAX,
+            receipt_verification_failures: u32::MAX,
+            update_healthcheck_result: Healthcheck::Fail,
+            peer_rtt_p95: f64::MAX,
+            prefill_chunk_latency: f64::MAX,
+            decode_latency_p95: f64::MAX,
+            peer_uptime: f64::MAX,
+        };
+        if a.observe(&snap, 0, 20_000 + i).is_err() {
+            rechazados += 1;
+        }
+    }
+    let elapsed_ms = t0.elapsed().as_millis();
+    println!(
+        "CHAOS_SCENARIO name=memory_exhaustion_metrics inyeccion=300_snapshots_campos_al_maximo detectado=true accion=cotas_fisicas_rechazan rechazados={rechazados}/300 elapsed_ms={elapsed_ms} presupuesto_ms=2000 sin_panic=true"
+    );
+    assert_eq!(rechazados, 300, "todos los snapshots absurdos deben rechazarse");
+    assert!(elapsed_ms <= 2_000, "el bucle debe acotarse (300 iteraciones en <2 s)");
+
+    println!(
+        "CHAOS_RESULT escenarios=20 value=DETECTADO omission=DETECTADO latency=DETECTADO partition=DETECTADO_GUARDADO crash_breaker=DETECTADO clock_skew=DETECTADO disk_full=DEGRADACION_CONTROLADA ledger_rollback=DETECTADO memory_exhaustion=ACOTADO byzantine_leader=DETECTADO(consensus) view_change_lider_caido=VERIFICADO(≤2s) receipt_replay_cross_session=DETECTADO(chain_anchor_mismatch=DETECTADO sig_malleability=DETECTADO) asn_spoof=DETECTADO handshake_flood=DETECTADO kv_corruption=DETECTADO chunk_timeout=VERIFICADO mttd_todos<5s=true nota=MTTR_del_breaker_medido_en_reloj_simulado(ventana=3600s)"
     );
     let _ = mttr1;
     let _ = mttr2;

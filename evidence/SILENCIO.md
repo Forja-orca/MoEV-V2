@@ -43,3 +43,42 @@ Las filas de iter-9 las añade el orquestador tras verificar los logs; este arch
 | "MTTR del breaker <30 s real" | Reloj simulado (S-53, ventana 3600 s) | Campaña con procesos reales |
 | "Caos 20/20" | 10/20 escenarios con log verde | 10 escenarios restantes del CHAOS_PLAN |
 | "Suite completa del workspace verde" | ISS-4: prop_view_change_preserves_prefix con deadlock (CPU 0, también en aislado) — código preexistente de consenso | Depurar el bucle de view-change (patrón F1-4) y re-ejecutar batería |
+
+
+## SILENCIO iter-11 (2026-12-09)
+
+### Afirmaciones PROHIBIDAS tras esta iteración (y su causa)
+
+1. «Resistencia Sybil segura contra spoofing de ASN ENTRE identidades
+   distintas» — PROHIBIDO. Causa: el ASN sigue siendo auto-declarado
+   (S-54); solo la coherencia POR node_id está verificada (caos 13,
+   AsnMismatch DETECTADO). Desbloqueo: attestación Ed25519 {asn, ip, ts} +
+   reverse DNS (asn.cymru.com) o RPKI, con log de verificación real.
+2. «Red de chips ESP32 validada en hardware» — PROHIBIDO. Causa: solo
+   `cargo check` exit 0 (frío+release) del source del skeleton para
+   xtensa-esp32-none-elf (esp-hal =1.0.0-rc.0 + esp-wifi 0.15.1, -Z
+   build-std=core,alloc); sin flasheo ni hardware ni API real de ESP-NOW.
+   Desbloqueo: esp32-check-iter11.log → ESP32_UNLOCK paso a paso.
+3. «Egreso externo filtrado dentro del netns» — PROHIBIDO. Causa: el netns
+   recién creado no tiene rutas externas ni DNS (exit 6 de curl); el
+   BLOCKED/ALLOWED real (contador del kernel: 3 pkts dropeados) se midió
+   con listeners loopback en 443/8000. Desbloqueo: veth + forward en el
+   host (CAP_NET_ADMIN del host, imposible sin sudo).
+4. «Attestation de ASN disponible» — PROHIBIDO (causa = regla 1).
+
+### Lo que SÍ se afirma en esta iteración (con log)
+
+- ISS-4 CERRADO como falsa alarma: release 5/5 en 40 s con
+  `--test-threads=1` (comando del mandato); el «deadlock» era presupuesto
+  de debug (D-23). Batería `cargo test --workspace --all-targets
+  --release` = criterio B1.
+- Caos 20/20 con logs fallo→detectado→acción→verificado
+  (pentest-caos-iter11.log; escenarios 11-20 nuevos, 1-10 conservados).
+- Pentesting 13/13: gate estricto protobuf DETECTADO 47/47 + node_id cero
+  DETECTADO; sin PARCIAL colgando (decode_strict: longitud mínima +
+  verificación canónica de re-encode + ASN 0 reservado RFC 7607).
+- Puertas de egreso BLOQUEADO_REAL en netns con iptables 1.8.10 (apk Alpine
+  + loader musl): contador de paquetes del kernel como evidencia.
+- ESP32: el source del skeleton COMPILO para xtensa con el pinning
+  documentado (3 alternativas probadas, la fallida incluida, con errores
+  exactos).

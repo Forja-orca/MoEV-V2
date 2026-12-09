@@ -46,3 +46,13 @@ midió queda como estimación etiquetada.
   editor. Declarado: NO se paralelizó A1/A2.
 - B4/B5/B6 y clippy: orquestador en serie (lock de cargo sobre el único
   target dir; concurrencia efectiva 1).
+
+
+## Medición iter-11 (2026-12-09)
+
+Paralelización a nivel de ORQUESTACIÓN (2 subagentes en un batch):
+- B4 (ESP32, 3 alternativas): 1542 s de reloj, 49 tool-uses.
+- B5 (iptables netns): 319 s de reloj, 28 tool-uses.
+- Suma serial estimada: 1861 s; paralelo real: 1542 s → **1,21×** (medido, no estimado).
+-Nota: A1 (ISS-4) se resolvió por lectura de código + medición release/debug sin
+ competir por CPU con los subagentes (bloqueante primero, regla del mandato).

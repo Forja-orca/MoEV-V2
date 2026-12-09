@@ -143,6 +143,21 @@ impl RoutingTable {
         let Some(bucket) = self.local.bucket_of(&id) else {
             return Ok(false); // el propio nodo no entra en su tabla
         };
+        // CAOS iter-11 (13): coherencia ASN por node_id — el mismo id que
+        // re-anuncia otro ASN es spoofing del propio nodo.
+        if let Some((_, prev)) = self
+            .buckets
+            .values()
+            .flatten()
+            .find(|(_, p)| p.node_id == profile.node_id)
+        {
+            if prev.asn != profile.asn {
+                return Err(admission::AdmissionError::AsnMismatch {
+                    seen: prev.asn,
+                    claimed: profile.asn,
+                });
+            }
+        }
         let asn_count = self
             .buckets
             .get(&bucket)

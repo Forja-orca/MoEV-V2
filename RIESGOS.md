@@ -64,3 +64,14 @@ Formato: Riesgo → Probabilidad → Impacto → Mitigación → Detección.
 - R-26 (iter-10): el ancla vive junto a la cadena; si un atacante compromete
   AMBOS (cadena + ancla + clave de sesión), el anclaje no protege. La clave
   de sesión debe residir fuera del almacén de receipts.
+
+
+## R-24 (iter-11): release como perfil de batería — riesgo de drift debug↔release
+
+Las propiedades de consenso (1000 casos con ed25519 por caso) solo caben en el
+presupuesto del sandbox en RELEASE (~40 s); en debug exceden 60 s por propiedad y
+provocaron el falso «deadlock» ISS-4 (D-23). Riesgo: un cambio futuro puede compilar
+solo en debug (o solo en release) y la batería release no lo vería — o al revés.
+Mitigación: `cargo clippy --workspace --all-targets --release` + `cargo check
+--workspace` (debug) se ejecutan en cada iteración; cualquier suite nueva debe medir
+su presupuesto en ambos perfiles antes de sumarse a la batería.
