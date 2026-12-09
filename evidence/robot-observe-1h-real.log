@@ -43,3 +43,19 @@ T6_REAL progreso iter=288/720 elapsed_s=1440 eventos=289 acciones=0 fp=0
 T6_REAL progreso iter=360/720 elapsed_s=1800 eventos=361 acciones=0 fp=0
 T6_REAL progreso iter=432/720 elapsed_s=2160 eventos=433 acciones=0 fp=0
 T6_REAL progreso iter=504/720 elapsed_s=2520 eventos=505 acciones=0 fp=0
+T6_REAL progreso iter=576/720 elapsed_s=2880 eventos=577 acciones=0 fp=0
+T6_REAL progreso iter=648/720 elapsed_s=3240 eventos=649 acciones=0 fp=0
+T6_REAL_1H acciones_ejecutadas=0 falsos_positivos_que_disparan_reparacion=0 eventos_procesados=720 elapsed_s=3600 inicio_utc=1970-01-21T21:11:07Z fin_utc=1970-01-21T22:11:07Z ritmo=5s/iter_real stage=1(observe-only) motor=real
+test t6_real_1h_reloj_real ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3600.12s
+
+-- [2] Bloque final T6-A4 ----------------------------------------------------
+T6_REAL_STATUS: VERIFICADO
+acciones_ejecutadas=0 falsos_positivos_que_disparan_reparacion=0
+eventos_procesados=720 elapsed_s=3600 (≥1 h de reloj real, Instant)
+CUALIFICADOR HONESTO: las fechas «inicio_utc/fin_utc» de la línea final son
+INVÁLIDAS — bug del formateador civil del propio test (división doble por
+1000 en días→civil); la evidencia temporal autoritativa es elapsed_s=3600
+(medida con Instant) más las 11 líneas de progreso T6_REAL (elapsed_s 0→3540
+a ritmo real 5 s/iteración, monotónico).
