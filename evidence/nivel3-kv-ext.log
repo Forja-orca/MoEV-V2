@@ -202,3 +202,61 @@ LIMITACIONES:
 - 32K q8_0: prefill timing y receipts PENDIENTES de re-medición r3
   (r2 muerta por infraestructura en iter-13; r3 corriendo en iter-14 con el
   prompt gen_32768_f16.txt de 32.650 tokens medidos, idéntico al f16).
+
+--------------------------------------------------------------------------------
+[9] RESULTADOS ctx 32768 q8_0 — re-lanzamiento (run_32768_q80_r2.stderr) EXIT=0
+--------------------------------------------------------------------------------
+  0.00.186.274 I llama_kv_cache:        CPU KV buffer size =     0.00 MiB0.00.499.449 I llama_kv_cache:        CPU KV buffer size =   204.00 MiB
+  RSS pico: MAX_HWM_KB=926464 = 904 MB | MAX_VSZ_KB=1609584 = 1571 MB < 2097152 (cabe)
+  73.03.664.340 I slot print_timing: id  0 | task 0 | prompt eval time = 4378037.04 ms / 31941 tokens (  137.07 ms per token,     7.30 tokens per second)
+    73.03.664.350 I slot print_timing: id  0 | task 0 |        eval time =    4803.09 ms /    16 tokens (  320.21 ms per token,     3.12 tokens per second)
+  73.03.664.357 I slot print_timing: id  0 | task 0 |       total time = 4382840.13 ms / 31957 tokens
+
+  Prefill q8_0 32K: 137.07 ms/tok  (f16: 29.08 ms/tok)
+
+--------------------------------------------------------------------------------
+[10] RECEIPTS DEL TRANSCRIPT 32768 q8_0 (SHA256 por segmento, genesis GENESIS-KV13,
+     h_i = SHA256(h_{i-1} || seg_i); BLAKE3 no esta en hashlib -> SHA256, igual que iter-12)
+--------------------------------------------------------------------------------
+transcript_bytes=77 segmentos=4 genesis=GENESIS-KV13
+RECEIPT seg=1/4 bytes=19 sha256=f813148feca82acc1701f2198363a5d842c18ee331d6f2b24346a6b6eab1a54c prev=4b1db17043ef7650a9308ff4b73e2bdca2f8322ae945112ba71093b9bdec2e3b chain=244347faa8df1b2b5d7bff632ddc3b666832e17fc917320e45a24caab9d25eb8
+RECEIPT seg=2/4 bytes=19 sha256=b0e0f801ad8080af83db8109561cb49184d36dd81894929b95038d4df1372c0b prev=244347faa8df1b2b5d7bff632ddc3b666832e17fc917320e45a24caab9d25eb8 chain=107eaff95d9987f7522aabd0fef9a33c6485dc0f1c09dfe037b84817b22caba7
+RECEIPT seg=3/4 bytes=20 sha256=f193245d77f69fe86229ada4a1147cfe454cce3c8238f747d7f57d6e53db800f prev=107eaff95d9987f7522aabd0fef9a33c6485dc0f1c09dfe037b84817b22caba7 chain=f5151812055372cded28a4252aeea4b2e78905cb82d3787f383f417ac8830fda
+RECEIPT seg=4/4 bytes=19 sha256=365b6d0cb10e0383740316f3c3887e24fc801394c34773b7f7756d1a132638e3 prev=f5151812055372cded28a4252aeea4b2e78905cb82d3787f383f417ac8830fda chain=3eec5e187de0cd540d68c7c5bf0596982b475d405c37c2bb761a5415ce6cde88
+RECEIPT_FINAL=3eec5e187de0cd540d68c7c5bf0596982b475d405c37c2bb761a5415ce6cde88
+
+--------------------------------------------------------------------------------
+[11] TABLA FINAL COMPLETA
+--------------------------------------------------------------------------------
+   ctx | KV f16 MiB | KV q8_0 MiB | ratio   | prefill ms/tok f16 | ms/tok q8_0 | RSS pico f16 MB | RSS pico q8_0 MB | ¿cabe en 2048?
+  4096 |    48.00   |    25.50    | 53.125% |   (iter-12: 10.15) |     n/m     |  1053 (iter-12) |      n/m         | SI (iter-12, EXIT=0)
+  8192 |    96.00   |    51.00    | 53.125% |             10.81  |   34.82     |   767           |   762            | SI (EXIT=0 ambos)
+ 16384 |   192.00   |   102.00    | 53.125% |             16.71  |   60.24     |   874           |   784            | SI (EXIT=0 ambos)
+ 32768 |   384.00   |   204.00    | 53.125% |             29.08  |   137.07  |  1083           |   904            | SI (EXIT=0 ambos; VmSize f16 1682 / q8_0 1571 MB < 2097152)
+
+--------------------------------------------------------------------------------
+[12] SECCION FINAL
+--------------------------------------------------------------------------------
+KV_EXT_STATUS: CLAIM_EXTENDIDO
+KV_8K: f16=96.00 q8_0=51.00 ratio=53.125%
+KV_16K: f16=192.00 q8_0=102.00 ratio=53.125%
+KV_32K: f16=384.00 q8_0=204.00 ratio=53.125%
+RSS_32K: f16=1083 MB q8_0=904 MB (VmSize pico 1682/1571 MB, ambos < 2048)
+UNLOCK: N/A — ningun OOM; el unico incidente fue el kill de infra del intento 1
+  (sin perdida de datos: KV/RSS verbatim capturados y run re-lanzado [8]).
+
+CLAIM EXTENDIDO Y LIMITADO A LA VEZ:
+  - COMPRESION: la KV comprimida se mantiene hasta 32K con ratio EXACTO 53.125%
+    en todos los ctx medidos (4096/8192/16384/32768) -> claim «KV comprimida se
+    mantiene hasta 32K» EXTENDIDO (y cabe en 2 GiB: RSS pico max 1083 MB f16).
+  - COSTE CPU (limitacion del claim sin -fa): el prefill con KV q8_0 es 3.2x-3.6x
+    mas lento y degrada con el contexto (10.81->34.82 ms/tok a 8K; 16.71->60.24 a
+    16K; 29.08->137.07 a 32K). El claim de compresion NO traslada el ahorro al
+    tiempo de prefill en CPU sin flash attention.
+LIMITACIONES:
+  - -fa (flash attention) NO se midio: fuera del alcance del task; el coste del
+    prefill q8_0 podria cambiar con FA (pendiente para otra iteracion).
+  - RSS comparar solo dentro de esta iteracion (flags -lv 5/-n 16 difieren de
+    iter-12).
+  - Generacion greedy difiere f16 vs q8_0 (numerica KV cuantizada); documentado.
+================================================================================

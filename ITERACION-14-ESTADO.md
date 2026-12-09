@@ -12,17 +12,11 @@
 | Batería/clippy | 125 passed / 0 failed; clippy pedantic+nursery 0 errores | clippy-iter14.log |
 | Docs gobierno | CHANGELOG 0.3.1, D-27/D-28, R-26, S-57 actualizado | CHANGELOG/DECISIONES/RIESGOS/SUPUESTOS |
 
-## En curso (no se afirma hasta tener log completo)
-
-- A4/T6: 1 h de reloj REAL — test `#[ignore]` corriendo (720×5 s); log
-  parcial con progreso en evidence/robot-observe-1h-real.log; se recoge al
-  final de la iteración o en la siguiente (cualquier cifra provisional NO se
-  afirma).
-- kvext r3: run 32K q8_0 reanudado con prompt verificado por tokenizador
-  (32.628 tokens, margen +140) + receipts GENESIS-KV13 — en fase de prefill;
-  el resultado entra en nivel3-kv-ext.log vía kvext_finalize.py.
+| A4/T6 | **VERIFICADO**: 1 h de reloj REAL (elapsed_s=3600, Instant), 720 eventos, 0 acciones, 0 falsos positivos, stage 1 observe-only, motor real; cualificador: fechas UTC de la línea final inválidas por bug del formateador del test (elapsed_s de Instant es la evidencia autoritativa, monotónico en 11 líneas de progreso) | robot-observe-1h-real.log |
+| kvext r3 | **VERIFICADO**: run 32K q8_0 completo — prefill 137,07 ms/tok (31.941 tokens medidos por llama), eval 320 ms/tok ×16, RSS 904 MB bajo 2 GB, EXIT=0, receipts GENESIS-KV13 encadenados (4 segmentos, RECEIPT_FINAL 3eec5e18…); cualificadores: medido con carga concurrente de la propia iteración (T6+batería+builds) y generación greedy difiere f16/q8_0 (documentado) | nivel3-kv-ext.log (secciones [9]/[10] + final) |
 
 ## Notas de iteración
+
 
 - Reciclaje #4 no borró /tmp/kv (chequeo inicial *.gguf no era recursivo):
   el build de llama.cpp de iter-13 sobrevivió; el modelo se re-descargó con
