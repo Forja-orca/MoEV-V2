@@ -133,3 +133,25 @@ del harness F1-2 (caso mínimo documentado en evidence/prop-adversarial-debug.lo
 que tras la corrección del harness pasa en dev Y release (verificado en la
 iter-7 con ambos diag2). Cualquier diagnóstico futuro debe usar `--exact` en
 la propiedad concreta o cambiar PROP_CASES, no la env var.
+
+## S-50 Fuentes del Agente Reactivo — estado de verificación (v1.3-diseño)
+
+Egret: VERIFICADO por búsqueda (github.com/NX1X/Egret — "egress control,
+default-deny with a domain allowlist, backed by a local DNS proxy + nftables
+dynamic allow set"; coincide con el patrón citado por el operador).
+kavach: CANDIDATO por búsqueda (github.com/kavachlabs/kavach, SPEC.md;
+el detalle "10 backends + strength scoring" NO se auditó en profundidad en
+esta sesión — se cita por el nombre del operador con URL candidata).
+bcinr-logic y selfheal: NO LOCALIZADOS por búsqueda en esta sesión; se citan
+como referencias nombradas por el operador (diseño de referencia, no URL).
+MAPE-K general: emergentmind.com/topics/mape-k-loop (arquitectura estándar
+de Kephart & Chess, IBM 2003).
+
+## S-51 Aislamiento kernel vs. sandbox de desarrollo (v1.3-diseño)
+
+Los scripts de endurecimiento (nftables fail-closed, seccomp OCI, landlock)
+requieren un HOST con privilegios (CAP_NET_ADMIN/root). En el sandbox de
+desarrollo se entrega el artefacto versionado y se verifica LA LÓGICA del
+agente por tests (tipos cerrados, allowlist, FSM, ledger firmado, egreso
+default-deny); la aplicación kernel-bypass y su test en vivo son tarea del
+host objetivo. Declarado en ISOLATION_MATRIX.md §5 y NETWORK_POLICY.md §5.

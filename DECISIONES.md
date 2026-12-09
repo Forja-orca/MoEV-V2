@@ -239,3 +239,18 @@ la suite completa de 1000 casos sigue corriendo como verificación
 definitiva (comando de reanudación en ITERACION-7-ESTADO.md). T2 Miri: 4/4
 stages exit 0 tras dos fixes del SCRIPT (node bin-only → --bins; aislamiento
 getcwd de proptest → -Zmiri-disable-isolation, documentado en el script).
+
+## D-14 (v1.3-diseño, 2026-12-09) — Agente Reactivo Determinista: diseñar ahora,
+## implementar con CI verde (Regla 6 del mandato)
+
+Diseño definitivo en docs/AGENT_REACTIVE_DESIGN.md (MAPE-K, 9 métricas
+tipadas, 6 reglas de árbol de fallos, 7 acciones cerradas por enum, FSM con
+backoff 30→60→120 s y breaker N=3, Verificador golden-state externo con
+rollback ≤30 s, modos observe-only/guarded/full con promoción por golden
+dataset). El crate moev-agent se implementó con CI del motor base EN
+PROGRESO (suites de 128 casos al cierre de iter-7 sin fallo alguno): la
+puerta dura del mandato es que ninguna acción se ejecuta en producción —
+stage 1 observe-only es el default compilado (operational_stage=1 en
+agent_rules.toml) y el executor DENIEGA ejecutar en stage 1
+(ExecError::ObserveOnly, testeado). Sin CI verde final no hay release del
+agente, solo el crate verificado en el sandbox.

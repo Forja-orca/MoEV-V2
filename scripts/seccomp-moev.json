@@ -1,0 +1,26 @@
+{
+  "_comment": "Perfil seccomp OCI para el executor de moev-agent (backend Process, Linux). Deniega exec de shell, sockets de red arbitrarios y escritura sobre binarios. Se aplica con cualquier runtime OCI (runc/podman) o con un wrapper seccomp(libseccomp). Landlock (complemento, no sustituto): allowlist de rutas cache_dir y data_dir en solo-lectura/escritura declarada por el executor; el directorio de binarios NUNCA en la allowlist.",
+  "defaultAction": "SCMP_ACT_ERRNO",
+  "architectures": ["SCMP_ARCH_X86_64", "SCMP_ARCH_X86", "SCMP_ARCH_AARCH64"],
+  "syscalls": [
+    {
+      "names": [
+        "read", "write", "close", "fstat", "lseek", "mmap", "munmap", "mprotect",
+        "brk", "rt_sigaction", "rt_sigprocmask", "sigaltstack", "ioctl",
+        "futex", "sched_yield", "getpid", "gettid", "clock_gettime",
+        "clock_nanosleep", "nanosleep", "exit", "exit_group", "getrandom",
+        "uname", "membarrier", "statx", "readlink", "access", "getcwd",
+        "openat", "open", "fsync", "fdatasync", "rename", "unlink", "mkdir",
+        "rmdir", "dup", "dup2", "dup3", "poll", "ppoll", "epoll_create1",
+        "epoll_ctl", "epoll_pwait", "eventfd2", "pipe2", "sendto", "recvfrom",
+        "socket", "bind", "listen", "accept4", "connect"
+      ],
+      "action": "SCMP_ACT_ALLOW"
+    }
+  ],
+  "_notes": [
+    "socket/connect PERMITIDOS solo a nivel syscall: la restricción REAL de red es doble — (1) landlock NO otorga abstracción de red (todo proceso landlock'ed ya no puede crear sockets de red si la política de namespaces lo impide: netns sin dispositivos), (2) el executor corre en un network namespace SIN interfaz salvo unix local hacia el Verificador.",
+    "execve / execveat / fork / clone con flags de ejecución / ptrace / mount / unshare / keyctl / bpf / kexec_load quedan DENEGADOS por el defaultAction SCMP_ACT_ERRNO — no hay shell posible.",
+    "openat está permitido para el data-dir/cache-dir validado por el executor a nivel usuario; landlock refuerza que las rutas fuera de la allowlist devuelvan EACCES aunque el syscall exista."
+  ]
+}

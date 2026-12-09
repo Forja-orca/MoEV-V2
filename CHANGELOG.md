@@ -3,6 +3,29 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.2.2] — v1.3-diseño: Agente Reactivo Determinista (MAPE-K) — 2026-12-09
+
+- **docs/AGENT_REACTIVE_DESIGN.md**: arquitectura MAPE-K completa (C1-C5+C7),
+  árbol de fallos de 6 reglas, 7 acciones tipadas, FSM, presupuesto (<100 ms,
+  ≤100 MB, ≤5 % CPU), modos de operación.
+- **config/agent_rules.toml + config/agent_actions.toml**: reglas y acciones
+  versionadas, parseadas por el motor (embebidas en el crate vía include_str).
+- **docs/ISOLATION_MATRIX.md + NETWORK_POLICY.md**: tiers REALES por
+  plataforma (sin microVM en Windows/Android), allowlist de egreso con 3
+  destinos y DNS pinning.
+- **crate moev-agent (nuevo)**: Monitor (serde estricto deny_unknown_fields),
+  Analyze (clasificador puro determinista), Plan (FSM backoff/breaker),
+  Execute (sandbox tipado: sin shell/sockets/binarios POR CONSTRUCCIÓN),
+  Verificador determinista (golden state, rollback ≤30 s), ledger firmado
+  ed25519+blake3 con hash chain, allowlist de egreso default-deny.
+- **Tests (26 verdes)**: 17 unitarios + 6 fault-sim (actualización rota con
+  reparación exitosa Y revertida ≤30 s, breaker→escalado, bizantino, red,
+  overload, stage 1 no ejecuta) + 2 propiedades proptest (determinismo 100 %)
+  + bench del bucle: 1000 iteraciones en 215 ms → 0.215 ms/iter (criterio
+  <100 ms ✓). Clippy pedantic+nursery exit 0.
+- **scripts/nftables-moev.sh + scripts/seccomp-moev.json**: endurecimiento
+  kernel entregado y documentado (verificación real en host objetivo, S-51).
+
 ## [0.2.1] — iter-7: cierre del release-only + Miri verde + saldo CU — 2026-12-08
 
 - **T1**: sin bug release-only del motor; causa aislada (harness F1-2
@@ -38,6 +61,29 @@ y de motor (v1.0.0-rc en F6).
 - Fuzzing F1 re-corrido con harnesses revisados: 3 × 10⁶ iteraciones sin
   crashes de librería (harness anterior clasificado como bug del harness en
   `evidence/fuzz-resultados.txt`).
+
+## [0.2.2] — v1.3-diseño: Agente Reactivo Determinista (MAPE-K) — 2026-12-09
+
+- **docs/AGENT_REACTIVE_DESIGN.md**: arquitectura MAPE-K completa (C1-C5+C7),
+  árbol de fallos de 6 reglas, 7 acciones tipadas, FSM, presupuesto (<100 ms,
+  ≤100 MB, ≤5 % CPU), modos de operación.
+- **config/agent_rules.toml + config/agent_actions.toml**: reglas y acciones
+  versionadas, parseadas por el motor (embebidas en el crate vía include_str).
+- **docs/ISOLATION_MATRIX.md + NETWORK_POLICY.md**: tiers REALES por
+  plataforma (sin microVM en Windows/Android), allowlist de egreso con 3
+  destinos y DNS pinning.
+- **crate moev-agent (nuevo)**: Monitor (serde estricto deny_unknown_fields),
+  Analyze (clasificador puro determinista), Plan (FSM backoff/breaker),
+  Execute (sandbox tipado: sin shell/sockets/binarios POR CONSTRUCCIÓN),
+  Verificador determinista (golden state, rollback ≤30 s), ledger firmado
+  ed25519+blake3 con hash chain, allowlist de egreso default-deny.
+- **Tests (26 verdes)**: 17 unitarios + 6 fault-sim (actualización rota con
+  reparación exitosa Y revertida ≤30 s, breaker→escalado, bizantino, red,
+  overload, stage 1 no ejecuta) + 2 propiedades proptest (determinismo 100 %)
+  + bench del bucle: 1000 iteraciones en 215 ms → 0.215 ms/iter (criterio
+  <100 ms ✓). Clippy pedantic+nursery exit 0.
+- **scripts/nftables-moev.sh + scripts/seccomp-moev.json**: endurecimiento
+  kernel entregado y documentado (verificación real en host objetivo, S-51).
 
 ## [0.2.1] — iter-7: cierre del release-only + Miri verde + saldo CU — 2026-12-08
 

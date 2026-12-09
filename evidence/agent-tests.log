@@ -1,0 +1,58 @@
+   Compiling moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.60s
+     Running unittests src/lib.rs (target/debug/build/moev-agent/7ec789747c348217/out/moev_agent-7ec789747c348217)
+
+running 17 tests
+test actions::tests::rechaza_accion_no_declarada ... ok
+test egress::tests::allowlist_solo_tres_destinos ... ok
+test actions::tests::enum_cerrado_siete_variantes ... ok
+test egress::tests::endpoint_no_autorizado_se_descarta ... ok
+test execute::tests::backend_debil_denega_accion_high ... ok
+test execute::tests::stage1_nunca_ejecuta ... ok
+test ledger::tests::mutar_una_entrada_rompe_cadena ... ok
+test metrics::tests::esquema_acepta_json_valido ... ok
+test ledger::tests::cadena_firmada_y_verificable ... ok
+test metrics::tests::rechaza_campos_desconocidos ... ok
+test metrics::tests::rechaza_nan_y_rango ... ok
+test metrics::tests::valida_snapshot_sano ... ok
+test plan::tests::fsm_estados_nombres ... ok
+test rules::tests::parse_condiciones_toml ... ok
+test verify::tests::golden_accepta_reparacion_buena ... ok
+test verify::tests::revierte_en_menos_de_30s_por_campo_roto ... ok
+test verify::tests::revierte_por_timeout_a_los_30s ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/bench_loop.rs (target/debug/build/moev-agent/04f75088321c2f2f/out/bench_loop-04f75088321c2f2f)
+
+running 1 test
+test bucle_mapek_por_debajo_de_100ms ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/fault_sim.rs (target/debug/build/moev-agent/ea610ae26cf2aa59/out/fault_sim-ea610ae26cf2aa59)
+
+running 6 tests
+test escenario_actualizacion_rota_revierte_en_menos_de_30s ... ok
+test escenario_par_bizantino_y_red_degradada ... ok
+test escenario_reparacion_fallida_se_revierte_y_escalado_con_breaker ... ok
+test escenario_subsistema_caido_requiere_recurso_y_stage3 ... ok
+test golden_state_reconstruye_verificador_externo ... ok
+test stage1_observe_only_registra_sin_ejecutar ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/properties.rs (target/debug/build/moev-agent/c4df87df18187c33/out/properties-c4df87df18187c33)
+
+running 2 tests
+test prop_clasificacion_determinista ... ok
+test prop_bucle_determinista_stage1 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+   Doc-tests moev_agent
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

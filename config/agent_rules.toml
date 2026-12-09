@@ -1,0 +1,116 @@
+# agent_rules.toml — reglas del Agente Reactivo Determinista (C2 Analyze)
+# Versionado junto al motor. El agente NO puede auto-modificar este archivo.
+# Las 9 métricas del esquema tienen umbral + ventana declarados aquí.
+
+version = 3                       # semántica: cambiar umbrales = bump + replay del golden dataset
+operational_stage = 1             # 1=observe-only (DEFAULT release 1), 2=guarded, 3=full
+eval_order = ["R-UPD-001", "R-BYZ-002", "R-NET-003", "R-PREF-004", "R-DEC-005", "R-RES-006"]
+                                  # el orden de evaluación ES parte de la semántica:
+                                  # si dos reglas aplican, la de menor índice gana como
+                                  # causa primaria; las demás quedan como secundarias.
+
+[metrics.cpu_usage]
+unit = "percent"
+window_s = 30
+sustained_windows_for_exhaustion = 3   # 3 ventanas seguidas > umbral → R-RES-006
+
+[metrics.vram_free]
+unit = "megabytes"
+window_s = 30
+
+[metrics.quic_handshake_failures]
+unit = "count"
+window_s = 60
+
+[metrics.receipt_verification_failures]
+unit = "count"
+window_s = 60
+
+[metrics.update_healthcheck_result]
+values = ["PASS", "FAIL", "PENDING"]
+
+[metrics.peer_rtt_p95]
+unit = "milliseconds"
+window_s = 60
+
+[metrics.prefill_chunk_latency]
+unit = "milliseconds"
+window_s = 60
+
+[metrics.decode_latency_p95]
+unit = "milliseconds"
+window_s = 60
+
+[metrics.peer_uptime]
+unit = "hours"
+
+# ---------------- reglas (árbol de fallos) ----------------
+
+[R-UPD-001]
+metric = "update_healthcheck_result"
+condition = "eq FAIL"
+root_cause = "UPDATE_BROKEN"
+confidence = "High"               # señal de protocolo
+suggest = "RevertUpdate"
+
+[R-BYZ-002]
+metric = "receipt_verification_failures"
+condition = "gt 0"
+and_metric = "peer_uptime"
+and_condition = "lt 1.0"
+window_s = 60
+root_cause = "BYZANTINE_NEW_PEER"
+confidence = "High"
+suggest = "QuarantineNode"
+
+[R-NET-003]
+metric = "quic_handshake_failures"
+condition = "gt 10"
+window_s = 60
+and_metric = "peer_rtt_p95"
+and_condition = "gt 200.0"
+root_cause = "NETWORK_DEGRADED"
+confidence = "Medium"
+suggest = "EvictPeer"
+
+[R-PREF-004]
+metric = "prefill_chunk_latency"
+condition = "gt 5000.0"
+window_s = 60
+and_metric = "cpu_usage"
+and_condition = "gt 90.0"
+root_cause = "PREFILL_OVERLOAD"
+confidence = "Medium"
+suggest = "ChangeProfile"
+
+[R-DEC-005]
+metric = "decode_latency_p95"
+condition = "gt 2000.0"
+window_s = 60
+and_metric = "cpu_usage"
+and_condition = "le 90.0"
+root_cause = "DECODE_DEGRADED"
+confidence = "Medium"
+suggest = "ChangeProfile"
+
+[R-RES-006]
+metric = "cpu_usage"
+condition = "gt 95.0"
+sustained_windows = 3             # aplica solo si R-PREF-004 no aplicó
+and_metric = "vram_free"
+and_condition = "lt 512.0"
+root_cause = "RESOURCE_EXHAUSTION"
+confidence = "Medium"
+suggest = "ClearCache"
+fallback_suggest = "RestartSubsystem"
+
+# ---------------- budget del propio agente ----------------
+
+[agent_budget]
+loop_interval_s_min = 1           # no hacer polling por debajo de 1 s
+max_ram_mb = 100
+max_cpu_percent_rest = 5
+verifier_timeout_s = 30           # el Verificador debe fallar a ROLLBACK antes de esto
+breaker_max_attempts = 3          # por acción, por ventana
+breaker_window_s = 3600
+backoff_base_s = 30               # 30 → 60 → 120 (exponencial)
