@@ -55,8 +55,8 @@ echo "SO  sha256=$SO_SHA ($SO)"
 
 # --- SBOM CycloneDX ---
 echo "-- [2] SBOM (cargo cyclonedx) --"
-cargo cyclonedx --output-format json --describe-binaries 2>/dev/null || cargo cyclonedx
-SBOMS=$(find target -name '*.cdx.json' | sort)
+cargo cyclonedx --format json --describe binaries 2>/dev/null || cargo cyclonedx --format json
+SBOMS=$(find crates -name '*.cdx.json' | sort)
 if [ -z "$SBOMS" ]; then
     echo "FATAL: sin SBOM .cdx.json"
     exit 5

@@ -1,4 +1,4 @@
-# Índice de evidencia — regenerado 2026-12-10T16:30:22Z
+# Índice de evidencia — regenerado 2026-12-10T18:12:26Z
 
 | fichero | bytes | sha256 |
 |---|---|---|
@@ -15,6 +15,7 @@
 | esp32-check.log | 9247 | 35bb159ca9bea94fda162b536166552d4c70d88e91429978550ae559cdf93ba0 |
 | esp32-qemu-iter12.log | 1744 | 3435a2aa6a0e13b9bab43c80b90e620a47344963ea855559aa4f44a030d03711 |
 | fase0.1-bootstrap.log | 1880 | 022c3e5122c89db99b8244c2d132114cf75bf9c3a4f42f78f6e8d65c3b7d8cb7 |
+| fase0.4-tests-ci.log | 2364 | b47493a5a0c8fb91670ab1cd9e579acf8d199a24eb6e79e9ee191ea9aae37111 |
 | fuzz-iter12.log | 3367 | 0fcbeb1b13f8e551684adeff58badbb59300ce072bddf6d5d3fb0929628c92ce |
 | fuzz-t4.log | 1112 | 224b2705d7b6e567443249d2faf15b494a68aa78183c3d5427cdca359dbef412 |
 | golden-dataset.log | 1544 | fd438d1c97c53bf35b534edd85ba6c7d541992fd1a03f1da88c2381e627b4452 |
@@ -74,7 +75,7 @@
 | s57-dual-source.log | 2877 | acd809f40342047d52ef792e6f379e58be6271ad1e89a5a43c6f40016c07cddc |
 | sandbox-observe-only.log | 1226 | d89d80708be99d7486e3a00be30f6f71b7c63e9ff056fae374081145f04a377f |
 | seccomp-nftables.log | 2131 | 77ee0271716a86638c7362a0dd131e056efcee3c14855a5e7136c74370e015e7 |
-| t0-recon-iter155.log | 2208 | 8a21cd1e68db95604a0708f24a07452d4414f385df55ac6fe8851b3411b41d06 |
+| t0-recon-iter155.log | 2277 | bce8b26f43ca7a20b3a045d07522b54ab56d7fe442484d6d47084dae9ba0a464 |
 | t4a-build-fallo-meson.log | 19458 | 660eccf9850d66cf4ab271c9a1896807cacc272475fe697180639b605235950c |
 | t7-credit-tests.log | 5733 | 230814074c1e44f89733ba8131cd3a987d91e3420f37e487bcf312f7b1fff951 |
 | tarea0-git-fix.log | 980 | 801b8ac9a7295b3c23b7de5eceb8f4b405dc89a5b72d76a45e70d44e1087fd8a |

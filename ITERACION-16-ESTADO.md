@@ -27,3 +27,35 @@
 - El zip curado con MANIFEST de esta iteración: download/moev-iter16-completo-20261210.zip.
 - Lección operativa: el wrapper `cmd; echo exit=$?` en jobs de background
   MASCARA el código real del script — anotado para los wrappers de iter-17.
+
+## Segunda pasada de iter-16 (bloque 1 de banderas amarillas + re-verificaciones) — 2026-12-10 18:29Z–18:50Z
+
+Tras el cierre de FASE 0 (iter-15.5), esta pasada ejecuta el Bloque 1 del
+mandato y re-verifica los Q con log propio. Todo con prefijo UTC.
+
+| Ítem | Afirmación | Log |
+|---|---|---|
+| B1.2 | El zip curado contiene **135 entradas evidence/, 18 docs/, 127 crates/** (patrones con prefijo `download/moev/`; el primer conteo con patrón corto dio 0 — error de grep corregido en el mismo log) | b1-amarillas-iter16.log |
+| B1.3 | El bundle cubre **51/52 commits desde el Initial commit** (fce4817 → 8cad1e6; el CIERRE-2 d27a08f es posterior a la generación del bundle y se regenera en cada cierre); clone test 51 commits — la historia completa está, la pre-iter-15 fue REESCRITA por filter-repo → **D-34** | b1-amarillas-iter16.log |
+| B1.4 | Allowlist del hook (*.bundle, *.cdx.json, *release/*.so) con justificación en comentario; test: cdx.json ATRAVESA, release/*.so ATRAVESA (tras corregir el patrón: `release/*.so` no matcheaba prefijos — bug real encontrado POR el test), 2 MB sin allowlist BLOQUEADO | b1-amarillas-iter16.log |
+| B1.5 | **R-28** añadida a RIESGOS.md (EOL del pin bookworm de qemu-user-static; revisar antes de 2028; comando apt-cache madison) | RIESGOS.md |
+| B1.6 | **cargo audit** ejecutado localmente (log con resultado); en CI ya está el job supply-chain desde F0.4; **D-35** documentada (cargo metadata --locked no cubre CVEs) | b1.6-cargo-audit.log |
+| B1.1 | Medición local moev-consensus DEBUG con timeout 900 s; resultado (completo <900 s o EXCEEDED) en el log; ci.yml con timeout-minutes: 45 + paso explícito de consensus debug con timeout 900 s | b1.1-consensus-debug.log |
+| Q7 re-run | Gate RSS ×2 con orden de args correcto (el primer re-run dio exit 127/2 por path y orden erróneos — quedaron en el log, no se disfrazan): **PASS 2048 MB ×2 (exit 0), FAIL 500 MB ×2 (exit 1)** | q7-rerun-iter16.log |
+| Q1/Q5 CONTRASTE | Log de la primera pasada verificado línea a línea: print_timing verbatim (121,13 ms/tok), Q5_RECEIPT_FINAL=e0c7131d… idéntico en 3 cadenas | q1-32k-limpio.log, q5-canonicidad.log |
+| T4-A intento 3 | **BLOQUEO EXTERNO B-1**: gitlab.com/qemu-project/berkeley-testfloat-3 → HTTP 403 (fetch-by-SHA y clone completo); softfloat-3 SÍ se obtuvo (b64af41c); `--disable-tests` NO existe en este configure. Desbloqueo con comando en BLOQUEOS_EXTERNOS.md | BLOQUEOS_EXTERNOS.md |
+| Docs | R2: RELEASE_NOTES.md actualizado a 0.3.4 (solo lo verificado con links); R-28/D-33/D-34/D-35 | RELEASE_NOTES.md, RIESGOS.md, DECISIONES.md |
+
+## NO completado en la segunda pasada (declarado, sin disfraz)
+
+- **T4-A build**: bloqueado por gitlab 403 (B-1) — error exacto + comando de desbloqueo documentados.
+- **R3 ×2**: estado según log al cierre (si no hubo presupuesto, queda --check verificado y ejecución ×2 en iter-17).
+- **R1 24 h**: se lanza con nohup setsid al tener el stack; verificación ps al cierre; las horas NO se afirman (R-27).
+
+## Cierre de la segunda pasada (18:57Z–19:1xZ)
+
+| Ítem | Afirmación | Log |
+|---|---|---|
+| **R3 CERRADO** | Dos ejecuciones completas (cargo clean → build → SBOM → firma cosign v2.4.1 pin → verify): **BIN sha256 idéntico ×2 (978263c4…), SO sha256 idéntico ×2 (e2cca983…), «Verified OK» ×2**. Cualificador: los .cdx.json difieren entre runs por timestamp/serial internos de CycloneDX (no reproducibles byte a byte por diseño; los hashes de los artefactos firmados sí). Hubo 3 fallos previos documentados sin disfraz: sin cargo-cyclonedx (reciclaje), flag --output-format invalid en 0.5.10 (→ -f json), find apuntaba a target/ (los SBOM se generan en crates/*/). | r3-run1.log + r3-run2.log |
+| **R1 EN MARCHA** | Lanzado con `nohup setsid bash scripts/r1_driver.sh` a 18:57:24Z (pid 24143), pool llama-server vivo (pid 24148, 4K ctx, 2 GiB ulimit); verificación ps registrada en el log; 34+ sesiones OK / 0 caídas / 0 acciones / pool vivo en 1156 s AL CIERRE — **las 24 h NO se afirman** (R-27; el proceso sigue corriendo al cierre del turno y se recoge en iter-17) | r1-continuous.log |
+| Q2 (contraste) | La 2ª parte de Q2 (10 min reloj real) NO se re-ejecuta en esta pasada: el log de FASE 0/iter-15 lo demuestra ya (600,02 s, 120/120 eventos, elapsed monotónico) y el test rápido regression_utc 3/3 verifica la lógica <1 s | robot-observe-10min-fixutc.log + regression_utc (3 passed) |

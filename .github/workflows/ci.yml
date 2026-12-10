@@ -18,11 +18,16 @@ on:
 jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
+    timeout-minutes: 45   # B1.1: >= 600 s garantizados para consensus en debug
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      - name: moev-consensus en DEBUG con timeout 900 s (B1.1)
+        run: |
+          timeout 900 cargo test --locked -p moev-consensus || {
+            echo "EXCEEDED-900s: consensus en debug excede el presupuesto — registrar en ESTADO"; exit 42; }
       - name: build + test + clippy + fmt (gates REGLA CERO)
         run: |
           cargo build --locked

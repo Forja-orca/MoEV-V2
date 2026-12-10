@@ -110,3 +110,15 @@ reales posibles por turno y se declara el cualificador. Desbloqueo real:
 VM dedicada con uptime ≥24 h (coste: ~1 vCPU/2-4 GB por 24 h; responsable:
 operador). Riesgo residual: el claim de continuous operation 24 h permanece
 NO VERIFICADO hasta entonces.
+
+## R-29 — curve25519-dalek 4.1.3 (RUSTSEC-2026-0620) bloqueada upstream
+
+El audit marca RUSTSEC-2026-0620 (bug del backend AVX-512 de
+curve25519-dalek). La actualización a >=5.1.0 NO es posible hoy: ed25519-dalek
+2.2.0 (última 2.x) aún depende de curve25519-dalek 4.x (`cargo update` →
+"Locking 0 packages"). El backend afectado (avx512) NO se compila en este
+workspace (ed25519-dalek con default-features = false). La advisory queda
+aceptada y documentada en .cargo/audit.toml con su justificación. Revisar en
+cada iteración si ed25519-dalek publica soporte de dalek >=5.1 (coste: bump
+de ed25519-dalek + re-verificación del suite de receipts; responsable:
+siguiente iteración de mantenimiento).

@@ -447,3 +447,15 @@ Q_bw hl 6 h/1,5 h (asimetría 4× igual que Q_lat/Q_avail) y umbrales
 prefill=400 / frío=300 per-mille (comité=600 según la spec). Son DEFAULTS
 de diseño, no mediciones: el operador los calibra con datos reales de red
 (descubrimiento/balance, Entregable 6) antes de producción.
+
+## D-36 — moev-consensus en DEBUG no cabe en 900 s de sandbox: CI lo exige con margen
+
+La medición local de B1.1 (timeout 900 cargo test --locked -p moev-consensus,
+debug, 2 CPUs del sandbox) terminó con **exit 124 (agotado)**: los proptest
+prop_safety_contiguous_commits y prop_view_change_preserves_prefix superan
+60 s cada uno en debug y el conjunto excede 900 s. En RELEASE el mismo
+conjunto tarda 2,58 s (q6-rerun-iter16.log). El paso de CI añadido
+(linux-x86_64, timeout 900 s ≥ 600 s del mandato) queda en ci.yml; su
+resultado real depende de los runners de GitHub (4 vCPU) y solo es
+verificable al ejecutar Actions remotamente (no disponible desde este
+sandbox — cualificador declarado). El check_all local usa --release (F0.4).

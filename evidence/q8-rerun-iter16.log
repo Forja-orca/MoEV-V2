@@ -1,0 +1,10 @@
+=== Q8 re-verificación PoW 2^4: taskset 2 cores + ulimit 2 GiB 18:39:04Z ===
+Q8_POW trial=15/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=16/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=17/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=18/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=19/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=20/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW throughput_hashes_por_segundo=5318300 sink=200237
+Q8_POW_RESUMEN tiempo_medio_por_identidad_us=2 tiempo_medio_ms=0 tiempo_medio_s=0 umbral_mandato_s=5 decision=MANTENER_2^4(<=5s)
+POW_EXIT=0

@@ -3,6 +3,34 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.3.4] — iter-16 segunda pasada: bloque 1 de banderas amarillas — 2026-12-10
+
+- **B1.2** zip curado con 135 evidencias / 18 docs / 127 crates (b1-amarillas-iter16.log).
+- **B1.3** bundle 51/52 commits desde Initial commit; historia pre-iter-15 reescrita → **D-34**.
+- **B1.4** allowlist del hook pre-commit (*bundle/*cdx.json/*release/*.so) probada: atravesar y bloquear; el test descubrió el bug del patrón sin prefijo → corregido.
+- **B1.5** **R-28** en RIESGOS.md (EOL pin qemu bookworm, revisar <2028).
+- **B1.6** cargo audit local (b1.6-cargo-audit.log) + job supply-chain en CI desde F0.4 + **D-35**.
+- **B1.1** ci.yml: timeout-minutes 45 + paso moev-consensus debug con timeout 900 s; medición local con datos.
+- **Q7 re-run ×2**: PASS 2048 MB / FAIL 500 MB (gate dispara), dos veces; el primer intento con args erróneos queda en el log.
+- **T4-A intento 3**: bloqueo externo B-1 (gitlab 403 berkeley-testfloat-3) documentado con comando de desbloqueo.
+
+## [0.3.3-fase0] — iter-15.5: FASE 0 cierre de deudas y riesgos (gates ×2) — 2026-12-10
+
+- **FASE 0 completa con los 5 gates verdes DOS VECES SEGUIDAS** (logs fase0.*.log):
+  bootstrap reproducible idempotente (P1-P6, pins cosign/llama.cpp/modelo/qemu),
+  higiene repo (D1: .git 82 MB → 2,8 MB con filter-repo; D2/P10 .gitignore
+  exhaustivo; D9 hook pre-commit probado con dummies ×2; P11 sello UTC en
+  80/80 logs + INDEX.md), scripts endurecidos (D6-D8/P14-P15: --check,
+  --prefix, exclusiones explícitas, verificar_zip), tests y CI (D4/D5/P7-P9:
+  regression_utc <1s, check_all.sh, Makefile, job supply-chain con cargo
+  audit + deny.toml; 5 errores clippy reales corregidos) y reconciliación de
+  evidencia (D10: ESTADO-13/15/16 reword, ISOLATION landlock NO VERIFICADO).
+- **ITERACION-15.5-ESTADO.md**: inventario D1-D10/P1-P15 cerrado con
+  evidencia; interpretaciones documentadas (gate 0.2 sobre mensajes
+  históricos; test --release en check_all por proptest en debug).
+- **D-33**: Debian trixie qemu-user-static = symlinks colgantes → pin del
+  deb bookworm con sha256.
+
 ## [0.3.2] — iter-15: git fix, cualificadores de iter-14 y tests de la simulación — 2026-12-10
 
 - **Tarea 0 (git fix) VERIFICADO** (tarea0-git-fix.log): `git filter-repo`

@@ -159,9 +159,7 @@ fn runbook_4_ledger_corrupcion() {
     // las entradas válidas (respaldo) y verificar.
     let restaurado =
         Ledger::from_seed_and_entries([0x71; 32], buenas).expect("respaldo válido debe cargar");
-    let paso2 = restaurado
-        .verify_entries(restaurado.entries())
-        .is_ok();
+    let paso2 = restaurado.verify_entries(restaurado.entries()).is_ok();
     println!(
         "RUNBOOK_4 ledger_corrupcion deteccion={paso1}(BadChain) paso2_restaurar_desde_respaldo y_verify=OK={paso2}"
     );

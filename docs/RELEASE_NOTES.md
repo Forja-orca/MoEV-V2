@@ -1,10 +1,23 @@
-# RELEASE_NOTES — MoEV 0.3.2 (iter-15) — SOLO LO VERIFICADO
+# RELEASE_NOTES — MoEV 0.3.4 (iter-15.5 FASE 0 + iter-16) — SOLO LO VERIFICADO
 
 Fecha: 2026-12-10. Regla de este documento: cada afirmación lleva link al
 log que la demuestra; lo que no tiene log NO se afirma. MoEV es un motor de
 inference distribuido con consenso HotStuff BFT (n=3f+1, quórum 2f+1),
 admision PoW + diversidad ASN en la DHT, receipts SHA256 encadenados con
 ancla firmada, robot de operación MAPE-K y perfil de release reproducible.
+
+## Qué está VERIFICADO en 0.3.3-fase0 + 0.3.4 (con log)
+
+| Afirmación | Log (evidence/) |
+|---|---|
+| FASE 0 completa: bootstrap reproducible idempotente (P1-P6, 4 pins con sha256), higiene git (82 MB → 2,8 MB), hook pre-commit con allowlist probado ×2, scripts endurecidos (--check ×4), regression_utc <1s (3 tests), check_all VERDE ×3, reconciliación de evidencia — los 5 gates verdes DOS VECES SEGUIDAS | fase0.1…fase0.5-*.log |
+| Bandera B1.2: el zip curado contiene 135 entradas de evidence/, 18 de docs/, 127 de crates/ | b1-amarillas-iter16.log |
+| Bandera B1.3: el bundle cubre 51/52 commits desde el Initial commit; la historia pre-iter-15 fue reescrita (D-34) — punto de partida nuevo | b1-amarillas-iter16.log |
+| Bandera B1.4: allowlist del hook (*.bundle, *.cdx.json, *release/*.so) — el test atravesó lo permitido y bloqueó un 2 MB sin allowlist | b1-amarillas-iter16.log |
+| Bandera B1.5/B1.6: R-28 (EOL del pin qemu bookworm) en RIESGOS.md; D-33/D-34/D-35 en DECISIONES.md | RIESGOS.md + DECISIONES.md |
+| **Q1 32K q8_0 LIMPIO COMPLETO**: prefill 121,13 ms/token (8,26 tok/s, 32.650 tokens), eval 302,55 ms/token ×16, RSS pico 909 MB (<2 GB); −11,6 % vs 137,07 ms/tok bajo contención → claim actualizado; print_timing verbatim en el log | q1-32k-limpio.log |
+| **Q7 gate RSS ejecutado contra el dato REAL de Q1**: límite 2048 MB → PASS exit 0; límite artificial 500 MB → FAIL exit 1 (el gate dispara) | q7-rss-gate.log |
+| Canonicidad Q5 CONTRASTADA esta iteración: Q5_RECEIPT_FINAL=e0c7131d… idéntico en las tres cadenas del log | q5-canonicidad.log |
 
 ## Qué está VERIFICADO en 0.3.2 (con log)
 
@@ -29,17 +42,12 @@ re-medición limpia está EN CURSO, no se re-afirma); P3 runbooks 4/4
 
 ## Qué NO se afirma en esta release (sin log o incompleto)
 
-- **Medición limpia del 32K q8_0 (Q1)**: interrumpida por el reciclaje del
-  sandbox; no hay timing final → el claim de latencia sigue siendo el de
-  iter-14 CON contención, citado con su cualificador.
-- **Gate de RSS en ejecución (Q7)**: script y job de CI listos, no ejecutado
-  contra un run completo.
-- **T4-A (QEMU Xtensa Espressif)**: build no iniciado en esta iteración;
-  clon y script preparados con registro exacto de errores.
-- **Operación continua 24 h (R1)**: imposible en sandbox reciclable (R-27);
-  driver reanudable entregado.
-- **Release script ×2 (R3)**: script listo; las dos ejecuciones idénticas no
-  se han hecho.
+- **T4-A (QEMU Xtensa Espressif)**: build REINTENTADO en iter-16 tras corregir
+  la causa exacta del fallo meson previo (submódulo berkeley-testfloat-3 sin
+  inicializar → fetch fallido); estado al cierre en ITERACION-16-ESTADO.md.
+- **Operación continua 24 h (R1)**: R-27 (sandbox reciclable); driver lanzado
+  con nohup setsid y verificado por ps al cierre — las horas NO se afirman.
+- **Release script ×2 (R3)**: estado al cierre en ITERACION-16-ESTADO.md.
 
 ## Identidad y firma
 

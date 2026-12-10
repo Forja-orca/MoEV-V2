@@ -1,0 +1,29 @@
+bash: /home/z/my-project/scripts/rss_gate.sh: No such file or directory
+gate_a_exit=127
+bash: /home/z/my-project/scripts/rss_gate.sh: No such file or directory
+gate_b_exit=127 (esperado 1)
+bash: /home/z/my-project/scripts/rss_gate.sh: No such file or directory
+gate_a2_exit=127
+bash: /home/z/my-project/scripts/rss_gate.sh: No such file or directory
+gate_b2_exit=127 (esperado 1)
+grep: 2048: No such file or directory
+RSS_GATE ERROR: no hay MAX_HWM_KB en 2048
+gate_a_exit=2
+grep: 500: No such file or directory
+RSS_GATE ERROR: no hay MAX_HWM_KB en 500
+gate_b_exit=2 (esperado 1)
+grep: 2048: No such file or directory
+RSS_GATE ERROR: no hay MAX_HWM_KB en 2048
+gate_a2_exit=2
+grep: 500: No such file or directory
+RSS_GATE ERROR: no hay MAX_HWM_KB en 500
+gate_b2_exit=2 (esperado 1)
+== re-run con orden correcto 18:36:34Z ==
+RSS_GATE PASS hwm=909 MB <= limite=2048 MB (kb=931252)
+gate_a_exit=0
+RSS_GATE FAIL hwm=909 MB > limite=500 MB (kb=931252)
+gate_b_exit=1 (esperado 1)
+RSS_GATE PASS hwm=909 MB <= limite=2048 MB (kb=931252)
+gate_a2_exit=0
+RSS_GATE FAIL hwm=909 MB > limite=500 MB (kb=931252)
+gate_b2_exit=1 (esperado 1)
