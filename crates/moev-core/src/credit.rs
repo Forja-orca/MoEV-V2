@@ -296,7 +296,7 @@ impl Ewma {
         // …y el evento mueve el valor; SUBIR usa la vida media lenta:
         // mezcla conservadora — el avance hacia arriba se amortigua.
         if sample >= self.valor {
-            let avance = ((sample - self.valor) * u32::from(peso_evento) / 1000).max(1);
+            let avance = ((sample - self.valor) * peso_evento / 1000).max(1);
             self.valor += avance.min(sample - self.valor);
         } else {
             self.valor = sample; // una medición mala cae al valor medido
@@ -382,7 +382,7 @@ pub fn seleccionar_por_rol(
             (*id, h.finalize().into())
         })
         .collect();
-    elegibles.sort_by(|a, b| a.1.cmp(&b.1));
+    elegibles.sort_by_key(|a| a.1);
     elegibles.into_iter().take(k).map(|(id, _)| id).collect()
 }
 

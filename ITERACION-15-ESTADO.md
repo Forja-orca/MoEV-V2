@@ -18,7 +18,7 @@
 
 | Ítem | Estado | Log |
 |---|---|---|
-| Q1 | **NO COMPLETADO**: el run 32K q8_0 limpio (única carga del sandbox, iniciado 02:16Z) seguía en prefill al cierre del turno y fue interrumpido por el reciclaje del sandbox. RSS pico parcial 924008 KB (~902 MB, bajo 2 GB, tendencia estable). NO hay timing final ni MAX_HWM final — NO se afirma nada del claim 137,07 ms/tok. Reanudación exacta: `sh scripts/q1_limpio.sh` (~55-70 min, exclusividad CPU) tras reinstalar toolchain + `q1_preparar.sh` | q1-32k-limpio-parcial.log |
+| Q1 | **NO COMPLETADO**: el run 32K q8_0 limpio (única carga del sandbox, iniciado 02:16Z) seguía en prefill al cierre del turno y fue interrumpido por el reciclaje del sandbox. Q1 interrumpido a los ~55 min de prefill; sin tokens verificados; solo RSS pico parcial ~902 MB (924008 KB, bajo 2 GB, tendencia estable). Evidencia insuficiente para afirmar latencia o tok/s. NO hay timing final ni MAX_HWM final — NO se afirma nada del claim 137,07 ms/tok. Reanudación exacta: `sh scripts/q1_limpio.sh` (~55-70 min, exclusividad CPU) tras reinstalar toolchain + `q1_preparar.sh` | q1-32k-limpio-parcial.log |
 | Q7 | Script + job de CI LISTOS; la EJECUCIÓN del gate sobre el run completo de Q1 NO ocurrió (Q1 interrumpido). Desbloqueo: completar Q1 y correr `scripts/q7_gate.sh` (a) 2048 MB → exit 0, (b) 500 MB → exit 1 | scripts/rss_gate.sh + ci.yml (job rss-gate) |
 | T4-A | **NO INICIADO el build** (fase C post-Q1; se priorizó la exclusividad de CPU de Q1). Clon listo (`t4a-espressif-qemu/`, depth 1) y script `scripts/t4a_build.sh` (configure --target-list=xtensa-softmmu → make -j2, errores verbatim al log). Desbloqueo: `sh scripts/t4a_build.sh` (~45-60 min en 2 núcleos); riesgo conocido: dependencias de compilación (glib/pixman dev) — el script las sondea y registra el error exacto con comando | scripts/t4a_build.log (se crea al ejecutar) |
 | R1 | **NO LANZADO** (fase C). Driver listo: `scripts/r1_driver.sh` (sesiones bench_loop/fault_sim/DHT/runbooks + pool mínimo llama-server 4K con health-check; STOP file; 24 h objetivo). Cualificador permanente declarado en R-27: el sandbox no permite procesos entre turnos → 24 h continuas requieren VM dedicada | /home/z/my-project/r1/r1-continuous.log (se crea al lanzar) |
@@ -32,7 +32,7 @@
 - t6b corrió solapado con builds (625 s reales vs 600 s mínimos): sus
   asserts son de conteo/monotonicidad, no de latencia — declarado en
   PARALELISMO.md.
-- Descubrimiento Q6 → ISS-5: broadcast parcial + muerte del líder antes del
+- Descubrimiento Q6 → ISS-5: broadcast incompleto + muerte del líder antes del
   QC deja réplicas con tips distintos y SIN PROGRESO hasta block-sync
   (moev-net). Prefijo comprometido nunca se rompe (verificado en los 4
   escenarios). PROHÍBE afirmar «el view-change recupera cualquier caída».

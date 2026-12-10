@@ -12,7 +12,7 @@ podido verificar por test de lo que depende del host objetivo.
 | Linux SIN KVM | WASM wasmtime + fuel (recomendado) | 65/100 | ídem anterior | ídem | ídem |
 | Linux SIN KVM | Process: seccomp + landlock + namespaces (`scripts/seccomp-moev.json`, `scripts/landlock-moev.rs`) | 50/100 | exec de shell (seccomp bloquea execve), sockets fuera de unix local, escrituras fuera de allowlist (landlock) | side channels del kernel | scripts entregados; la aplicación requiere root en el host objetivo (limitación honesta) |
 | Windows | AppContainer + Job Objects + WFP | 40/100 | red salvo allowlist por proceso (WFP), escrituras fuera del sandbox de perfil | microVM NO disponible; landlock/seccomp no existen | limitación declarada; acciones High DESHABILITADAS en Windows hasta backend equivalente probado |
-| Android | VpnService (red) + SELinux del app sandbox | 35/100 | red salvo allowlist (VpnService), acceso fuera del sandbox del app | microVM NO disponible (regla del mandato); landlock parcial según kernel | limitación declarada; acciones High DESHABILITADAS en Android |
+| Android | VpnService (red) + SELinux del app sandbox | 35/100 | red salvo allowlist (VpnService), acceso fuera del sandbox del app | microVM NO disponible (regla del mandato); landlock de cobertura incompleta según kernel (grado NO VERIFICADO) | limitación declarada; acciones High DESHABILITADAS en Android |
 
 Reglas de la matriz (aplican a TODAS las plataformas):
 

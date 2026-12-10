@@ -12,7 +12,7 @@ diagnostico .git > 5MB: 930 ficheros de r1-target/** TRACKED en historia
 *.tar.gz / *.gguf / backups/ en historia: 0 (limpio)
 git status --porcelain: 915 entradas (r1-target residuales + logs post-commit iter-16) -- se sanea en FASE 0.2
 estado iter-15/16: ITERACION-15-ESTADO.md leido; ITERACION-16-ESTADO.md leido
-  (Q1 121.13 ms/tok COMPLETO, Q7 verificado, T7 4/4, R1 parcial 7 sesiones, T4-A fallo meson, R3 no cupo)
+  (Q1 121.13 ms/tok COMPLETO, Q7 verificado, T7 4/4, R1 interrumpido al cortar turno tras 7 sesiones OK, T4-A fallo meson, R3 no cupo)
 === INVENTARIO INICIAL (todo ABIERTO al inicio de FASE 0) ===
 D1 .git grasa/basura en historia: ABIERTO
 D2 .gitignore insuficiente: ABIERTO
@@ -22,7 +22,7 @@ D6 release.sh password/firma verificacion fragil: ABIERTO
 D7 t4a_build.sh ninja directo / sin prefix / sin dry-run: ABIERTO
 D8 empaquetado sin exclusiones explicitas ni verificacion: ABIERTO
 D9 hooks pre-commit ausentes: ABIERTO
-D10 evidencia con 'parcial' sin cualificar: ABIERTO
+D10 evidencia con menciones sin cualificar: ABIERTO (cierre de reconciliación en FASE 0.5)
 P1 rustup+toolchain exacta reproducible: ABIERTO
 P2 cosign pineado sha256: ABIERTO
 P3 llama.cpp commit pineado: ABIERTO
