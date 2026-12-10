@@ -1,0 +1,9 @@
+=== Q3 cosign pinned 2026-12-10T02:10:26Z ===
+-- hash del binario (pin) --
+8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b  /home/z/my-project/tools/cosign-2.4.1
+-- versión reportada por el binario --
+GitVersion:    v2.4.1
+-- roundtrip sign/verify (flags clásicos de iter-14) --
+Public key written to cosign.pub
+Wrote signature to file /tmp/tmp.e2ZVIBHVoH/blob.sig
+Verified OK

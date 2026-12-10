@@ -98,3 +98,15 @@ su presupuesto en ambos perfiles antes de sumarse a la batería.
   HSM/OIDC del operador (coste: soporte de firma en su infra).
 - cosign latest rompió la CLI local dos veces (rc-iter14.log): pinnear la
   versión del firmante en el procedimiento de release.
+
+## R-27 (iter-15): operación continua 24 h imposible en sandbox reciclable
+
+El sandbox se recicla entre iteraciones y los procesos lanzados NO
+sobreviven al cierre del turno: R1 (24 h continuas) no puede completarse
+aquí ni dejarse «corriendo entre iteraciones». Mitigación: driver
+reanudable (`scripts/r1_driver.sh`) que acumula sesiones y elapsed_s en
+`/home/z/my-project/r1/r1-continuous.log`; se ejecuta el máximo de horas
+reales posibles por turno y se declara el cualificador. Desbloqueo real:
+VM dedicada con uptime ≥24 h (coste: ~1 vCPU/2-4 GB por 24 h; responsable:
+operador). Riesgo residual: el claim de continuous operation 24 h permanece
+NO VERIFICADO hasta entonces.

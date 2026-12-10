@@ -8,6 +8,9 @@ license.workspace = true
 proptest = "1"
 moev-net = { path = "../moev-net" }
 prost = "0.13"
+# Q5 (iter-15): los receipts del transcript usan SHA256 (kv_receipts.py);
+# el test de canonicidad cross-hardware los recalcula en Rust.
+sha2 = "0.10"
 
 [dependencies]
 serde.workspace = true

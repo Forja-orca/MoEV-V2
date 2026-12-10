@@ -106,3 +106,27 @@ ENTORNO
 - Orden del mandato: A4/T6 1 h real en background desde el minuto 1,
   kvext_finalize en paralelo, S-57, P1 como bloqueante grande, P2/P3,
   residuo S-56, docs, batería, tabla final.
+
+## Medición iter-15 (2026-12-10, sandbox tras reciclaje #5)
+
+- HEAD de partida: 44ff3be (iter-14 FINAL re-escrito por Tarea 0), disco
+  6,9 GB libres tras la purga, CPU 2 núcleos / RAM 4041 MB (sin cambios).
+- Reciclaje #5 borró rustup (~/.cargo) y /tmp (incluido /tmp/kv con
+  llama.cpp y los gguf): toolchain reinstalada con `scripts/toolchain-iter15.sh`
+  — rustc/cargo 1.100.1 + clippy 0.1.100 (misma versión exacta que iter-14;
+  sin nightly/miri/cargo-fuzz: iter-15 no los usa). `cargo check --workspace`
+  exit 0.
+- Tarea 0 (git fix): historial purgado con git-filter-repo (312 MB → 2,7 MB,
+  29 commits; 0 commits tocan *.tar.gz/*.zip/*.bundle/.env). `.env` estaba
+  TRACKED (DATABASE_URL) y se stripó del historial + ignorado (D-30).
+  Bundle completo: `download/moev-completo.bundle` (2,4 MB, `git bundle
+  verify` OK, clone test 29/29 commits y 375/375 ficheros idénticos).
+  Backups antiguos restaurados en `download/backups/` FUERA de git.
+- cgroup v2: root NO escribible (stat -fc %T = tmpfs) → Q8 se mide con
+  `taskset -c 0,1` + `ulimit -v 2097152` (equivalente aproximado, declarado
+  como cualificador; cgroup real requiere host con delegación).
+- Red: github 200, pypi 200, static.crates.io alcanzable (404 en raíz HEAD,
+  normal), crates.io 403 en raíz (alcanzable). HuggingFace re-verificada en
+  la descarga del modelo Q2_K.
+- Sin sudo, sin KVM, sin docker (sin cambios desde iter-9).
+

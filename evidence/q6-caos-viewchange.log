@@ -1,0 +1,42 @@
+   Compiling syn v2.0.119
+   Compiling sha2 v0.10.9
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling curve25519-dalek v4.1.3
+   Compiling ed25519-dalek v2.2.0
+   Compiling moev-consensus v0.1.0 (/home/z/my-project/download/moev/crates/moev-consensus)
+    Finished `release` profile [optimized] target(s) in 21.72s
+     Running tests/chaos_consensus.rs (target/release/build/moev-consensus/58fc157744b8c09d/out/chaos_consensus-58fc157744b8c09d)
+
+running 6 tests
+CHAOS_BASELINE propuesta_A=VOTADA altura=1
+CHAOS_SCENARIO name=byzantine_leader inyeccion=dos_propuestas_altura_1 detectado=true accion=voto_rechazado(BadHeight) nota=expulsion_formal_del_lider=roadmap(D-21)
+CHAOS_SCENARIO name=byzantine_fork inyeccion=bloque_huerfano_altura_2 detectado=true accion=voto_rechazado(InvalidProposal)
+CHAOS_RESULT consensus byzantine_leader=DETECTADO byzantine_fork=DETECTADO
+test chaos_lider_bizantino ... ok
+CHAOS_SCENARIO name=view_change_lider_caido inyeccion=lider_0_cae_durante_prepare detectado=true accion=view-change(O(1)_firmas_replica)+nuevo_lider_propone elapsed_ms=0 presupuesto_ms=2000
+CHAOS_RESULT 18 view_change_lider_caido=VERIFICADO(≤2s,prefijo_preservado)
+test chaos_view_change_lider_caido ... ok
+Q6_2 fallo_inyectado=lider_muere_tras_QC(h4)_antes_de_h5 altura_pre=2 replicas_con_QC_h4=4/4
+Q6_1 fallo_inyectado=lider_0_muere_antes_de_difundir_h3 altura_pre=1
+Q6_2 detectado=timeout action=view_change(vista=1) high_qc_arrastrado=h4
+Q6_2 RESULTADO cadena=EXTENDIDA committed_pre=2 committed_post=4 prefijo_preservado=true
+CHAOS_RESULT Q6_2 caida_durante_commit=VERIFICADO
+test q6_vc_caida_durante_commit ... ok
+Q6_1 detectado=timeout_todas action=view_change vista=1 nuevo_lider=2
+Q6_1 RESULTADO cadena=EXTENDIDA committed_pre=1 committed_post=2 prefijo_preservado=true replicas_alineadas=true
+CHAOS_RESULT Q6_1 caida_durante_prepare=VERIFICADO
+test q6_vc_caida_durante_prepare ... ok
+Q6_3 fallo_1=lider_0_muere detectado=timeout action=VC(vista=1 lider=1)
+Q6_4 particion=mayoria(0,1,2)_vs_minoria(3) action_mayoria=VC(vista=1)
+Q6_3 fallo_2=lider_1_muere_sin_proponer detectado=timeout action=VC(vista=2 lider=2)
+Q6_4 mayoria committed=2 | minoria committed=1 view=0 (aislada)
+Q6_3 RESULTADO cadena=EXTENDIDA committed_pre=1 committed_post=2 vistas=1→2
+CHAOS_RESULT Q6_3 lider_cascada=VERIFICADO
+Q6_4 saneo=replay(propuesta+VC+votos) minoria committed=2 view=2 | mayoría committed=2 view=2
+test q6_vc_lider_cascada ... ok
+Q6_4 RESULTADO cadena=EXTENDIDA committed_pre=1 committed_post=3 sin_bifurcacion=true prefijo_preservado=true
+CHAOS_RESULT Q6_4 particion_durante_view_change=VERIFICADO
+test q6_vc_particion_durante_view_change ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+

@@ -57,10 +57,26 @@ jobs:
           qemu-aarch64-static target/aarch64-unknown-linux-musl/release/moev \
             selftest --data-dir /tmp/moev-arm64 --k 4 | tee selftest-aarch64-qemu.txt
           grep -q "SELFTEST OK" selftest-aarch64-qemu.txt
+      # Q5 (iter-15): canonicidad de receipts — el mismo input debe producir
+      # el mismo hash en x86_64 y aarch64. Se compila el ejemplo nativo y
+      # bajo qemu y se compara byte a byte (Q5_RECEIPT_FINAL).
+      - name: Q5 canonicidad receipts x86_64 vs aarch64 (qemu)
+        run: |
+          cargo build --release --locked -p moev-agent --example receipt_canonical | tee q5-build-x86.txt
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked -p moev-agent --example receipt_canonical \
+            --target aarch64-unknown-linux-musl
+          X86=$(target/release/examples/receipt_canonical | grep '^Q5_RECEIPT_FINAL=' )
+          ARM64=$(qemu-aarch64-static target/aarch64-unknown-linux-musl/release/examples/receipt_canonical | grep '^Q5_RECEIPT_FINAL=')
+          echo "x86_64: $X86" | tee q5-canonicidad.txt
+          echo "aarch64: $ARM64" | tee -a q5-canonicidad.txt
+          [ "$X86" = "$ARM64" ] && [ -n "$X86" ] || { echo "Q5 FAIL: hashes divergentes entre hardware"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: linux-aarch64-logs
-          path: selftest-aarch64-qemu.txt
+          path: |
+            selftest-aarch64-qemu.txt
+            q5-canonicidad.txt
 
   windows-msvc:
     runs-on: windows-latest
@@ -250,3 +266,30 @@ jobs:
         with:
           name: android-cross-logs
           path: selftest-android64.txt
+
+  # Q7 (iter-15): gate de RSS 2 GB bajo la carga del 32K q8_0 (Qwen2.5-0.5B).
+  # Descarga el modelo, construye llama.cpp, ejecuta el 32K con muestreo
+  # /proc de VmHWM (scripts/kvext_run.sh) y aplica scripts/rss_gate.sh:
+  # exit 0 si el pico ≤ 2048 MB; el job FALLA si el binario supera 2 GB.
+  rss-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: llama.cpp + modelo + run 32K q8_0 + gate RSS
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq cmake build-essential
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/kv/llama.cpp
+          cmake -B /tmp/kv/llama.cpp/build -S /tmp/kv/llama.cpp -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/kv/llama.cpp/build --config Release -j2
+          mkdir -p /tmp/kv/model
+          curl -L --fail -o /tmp/kv/model/qwen2.5-0.5b-instruct-q2_k.gguf \
+            https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf
+          cp evidence/kv-ext-runs/prompt32768.txt /tmp/kv/prompt32768.txt
+          mkdir -p /tmp/kv/runs
+          bash scripts/kvext_run.sh 32768_q80_ci 32768 /tmp/kv/prompt32768.txt -ctk q8_0 -ctv q8_0 \
+            | tee rss-gate-run.txt
+          bash scripts/rss_gate.sh 2048 rss-gate-run.txt | tee -a rss-gate-run.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rss-gate-logs
+          path: rss-gate-run.txt

@@ -402,3 +402,39 @@ arrancar: denegación, nunca hueco) y toda conexión al relay exige token
 Ed25519 fresco de un solo uso (nonce+ts firmados; reutilización → rechazo).
 El relay y el kernel comparten el mismo origen canónico: la sincronización
 manual ya no puede derivar.
+
+## D-29 (iter-15): los artefactos grandes NO entran en git — nunca
+
+Caso mínimo (tarea0-git-fix.log): 11 tarballs + 1 bundle + 1 zip commiteados
+→ `.git` = 312 MB para un proyecto de 375 ficheros de texto. Se purgó el
+historial con `git filter-repo --invert-paths` (312 → 2,7 MB en 0,81 s; 29
+commits; 0 commits tocan *.tar.gz/*.zip/*.bundle) y `.gitignore` duro hacia
+adelante (`*.tar.gz *.bundle *.zip target/ .env`). Los artefactos de release
+son datos, no código: viven en `download/backups/` (fuera de git) y el
+historial completo viaja como `download/moev-completo.bundle` (2,4 MB,
+`git bundle verify` OK, clone test 29/29 commits + 375/375 ficheros).
+Regla: cualquier fichero >1 MB que no sea fuente o log de evidence se
+propone explícitamente antes de commitearse.
+
+## D-30 (iter-15): las credenciales tampoco — .env strip del historial
+
+`.env` (DATABASE_URL) estaba TRACKED y viajaba en el bundle. Se stripó del
+historial en el mismo filter-repo, se restauró al working tree y quedó
+ignorado. Regla: ningún fichero de credenciales se commitea ni se empaqueta
+en entregables; en el zip final el `.env` se excluye siempre.
+
+## D-31 (iter-15, Q4): identidad de firma — ad-hoc SOLO reproducibilidad local
+
+El par ad-hoc de cosign (iter-14/15) sirve para demostrar el roundtrip
+sign→verify con la CLI pineada v2.4.1, NO para firmar releases de
+producción. Procedimiento EXACTO para producción (no ejecutado en el
+sandbox — requiere identidad del operador):
+1. **Sigstore keyless** (preferido): `cosign sign-blob --yes <binario>` con
+   identidad OIDC del operador (`--identity-token` de un IdP compatible
+   Fulcio) → certificado efímero + transparencia en Rekor; verificación:
+   `cosign verify-blob --certificate-identity <email> --certificate-oidc-issuer <issuer> --certificate <cert> --signature <sig> --insecure-ignore-tlog=false <binario>`.
+2. **KMS/HSM** (alternativa): `cosign sign-blob --key hashivault://<key>` o
+   `--key awskms://...` — la clave privada JAMÁS toca disco.
+3. El par ad-hoc se documenta como cualificador permanente hasta que exista
+   (1) o (2). CONSECUENCIA: el «release candidate» iter-15 NO es un release
+   de producción — es un artefacto reproducible con firma de prueba.

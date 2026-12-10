@@ -25,3 +25,15 @@ Se analiza y se rechaza por tres razones verificables:
 
 Vía legítima para lo externo: el operador registra su propio host/VM/placa y
 el agente entrega los comandos exactos (ya documentados por tarea).
+
+## R1 24 h continuas (iter-15)
+
+- **Qué se intentó**: driver reanudable `scripts/r1_driver.sh` (motor +
+  robot stage 1 + DHT + pool mínimo, sesiones encadenadas con elapsed_s).
+- **Por qué no se completa aquí**: el sandbox se recicla entre turnos y los
+  procesos NO sobreviven al cierre del mensaje; «dejarlo corriendo entre
+  iteraciones» es imposible por diseño de la plataforma.
+- **Coste/tiempo de desbloqueo**: VM dedicada 1 vCPU / 2-4 GB con uptime
+  ≥24 h (≈24 h de VM; operador). El driver corre igual en la VM sin cambios.
+- **Responsable**: operador. Mientras, R1 se reporta como parcial con
+  cualificador explícito (horas reales acumuladas y criterios verificados).

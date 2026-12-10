@@ -107,3 +107,24 @@ comparar CPU del hijo de test (moev_consensus-…), no del padre cargo.
 
 Sin nuevas incidencias abiertas: las tareas NO_COMPROBADO no son issues de
 código sino límites del sandbox (documentadas con su comando de desbloqueo).
+
+## ISS-5 (ABIERTO en iter-15, descubierto por Q6): recuperación de bloques sin QC tras view-change con broadcast parcial
+
+**Descubrimiento con caso mínimo (Q6, iter-15)**: si el líder difunde una
+propuesta de altura h a UNA PARTE del comité y muere antes de formar el QC,
+las réplicas que recibieron el bloque quedan con `tip = h` y las que no lo
+recibieron con `tip = h-1`. Tras el view-change, el nuevo líder propone h+1
+con padre h: las réplicas sin el bloque h rechazan con `InvalidProposal`
+(crátes/moev-consensus/src/lib.rs: `!self.blocks.contains_key(&block.parent)`)
+y el consenso queda SIN PROGRESO hasta que exista sincronización de bloques.
+
+- Impacto: liveness (NO safety) — el prefijo comprometido NO se rompe en
+  ningún caso (los 4 escenarios Q6 lo verifican: committed_height nunca
+  retrocede). Pero la recuperación requiere block-sync, que vive en moev-net
+  (fuera de la máquina de estados pura).
+- Mitigación actual: el caso se evita si el líder muere ANTES de difundir
+  (escenario Q6.1: el nuevo líder re-propone h con payload nuevo y la cadena
+  se extiende; VERIFICADO) o si el broadcast llegó a todas (Q6.2: VERIFICADO).
+- PROHÍBE afirmar: «el view-change recupera cualquier caída del líder».
+- Desbloqueo: entry point de block-sync en HotStuffState (insertar bloques
+  de otras réplicas tras validar QC encadenado) + test de replay.
