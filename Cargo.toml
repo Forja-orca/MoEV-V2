@@ -34,3 +34,13 @@ overflow-checks = true
 
 [profile.release.package."*"]
 overflow-checks = true
+
+# N1.b (iter-17): perfil para el paso CI de moev-consensus — opt-level=2 es
+# ~10x más rápido que debug puro en los proptest y MANTIENE debug-assertions
+# y overflow-checks (la cobertura de asserts que exige el mandato B1.1).
+# Verificación local en sandbox de 2 CPU: evidence/n1-cidebug-consensus.log
+[profile.ci-debug]
+inherits = "dev"
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
