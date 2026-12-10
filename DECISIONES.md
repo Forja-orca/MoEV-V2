@@ -438,3 +438,12 @@ sandbox — requiere identidad del operador):
 3. El par ad-hoc se documenta como cualificador permanente hasta que exista
    (1) o (2). CONSECUENCIA: el «release candidate» iter-15 NO es un release
    de producción — es un artefacto reproducible con firma de prueba.
+
+## D-32 (iter-16): parámetros abiertos del Entregable 5 fijados con valores por defecto
+
+La spec §8.3 no fija la half-life de Q_bw ni los umbrales de prefill/
+almacenamiento. Se fijan para poder implementar y testear (credit.rs):
+Q_bw hl 6 h/1,5 h (asimetría 4× igual que Q_lat/Q_avail) y umbrales
+prefill=400 / frío=300 per-mille (comité=600 según la spec). Son DEFAULTS
+de diseño, no mediciones: el operador los calibra con datos reales de red
+(descubrimiento/balance, Entregable 6) antes de producción.

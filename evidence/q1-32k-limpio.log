@@ -1,1 +1,13 @@
-llama-cli pid=8429 label=32768_q80_limpio ctx=32768 extra=-ctk q8_0 -ctv q8_0
+llama-cli pid=5005 label=32768_q80_limpio ctx=32768 extra=-ctk q8_0 -ctv q8_0
+EXIT=0
+MAX_RSS_KB=931252 MAX_RSS_MB=909
+MAX_VSZ_KB=1544092 MAX_VSZ_MB=1507
+MAX_HWM_KB=931252 MAX_HWM_MB=909
+--- KV buffer size (verbatim) ---
+  0.00.209.912 I llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+  0.00.523.753 I llama_kv_cache:        CPU KV buffer size =   204.00 MiB
+--- timing (verbatim) ---
+  66.00.389.872 I slot print_timing: id  0 | task 0 | prompt eval time = 3955001.74 ms / 32650 tokens (  121.13 ms per token,     8.26 tokens per second)
+  66.00.389.880 I slot print_timing: id  0 | task 0 |        eval time =    4538.24 ms /    16 tokens (  302.55 ms per token,     3.31 tokens per second)
+  66.00.389.886 I slot print_timing: id  0 | task 0 |       total time = 3959539.98 ms / 32666 tokens
+=== Q1 LIMPIO fin 2026-12-10T15:17:29Z ===

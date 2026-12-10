@@ -1,0 +1,9 @@
+R1_START 2026-12-10T15:24:23Z pid=15044
+R1_POOL pid=15048 ctx=4096 limite_v=2GiB
+R1_SESSION n=1 elapsed_s=0 sesiones_ok=1 caidas=0 pool=vivo estado=OK 
+R1_SESSION n=2 elapsed_s=173 sesiones_ok=2 caidas=0 pool=vivo estado=OK 
+R1_SESSION n=3 elapsed_s=204 sesiones_ok=3 caidas=0 pool=vivo estado=OK 
+R1_SESSION n=4 elapsed_s=236 sesiones_ok=4 caidas=0 pool=vivo estado=OK 
+R1_SESSION n=5 elapsed_s=267 sesiones_ok=5 caidas=0 pool=vivo estado=OK 
+R1_SESSION n=6 elapsed_s=298 sesiones_ok=6 caidas=0 pool=vivo estado=OK 
+R1_SESSION n=7 elapsed_s=329 sesiones_ok=7 caidas=0 pool=vivo estado=OK 

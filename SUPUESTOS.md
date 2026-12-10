@@ -262,3 +262,12 @@ voluntario: la extrapolación a Cortex-A de placa sigue pendiente de T9.
 La decisión de mantener 2⁴ se apoya en el margen medido (2 µs vs umbral de
 5 s: factor ~10⁶), que absorbe con holgura cualquier CPU razonable del
 hardware objetivo; el ajuste de bits se reabriría solo si T9 midiera >5 s.
+
+## S-59 (iter-16) — EWMA del perfil por mitades enteras
+
+La señal del perfil (credit.rs) aproxima 2^(−dt/hl) con mitades sucesivas
++ resto lineal (aritmética entera, sin floats). Error de la aproximación ≤
+una vida media; aceptable para RANKING de selección de comité, NO para
+liquidación económica exacta (esa usa la conversión CU entera, que es
+exacta). Si el operador exige liquidación con decay continuo, se reemplaza
+por tabla precomputada de factores por-mille.
