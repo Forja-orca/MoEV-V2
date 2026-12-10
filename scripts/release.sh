@@ -4,8 +4,19 @@
 # Requisitos del mandato: dos ejecuciones con hash idéntico del binario y del
 # .so, SBOM idéntico, firma verificada "Verified OK" con la versión pineada.
 set -euo pipefail
-export COSIGN_PASSWORD=""
 cd "$(dirname "$0")/.."   # raíz del repo moev
+
+# FASE 0.3 (D6): modo --check = sólo verificación de pin/password, sin build.
+CHECK_MODE=0
+[ "${1:-}" = "--check" ] && CHECK_MODE=1
+
+# --- COSIGN_PASSWORD explícito (D6): chequeo previo con mensaje claro ---
+if [ -z "${COSIGN_PASSWORD+x}" ]; then
+    export COSIGN_PASSWORD=""
+    echo "COSIGN_PASSWORD no definido en el entorno → export COSIGN_PASSWORD=\"\" (par ad-hoc sin password; cualificador D-31: NO identidad de producción)"
+else
+    echo "COSIGN_PASSWORD definido por el entorno (longitud ${#COSIGN_PASSWORD})"
+fi
 
 # --- cosign pineado (Q3): hash exacto del binario + versión exacta ---
 COSIGN="${COSIGN_BIN:-/home/z/my-project/tools/cosign-2.4.1}"
@@ -22,6 +33,10 @@ if [ "$COSIGN_VER" != "v2.4.1" ]; then
     exit 3
 fi
 echo "cosign=$COSIGN sha256=$COSIGN_SHA256_REAL version=$COSIGN_VER"
+if [ "$CHECK_MODE" = 1 ]; then
+    echo "-- release.sh --check OK (pin cosign + password verificados; sin build --)"
+    exit 0
+fi
 
 # --- build limpio ---
 echo "-- [1] cargo clean + build --release --workspace --"
@@ -57,11 +72,16 @@ TMPKEY=$(mktemp -d)
 SIG=$TMPKEY/moev.sig
 "$COSIGN" sign-blob --key "$TMPKEY/cosign.key" --tlog-upload=false \
     --output-signature "$SIG" --output-certificate "$TMPKEY/cosign.pub.crt" "$BIN" >/dev/null
+# D6: verificación sobre FICHERO SEPARADO (no sobre la salida que también
+# contiene el resumen del script), con grep -F -q 'Verified OK'.
+VERIFY_OUT=$(mktemp)
 if "$COSIGN" verify-blob --key "$TMPKEY/cosign.pub" --signature "$SIG" \
-    --insecure-ignore-tlog "$BIN" 2>&1 | tee /tmp/r3_verify.txt | grep -q "Verified OK"; then
+    --insecure-ignore-tlog "$BIN" > "$VERIFY_OUT" 2>&1 \
+   && grep -F -q 'Verified OK' "$VERIFY_OUT"; then
     echo "VERIFY: Verified OK (blob $BIN sha256=$BIN_SHA)"
+    rm -f "$VERIFY_OUT"
 else
-    cat /tmp/r3_verify.txt
+    cat "$VERIFY_OUT"; rm -f "$VERIFY_OUT"
     echo "FATAL: verificación cosign falló"
     exit 6
 fi

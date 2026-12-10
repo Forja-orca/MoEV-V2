@@ -1,0 +1,5 @@
+# FASE 0.1 (iter-15.5): toolchain EXACTA, no "stable" — reproducibilidad.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

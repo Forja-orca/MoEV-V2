@@ -1,0 +1,41 @@
+=== T0 RECON iter-15.5 2026-12-10T16:11:27Z ===
+sandbox: 2 CPU / 4 GB / disco libre 7.7G / uptime 5 min (reciclaje #7)
+red: github HTTP 200
+toolchain rust: AUSENTE (restaura bootstrap FASE 0.1)
+cosign binario: AUSENTE (restaura bootstrap FASE 0.1)
+qemu-aarch64-static: AUSENTE (restaura bootstrap FASE 0.1)
+/tmp/kv: GONE (restaura bootstrap FASE 0.1)
+git: 82M -- D1 ABIERTO
+diagnostico .git > 5MB: 930 ficheros de r1-target/** TRACKED en historia
+  (add -A de iter-16 + auto-checkpoint 8a664e4 subieron rlib/rmeta de hasta 11 MB c/u)
+  pack real 2.44 MiB; reparacion D1/D2 en FASE 0.2: untrack + filter-repo + gc
+*.tar.gz / *.gguf / backups/ en historia: 0 (limpio)
+git status --porcelain: 915 entradas (r1-target residuales + logs post-commit iter-16) -- se sanea en FASE 0.2
+estado iter-15/16: ITERACION-15-ESTADO.md leido; ITERACION-16-ESTADO.md leido
+  (Q1 121.13 ms/tok COMPLETO, Q7 verificado, T7 4/4, R1 parcial 7 sesiones, T4-A fallo meson, R3 no cupo)
+=== INVENTARIO INICIAL (todo ABIERTO al inicio de FASE 0) ===
+D1 .git grasa/basura en historia: ABIERTO
+D2 .gitignore insuficiente: ABIERTO
+D4 tests largos sin ignore (t6b bloquea CI): ABIERTO
+D5 CI sin clippy -D warnings / sin audit: ABIERTO
+D6 release.sh password/firma verificacion fragil: ABIERTO
+D7 t4a_build.sh ninja directo / sin prefix / sin dry-run: ABIERTO
+D8 empaquetado sin exclusiones explicitas ni verificacion: ABIERTO
+D9 hooks pre-commit ausentes: ABIERTO
+D10 evidencia con 'parcial' sin cualificar: ABIERTO
+P1 rustup+toolchain exacta reproducible: ABIERTO
+P2 cosign pineado sha256: ABIERTO
+P3 llama.cpp commit pineado: ABIERTO
+P4 modelo hash verificado: ABIERTO
+P5 qemu-aarch64-static version pineada: ABIERTO
+P6 idempotencia bootstrap (skip si valido): ABIERTO
+P7 t6b marcado long-test: ABIERTO
+P8 regression_utc rapido sin sleeps: ABIERTO
+P9 CI --locked + cargo audit: ABIERTO
+P10 gitignore exhaustivo: ABIERTO
+P11 prefijo UTC en todos los logs: ABIERTO
+P12 estructura CI (clippy -D warnings): ABIERTO
+P13 Makefile targets bootstrap/check/zip/release/index: ABIERTO
+P14 trap kill jobs en scripts con hijos: ABIERTO
+P15 modo --check dry-run en scripts: ABIERTO
+T0 CERRADO 2026-12-10T16:11:27Z - sin bloqueos que impidan FASE 0.1
