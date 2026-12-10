@@ -35,16 +35,25 @@ fn snap(ts_ms: u64) -> MetricSnapshot {
 }
 
 fn unix_ms() -> u64 {
-    u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0))
-        .unwrap_or(0)
+    u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+    )
+    .unwrap_or(0)
 }
 
 #[test]
-#[ignore = "1 h de reloj real; lanzar explícitamente con --ignored"]
+#[ignore = "long: MOEV_LONG_TESTS=1 — 1 h de reloj real; lanzar explícitamente con --ignored"]
 fn t6_real_1h_reloj_real() {
     let inicio = unix_ms();
     let t0 = Instant::now();
-    let mut a = MapeKAgent::new(testcfg::rules(), testcfg::actions(), Ledger::from_seed([0x42; 32]));
+    let mut a = MapeKAgent::new(
+        testcfg::rules(),
+        testcfg::actions(),
+        Ledger::from_seed([0x42; 32]),
+    );
     let (mut eventos, mut ejecutadas, mut would_execute) = (0_u32, 0_u32, 0_u32);
 
     for i in 0..720_u32 {
@@ -53,7 +62,10 @@ fn t6_real_1h_reloj_real() {
         match a.observe(&snap(now_ms), 0, now_ms) {
             Ok(it) => {
                 eventos += 1;
-                if matches!(it.step, PlanStep::WouldExecute { .. } | PlanStep::Execute { .. }) {
+                if matches!(
+                    it.step,
+                    PlanStep::WouldExecute { .. } | PlanStep::Execute { .. }
+                ) {
                     would_execute += 1; // FP: snapshot sano que dispara reparación
                 }
                 if matches!(it.step, PlanStep::Execute { .. }) {
@@ -80,7 +92,12 @@ fn t6_real_1h_reloj_real() {
         // re-escalaba `d / 1_000` (doble escala días/1000) y pintaba fechas de
         // 1970 en la línea final del log de T6.
         let (y, mo, da) = civil(d);
-        format!("{y:04}-{mo:02}-{da:02}T{:02}:{:02}:{:02}Z", rem / 3_600_000, rem % 3_600_000 / 60_000, rem % 60_000 / 1_000)
+        format!(
+            "{y:04}-{mo:02}-{da:02}T{:02}:{:02}:{:02}Z",
+            rem / 3_600_000,
+            rem % 3_600_000 / 60_000,
+            rem % 60_000 / 1_000
+        )
     };
     println!(
         "T6_REAL_1H acciones_ejecutadas={ejecutadas} falsos_positivos_que_disparan_reparacion={would_execute} eventos_procesados={eventos} elapsed_s={elapsed} inicio_utc={} fin_utc={} ritmo=5s/iter_real stage=1(observe-only) motor=real",
@@ -117,11 +134,15 @@ fn civil(z: u64) -> (u64, u64, u64) {
 ///   cargo test --release -p moev-agent --test real_clock t6b -- --ignored --nocapture
 ///   | tee evidence/robot-observe-10min-fixutc.log
 #[test]
-#[ignore = "10 min de reloj real; lanzar explícitamente con --ignored"]
+#[ignore = "long: MOEV_LONG_TESTS=1 — 10 min de reloj real; lanzar explícitamente con --ignored"]
 fn t6b_real_10min_utc_fix() {
     let inicio = unix_ms();
     let t0 = Instant::now();
-    let mut a = MapeKAgent::new(testcfg::rules(), testcfg::actions(), Ledger::from_seed([0x43; 32]));
+    let mut a = MapeKAgent::new(
+        testcfg::rules(),
+        testcfg::actions(),
+        Ledger::from_seed([0x43; 32]),
+    );
     let (mut eventos, mut ejecutadas, mut would_execute) = (0_u32, 0_u32, 0_u32);
     let mut elapsed_prev = 0_u64;
 
@@ -130,7 +151,10 @@ fn t6b_real_10min_utc_fix() {
         match a.observe(&snap(now_ms), 0, now_ms) {
             Ok(it) => {
                 eventos += 1;
-                if matches!(it.step, PlanStep::WouldExecute { .. } | PlanStep::Execute { .. }) {
+                if matches!(
+                    it.step,
+                    PlanStep::WouldExecute { .. } | PlanStep::Execute { .. }
+                ) {
                     would_execute += 1;
                 }
                 if matches!(it.step, PlanStep::Execute { .. }) {
@@ -140,7 +164,10 @@ fn t6b_real_10min_utc_fix() {
             Err(_) => would_execute += 1,
         }
         let elapsed_now = t0.elapsed().as_secs();
-        assert!(elapsed_now >= elapsed_prev, "elapsed_s no monotónico: {elapsed_prev} -> {elapsed_now} en iter {i}");
+        assert!(
+            elapsed_now >= elapsed_prev,
+            "elapsed_s no monotónico: {elapsed_prev} -> {elapsed_now} en iter {i}"
+        );
         elapsed_prev = elapsed_now;
         if i % 24 == 0 {
             println!(
@@ -155,7 +182,12 @@ fn t6b_real_10min_utc_fix() {
     let horas_utc = |ms: u64| -> String {
         let (d, rem) = (ms / 86_400_000, ms % 86_400_000);
         let (y, mo, da) = civil(d);
-        format!("{y:04}-{mo:02}-{da:02}T{:02}:{:02}:{:02}Z", rem / 3_600_000, rem % 3_600_000 / 60_000, rem % 60_000 / 1_000)
+        format!(
+            "{y:04}-{mo:02}-{da:02}T{:02}:{:02}:{:02}Z",
+            rem / 3_600_000,
+            rem % 3_600_000 / 60_000,
+            rem % 60_000 / 1_000
+        )
     };
     let inicio_str = horas_utc(inicio);
     let fin_str = horas_utc(fin);
@@ -163,7 +195,10 @@ fn t6b_real_10min_utc_fix() {
     // iter-14 (`civil(d / 1_000)`) habría pintado 1970-01-2x para hoy.
     let (y0, mo0, da0) = civil(inicio / 86_400_000);
     assert!(y0 >= 2025, "año UTC inválido tras el fix: {y0}");
-    assert!((1..=12).contains(&mo0) && (1..=31).contains(&da0), "fecha civil inválida: {y0}-{mo0}-{da0}");
+    assert!(
+        (1..=12).contains(&mo0) && (1..=31).contains(&da0),
+        "fecha civil inválida: {y0}-{mo0}-{da0}"
+    );
     let (yf, _, _) = civil(fin / 86_400_000);
     assert!(yf >= 2025, "año UTC inválido en fin: {yf}");
     println!(
@@ -173,5 +208,9 @@ fn t6b_real_10min_utc_fix() {
     assert_eq!(ejecutadas, 0, "observe-only: cero acciones ejecutadas");
     assert_eq!(would_execute, 0, "cero falsos positivos");
     assert!(elapsed >= 600, "≥ 10 min de reloj real: {elapsed} s");
-    assert_eq!(&inicio_str[..10], &fin_str[..10], "inicio y fin en el mismo día UTC (10 min): {inicio_str} vs {fin_str}");
+    assert_eq!(
+        &inicio_str[..10],
+        &fin_str[..10],
+        "inicio y fin en el mismo día UTC (10 min): {inicio_str} vs {fin_str}"
+    );
 }

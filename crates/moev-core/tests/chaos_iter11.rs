@@ -61,7 +61,10 @@ fn chaos_receipt_replay_cross_session() {
         "CHAOS_SCENARIO name=receipt_replay_cross_session inyeccion=cadena_A_como_sesion_B detectado={} accion=rechazo({veredicto:?})",
         veredicto.is_err()
     );
-    assert!(veredicto.is_err(), "los receipts de A no deben verificar con claves de B");
+    assert!(
+        veredicto.is_err(),
+        "los receipts de A no deben verificar con claves de B"
+    );
     println!("CHAOS_RESULT 11 receipt_replay_cross_session=DETECTADO");
 }
 
@@ -82,7 +85,10 @@ fn chaos_anchor_root_mismatch() {
         "CHAOS_SCENARIO name=chain_anchor_mismatch inyeccion=root_falso_re-firmado detectado={} accion=rechazo({r:?}) nota=la firma del atacante ES válida: solo el root de la cadena real pasa",
         d
     );
-    assert!(d, "un anchor con root ajeno debe rechazarse por RootMismatch");
+    assert!(
+        d,
+        "un anchor con root ajeno debe rechazarse por RootMismatch"
+    );
     println!("CHAOS_RESULT 12 chain_anchor_mismatch=DETECTADO");
 }
 
@@ -92,7 +98,10 @@ fn chaos_anchor_root_mismatch() {
 fn chaos_receipt_sig_malleability() {
     let (chain, vks) = cadena_sesion("caos17");
     assert!(verify_chain(&chain).is_ok(), "cadena base sana");
-    assert!(verify_chain_with_keys(&chain, &vks).is_ok(), "firmas base sanas");
+    assert!(
+        verify_chain_with_keys(&chain, &vks).is_ok(),
+        "firmas base sanas"
+    );
     // La cadena cubre las firmas en prev_hash (BLAKE3 del receipt completo
     // codificado): alterar un receipt INTERMEDIO rompe prev_hash del
     // siguiente (BrokenChain — tamper-evident por dos vías). Para ejercitar
@@ -113,6 +122,9 @@ fn chaos_receipt_sig_malleability() {
         "CHAOS_SCENARIO name=receipt_sig_malleability inyeccion=s_alterado_1_byte_ultimo_receipt detectado={} accion=rechazo({r:?}) nota=intermedio tambien cae por prev_hash(BrokenChain): la cadena cubre las firmas",
         d
     );
-    assert!(d, "ed25519-dalek debe rechazar la firma alterada estrictamente");
+    assert!(
+        d,
+        "ed25519-dalek debe rechazar la firma alterada estrictamente"
+    );
     println!("CHAOS_RESULT 17 receipt_sig_malleability=DETECTADO");
 }

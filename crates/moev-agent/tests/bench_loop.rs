@@ -37,14 +37,21 @@ fn bucle_mapek_por_debajo_de_100ms() {
         let it = a.observe(&snap, 0, ms).expect("snapshot válido");
         // El bucle EN SÍ (sin I/O del ledger a disco) debe ser microsegundos;
         // el criterio <100 ms incluye margen para I/O real.
-        assert!(it.loop_us < 100_000, "iteración {i} tardó {} µs", it.loop_us);
+        assert!(
+            it.loop_us < 100_000,
+            "iteración {i} tardó {} µs",
+            it.loop_us
+        );
     }
     let total = t0.elapsed();
-    let avg_ms = u64::try_from(total.as_millis() / u128::try_from(ITER).unwrap_or(1))
-        .unwrap_or(u64::MAX);
+    let avg_ms =
+        u64::try_from(total.as_millis() / u128::try_from(ITER).unwrap_or(1)).unwrap_or(u64::MAX);
     assert!(
         avg_ms < 100,
         "promedio {avg_ms} ms por iteración supera el presupuesto de 100 ms"
     );
-    println!("MAPEK_BENCH_OK: {ITER} iteraciones en {} ms (promedio {avg_ms} ms, criterio <100 ms)", total.as_millis());
+    println!(
+        "MAPEK_BENCH_OK: {ITER} iteraciones en {} ms (promedio {avg_ms} ms, criterio <100 ms)",
+        total.as_millis()
+    );
 }

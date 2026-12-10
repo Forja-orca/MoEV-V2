@@ -293,3 +293,18 @@ jobs:
         with:
           name: rss-gate-logs
           path: rss-gate-run.txt
+
+  # FASE 0.4 (iter-15.5): cadena de suministro + workspace completo (P9/D5).
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: cargo audit (RustSec) con deny.toml de licencias
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+      - name: cargo test --locked --all (workspace completo; t6/t6b ignorados)
+        run: cargo test --locked --all

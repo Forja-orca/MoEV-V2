@@ -22,11 +22,18 @@ pub const MAX_CHUNK: usize = 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Msg {
     /// Descubrimiento: nodo anuncia id y capacidad (relay: solo reenvío).
-    Discovery { node_id: [u8; 8], caps: u16, proto: u16 },
+    Discovery {
+        node_id: [u8; 8],
+        caps: u16,
+        proto: u16,
+    },
     /// Chunk de pipeline (prefill/KV): índice, total y bytes.
     Chunk { seq: u32, total: u32, data: Vec<u8> },
     /// Attestation del tramo: hash de lo reenviado + id del relay.
-    Attestation { relay_id: [u8; 8], chunk_hash: [u8; 32] },
+    Attestation {
+        relay_id: [u8; 8],
+        chunk_hash: [u8; 32],
+    },
     /// Ack de entrega del nodo destino.
     Ack { seq: u32 },
 }
@@ -46,7 +53,6 @@ pub fn attestation(relay_id: &[u8; 8], seq: u32, total: u32, data: &[u8]) -> [u8
     h.update(relay_id);
     *h.finalize().as_bytes()
 }
-
 
 /// Guard de replay (B4, iter-10): los chunks de un mismo emisor llegan con
 /// `seq` estrictamente creciente; reenviar un chunk válido capturado (seq ≤
@@ -183,10 +189,12 @@ mod tests {
         let rid = [2u8; 8];
         let big = vec![0u8; MAX_CHUNK + 1];
         let a = attestation(&rid, 0, 1, &big);
-        assert_eq!(verify_chunk(&rid, 0, 1, &big, &a), Err(RelayError::ChunkTooLarge));
+        assert_eq!(
+            verify_chunk(&rid, 0, 1, &big, &a),
+            Err(RelayError::ChunkTooLarge)
+        );
     }
 }
-
 
 /// CAOS iter-11 (escenario 19): watch de transferencia de chunk — si el
 /// chunk no llega dentro de [`CHUNK_TIMEOUT_MS`], la transferencia se

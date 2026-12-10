@@ -68,7 +68,11 @@ fn runbook_1_nodo_no_arranca() {
 /// true —, las propuestas sin ejecutar solo existen en stage 2).
 #[test]
 fn runbook_2_robot_propone_accion() {
-    let mut a = MapeKAgent::new(testcfg::rules(), testcfg::actions(), Ledger::from_seed([0x61; 32]));
+    let mut a = MapeKAgent::new(
+        testcfg::rules(),
+        testcfg::actions(),
+        Ledger::from_seed([0x61; 32]),
+    );
     // Partición de red (handshakes + RTT) en stage 2: la acción peligrosa
     // EvictPeer es PROPUESTA pero la GUARDA la rechaza (stage insuficiente).
     let mut s = snap(1_000, Healthcheck::Pass);
@@ -82,11 +86,16 @@ fn runbook_2_robot_propone_accion() {
     });
     // Paso 2: el operador verifica el estado REAL: red sana → NoCause; la
     // acción propuesta NUNCA llega a ejecutarse.
-    let r2 = a.observe(&snap(1_500, Healthcheck::Pass), 0, 1_500).expect("post");
+    let r2 = a
+        .observe(&snap(1_500, Healthcheck::Pass), 0, 1_500)
+        .expect("post");
     let paso2 = matches!(r2.step, PlanStep::NoCause);
-    let ejecutadas = a.ledger.entries().iter().filter(|e| {
-        matches!(&e.kind, LedgerKind::Decision { executed: true, .. })
-    }).count();
+    let ejecutadas = a
+        .ledger
+        .entries()
+        .iter()
+        .filter(|e| matches!(&e.kind, LedgerKind::Decision { executed: true, .. }))
+        .count();
     println!(
         "RUNBOOK_2 robot_propone_accion propuesta_guardada={guardado}(EvictPeer) paso1_en_ledger={en_ledger}(executed=false) paso2_verificar_estado=NoCause={paso2} acciones_ejecutadas={ejecutadas} nota=stage3_ejecuta_RevertUpdate_directamente(verificado)"
     );
@@ -103,18 +112,20 @@ fn runbook_3_actualizacion_falla() {
     // 3 fallos consecutivos → el 4.º abre el breaker (EscalateTicket).
     let mut estado = None;
     for i in 0..4_u64 {
-        estado = Some(
-            planner
-                .borrow_mut()
-                .propose(&decision, &testcfg::actions(), 3, now0 + i * 1_000),
-        );
+        estado = Some(planner.borrow_mut().propose(
+            &decision,
+            &testcfg::actions(),
+            3,
+            now0 + i * 1_000,
+        ));
     }
     let abierto = matches!(estado, Some(PlanStep::EscalateTicket { .. }));
     // Paso 1: CONFIRMAR el breaker abierto (no forzar más reintentos).
     // Paso 2: respetar la ventana (3600 s simulados) → el circuito cierra.
-    let tras_ventana = planner
-        .borrow_mut()
-        .propose(&decision, &testcfg::actions(), 3, now0 + 3_600_000 + 1);
+    let tras_ventana =
+        planner
+            .borrow_mut()
+            .propose(&decision, &testcfg::actions(), 3, now0 + 3_600_000 + 1);
     let cierra = matches!(tras_ventana, PlanStep::Execute { .. });
     println!(
         "RUNBOOK_3 actualizacion_falla breaker_abierto={abierto} paso2_ventana_3600s_respaldada=true circuito_cierra={cierra}"
@@ -127,11 +138,14 @@ fn runbook_3_actualizacion_falla() {
 fn runbook_4_ledger_corrupcion() {
     let mut ledger = Ledger::from_seed([0x71; 32]);
     for i in 0..4_u64 {
-        ledger.append(1_000 + i * 1_000, LedgerKind::Decision {
-            rule_id: format!("RB-{i}"),
-            action: "Observe".to_string(),
-            executed: false,
-        });
+        ledger.append(
+            1_000 + i * 1_000,
+            LedgerKind::Decision {
+                rule_id: format!("RB-{i}"),
+                action: "Observe".to_string(),
+                executed: false,
+            },
+        );
     }
     let buenas = ledger.entries().to_vec();
     // Corrupción simulada: reordenar entradas retrocede la cadena de hashes.
@@ -143,9 +157,11 @@ fn runbook_4_ledger_corrupcion() {
     );
     // Paso 1 del runbook: registrar BadChain exacto; paso 2: restaurar desde
     // las entradas válidas (respaldo) y verificar.
-    let restaurado = Ledger::from_seed_and_entries([0x71; 32], buenas)
-        .expect("respaldo válido debe cargar");
-    let paso2 = restaurado.verify_entries(&restaurado.entries().to_vec()).is_ok();
+    let restaurado =
+        Ledger::from_seed_and_entries([0x71; 32], buenas).expect("respaldo válido debe cargar");
+    let paso2 = restaurado
+        .verify_entries(&restaurado.entries().to_vec())
+        .is_ok();
     println!(
         "RUNBOOK_4 ledger_corrupcion deteccion={paso1}(BadChain) paso2_restaurar_desde_respaldo y_verify=OK={paso2}"
     );

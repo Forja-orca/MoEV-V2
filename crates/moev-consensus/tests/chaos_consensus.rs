@@ -40,13 +40,8 @@ fn bloque(height: u64, parent: [u8; HASH_LEN], payload_tag: &[u8]) -> Block {
 
 #[test]
 fn chaos_lider_bizantino() {
-    let mut st = HotStuffState::new(
-        ConsensusConfig { n: 4, f: 1 },
-        comite(),
-        NodeId(1),
-        key(2),
-    )
-    .expect("estado");
+    let mut st = HotStuffState::new(ConsensusConfig { n: 4, f: 1 }, comite(), NodeId(1), key(2))
+        .expect("estado");
     let genesis = st.install_genesis(*blake3::hash(b"genesis").as_bytes());
 
     // Ronda 1: el líder propone el bloque A (altura 1) y el nodo vota.
@@ -64,10 +59,17 @@ fn chaos_lider_bizantino() {
         "CHAOS_SCENARIO name=byzantine_leader inyeccion=dos_propuestas_altura_1 detectado={} accion=voto_rechazado(BadHeight) nota=expulsion_formal_del_lider=roadmap(D-21)",
         if d1 { "true" } else { "false" }
     );
-    assert!(d1, "la segunda propuesta en la misma altura debe rechazarse");
+    assert!(
+        d1,
+        "la segunda propuesta en la misma altura debe rechazarse"
+    );
 
     // Inyección 2: bloque a altura 2 cuyo padre NO es el bloque certificado.
-    let falso = bloque(2, *blake3::hash(b"bloque-inexistente").as_bytes(), b"payload-X");
+    let falso = bloque(
+        2,
+        *blake3::hash(b"bloque-inexistente").as_bytes(),
+        b"payload-X",
+    );
     let r2 = st.on_proposal(&falso);
     let d2 = matches!(r2, Err(ConsensusError::InvalidProposal));
     println!(
@@ -134,8 +136,7 @@ fn chaos_view_change_lider_caido() {
         .collect();
     let mut states: Vec<HotStuffState> = (0..cfg.n)
         .map(|i| {
-            HotStuffState::new(cfg, pks.clone(), NodeId(i as u64), keys[i].clone())
-                .expect("estado")
+            HotStuffState::new(cfg, pks.clone(), NodeId(i as u64), keys[i].clone()).expect("estado")
         })
         .collect();
     for st in &mut states {
@@ -239,14 +240,18 @@ fn vc_todos(states: &mut [HotStuffState], next: usize, keys: &[SigningKey]) -> u
 
 fn comite_4() -> (Vec<SigningKey>, Vec<HotStuffState>) {
     let cfg = ConsensusConfig { n: 4, f: 1 };
-    let keys: Vec<SigningKey> = (0..4_u64).map(|i| key(u8::try_from(i).unwrap_or(0) + 1)).collect();
+    let keys: Vec<SigningKey> = (0..4_u64)
+        .map(|i| key(u8::try_from(i).unwrap_or(0) + 1))
+        .collect();
     let pks: BTreeMap<NodeId, ed25519_dalek::VerifyingKey> = keys
         .iter()
         .enumerate()
         .map(|(i, k)| (NodeId(i as u64), k.verifying_key()))
         .collect();
     let states: Vec<HotStuffState> = (0..cfg.n)
-        .map(|i| HotStuffState::new(cfg, pks.clone(), NodeId(i as u64), keys[i].clone()).expect("estado"))
+        .map(|i| {
+            HotStuffState::new(cfg, pks.clone(), NodeId(i as u64), keys[i].clone()).expect("estado")
+        })
         .collect();
     (keys, states)
 }
@@ -271,14 +276,21 @@ fn q6_vc_caida_durante_prepare() {
     println!("Q6_1 detectado=timeout_todas action=view_change vista={vista} nuevo_lider=2");
 
     ronda_honesta(&mut states, 2, 3).expect("ronda post-VC");
-    let post = states.iter().map(|st| st.committed_height).min().unwrap_or(0);
+    let post = states
+        .iter()
+        .map(|st| st.committed_height)
+        .min()
+        .unwrap_or(0);
     println!(
         "Q6_1 RESULTADO cadena=EXTENDIDA committed_pre={pre} committed_post={post} prefijo_preservado={} replicas_alineadas={}",
         post >= pre,
         states.iter().all(|st| st.committed_height == post)
     );
     assert!(post >= pre, "prefijo comprometido se conserva tras VC");
-    assert!(post > pre, "la cadena se EXTIENDE tras el VC (nuevo líder propresa)");
+    assert!(
+        post > pre,
+        "la cadena se EXTIENDE tras el VC (nuevo líder propresa)"
+    );
     println!("CHAOS_RESULT Q6_1 caida_durante_prepare=VERIFICADO");
 }
 
@@ -298,19 +310,29 @@ fn q6_vc_caida_durante_commit() {
     // Ronda 4 COMPLETA: QC(h4) existe en todas (el líder muere justo después,
     // antes de proponer h5) — el "durante commit" del mandato.
     ronda_honesta(&mut states, 0, 4).expect("r4");
-    let con_qc4 = states.iter().filter(|st| st.high_qc.as_ref().is_some_and(|q| q.height == 4)).count();
+    let con_qc4 = states
+        .iter()
+        .filter(|st| st.high_qc.as_ref().is_some_and(|q| q.height == 4))
+        .count();
     println!("Q6_2 fallo_inyectado=lider_muere_tras_QC(h4)_antes_de_h5 altura_pre={pre} replicas_con_QC_h4={con_qc4}/4");
 
     let vista = vc_todos(&mut states, 2, &keys);
     println!("Q6_2 detectado=timeout action=view_change(vista={vista}) high_qc_arrastrado=h4");
 
     ronda_honesta(&mut states, 2, 5).expect("ronda post-VC con h5");
-    let post = states.iter().map(|st| st.committed_height).min().unwrap_or(0);
+    let post = states
+        .iter()
+        .map(|st| st.committed_height)
+        .min()
+        .unwrap_or(0);
     println!(
         "Q6_2 RESULTADO cadena=EXTENDIDA committed_pre={pre} committed_post={post} prefijo_preservado={}",
         post >= pre
     );
-    assert!(post >= pre && post > pre, "committed {pre} → {post}: preservado y extendido");
+    assert!(
+        post >= pre && post > pre,
+        "committed {pre} → {post}: preservado y extendido"
+    );
     println!("CHAOS_RESULT Q6_2 caida_durante_commit=VERIFICADO");
 }
 
@@ -331,14 +353,26 @@ fn q6_vc_lider_cascada() {
     println!("Q6_3 fallo_1=lider_0_muere detectado=timeout action=VC(vista={v1} lider=1)");
     // líder 1 muere ANTES de proponer → segundo VC
     let v2 = vc_todos(&mut states, 2, &keys);
-    println!("Q6_3 fallo_2=lider_1_muere_sin_proponer detectado=timeout action=VC(vista={v2} lider=2)");
+    println!(
+        "Q6_3 fallo_2=lider_1_muere_sin_proponer detectado=timeout action=VC(vista={v2} lider=2)"
+    );
     assert!(v2 > v1, "vistas monotónicas: {v1} → {v2}");
-    assert!(states.iter().all(|st| st.view == v2), "todas las réplicas en la vista {v2}");
+    assert!(
+        states.iter().all(|st| st.view == v2),
+        "todas las réplicas en la vista {v2}"
+    );
 
     ronda_honesta(&mut states, 2, 3).expect("ronda post-cascada");
-    let post = states.iter().map(|st| st.committed_height).min().unwrap_or(0);
+    let post = states
+        .iter()
+        .map(|st| st.committed_height)
+        .min()
+        .unwrap_or(0);
     println!("Q6_3 RESULTADO cadena=EXTENDIDA committed_pre={pre} committed_post={post} vistas={v1}→{v2}");
-    assert!(post >= pre && post > pre, "cascada de líderes no rompe ni detiene la cadena");
+    assert!(
+        post >= pre && post > pre,
+        "cascada de líderes no rompe ni detiene la cadena"
+    );
     println!("CHAOS_RESULT Q6_3 lider_cascada=VERIFICADO");
 }
 
@@ -366,16 +400,30 @@ fn q6_vc_particion_durante_view_change() {
             let _ = st.apply_view_change(vc);
         }
     }
-    println!("Q6_4 particion=mayoria(0,1,2)_vs_minoria(3) action_mayoria=VC(vista={})", vcs_mayoria[0].new_view);
+    println!(
+        "Q6_4 particion=mayoria(0,1,2)_vs_minoria(3) action_mayoria=VC(vista={})",
+        vcs_mayoria[0].new_view
+    );
     ronda_honesta(&mut states[..3], 2, 3).expect("h3 por mayoría");
     let post_mayoria = states[0].committed_height;
-    println!("Q6_4 mayoria committed={post_mayoria} | minoria committed={} view={} (aislada)", states[3].committed_height, states[3].view);
+    println!(
+        "Q6_4 mayoria committed={post_mayoria} | minoria committed={} view={} (aislada)",
+        states[3].committed_height, states[3].view
+    );
     assert_eq!(post_mayoria, pre + 1, "la mayoría avanza con quórum 2f+1");
-    assert_eq!(states[3].committed_height, pre, "la minoría sigue en el prefijo (no se bifurca)");
+    assert_eq!(
+        states[3].committed_height, pre,
+        "la minoría sigue en el prefijo (no se bifurca)"
+    );
 
     // SANEO: replay propuesta h3 → VC (arrastra QC(h3)) → votos h3 de la
     // mayoría regenerados determinísticamente (rebroadcast de votos).
-    let tip3 = states[3].blocks.values().map(|b| b.height).max().unwrap_or(0);
+    let tip3 = states[3]
+        .blocks
+        .values()
+        .map(|b| b.height)
+        .max()
+        .unwrap_or(0);
     let parent3 = states[3]
         .blocks
         .values()
@@ -388,9 +436,13 @@ fn q6_vc_particion_durante_view_change() {
         payload_hash: blake3::hash(&3_u64.to_le_bytes()).into(),
         proposer: NodeId(2),
     };
-    let _voto3 = states[3].on_proposal(&block3).expect("minoría acepta h3 tras saneo");
+    let _voto3 = states[3]
+        .on_proposal(&block3)
+        .expect("minoría acepta h3 tras saneo");
     let vc_heal: moev_consensus::ViewChange = states[0].on_timeout(NodeId(2), &keys[2]);
-    states[3].apply_view_change(&vc_heal).expect("VC de saneamiento aplicado");
+    states[3]
+        .apply_view_change(&vc_heal)
+        .expect("VC de saneamiento aplicado");
     let h3 = block3.hash();
     let votos_mayoria: Vec<moev_consensus::Vote> = (0..3_u64)
         .map(|i| {
@@ -404,18 +456,34 @@ fn q6_vc_particion_durante_view_change() {
         "Q6_4 saneo=replay(propuesta+VC+votos) minoria committed={} view={} | mayoría committed={} view={}",
         states[3].committed_height, states[3].view, states[0].committed_height, states[0].view
     );
-    assert_eq!(states[3].committed_height, states[0].committed_height, "la minoría alcanza el committed de la mayoría");
-    assert_eq!(states[3].view, states[0].view, "vistas alineadas tras el saneo");
+    assert_eq!(
+        states[3].committed_height, states[0].committed_height,
+        "la minoría alcanza el committed de la mayoría"
+    );
+    assert_eq!(
+        states[3].view, states[0].view,
+        "vistas alineadas tras el saneo"
+    );
 
     // Ronda final con TODAS las réplicas: la cadena se extiende sin bifurcación.
     ronda_honesta(&mut states, 2, 4).expect("ronda final con las 4 réplicas");
-    let post = states.iter().map(|st| st.committed_height).min().unwrap_or(0);
+    let post = states
+        .iter()
+        .map(|st| st.committed_height)
+        .min()
+        .unwrap_or(0);
     let sin_bifurcacion = states.iter().all(|st| st.committed == states[0].committed);
     println!(
         "Q6_4 RESULTADO cadena=EXTENDIDA committed_pre={pre} committed_post={post} sin_bifurcacion={sin_bifurcacion} prefijo_preservado={}",
         post >= pre
     );
-    assert!(post >= pre && post > pre, "tras la partición la cadena se extiende: {pre} → {post}");
-    assert!(sin_bifurcacion, "las 4 réplicas tienen el mismo mapa committed");
+    assert!(
+        post >= pre && post > pre,
+        "tras la partición la cadena se extiende: {pre} → {post}"
+    );
+    assert!(
+        sin_bifurcacion,
+        "las 4 réplicas tienen el mismo mapa committed"
+    );
     println!("CHAOS_RESULT Q6_4 particion_durante_view_change=VERIFICADO");
 }

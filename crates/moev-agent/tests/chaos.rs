@@ -18,7 +18,18 @@ use moev_agent::testcfg;
 use moev_agent::MapeKAgent;
 use std::time::Instant;
 
-fn snap(ts: u64, cpu: f64, vram: u64, q: u32, r: u32, hc: Healthcheck, rtt: f64, pl: f64, dl: f64, up: f64) -> MetricSnapshot {
+fn snap(
+    ts: u64,
+    cpu: f64,
+    vram: u64,
+    q: u32,
+    r: u32,
+    hc: Healthcheck,
+    rtt: f64,
+    pl: f64,
+    dl: f64,
+    up: f64,
+) -> MetricSnapshot {
     MetricSnapshot {
         ts_ms: ts,
         cpu_usage: cpu,
@@ -34,7 +45,18 @@ fn snap(ts: u64, cpu: f64, vram: u64, q: u32, r: u32, hc: Healthcheck, rtt: f64,
 }
 
 fn sano(ts: u64) -> MetricSnapshot {
-    snap(ts, 30.0, 8_192, 0, 0, Healthcheck::Pass, 20.0, 120.0, 90.0, 72.0)
+    snap(
+        ts,
+        30.0,
+        8_192,
+        0,
+        0,
+        Healthcheck::Pass,
+        20.0,
+        120.0,
+        90.0,
+        72.0,
+    )
 }
 
 trait Extras {
@@ -56,7 +78,11 @@ impl Extras for MetricSnapshot {
 
 #[test]
 fn chaos_5_escenarios() {
-    let mut a = MapeKAgent::new(testcfg::rules(), testcfg::actions(), Ledger::from_seed([1u8; 32]));
+    let mut a = MapeKAgent::new(
+        testcfg::rules(),
+        testcfg::actions(),
+        Ledger::from_seed([1u8; 32]),
+    );
 
     // ── Escenario 1 — value: sensor mentiroso (cpu = NaN) ────────────────
     let mut s = sano(1_000);
@@ -70,7 +96,8 @@ fn chaos_5_escenarios() {
     }
     // Acción: rechazo del sample; verificación: el bucle sigue sano.
     let t1 = Instant::now();
-    a.observe(&sano(1_050), 0, 1_050).expect("bucle continúa tras rechazo");
+    a.observe(&sano(1_050), 0, 1_050)
+        .expect("bucle continúa tras rechazo");
     let mttr1 = t1.elapsed();
     println!(
         "CHAOS_SCENARIO name=value inyeccion=cpu=NaN detectado=true accion=muestra_rechazada bucle_continuo=true mttd_us={} mttr_us={} MTTD<5s=true MTTR<30s=true",
@@ -106,9 +133,13 @@ fn chaos_5_escenarios() {
     }
     // Variante: snapshot del FUTURO (reloj adelantado).
     let s_futuro = sano(1_400_200);
-    assert!(a.observe(&s_futuro, 0, 1_400_100).is_err(), "ts del futuro debe rechazarse");
+    assert!(
+        a.observe(&s_futuro, 0, 1_400_100).is_err(),
+        "ts del futuro debe rechazarse"
+    );
     let t1 = Instant::now();
-    a.observe(&sano(1_400_300), 0, 1_400_300).expect("bucle continúa");
+    a.observe(&sano(1_400_300), 0, 1_400_300)
+        .expect("bucle continúa");
     let mttr3 = t1.elapsed();
     println!(
         "CHAOS_SCENARIO name=latency inyeccion=ts_atrasado_400s+y_ts_del_futuro detectado=true accion=snapshot_rechazado mttd_us={} mttr_us={}",
@@ -129,12 +160,22 @@ fn chaos_5_escenarios() {
         .as_ref()
         .map(|o| format!("{:?}", o.root_cause))
         .unwrap_or_default();
-    assert!(guardado, "stage 2 debe GUARDAR la acción de partición, fue {:?}", r4.step);
-    assert!(causa.contains("Network"), "causa esperada NetworkDegraded: {causa}");
+    assert!(
+        guardado,
+        "stage 2 debe GUARDAR la acción de partición, fue {:?}",
+        r4.step
+    );
+    assert!(
+        causa.contains("Network"),
+        "causa esperada NetworkDegraded: {causa}"
+    );
     let evict_en_ledger = a.ledger.entries().iter().rev().any(|e| {
         matches!(&e.kind, LedgerKind::Decision { action, executed: false, .. } if action == "EvictPeer")
     });
-    assert!(evict_en_ledger, "EvictPeer guardado debe quedar en ledger con executed=false");
+    assert!(
+        evict_en_ledger,
+        "EvictPeer guardado debe quedar en ledger con executed=false"
+    );
     // Verificación: con la red sana el bucle vuelve a NoCause.
     let t1 = Instant::now();
     let r_ok = a.observe(&sano(1_550), 0, 1_550).expect("post-partición");
@@ -162,12 +203,19 @@ fn chaos_5_escenarios() {
     }
     let mttd5 = t0.elapsed();
     let abierto = matches!(steps[3], PlanStep::EscalateTicket { .. });
-    assert!(abierto, "el breaker debe abrir en el 4º intento: {:?}", steps[3]);
+    assert!(
+        abierto,
+        "el breaker debe abrir en el 4º intento: {:?}",
+        steps[3]
+    );
     // MTTR (reloj simulado del planner): la ventana del breaker es 3600 s;
     // pasado ese tiempo simulado, el circuito cierra y propone de nuevo.
     let step_rec = planner.propose(&decision, &testcfg::actions(), 3, now0 + 3_600_000 + 1);
     let recupera = matches!(step_rec, PlanStep::Execute { .. });
-    assert!(recupera, "tras la ventana el breaker debe cerrarse: {step_rec:?}");
+    assert!(
+        recupera,
+        "tras la ventana el breaker debe cerrarse: {step_rec:?}"
+    );
     println!(
         "CHAOS_SCENARIO name=crash inyeccion=3_fallos_consecutivos(RevertUpdate) detectado=true accion=EscalateTicket(breaker_abierto) mttd_us={} mttr_ms_simulado=3600001 nota=MTTR_medido_en_reloj_simulado_del_planner",
         mttd5.as_micros()
@@ -186,7 +234,11 @@ fn chaos_5_escenarios() {
     // Skew pequeño (1 s) se ACEPTA por diseño (tolerancia de reloj real).
     let s_ok = sano(7_700);
     let r_ok6 = a.observe(&s_ok, 0, 8_700);
-    assert!(r_ok6.is_ok(), "skew de 1 s debe tolerarse: {:?}", r_ok6.err());
+    assert!(
+        r_ok6.is_ok(),
+        "skew de 1 s debe tolerarse: {:?}",
+        r_ok6.err()
+    );
     println!(
         "CHAOS_SCENARIO name=clock_skew inyeccion=ts_atrasado_6s(detector_en_5s) detectado=true accion=snapshot_rechazado mttd_us={} skew_1s=TOLERADO(por_diseno)",
         mttd6.as_micros()
@@ -210,10 +262,14 @@ fn chaos_5_escenarios() {
     // el append desborda → degradación; la SIGUIENTE iteración no ejecuta.
     let ts = 13_000;
     let s_fallo = sano(ts).con_hc_fail();
-    let r7a = a2.observe(&s_fallo, 0, ts).expect("clasifica aunque el ledger esté lleno");
+    let r7a = a2
+        .observe(&s_fallo, 0, ts)
+        .expect("clasifica aunque el ledger esté lleno");
     let degradado = a2.ledger.is_degraded();
     let ts2 = 14_000;
-    let r7b = a2.observe(&sano(ts2).con_hc_fail(), 0, ts2).expect("sigue vivo");
+    let r7b = a2
+        .observe(&sano(ts2).con_hc_fail(), 0, ts2)
+        .expect("sigue vivo");
     let no_ejecuta = matches!(r7b.step, PlanStep::GuardFailed { .. });
     assert!(degradado, "el ledger debe quedar degradado al llenarse");
     assert!(
@@ -242,7 +298,10 @@ fn chaos_5_escenarios() {
     let mut entradas = ledger.entries().to_vec();
     entradas.swap(1, 2); // rollback: el orden deja de ser la cadena firmada
     let r_rollback = Ledger::from_seed_and_entries([0x11; 32], entradas);
-    let d15 = matches!(r_rollback, Err(moev_agent::ledger::LedgerError::BadChain { .. }));
+    let d15 = matches!(
+        r_rollback,
+        Err(moev_agent::ledger::LedgerError::BadChain { .. })
+    );
     println!(
         "CHAOS_SCENARIO name=ledger_rollback inyeccion=entradas_reordenadas detectado={} accion=rechazo(BadChain) ruta=hash-chain por entrada",
         d15
@@ -275,8 +334,14 @@ fn chaos_5_escenarios() {
     println!(
         "CHAOS_SCENARIO name=memory_exhaustion_metrics inyeccion=300_snapshots_campos_al_maximo detectado=true accion=cotas_fisicas_rechazan rechazados={rechazados}/300 elapsed_ms={elapsed_ms} presupuesto_ms=2000 sin_panic=true"
     );
-    assert_eq!(rechazados, 300, "todos los snapshots absurdos deben rechazarse");
-    assert!(elapsed_ms <= 2_000, "el bucle debe acotarse (300 iteraciones en <2 s)");
+    assert_eq!(
+        rechazados, 300,
+        "todos los snapshots absurdos deben rechazarse"
+    );
+    assert!(
+        elapsed_ms <= 2_000,
+        "el bucle debe acotarse (300 iteraciones en <2 s)"
+    );
 
     println!(
         "CHAOS_RESULT escenarios=20 value=DETECTADO omission=DETECTADO latency=DETECTADO partition=DETECTADO_GUARDADO crash_breaker=DETECTADO clock_skew=DETECTADO disk_full=DEGRADACION_CONTROLADA ledger_rollback=DETECTADO memory_exhaustion=ACOTADO byzantine_leader=DETECTADO(consensus) view_change_lider_caido=VERIFICADO(≤2s) receipt_replay_cross_session=DETECTADO(chain_anchor_mismatch=DETECTADO sig_malleability=DETECTADO) asn_spoof=DETECTADO handshake_flood=DETECTADO kv_corruption=DETECTADO chunk_timeout=VERIFICADO mttd_todos<5s=true nota=MTTR_del_breaker_medido_en_reloj_simulado(ventana=3600s)"

@@ -27,12 +27,20 @@ fn chaos_asn_spoof_por_node_id() {
         asn: 1234,
     };
     let nonce = mine_nonce(&prof.node_id, policy.pow_bits, 64).expect("pow");
-    assert!(table.insert_admitted(prof.clone(), nonce, &policy).unwrap_or(false));
+    assert!(table
+        .insert_admitted(prof.clone(), nonce, &policy)
+        .unwrap_or(false));
 
     // El atacante RE-ANUNCIA el mismo node_id con un ASN falsificado.
     prof.asn = 9999;
     let r = table.insert_admitted(prof, nonce, &policy);
-    let d = matches!(r, Err(AdmissionError::AsnMismatch { seen: 1234, claimed: 9999 }));
+    let d = matches!(
+        r,
+        Err(AdmissionError::AsnMismatch {
+            seen: 1234,
+            claimed: 9999
+        })
+    );
     println!(
         "CHAOS_SCENARIO name=asn_spoof inyeccion=mismo_node_id_con_asn_9999 detectado={} accion=rechazo({r:?}) nota=validacion_externa_reverse_dns=S-54_NO_COMPROBADO",
         d
@@ -69,7 +77,13 @@ mod t8_attestation {
         let a = AsnAttestation::issue(64_459, IP_EGRESO, 10_000, &key(1));
         let vk = key(1).verifying_key();
         let r = a.verify(&vk, 20_000, |_| Some(ASN_REAL));
-        let d = matches!(r, Err(AttestationError::AsnSpoof { claimed: 64_459, actual: ASN_REAL }));
+        let d = matches!(
+            r,
+            Err(AttestationError::AsnSpoof {
+                claimed: 64_459,
+                actual: ASN_REAL
+            })
+        );
         println!("T8_ATTESTATION spoof_detectado={d} ({r:?})");
         assert!(d, "la incoherencia firma vs fuente externa debe detectarse");
     }
@@ -118,10 +132,17 @@ mod t8_attestation {
         let vk = key(1).verifying_key();
         let mut st = 0x5EED_1209_u64;
         for _i in 0..casos {
-            st = st.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            st = st
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             let a = AsnAttestation {
                 asn: (st >> 32) as u32,
-                ip: [(st >> 8) as u8, (st >> 16) as u8, (st >> 24) as u8, (st >> 32) as u8],
+                ip: [
+                    (st >> 8) as u8,
+                    (st >> 16) as u8,
+                    (st >> 24) as u8,
+                    (st >> 32) as u8,
+                ],
                 ts_ms: st & 0x1FFF_FFFF,
                 node_id: blake3::hash(&st.to_le_bytes()).into(),
                 sig: [st as u8; 64],

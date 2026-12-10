@@ -50,10 +50,16 @@ impl core::fmt::Display for AttestationError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::BadSignature => write!(f, "firma de attestación inválida"),
-            Self::Stale { age_ms } => write!(f, "attestación obsoleta: {age_ms} ms > {ATTESTATION_FRESH_MS}"),
+            Self::Stale { age_ms } => write!(
+                f,
+                "attestación obsoleta: {age_ms} ms > {ATTESTATION_FRESH_MS}"
+            ),
             Self::NodeIdMismatch => write!(f, "node_id de la attestación no coincide con la clave"),
             Self::AsnSpoof { claimed, actual } => {
-                write!(f, "spoofing de ASN: firmado {claimed}, fuente externa dice {actual}")
+                write!(
+                    f,
+                    "spoofing de ASN: firmado {claimed}, fuente externa dice {actual}"
+                )
             }
             Self::LookupFailed => write!(f, "fuente externa sin ASN para esa IP"),
             Self::AsnUncertain { a, b } => {
@@ -214,7 +220,7 @@ pub fn asn_consensus(
 
 #[cfg(test)]
 mod s57_tests {
-    use super::{AsnAttestation, AsnConsensus, AttestationError, asn_consensus};
+    use super::{asn_consensus, AsnAttestation, AsnConsensus, AttestationError};
     use ed25519_dalek::SigningKey;
 
     const IP: [u8; 4] = [10, 0, 0, 2];
@@ -241,7 +247,9 @@ mod s57_tests {
             asn_consensus(&src(ASN), &src(ASN), IP),
             AsnConsensus::Confirmed(ASN)
         );
-        assert!(a.verify_dual(&key.verifying_key(), NOW, src(ASN), src(ASN)).is_ok());
+        assert!(a
+            .verify_dual(&key.verifying_key(), NOW, src(ASN), src(ASN))
+            .is_ok());
     }
 
     #[test]
@@ -274,7 +282,10 @@ mod s57_tests {
         let a = att(&key, 64_459);
         assert!(matches!(
             a.verify_dual(&key.verifying_key(), NOW, src(ASN), src(ASN)),
-            Err(AttestationError::AsnSpoof { claimed: 64_459, actual: ASN })
+            Err(AttestationError::AsnSpoof {
+                claimed: 64_459,
+                actual: ASN
+            })
         ));
     }
 }

@@ -27,7 +27,10 @@ pub struct AdmissionPolicy {
 
 impl Default for AdmissionPolicy {
     fn default() -> Self {
-        Self { pow_bits: 2, max_per_asn_per_bucket: 2 }
+        Self {
+            pow_bits: 2,
+            max_per_asn_per_bucket: 2,
+        }
     }
 }
 
@@ -61,7 +64,10 @@ impl core::fmt::Display for AdmissionError {
                 write!(f, "ASN {asn} ya alcanzó el tope de {cap} en el bucket")
             }
             Self::AsnMismatch { seen, claimed } => {
-                write!(f, "spoofing de ASN: node_id ya visto con {seen}, reclama {claimed}")
+                write!(
+                    f,
+                    "spoofing de ASN: node_id ya visto con {seen}, reclama {claimed}"
+                )
             }
         }
     }

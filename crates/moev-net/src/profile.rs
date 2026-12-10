@@ -86,7 +86,6 @@ impl NodeProfile {
     }
 }
 
-
 /// Error de la validación estricta de perfiles (iter-11, B3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileError {

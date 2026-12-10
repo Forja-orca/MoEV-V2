@@ -36,7 +36,10 @@ fn main() {
         let n = mine_nonce(NODE_ID, POW_BITS, u64::MAX).expect("nonce");
         let us = t0.elapsed().as_micros();
         total_us += us;
-        println!("Q8_POW trial={t}/{TRIALS} nonce={n} tiempo_us={us} tiempo_ms={}", us / 1_000);
+        println!(
+            "Q8_POW trial={t}/{TRIALS} nonce={n} tiempo_us={us} tiempo_ms={}",
+            us / 1_000
+        );
     }
     let avg_us = total_us / u128::from(TRIALS);
 

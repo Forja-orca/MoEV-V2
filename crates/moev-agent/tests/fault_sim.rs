@@ -18,7 +18,14 @@ use moev_agent::verify::{GoldenState, Verdict};
 use moev_agent::MapeKAgent;
 
 #[allow(clippy::missing_const_for_fn)] // construye struct con campos f64 — legibilidad antes que const
-fn snap(hc: Healthcheck, cpu: f64, quic_fails: u32, rtt: f64, recv_fails: u32, uptime: f64) -> MetricSnapshot {
+fn snap(
+    hc: Healthcheck,
+    cpu: f64,
+    quic_fails: u32,
+    rtt: f64,
+    recv_fails: u32,
+    uptime: f64,
+) -> MetricSnapshot {
     MetricSnapshot {
         ts_ms: 0,
         cpu_usage: cpu,
@@ -57,23 +64,26 @@ fn escenario_actualizacion_rota_revierte_en_menos_de_30s() {
         allowed_writes: testcfg::full_writes(),
         backend: SandboxBackend::WasmtimeFuel { score: 65 },
     };
-    let rep = a.run_repair(&it.step, &ctx, |act| ExecReport {
-        action: *act,
-        backend: "wasmtime-fuel",
-        backend_score: 65,
-        post_health_ok: true,
-        post_selftest_ok: true,
-        post_handshake_peers: 3,
-        writes_done: vec![],
-    })
-    .expect("guardas ok");
+    let rep = a
+        .run_repair(&it.step, &ctx, |act| ExecReport {
+            action: *act,
+            backend: "wasmtime-fuel",
+            backend_score: 65,
+            post_health_ok: true,
+            post_selftest_ok: true,
+            post_handshake_peers: 3,
+            writes_done: vec![],
+        })
+        .expect("guardas ok");
     // Verificación a +5 s: ACEPTA (dentro del timeout de 30 s).
     let v = a.verify_repair(&rep, 2_000, 7_000);
     assert_eq!(v, Verdict::Accept);
 
     // El ledger tiene decisión + veredicto firmados.
     let kinds: Vec<&LedgerKind> = a.ledger.entries().iter().map(|e| &e.kind).collect();
-    assert!(kinds.iter().any(|k| matches!(k, LedgerKind::Verdict { accepted: true, .. })));
+    assert!(kinds
+        .iter()
+        .any(|k| matches!(k, LedgerKind::Verdict { accepted: true, .. })));
 }
 
 #[test]
@@ -87,16 +97,17 @@ fn escenario_reparacion_fallida_se_revierte_y_escalado_con_breaker() {
     };
     // Tres reparaciones FALLIDAS (golden no cumplido) → cooldown + breaker.
     for i in 0..3_u64 {
-        let rep = a.run_repair(&it.step, &ctx, |act| ExecReport {
-            action: *act,
-            backend: "wasmtime-fuel",
-            backend_score: 65,
-            post_health_ok: false, // el golden NUNCA llega
-            post_selftest_ok: false,
-            post_handshake_peers: 1,
-            writes_done: vec![],
-        })
-        .expect("guardas ok (el fallo es del efecto, no del sandbox)");
+        let rep = a
+            .run_repair(&it.step, &ctx, |act| ExecReport {
+                action: *act,
+                backend: "wasmtime-fuel",
+                backend_score: 65,
+                post_health_ok: false, // el golden NUNCA llega
+                post_selftest_ok: false,
+                post_handshake_peers: 1,
+                writes_done: vec![],
+            })
+            .expect("guardas ok (el fallo es del efecto, no del sandbox)");
         let started = 1_000 + i * 200;
         let v = a.verify_repair(&rep, started, started + 1_000);
         assert!(v.is_rollback(), "intento {i} debe revertir");
@@ -104,14 +115,28 @@ fn escenario_reparacion_fallida_se_revierte_y_escalado_con_breaker() {
     // El Verificador revirtió en ≤30 s cada vez (aquí 1 s simulado).
     // Cuarto intento: circuit abierto → EscalateTicket.
     let it2 = a.observe(&s, 0, 5_000).expect("ok");
-    assert!(matches!(it2.step, PlanStep::EscalateTicket { .. } | PlanStep::Cooldown { .. }),
-        "con 3 fallos el breaker abre o hay cooldown: {:?}", it2.step);
+    assert!(
+        matches!(
+            it2.step,
+            PlanStep::EscalateTicket { .. } | PlanStep::Cooldown { .. }
+        ),
+        "con 3 fallos el breaker abre o hay cooldown: {:?}",
+        it2.step
+    );
     // Y el ledger registró los rollbacks.
     let rollbacks = a
         .ledger
         .entries()
         .iter()
-        .filter(|e| matches!(e.kind, LedgerKind::Verdict { accepted: false, .. }))
+        .filter(|e| {
+            matches!(
+                e.kind,
+                LedgerKind::Verdict {
+                    accepted: false,
+                    ..
+                }
+            )
+        })
         .count();
     assert_eq!(rollbacks, 3);
 }
@@ -166,12 +191,18 @@ fn escenario_subsistema_caido_requiere_recurso_y_stage3() {
     };
     // Con 1-2 ventanas: NO dispara (evita falsos positivos).
     let it1 = a.observe(&s, 1, 1_000).expect("ok");
-    assert!(it1.decision.primary.is_none() || it1.decision.primary.as_ref().unwrap().root_cause
-        != moev_agent::rules::RootCause::ResourceExhaustion);
+    assert!(
+        it1.decision.primary.is_none()
+            || it1.decision.primary.as_ref().unwrap().root_cause
+                != moev_agent::rules::RootCause::ResourceExhaustion
+    );
     // Con 3 ventanas sostenidas: ResourceExhaustion → ClearCache.
     let it3 = a.observe(&s, 3, 2_000).expect("ok");
     let c = it3.decision.primary.as_ref().expect("causa en 3 ventanas");
-    assert_eq!(c.root_cause, moev_agent::rules::RootCause::ResourceExhaustion);
+    assert_eq!(
+        c.root_cause,
+        moev_agent::rules::RootCause::ResourceExhaustion
+    );
     assert_eq!(c.suggest, "ClearCache");
 }
 
@@ -189,13 +220,16 @@ fn stage1_observe_only_registra_sin_ejecutar() {
         allowed_writes: testcfg::full_writes(),
         backend: SandboxBackend::WasmtimeFuel { score: 65 },
     };
-    let err = a.run_repair(&it.step, &ctx, |_| testcfg::good_report())
+    let err = a
+        .run_repair(&it.step, &ctx, |_| testcfg::good_report())
         .expect_err("observe-only no ejecuta");
     assert_eq!(err, moev_agent::execute::ExecError::ObserveOnly);
     // El ledger registró executed=false.
-    let any_exec = a.ledger.entries().iter().any(|e| {
-        matches!(e.kind, LedgerKind::Decision { executed: true, .. })
-    });
+    let any_exec = a
+        .ledger
+        .entries()
+        .iter()
+        .any(|e| matches!(e.kind, LedgerKind::Decision { executed: true, .. }));
     assert!(!any_exec, "stage 1 no ejecuta NADA");
 }
 
@@ -224,7 +258,10 @@ fn t6_observe_only_1h_reloj_acelerado() {
         s.ts_ms = now_ms;
         let it = a.observe(&s, 0, now_ms).expect("snapshot sano válido");
         eventos += 1;
-        if matches!(it.step, PlanStep::WouldExecute { .. } | PlanStep::Execute { .. }) {
+        if matches!(
+            it.step,
+            PlanStep::WouldExecute { .. } | PlanStep::Execute { .. }
+        ) {
             would_execute += 1; // falso positivo: snapshot sano que dispara reparación
         }
     }

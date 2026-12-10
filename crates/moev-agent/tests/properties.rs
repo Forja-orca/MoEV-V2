@@ -18,15 +18,19 @@ use proptest::prelude::*;
 /// validó el esquema; la propiedad evalúa el determinismo del clasificador).
 fn arb_snapshot() -> impl Strategy<Value = MetricSnapshot> {
     (
-        0.0f64..100.0,              // cpu
-        0u32..2048u32,              // vram_free
-        0u32..50u32,                // quic fails
-        0u32..10u32,                // receipt fails
-        prop::sample::select(vec![Healthcheck::Pass, Healthcheck::Fail, Healthcheck::Pending]),
-        0.0f64..2000.0,             // rtt
-        0.0f64..20000.0,            // prefill latency
-        0.0f64..10000.0,            // decode latency
-        0.0f64..720.0,              // uptime
+        0.0f64..100.0, // cpu
+        0u32..2048u32, // vram_free
+        0u32..50u32,   // quic fails
+        0u32..10u32,   // receipt fails
+        prop::sample::select(vec![
+            Healthcheck::Pass,
+            Healthcheck::Fail,
+            Healthcheck::Pending,
+        ]),
+        0.0f64..2000.0,  // rtt
+        0.0f64..20000.0, // prefill latency
+        0.0f64..10000.0, // decode latency
+        0.0f64..720.0,   // uptime
     )
         .prop_map(|(cpu, vram, qf, rf, hc, rtt, pl, dl, up)| MetricSnapshot {
             ts_ms: 0,

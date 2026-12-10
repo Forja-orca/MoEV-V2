@@ -13,9 +13,9 @@
 //! la cadena completa, no solo el último eslabón.
 
 use crate::error::CoreError;
-use crate::receipt::{Receipt, verify_chain};
+use crate::receipt::{verify_chain, Receipt};
 use blake3::Hasher;
-use ed25519_dalek::{Signature, SigningKey, Signer, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 
 /// Dominio de derivación de la clave de sesión y del bytes-a-firmar.
 pub const ANCHOR_DOMAIN: &[u8] = b"moev-chain-anchor-v1";
@@ -116,8 +116,7 @@ impl ChainAnchor {
     /// (`ChainAnchor::issue`).
     #[must_use]
     pub fn issue(session_id: u128, chain: &[Receipt], key: &SigningKey) -> Self {
-        let expected_receipts =
-            u32::try_from(chain.len()).unwrap_or(u32::MAX);
+        let expected_receipts = u32::try_from(chain.len()).unwrap_or(u32::MAX);
         let anchor = Self {
             session_id,
             expected_receipts,

@@ -51,7 +51,11 @@ fn relay_loop(listener: TcpListener, errors: mpsc::Sender<String>) {
                     }
                 };
                 let mut line = String::new();
-                if BufReader::new(&s).read_line(&mut line).map(|n| n == 0).unwrap_or(true) {
+                if BufReader::new(&s)
+                    .read_line(&mut line)
+                    .map(|n| n == 0)
+                    .unwrap_or(true)
+                {
                     let _ = errors.send("hello vacío".into());
                     return;
                 }
@@ -63,7 +67,11 @@ fn relay_loop(listener: TcpListener, errors: mpsc::Sender<String>) {
                     }
                 };
                 match msg {
-                    Msg::Discovery { node_id, caps: _, proto } => {
+                    Msg::Discovery {
+                        node_id,
+                        caps: _,
+                        proto,
+                    } => {
                         if proto != PROTOCOL_VERSION {
                             let _ = errors.send(format!("BadVersion {proto}"));
                             return;
@@ -120,10 +128,11 @@ fn relay_loop(listener: TcpListener, errors: mpsc::Sender<String>) {
                 let _ = errors.send(format!("relay descarta chunk {seq}: {e}"));
                 return;
             }
-            let att_msg = Msg::Attestation { relay_id: RELAY, chunk_hash: att };
-            if bw.write_all(&wire(&msg)).is_err()
-                || bw.write_all(&wire(&att_msg)).is_err()
-            {
+            let att_msg = Msg::Attestation {
+                relay_id: RELAY,
+                chunk_hash: att,
+            };
+            if bw.write_all(&wire(&msg)).is_err() || bw.write_all(&wire(&att_msg)).is_err() {
                 let _ = errors.send("fallo escribiendo a B".into());
                 return;
             }
@@ -160,10 +169,18 @@ fn pipeline_nivel1_relay_entre_dos_nodos_linux() {
 
     // ── Nodo A: descubre, envía TOTAL_CHUNKS chunks con attestation ─────
     let mut a = TcpStream::connect(relay_addr).expect("A conecta al relay");
-    let _ = a.write_all(&wire(&Msg::Discovery { node_id: NODE_A, caps: 0, proto: PROTOCOL_VERSION }));
+    let _ = a.write_all(&wire(&Msg::Discovery {
+        node_id: NODE_A,
+        caps: 0,
+        proto: PROTOCOL_VERSION,
+    }));
     // ── Nodo B: descubre, recibe, verifica attestation end-to-end ───────
     let mut b = TcpStream::connect(relay_addr).expect("B conecta al relay");
-    let _ = b.write_all(&wire(&Msg::Discovery { node_id: NODE_B, caps: 0, proto: PROTOCOL_VERSION }));
+    let _ = b.write_all(&wire(&Msg::Discovery {
+        node_id: NODE_B,
+        caps: 0,
+        proto: PROTOCOL_VERSION,
+    }));
 
     // Lectores PERSISTENTES por stream (un BufReader nuevo por lectura
     // tragaría líneas en su buffer interno y bloquearía el pipeline — bug
@@ -176,15 +193,25 @@ fn pipeline_nivel1_relay_entre_dos_nodos_linux() {
     ra.read_line(&mut ack_line).expect("ack A");
     let mut ack_line_b = String::new();
     rb.read_line(&mut ack_line_b).expect("ack B");
-    assert!(matches!(from_slice::<Msg>(ack_line.as_bytes()), Ok(Msg::Ack { .. })));
-    assert!(matches!(from_slice::<Msg>(ack_line_b.as_bytes()), Ok(Msg::Ack { .. })));
+    assert!(matches!(
+        from_slice::<Msg>(ack_line.as_bytes()),
+        Ok(Msg::Ack { .. })
+    ));
+    assert!(matches!(
+        from_slice::<Msg>(ack_line_b.as_bytes()),
+        Ok(Msg::Ack { .. })
+    ));
 
     let mut recibidos: Vec<Vec<u8>> = Vec::new();
     let mut attest_ok = 0_u32;
     for seq in 0..TOTAL_CHUNKS {
         let payload = vec![u8::try_from(seq).unwrap_or(0); 64 + usize::try_from(seq).unwrap_or(0)];
         let att = attestation(&RELAY, seq, TOTAL_CHUNKS, &payload);
-        let _ = a.write_all(&wire(&Msg::Chunk { seq, total: TOTAL_CHUNKS, data: payload.clone() }));
+        let _ = a.write_all(&wire(&Msg::Chunk {
+            seq,
+            total: TOTAL_CHUNKS,
+            data: payload.clone(),
+        }));
         // B recibe Chunk + Attestation del relay y verifica AMBOS.
         let mut l1 = String::new();
         let mut l2 = String::new();
@@ -192,9 +219,24 @@ fn pipeline_nivel1_relay_entre_dos_nodos_linux() {
         rb.read_line(&mut l2).expect("att en B");
         let chunk: Msg = from_slice(l1.as_bytes()).expect("chunk msg");
         let att_msg: Msg = from_slice(l2.as_bytes()).expect("att msg");
-        if let (Msg::Chunk { seq: s2, total: t2, data: d2 }, Msg::Attestation { relay_id, chunk_hash }) = (&chunk, &att_msg) {
+        if let (
+            Msg::Chunk {
+                seq: s2,
+                total: t2,
+                data: d2,
+            },
+            Msg::Attestation {
+                relay_id,
+                chunk_hash,
+            },
+        ) = (&chunk, &att_msg)
+        {
             assert_eq!((*s2, *t2), (seq, TOTAL_CHUNKS));
-            assert_eq!(d2.as_slice(), payload.as_slice(), "el relay NO debe alterar el payload");
+            assert_eq!(
+                d2.as_slice(),
+                payload.as_slice(),
+                "el relay NO debe alterar el payload"
+            );
             match verify_chunk(relay_id, *s2, *t2, d2, chunk_hash) {
                 Ok(()) => attest_ok += 1,
                 Err(e) => panic!("attestation end-to-end falló en chunk {seq}: {e}"),
@@ -223,9 +265,18 @@ fn pipeline_nivel1_relay_entre_dos_nodos_linux() {
     let errores: Vec<String> = err_rx.try_iter().collect();
     println!("PIPELINE_N1 nodos=2(A,B) relay=1 chunks={TOTAL_CHUNKS} attest_ok={attest_ok} acks={acks} bytes_ensamblados={total_bytes} relay_errors={}", errores.len());
     println!("PIPELINE OK | nivel=1 relay_sin_inferencia=true attestation_end_to_end=true");
-    assert_eq!(attest_ok, TOTAL_CHUNKS, "todas las attestations deben verificar");
-    assert_eq!(acks, TOTAL_CHUNKS, "todos los acks deben volver por el relay");
-    assert!(errores.is_empty(), "el relay no debe registrar errores: {errores:?}");
+    assert_eq!(
+        attest_ok, TOTAL_CHUNKS,
+        "todas las attestations deben verificar"
+    );
+    assert_eq!(
+        acks, TOTAL_CHUNKS,
+        "todos los acks deben volver por el relay"
+    );
+    assert!(
+        errores.is_empty(),
+        "el relay no debe registrar errores: {errores:?}"
+    );
     assert_eq!(recibidos.len(), usize::try_from(TOTAL_CHUNKS).unwrap_or(0));
     let _ = MAX_CHUNK;
 }

@@ -80,7 +80,9 @@ impl MetricSnapshot {
         // mentiroso con el sentinel u64::MAX (campo omitido) antes envenenaba
         // silenciosamente la regla de recurso.
         if self.vram_free > VRAM_FREE_MAX_MB {
-            return Err(MonitorError::OutOfRange("vram_free fuera de cota física".to_string()));
+            return Err(MonitorError::OutOfRange(
+                "vram_free fuera de cota física".to_string(),
+            ));
         }
         Ok(())
     }

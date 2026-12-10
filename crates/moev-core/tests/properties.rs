@@ -510,7 +510,6 @@ proptest! {
     }
 }
 
-
 /// Aplica un cuerpo serializado sobre un receipt (para manipulación en pruebas).
 fn apply_body(receipt: &mut Receipt, body: [u8; moev_core::receipt::RECEIPT_BODY_LEN]) {
     let mut full = [0u8; moev_core::receipt::RECEIPT_LEN];

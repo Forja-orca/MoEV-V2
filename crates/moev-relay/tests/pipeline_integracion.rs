@@ -56,13 +56,19 @@ fn relay_loop(listener: TcpListener, errors: mpsc::Sender<String>) {
     let mut a: Option<TcpStream> = None;
     let mut b: Option<TcpStream> = None;
     while a.is_none() || b.is_none() {
-        let Ok((s, _)) = listener.accept() else { return };
+        let Ok((s, _)) = listener.accept() else {
+            return;
+        };
         let Ok(mut s2) = s.try_clone() else {
             let _ = errors.send("clone".into());
             return;
         };
         let mut line = String::new();
-        if BufReader::new(&s).read_line(&mut line).map(|n| n == 0).unwrap_or(true) {
+        if BufReader::new(&s)
+            .read_line(&mut line)
+            .map(|n| n == 0)
+            .unwrap_or(true)
+        {
             let _ = errors.send("hello vacío".into());
             return;
         }
@@ -100,7 +106,10 @@ fn relay_loop(listener: TcpListener, errors: mpsc::Sender<String>) {
                 let _ = errors.send(format!("relay descarta chunk {seq}"));
                 return;
             }
-            let att_msg = Msg::Attestation { relay_id: RELAY, chunk_hash: att };
+            let att_msg = Msg::Attestation {
+                relay_id: RELAY,
+                chunk_hash: att,
+            };
             if bw.write_all(&wire(&msg)).is_err() || bw.write_all(&wire(&att_msg)).is_err() {
                 let _ = errors.send("fallo escribiendo a B".into());
                 return;
@@ -130,8 +139,16 @@ fn pipeline_integracion_end_to_end() {
     thread::spawn(move || relay_loop(listener, err_tx));
     let mut a = TcpStream::connect(relay_addr).expect("A conecta");
     let mut b = TcpStream::connect(relay_addr).expect("B conecta");
-    let _ = a.write_all(&wire(&Msg::Discovery { node_id: NODE_A, caps: 0, proto: PROTOCOL_VERSION }));
-    let _ = b.write_all(&wire(&Msg::Discovery { node_id: NODE_B, caps: 0, proto: PROTOCOL_VERSION }));
+    let _ = a.write_all(&wire(&Msg::Discovery {
+        node_id: NODE_A,
+        caps: 0,
+        proto: PROTOCOL_VERSION,
+    }));
+    let _ = b.write_all(&wire(&Msg::Discovery {
+        node_id: NODE_B,
+        caps: 0,
+        proto: PROTOCOL_VERSION,
+    }));
     let mut ra = BufReader::new(a.try_clone().expect("clone a"));
     let mut rb = BufReader::new(b.try_clone().expect("clone b"));
     let mut ack = String::new();
@@ -157,8 +174,8 @@ fn pipeline_integracion_end_to_end() {
     let prompt: Vec<usize> = (0..PROMPT_TOKENS).collect();
     let mut model_b = Model::from_seed(&SESSION_SEED, ModelConfig::tiny(), None);
     let mut estado = vec![0.5_f32; model_b.config.d_model];
-    let committee = LocalCommittee::new(&SESSION_SEED, 0xA11CE, 3, 0, SimClock::new())
-        .expect("comité k=3");
+    let committee =
+        LocalCommittee::new(&SESSION_SEED, 0xA11CE, 3, 0, SimClock::new()).expect("comité k=3");
     let mut prefill_chain: Vec<Receipt> = Vec::new();
     let mut ms_prefill = 0_u128;
     for seq in 0..TOTAL_CHUNKS {
@@ -167,13 +184,21 @@ fn pipeline_integracion_end_to_end() {
         let payload: Vec<u8> = chunk_tokens.iter().flat_map(|t| t.to_le_bytes()).collect();
         // A → relay → B (chunk + attestation; B verifica AMBOS, no confía).
         let att_a = attestation(&RELAY, seq, TOTAL_CHUNKS, &payload);
-        let _ = a.write_all(&wire(&Msg::Chunk { seq, total: TOTAL_CHUNKS, data: payload.clone() }));
+        let _ = a.write_all(&wire(&Msg::Chunk {
+            seq,
+            total: TOTAL_CHUNKS,
+            data: payload.clone(),
+        }));
         let mut l1 = String::new();
         let mut l2 = String::new();
         rb.read_line(&mut l1).expect("chunk en B");
         rb.read_line(&mut l2).expect("att en B");
         let att_msg: Msg = from_slice(l2.as_bytes()).expect("att msg");
-        let Msg::Attestation { relay_id, chunk_hash } = att_msg else {
+        let Msg::Attestation {
+            relay_id,
+            chunk_hash,
+        } = att_msg
+        else {
             panic!("B esperaba attestation, llegó otra cosa");
         };
         let Ok(Msg::Chunk { data: recibido, .. }) = from_slice(l1.as_bytes()) else {
@@ -190,7 +215,13 @@ fn pipeline_integracion_end_to_end() {
         }
         ms_prefill += t_chunk.elapsed().as_millis();
         let in_root = MerkleTree::from_data(&payload).root();
-        let out_root = hash(&estado.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>()).into();
+        let out_root = hash(
+            &estado
+                .iter()
+                .flat_map(|f| f.to_le_bytes())
+                .collect::<Vec<u8>>(),
+        )
+        .into();
         let prev = prefill_chain
             .last()
             .map(|r| hash(&r.encode()).into())
@@ -225,10 +256,14 @@ fn pipeline_integracion_end_to_end() {
     let ms_decode = t_decode.elapsed().as_millis();
 
     // ── (5) RECEIPT ENCADENADO VERIFICADO (hash + firmas + anchor) ────────
-    session.verify_with_signatures().expect("cadena de sesión con firmas");
+    session
+        .verify_with_signatures()
+        .expect("cadena de sesión con firmas");
     let anchor_key = session_anchor_key(&SESSION_SEED);
     let anchor = session.issue_anchor(&anchor_key);
-    anchor.verify(session.chain(), &anchor_key.verifying_key()).expect("anchor");
+    anchor
+        .verify(session.chain(), &anchor_key.verifying_key())
+        .expect("anchor");
     println!(
         "INTEGRATION paso=4 decode_especulativo tokens={} rondas={} alfa={:.3} beta={:.3} ms_decode={ms_decode}",
         stats.tokens, stats.rounds, stats.alpha, stats.beta
@@ -242,7 +277,11 @@ fn pipeline_integracion_end_to_end() {
     // vez; totales de slots/drafts contabilizados sobre los receipts firmados.
     let k = 3_usize;
     let rondas = stats.rounds as usize;
-    assert_eq!(session.chain().len(), k * rondas, "cobertura de facturación k·R");
+    assert_eq!(
+        session.chain().len(),
+        k * rondas,
+        "cobertura de facturación k·R"
+    );
     for (i, r) in session.chain().iter().enumerate() {
         assert_eq!(r.round as usize, i / k, "rondas contiguas 0..R");
         assert_eq!(r.stage as usize, i % k, "etapas contiguas por ronda");
@@ -256,8 +295,13 @@ fn pipeline_integracion_end_to_end() {
     );
 
     // ── (7) ROBOT MAPE-K observe-only sobre métricas REALES del pipeline ──
-    let mut robot = MapeKAgent::new(testcfg::rules(), testcfg::actions(), Ledger::from_seed([0x51; 32]));
-    let chunk_ms = f64::from(u16::try_from(ms_prefill / u128::from(TOTAL_CHUNKS)).unwrap_or(9999)) + 1.0;
+    let mut robot = MapeKAgent::new(
+        testcfg::rules(),
+        testcfg::actions(),
+        Ledger::from_seed([0x51; 32]),
+    );
+    let chunk_ms =
+        f64::from(u16::try_from(ms_prefill / u128::from(TOTAL_CHUNKS)).unwrap_or(9999)) + 1.0;
     let decode_ms = f64::from(u16::try_from(ms_decode).unwrap_or(u16::MAX)) + 1.0;
     let mut acciones = 0_u32;
     for i in 0..10_u64 {
@@ -275,7 +319,10 @@ fn pipeline_integracion_end_to_end() {
             peer_uptime: 100.0,
         };
         if let Ok(it) = robot.observe(&snap, 0, now) {
-            if matches!(it.step, PlanStep::Execute { .. } | PlanStep::WouldExecute { .. }) {
+            if matches!(
+                it.step,
+                PlanStep::Execute { .. } | PlanStep::WouldExecute { .. }
+            ) {
                 acciones += 1;
             }
         }
@@ -295,7 +342,10 @@ fn pipeline_integracion_end_to_end() {
     // responde). Detección por sondeo: el comité espera k receipts por ronda
     // y cuenta los recibidos — 2 < 3.
     let receipts_esperados = 3;
-    let receipts_recibidos = committee.stages.iter().enumerate()
+    let receipts_recibidos = committee
+        .stages
+        .iter()
+        .enumerate()
         .filter(|(idx, _)| *idx != etapa_caida)
         .count();
     let detectado = receipts_recibidos < receipts_esperados;
@@ -314,11 +364,13 @@ fn pipeline_integracion_end_to_end() {
         decode_latency_p95: decode_ms,
         peer_uptime: 100.0,
     };
-    let robot_ve = robot.observe(&snap_probe, 0, now_probe)
+    let robot_ve = robot
+        .observe(&snap_probe, 0, now_probe)
         .map(|it| matches!(it.step, PlanStep::NoCause))
         .unwrap_or(true);
     let robot_detecto = !robot_ve;
-    let nuevo = LocalCommittee::new(&SESSION_SEED, 0xA11CE, 2, 100, SimClock::new()).expect("comité k=2");
+    let nuevo =
+        LocalCommittee::new(&SESSION_SEED, 0xA11CE, 2, 100, SimClock::new()).expect("comité k=2");
     // (a) re-verificación íntegra de la cadena previa con claves viejas:
     for r in &chain_completa {
         r.verify_signature(&committee.public_keys()[usize::from(r.stage)])
@@ -349,9 +401,12 @@ fn pipeline_integracion_end_to_end() {
     let draft2 = Model::from_seed(&SESSION_SEED, ModelConfig::tiny(), Some(6));
     let mut s2 = SpeculativeSession::new(0xA11CE_BEEF, nuevo.clone(), draft2, 4, 0);
     let stats2 = s2.run_until(16).expect("decode tras view-change");
-    s2.verify_with_signatures().expect("cadena del comité reducido");
+    s2.verify_with_signatures()
+        .expect("cadena del comité reducido");
     let ak2 = session_anchor_key(b"p1-integracion14-v2");
-    s2.issue_anchor(&ak2).verify(s2.chain(), &ak2.verifying_key()).expect("anchor post-view-change");
+    s2.issue_anchor(&ak2)
+        .verify(s2.chain(), &ak2.verifying_key())
+        .expect("anchor post-view-change");
     println!(
         "INTEGRATION paso=8 caos_fallo etapa_caida={etapa_caida} inyeccion=no_firma_ronda_probe detectado={detectado} (firmas {receipts_recibidos}/3) robot_deteccion={robot_detecto} accion=view_change_k2 cadena_extendida=true firma_vieja_reverificada=true decode_reanudado=true tokens_post={} rondas_post={} anchor_post=OK",
         stats2.tokens, stats2.rounds
@@ -360,7 +415,10 @@ fn pipeline_integracion_end_to_end() {
     assert_eq!(acciones, 0, "el robot sigue observe-only durante el caos");
 
     let errores: Vec<String> = err_rx.try_iter().collect();
-    assert!(errores.is_empty(), "el relay no debe registrar errores: {errores:?}");
+    assert!(
+        errores.is_empty(),
+        "el relay no debe registrar errores: {errores:?}"
+    );
     println!(
         "INTEGRATION_OK pasos=8 descubrimiento=OK pool_pow=OK prefill_chunked=OK decode_especulativo=OK receipts_anchor=OK cu=OK robot_observe_only=OK fallo_recuperado=true ms_total={}",
         t_total.elapsed().as_millis()

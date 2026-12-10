@@ -43,8 +43,12 @@ pub struct LedgerEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerError {
-    BadChain { at_seq: u64 },
-    BadSignature { at_seq: u64 },
+    BadChain {
+        at_seq: u64,
+    },
+    BadSignature {
+        at_seq: u64,
+    },
     /// Tope de entradas alcanzado (caos disk-full): el ledger rechaza
     /// escribir y queda degradado en vez de crecer sin límite.
     Full,
@@ -107,7 +111,11 @@ impl Ledger {
     ///
     /// # Errors
     /// [`LedgerError::Full`] si el tope de entradas está alcanzado.
-    pub fn try_append(&mut self, ts_ms: u64, kind: LedgerKind) -> Result<&LedgerEntry, LedgerError> {
+    pub fn try_append(
+        &mut self,
+        ts_ms: u64,
+        kind: LedgerKind,
+    ) -> Result<&LedgerEntry, LedgerError> {
         if let Some(cap) = self.limit {
             if self.entries.len() >= cap {
                 self.degraded = true;

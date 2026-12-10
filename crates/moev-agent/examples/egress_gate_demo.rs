@@ -8,7 +8,7 @@
 //! endpoint autorizado (par del comité declarado) ALLOWED con handshake TCP
 //! real. Ejecutar: cargo run --release -p moev-agent --example egress_gate_demo
 
-use moev_agent::egress::{classify_endpoint, EgressDest, EgressDeny};
+use moev_agent::egress::{classify_endpoint, EgressDeny, EgressDest};
 use moev_agent::ledger::{Ledger, LedgerKind};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -26,7 +26,9 @@ fn main() {
         Err(reason) => {
             ledger.append(
                 1_000,
-                LedgerKind::EgressDenied { target: "example.com:443".to_string() },
+                LedgerKind::EgressDenied {
+                    target: "example.com:443".to_string(),
+                },
             );
             println!(
                 "DOOR_TEST unauthorized host=example.com:443 -> BLOCKED ({reason:?}) registered_in_ledger=true connect_syscall=false"
@@ -42,7 +44,9 @@ fn main() {
         Err(EgressDeny::BadPort) => {
             ledger.append(
                 1_100,
-                LedgerKind::EgressDenied { target: "peer1.moev.local:8080".to_string() },
+                LedgerKind::EgressDenied {
+                    target: "peer1.moev.local:8080".to_string(),
+                },
             );
             println!(
                 "DOOR_TEST declared_host_wrong_port host=peer1.moev.local:8080 -> BLOCKED (BadPort) registered_in_ledger=true"
@@ -91,7 +95,10 @@ fn main() {
     println!(
         "DOORS_RESULT blocked={blocked} allowed={allowed} egress_denied_in_ledger={denied} ledger_chain_ok=true"
     );
-    assert_eq!(blocked, 2, "dos intentos no autorizados deben quedar BLOCKED");
+    assert_eq!(
+        blocked, 2,
+        "dos intentos no autorizados deben quedar BLOCKED"
+    );
     assert_eq!(allowed, 1, "el par autorizado debe pasar");
     assert_eq!(denied, 2, "los dos descartes deben estar en el ledger");
 }

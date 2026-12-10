@@ -39,7 +39,10 @@ fn main() {
     let n = data.len();
     let bounds: Vec<usize> = (0..=N_SEG).map(|k| n * k / N_SEG).collect();
     let mut prev = sha256(GENESIS);
-    println!("Q5_CANON transcript_bytes={n} segmentos={N_SEG} genesis={}", String::from_utf8_lossy(GENESIS));
+    println!(
+        "Q5_CANON transcript_bytes={n} segmentos={N_SEG} genesis={}",
+        String::from_utf8_lossy(GENESIS)
+    );
     println!("Q5_CANON blake3_transcript={}", blake3::hash(&data));
     for i in 0..N_SEG {
         let seg = &data[bounds[i]..bounds[i + 1]];

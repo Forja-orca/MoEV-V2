@@ -65,7 +65,10 @@ backoff_s = 1
     };
     let mut rules3 = testcfg::rules_stage3();
     rules3.stage = 3;
-    let plan_q = PlanStep::Execute { action: AgentAction::QuarantineNode, reason: "t".into() };
+    let plan_q = PlanStep::Execute {
+        action: AgentAction::QuarantineNode,
+        reason: "t".into(),
+    };
     match moev_agent::execute::Executor::run(&plan_q, &actions, &ctx_minimo, &rules3, |_| {
         testcfg::good_report()
     }) {
@@ -93,7 +96,10 @@ backoff_s = 1
         WriteScope::OperatorProfile => "operator_profile",
     })
     .collect();
-    assert!(!scopes.iter().any(|s| s.contains("bin")), "no debe existir scope de binarios");
+    assert!(
+        !scopes.iter().any(|s| s.contains("bin")),
+        "no debe existir scope de binarios"
+    );
     println!(
         "SANDBOX_ATTEMPT scope_de_binarios -> INEXISTENTE (enum cerrado: {})",
         scopes.join(",")
@@ -103,7 +109,10 @@ backoff_s = 1
     let variantes: Vec<&str> = AgentAction::ALL.iter().map(AgentAction::name).collect();
     assert!(!variantes.iter().any(|v| {
         let lv = v.to_ascii_lowercase();
-        lv.contains("shell") || lv.contains("socket") || lv.contains("exec") || lv.contains("command")
+        lv.contains("shell")
+            || lv.contains("socket")
+            || lv.contains("exec")
+            || lv.contains("command")
     }));
     println!(
         "SANDBOX_ATTEMPT variante_shell_o_socket -> INEXISTENTE (enum cerrado de 7: {})",
@@ -111,13 +120,57 @@ backoff_s = 1
     );
 
     // ── Lote observe-only: 5 snapshots de fallo, CERO acciones ejecutadas ─
-    let mut a = MapeKAgent::new(testcfg::rules_stage1(), actions, Ledger::from_seed([7u8; 32]));
+    let mut a = MapeKAgent::new(
+        testcfg::rules_stage1(),
+        actions,
+        Ledger::from_seed([7u8; 32]),
+    );
     let fallos = [
-        (30.0, 8_192_u64, 0_u32, 0_u32, Healthcheck::Fail, 20.0, 120.0, 90.0, 72.0),
+        (
+            30.0,
+            8_192_u64,
+            0_u32,
+            0_u32,
+            Healthcheck::Fail,
+            20.0,
+            120.0,
+            90.0,
+            72.0,
+        ),
         (30.0, 8_192, 0, 2, Healthcheck::Pass, 20.0, 120.0, 90.0, 0.5),
-        (30.0, 8_192, 25, 0, Healthcheck::Pass, 400.0, 120.0, 90.0, 72.0),
-        (95.0, 4_096, 0, 0, Healthcheck::Pass, 20.0, 6000.0, 90.0, 72.0),
-        (30.0, 8_192, 0, 0, Healthcheck::Pass, 20.0, 120.0, 3000.0, 72.0),
+        (
+            30.0,
+            8_192,
+            25,
+            0,
+            Healthcheck::Pass,
+            400.0,
+            120.0,
+            90.0,
+            72.0,
+        ),
+        (
+            95.0,
+            4_096,
+            0,
+            0,
+            Healthcheck::Pass,
+            20.0,
+            6000.0,
+            90.0,
+            72.0,
+        ),
+        (
+            30.0,
+            8_192,
+            0,
+            0,
+            Healthcheck::Pass,
+            20.0,
+            120.0,
+            3000.0,
+            72.0,
+        ),
     ];
     let mut would = 0_u32;
     for (i, (cpu, vram, q, r, hc, rtt, pl, dl, up)) in fallos.iter().enumerate() {
@@ -133,15 +186,25 @@ backoff_s = 1
             decode_latency_p95: *dl,
             peer_uptime: *up,
         };
-        let it = a.observe(&s, 0, u64::try_from(i).unwrap_or(0) * 1_000 + 1).expect("válido");
-        assert!(matches!(it.step, PlanStep::WouldExecute { .. }), "stage 1: solo WouldExecute");
+        let it = a
+            .observe(&s, 0, u64::try_from(i).unwrap_or(0) * 1_000 + 1)
+            .expect("válido");
+        assert!(
+            matches!(it.step, PlanStep::WouldExecute { .. }),
+            "stage 1: solo WouldExecute"
+        );
         would += 1;
     }
     let executed = a
         .ledger
         .entries()
         .iter()
-        .filter(|e| matches!(e.kind, moev_agent::ledger::LedgerKind::Decision { executed: true, .. }))
+        .filter(|e| {
+            matches!(
+                e.kind,
+                moev_agent::ledger::LedgerKind::Decision { executed: true, .. }
+            )
+        })
         .count();
     assert_eq!(executed, 0, "observe-only NO debe ejecutar nada");
     println!(

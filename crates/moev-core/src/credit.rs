@@ -204,7 +204,11 @@ impl CreditEntry {
         Self::firmar(e, true, key).expect("consumo no puede desbordar con u64 razonables")
     }
 
-    fn firmar(mut e: Self, es_consumo: bool, key: &ed25519_dalek::SigningKey) -> Result<Self, String> {
+    fn firmar(
+        mut e: Self,
+        es_consumo: bool,
+        key: &ed25519_dalek::SigningKey,
+    ) -> Result<Self, String> {
         e.sig = key.sign(&e.to_sign_bytes(es_consumo)).to_bytes();
         Ok(e)
     }
@@ -215,7 +219,11 @@ impl CreditEntry {
     ///
     /// # Errors
     /// Devuelve `String` con la razón exacta si la entrada es inválida.
-    pub fn verificar(&self, es_consumo: bool, vk: &ed25519_dalek::VerifyingKey) -> Result<(), String> {
+    pub fn verificar(
+        &self,
+        es_consumo: bool,
+        vk: &ed25519_dalek::VerifyingKey,
+    ) -> Result<(), String> {
         let cu_esperado = if es_consumo {
             cu_consumido_milli(self.tokens, self.w_modelo)
         } else {
@@ -225,10 +233,16 @@ impl CreditEntry {
             }
         };
         if self.cu_milli != cu_esperado {
-            return Err(format!("delta {} != conversión {} (tokens={})", self.cu_milli, cu_esperado, self.tokens));
+            return Err(format!(
+                "delta {} != conversión {} (tokens={})",
+                self.cu_milli, cu_esperado, self.tokens
+            ));
         }
-        vk.verify(&self.to_sign_bytes(es_consumo), &ed25519_dalek::Signature::from_bytes(&self.sig))
-            .map_err(|_| "firma inválida".to_string())
+        vk.verify(
+            &self.to_sign_bytes(es_consumo),
+            &ed25519_dalek::Signature::from_bytes(&self.sig),
+        )
+        .map_err(|_| "firma inválida".to_string())
     }
 }
 
@@ -249,7 +263,11 @@ impl Ewma {
     /// Nueva señal en `valor` inicial.
     #[must_use]
     pub const fn nueva(valor: u32, hl_up: u64, hl_down: u64) -> Self {
-        Self { valor, hl_up, hl_down }
+        Self {
+            valor,
+            hl_up,
+            hl_down,
+        }
     }
 
     /// Un paso de DECAY puro tras `dt_secs` sin evento: por cada vida media
@@ -328,7 +346,11 @@ pub struct Umbrales {
 
 impl Default for Umbrales {
     fn default() -> Self {
-        Self { decode: 600, prefill: 400, frio: 300 }
+        Self {
+            decode: 600,
+            prefill: 400,
+            frio: 300,
+        }
     }
 }
 
@@ -375,14 +397,23 @@ mod tests {
         // Ejemplo de la spec: 1.000 tokens con MoE-20B → 1,0 CU consumido.
         assert_eq!(cu_consumido_milli(1_000, WeightsModel::M20B), 1_000);
         // Emitido: 1.000 tokens decode 20B → 1,0 CU (se reparte ~0,1 CU/etapa).
-        assert_eq!(cu_emitido_milli(1_000, WeightsModel::M20B, Rol::Decode), 1_000);
+        assert_eq!(
+            cu_emitido_milli(1_000, WeightsModel::M20B, Rol::Decode),
+            1_000
+        );
         // 8B: w 0,4 → 0,4 CU; 230B: w 8,0 → 8 CU.
         assert_eq!(cu_consumido_milli(1_000, WeightsModel::M8B), 400);
         assert_eq!(cu_consumido_milli(1_000, WeightsModel::M230B), 8_000);
         // Roles: prefill 0,8, frío 0,3, auditoría 1,2.
-        assert_eq!(cu_emitido_milli(1_000, WeightsModel::M20B, Rol::Prefill), 800);
+        assert_eq!(
+            cu_emitido_milli(1_000, WeightsModel::M20B, Rol::Prefill),
+            800
+        );
         assert_eq!(cu_emitido_milli(1_000, WeightsModel::M20B, Rol::Frio), 300);
-        assert_eq!(cu_emitido_milli(1_000, WeightsModel::M20B, Rol::Auditoria), 1_200);
+        assert_eq!(
+            cu_emitido_milli(1_000, WeightsModel::M20B, Rol::Auditoria),
+            1_200
+        );
         // Truncamiento entero hacia abajo (nunca a favor del nodo).
         assert_eq!(cu_consumido_milli(1, WeightsModel::M8B), 0);
         assert_eq!(cu_emitido_milli(1, WeightsModel::M8B, Rol::Frio), 0);
@@ -393,13 +424,24 @@ mod tests {
     fn credit_entry_firma_y_contra_inflado() {
         let key = ed25519_dalek::SigningKey::from_bytes(&[7_u8; 32]);
         let vk = key.verifying_key();
-        let e = CreditEntry::nuevo_aporte(42, 3, 1_000, WeightsModel::M20B, Rol::Decode, [0_u8; 16], &key)
-            .expect("entrada");
+        let e = CreditEntry::nuevo_aporte(
+            42,
+            3,
+            1_000,
+            WeightsModel::M20B,
+            Rol::Decode,
+            [0_u8; 16],
+            &key,
+        )
+        .expect("entrada");
         e.verificar(false, &vk).expect("entrada válida");
         // Contra-inflado (§8.2): declarar más CU que la conversión NO pasa.
         let mut inflada = e.clone();
         inflada.cu_milli += 1;
-        assert!(inflada.verificar(false, &vk).is_err(), "delta alterado debe rechazarse");
+        assert!(
+            inflada.verificar(false, &vk).is_err(),
+            "delta alterado debe rechazarse"
+        );
         // Firma alterada.
         let mut falsa = e.clone();
         falsa.sig[0] ^= 1;
@@ -440,8 +482,15 @@ mod tests {
         let s_sano = sano.score();
         let s_malo = malo.score();
         assert!(s_sano >= 600, "sano elegible para comité: {s_sano}");
-        assert!(s_malo < 600, "bw+auditoría a 0 excluyen del comité: {s_malo}");
-        assert_eq!(s_sano - s_malo, 360, "0,2 × 900 × 2 señales = 360 per-mille exactos");
+        assert!(
+            s_malo < 600,
+            "bw+auditoría a 0 excluyen del comité: {s_malo}"
+        );
+        assert_eq!(
+            s_sano - s_malo,
+            360,
+            "0,2 × 900 × 2 señales = 360 per-mille exactos"
+        );
 
         // Selección: solo elegibles, determinista con la semilla, k limitado.
         let p100 = mk(1_000, 1_000, 1_000, 1_000);
@@ -452,7 +501,13 @@ mod tests {
         assert_eq!(a, b, "misma semilla → misma selección (auditable)");
         assert_ne!(
             a,
-            seleccionar_por_rol(&nodos, Rol::Decode, &Umbrales::default(), 3, b"otra-semilla"),
+            seleccionar_por_rol(
+                &nodos,
+                Rol::Decode,
+                &Umbrales::default(),
+                3,
+                b"otra-semilla"
+            ),
             "semilla distinta → comité distinto"
         );
         // Un nodo con S bajo NO entra aunque haya plazas.

@@ -11,10 +11,10 @@
 /// Comité local de verificación.
 pub mod anchor;
 pub mod committee;
-/// Errores del núcleo.
-pub mod error;
 /// Crédito de inferencia (CU) y asignación por perfil (Entregable 5, §8).
 pub mod credit;
+/// Errores del núcleo.
+pub mod error;
 /// Cuantización Int8 con escala declarada.
 pub mod int8;
 /// Árbol y pruebas de Merkle.

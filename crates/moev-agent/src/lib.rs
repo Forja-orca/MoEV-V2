@@ -149,7 +149,9 @@ impl MapeKAgent {
         // o viejo (> STALENESS_MAX_MS) es un reloj mentiroso y se rechaza
         // antes de envenenar el árbol de fallos.
         if snap.ts_ms > now_ms || now_ms.saturating_sub(snap.ts_ms) > STALENESS_MAX_MS {
-            return Err(MonitorError::OutOfRange("snapshot obsoleto o del futuro".to_string()));
+            return Err(MonitorError::OutOfRange(
+                "snapshot obsoleto o del futuro".to_string(),
+            ));
         }
         snap.validate()?; // C1 Monitor: rechaza sensores mentirosos
         let decision = rules::classify(snap, &self.rules, cpu_sustained_windows); // C2
@@ -157,13 +159,14 @@ impl MapeKAgent {
             .planner
             .propose(&decision, &self.actions, self.rules.stage, now_ms); // C3
                                                                           // Ledger: TODA decisión queda registrada (executed=false en stage 1).
-        // C4 caos iter-10 (disk-full): ledger lleno → degradación CONTROLADA:
-        // se registra el intento imposible como GuardFailed hacia ticket y NO
-        // se ejecuta acción alguna (no crash, no pérdida silenciosa).
+                                                                          // C4 caos iter-10 (disk-full): ledger lleno → degradación CONTROLADA:
+                                                                          // se registra el intento imposible como GuardFailed hacia ticket y NO
+                                                                          // se ejecuta acción alguna (no crash, no pérdida silenciosa).
         if self.ledger.is_degraded() {
             let step = PlanStep::GuardFailed {
                 action: crate::actions::AgentAction::OpenDiagnosticTicket,
-                reason: "ledger lleno (disk full): degradación controlada a no-ejecutar".to_string(),
+                reason: "ledger lleno (disk full): degradación controlada a no-ejecutar"
+                    .to_string(),
             };
             let t_loop = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
             return Ok(IterationReport {
@@ -180,10 +183,12 @@ impl MapeKAgent {
             // el ledger registra la acción CONCRETA propuesta/guardada/
             // escalada (auditoría), no un "none" opaco; executed=false en
             // los tres.
-            (PlanStep::WouldExecute { action, .. } | PlanStep::GuardFailed { action, .. }
-            | PlanStep::EscalateTicket { action, .. }, Some(o)) => {
-                (o.rule_id.clone(), action.name().to_string(), false)
-            }
+            (
+                PlanStep::WouldExecute { action, .. }
+                | PlanStep::GuardFailed { action, .. }
+                | PlanStep::EscalateTicket { action, .. },
+                Some(o),
+            ) => (o.rule_id.clone(), action.name().to_string(), false),
             (_, Some(o)) => (o.rule_id.clone(), "none".to_string(), false),
             (_, None) => ("none".to_string(), "none".to_string(), false),
         };
@@ -200,7 +205,8 @@ impl MapeKAgent {
                 decision,
                 step: PlanStep::GuardFailed {
                     action: crate::actions::AgentAction::OpenDiagnosticTicket,
-                    reason: "ledger lleno (disk full): degradación controlada a no-ejecutar".to_string(),
+                    reason: "ledger lleno (disk full): degradación controlada a no-ejecutar"
+                        .to_string(),
                 },
                 loop_us,
             });

@@ -76,9 +76,24 @@ fn q5_receipt_canonical_cadena_identica_a_referencia() {
             hex(&prev),
             hex(&chain)
         );
-        assert_eq!(hex(&seg_sha), esperado.0, "sha256 del segmento {} difiere de la referencia Python", i + 1);
-        assert_eq!(hex(&prev), esperado.1, "hash previo del segmento {} difiere", i + 1);
-        assert_eq!(hex(&chain), esperado.2, "hash cadena del segmento {} difiere", i + 1);
+        assert_eq!(
+            hex(&seg_sha),
+            esperado.0,
+            "sha256 del segmento {} difiere de la referencia Python",
+            i + 1
+        );
+        assert_eq!(
+            hex(&prev),
+            esperado.1,
+            "hash previo del segmento {} difiere",
+            i + 1
+        );
+        assert_eq!(
+            hex(&chain),
+            esperado.2,
+            "hash cadena del segmento {} difiere",
+            i + 1
+        );
         prev = chain;
     }
     println!(
