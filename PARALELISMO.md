@@ -24,3 +24,6 @@
 5. Subagentes: prohibido para trabajo `cargo` (2 núcleos, contención
    mutua); reservado a lectura/documentación. En iter-15 no se usaron:
    la serialización fue total por el cuello de CPU.
+
+## iter-17
+R1 corriendo en paralelo con los builds release/ci-debug (cualificador: métricas de sesiones bajo contención CPU 2 cores; sesiones=critério de salud, no latencia).

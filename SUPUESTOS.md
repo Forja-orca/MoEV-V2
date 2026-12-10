@@ -271,3 +271,6 @@ una vida media; aceptable para RANKING de selección de comité, NO para
 liquidación económica exacta (esa usa la conversión CU entera, que es
 exacta). Si el operador exige liquidación con decay continuo, se reemplaza
 por tabla precomputada de factores por-mille.
+
+## iter-17
+Los procesos nohup setsid NO sobreviven al reciclaje del sandbox (R-27 confirmado con R1 muerto tras el reciclaje #11). El log de R1 sí sobrevive si está en el zip.

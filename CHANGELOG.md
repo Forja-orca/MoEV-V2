@@ -3,6 +3,16 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.3.5] — iter-17: cerrar lo no verificado de iter-16 — 2026-12-10
+
+- **D-37 reciclaje #11**: git restaurado a d45a72b; contenido de iter-16 re-anclado (bc0b2dd); R1 muerto y reiniciado.
+- **N4**: bundle 51/51 desde fce4817, "complete history", head == HEAD (n4-bundle-verify.log).
+- **N5**: RUSTSEC-2026-0620 aceptada tras verificación EMPÍRICA: 0 features avx/simd en cargo tree + 0 zmm/vpternlog en objdump de ambos artefactos release (D-38).
+- **N1.b**: perfil ci-debug (opt-level=2 + debug-assertions + overflow-checks) añadido; consensus exit 0 en 161 s con 2 CPUs; paso de CI actualizado (D-39); CI remoto declarado en BLOQUEOS_EXTERNOS (sin credenciales gh).
+- **N2.a**: run fresco 10 min real_clock con --ignored (n2a-realclock-fresco.log).
+- **N6.b**: qemu-system-xtensa prebuilt espressif 9.2.2 OPERATIVO (sha256 verificado contra checksum oficial; machines esp32/esp32s3); firmware esp-hal → iter-18 con camino exacto.
+- **R1**: reiniciado con nohup setsid tras el reciclaje; recogida en iter-18.
+
 ## [0.3.4] — iter-16 segunda pasada: bloque 1 de banderas amarillas — 2026-12-10
 
 - **B1.2** zip curado con 135 evidencias / 18 docs / 127 crates (b1-amarillas-iter16.log).

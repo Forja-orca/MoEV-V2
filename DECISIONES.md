@@ -459,3 +459,35 @@ conjunto tarda 2,58 s (q6-rerun-iter16.log). El paso de CI añadido
 resultado real depende de los runners de GitHub (4 vCPU) y solo es
 verificable al ejecutar Actions remotamente (no disponible desde este
 sandbox — cualificador declarado). El check_all local usa --release (F0.4).
+
+## D-37 — Reciclaje #11 restauró el git y borró lo no-trackeado; el contenido se re-ancló
+
+Al abrir iter-17 el sandbox restauró la historia a `d45a72b` (48 commits,
+estado F0.4c) y borró todo lo no-trackeado: bundle, zip binario,
+r1-continuous.log, proceso R1 (nohup setsid NO sobrevive al reciclaje — R-27
+confirmado empíricamente), tools/, target/. El CONTENIDO de iter-16
+sobrevivió como ficheros modificados (127 M) y se re-ancló en `bc0b2dd`.
+Los commits 24e0ea3/91ce9c3/77fbf87/7e35bef perdieron su hash pero no su
+contenido. Regla reforzada: commit después de cada gate verde.
+
+## D-38 — RUSTSEC-2026-0620 aceptada tras verificación EMPÍRICA (no solo plausibilidad)
+
+La justificación "AVX-512 no compilado" se demostró con dos pruebas (mandato
+N5): (1) `cargo tree -e features -i curve25519-dalek` muestra cero features
+avx/simd en la cadena (solo precomputed-tables vía ed25519-dalek "fast");
+(2) `objdump -d` de los artefactos release (libmoev_ffi.so 41 KB, moev
+748 KB) contiene **cero** instrucciones zmm/vpternlog sobre 60.479
+instrucciones desensambladas del .so. Logs:
+evidence/n5-cargo-tree-features.log + evidence/n5-objdump.log. La advisory
+queda aceptada CON VERIFICACIÓN EMPÍRICA; seguimiento en R-29 (migrar
+cuando ed25519-dalek publique dalek >=5.1).
+
+## D-39 — B1.1 se cierra por N1.b: perfil ci-debug (opt-level=2 + asserts)
+
+El consensus en DEBUG puro no cabe en 900 s de sandbox (D-36, exit 124).
+El paso de CI usa ahora el perfil `ci-debug` (opt-level=2,
+debug-assertions=true, overflow-checks=true): mantiene la cobertura de
+asserts y la medición local con 2 CPUs da **exit 0 en 161 s** (build+test),
+6x por debajo del presupuesto de 900 s. El CI remoto sigue sin poder
+ejecutarse desde el sandbox (sin credenciales gh) — se declara en
+BLOQUEOS_EXTERNOS; lo VERIFICADO es el perfil y su medición local.
