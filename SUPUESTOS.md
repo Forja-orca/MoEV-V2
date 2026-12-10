@@ -250,3 +250,15 @@ HTTPS) requiere resolución DNS externa al sandbox; en host real el lookup es
 inyectable. Una fuente comprometida aislada NO basta para pasar; se necesitan
 dos fuentes coherentes para afirmar y la discrepancia es incertidumbre
 explicita, no decisión.
+
+## S-58 (iter-15) — taskset + ulimit aproxima la restricción del hardware objetivo
+
+El mandato Q8 pedía cgroup 2 núcleos/2 GB; el cgroup v2 del sandbox NO es
+escribible (stat -fc %T = tmpfs, sin delegación). La aproximación usada y
+declarada: `taskset -c 0,1` (pin de CPU) + `ulimit -v 2097152` (techo de
+direcciones virtuales). NO es equivalente exacto a un cgroup (no limita RSS
+físico ni throttling de CPU por cuota), y NO es hardware real de nodo
+voluntario: la extrapolación a Cortex-A de placa sigue pendiente de T9.
+La decisión de mantener 2⁴ se apoya en el margen medido (2 µs vs umbral de
+5 s: factor ~10⁶), que absorbe con holgura cualquier CPU razonable del
+hardware objetivo; el ajuste de bits se reabriría solo si T9 midiera >5 s.

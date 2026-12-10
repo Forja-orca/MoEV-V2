@@ -3,6 +3,51 @@
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
 y de motor (v1.0.0-rc en F6).
 
+## [0.3.2] — iter-15: git fix, cualificadores de iter-14 y tests de la simulación — 2026-12-10
+
+- **Tarea 0 (git fix) VERIFICADO** (tarea0-git-fix.log): `git filter-repo`
+  purga del historial los 11 tarballs + bundle + zip + `.env` → `.git`
+  312 MB → 2,7 MB en 0,81 s, 29 commits, 0 commits que tocan artefactos
+  grandes o credenciales. `.gitignore` duro (D-29). `.env` strip + ignorado
+  (D-30). Bundle completo 2,4 MB con `git bundle verify` OK y clone test
+  29/29 commits + 375/375 ficheros idénticos. Backups en download/backups/
+  FUERA de git.
+- **Q2 VERIFICADO** (robot-observe-10min-fixutc.log): fix del formateador
+  UTC de T6 (`civil(d)` — el bug re-escalaba días/1000 y pintaba 1970) +
+  t6b 10 min de reloj REAL: 600,02 s, 120/120 eventos, 0 acciones, 0 FP,
+  fechas UTC válidas 2026-12-10T02:05:11Z → 02:15:11Z, elapsed monotónico.
+- **Q5 VERIFICADO** (q5-canonicidad.log + q5-referencia-python.log):
+  canonicidad de receipts cross-hardware — cadena SHA256 idéntica byte a
+  byte en Python x86_64, Rust x86_64 y Rust aarch64-musl bajo
+  qemu-aarch64-static (`Q5_RECEIPT_FINAL=e0c7131d…`); test Rust 1/1 contra
+  constantes de la referencia; paso Q5 añadido a ci.yml.
+- **Q6 VERIFICADO** (q6-caos-viewchange.log): 4 escenarios nuevos de caos
+  view-change (caída durante prepare, durante commit, líder en cascada,
+  partición durante VC) — 6/6 tests; cadena extendida y prefijo comprometido
+  preservado en los 4; saneo por replay (propuesta+VC+votos) sin bifurcación.
+  Descubrimiento → ISS-5 (broadcast parcial sin QC necesita block-sync;
+  moev-net).
+- **Q8 VERIFICADO** (q8-pow-bench.log): PoW 2⁴ en restricción objetivo
+  (taskset 2 núcleos + ulimit 2 GiB): 2 µs/identidad, sanity
+  leading_zero_bits=4; decisión con datos: MANTENER 2⁴. Cualificador S-58
+  (taskset≠cgroup≠hardware de voluntario; T9 pendiente).
+- **Q3 VERIFICADO** (q3-cosign-pin.log): cosign v2.4.1 pineado por sha256
+  (8b24b946…) + GitVersion v2.4.1 + roundtrip sign/verify «Verified OK» con
+  flags clásicos; el pin está verificado también en scripts/release.sh.
+- **Q4**: D-31 — identidad de producción (Sigstore keyless / KMS) con
+  procedimiento exacto; el RC NO es release de producción.
+- **CI**: ci.yml con paso Q5 (x86_64 vs aarch64 bajo qemu) y job rss-gate
+  (Q7, scripts/rss_gate.sh con PASS esperado + FAIL simulado por límite
+  artificial).
+- **Docs**: ENTORNO iter-15, D-29/D-30/D-31, R-27, ISS-5, S-58,
+  PARALELISMO.md, ITERACION-15-ESTADO.md, docs/RELEASE_NOTES.md (solo lo
+  verificado).
+- **NO completado en 0.3.2 (declarado, sin afirmar)**: Q1 re-medición limpia
+  32K q8_0 (interrumpida por reciclaje; parcial en q1-32k-limpio-parcial.log
+  con RSS pico parcial 902 MB), Q7 ejecución del gate, T4-A build, R1 24 h,
+  R3 doble ejecución — scripts y desbloqueos exactos en
+  ITERACION-15-ESTADO.md.
+
 ## [0.3.1] — iter-14: cierre de bloqueantes y release candidate — 2026-12-09
 
 - **S-57 VERIFICADO** (s57-dual-source.log): consenso dual-source ASN en

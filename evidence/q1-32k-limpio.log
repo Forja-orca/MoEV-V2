@@ -1,0 +1,1 @@
+llama-cli pid=8429 label=32768_q80_limpio ctx=32768 extra=-ctk q8_0 -ctv q8_0
