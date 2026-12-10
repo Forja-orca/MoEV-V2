@@ -1,0 +1,23 @@
+== GATE 0.1 run A 2026-12-10T16:27:58Z ==
+[2026-12-10T16:27:58Z] === bootstrap.sh INICIO ===
+[2026-12-10T16:27:58Z] SKIP P0 rust-toolchain.toml presente y válido (channel 1.100.1)
+[2026-12-10T16:27:58Z] SKIP P1 rustup+toolchain ya presente: rustc 1.100.1 (20ddd0171 2026-11-25)
+[2026-12-10T16:27:58Z] INST P2 cosign v2.4.1 desde release oficial
+[2026-12-10T16:28:11Z] INST P2 hecha: GitVersion:    v2.4.1 sha256=8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+[2026-12-10T16:28:11Z] SKIP P3 llama.cpp ya en commit pineado 7de1119facdc7d8184594929e9182774beaf16c4
+[2026-12-10T16:28:11Z] SKIP P4 modelo ya presente y sha256 == pin
+[2026-12-10T16:28:11Z] SKIP P5 qemu-aarch64-static ya presente: qemu-aarch64 version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)
+[2026-12-10T16:28:11Z] SKIP P6 hook pre-commit ya instalado y vigente
+[2026-12-10T16:28:11Z] === bootstrap.sh FIN OK ===
+== GATE 0.1 run B 2026-12-10T16:28:11Z ==
+[2026-12-10T16:28:11Z] === bootstrap.sh INICIO ===
+[2026-12-10T16:28:11Z] SKIP P0 rust-toolchain.toml presente y válido (channel 1.100.1)
+[2026-12-10T16:28:11Z] SKIP P1 rustup+toolchain ya presente: rustc 1.100.1 (20ddd0171 2026-11-25)
+[2026-12-10T16:28:12Z] INST P2 cosign v2.4.1 desde release oficial
+[2026-12-10T16:28:13Z] INST P2 hecha: GitVersion:    v2.4.1 sha256=8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+[2026-12-10T16:28:13Z] SKIP P3 llama.cpp ya en commit pineado 7de1119facdc7d8184594929e9182774beaf16c4
+[2026-12-10T16:28:13Z] SKIP P4 modelo ya presente y sha256 == pin
+[2026-12-10T16:28:13Z] SKIP P5 qemu-aarch64-static ya presente: qemu-aarch64 version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)
+[2026-12-10T16:28:13Z] SKIP P6 hook pre-commit ya instalado y vigente
+[2026-12-10T16:28:13Z] === bootstrap.sh FIN OK ===
+== GATE 0.1 PASS: run A exit=0, run B exit=0, porcelain SIN CAMBIOS 2026-12-10T16:28:13Z ==
