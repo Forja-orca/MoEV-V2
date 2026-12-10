@@ -1,3 +1,4 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
 moev-install: arquitectura=x86_64 destino=/usr/local/bin
 sha256sum: 'standard input': no properly formatted checksum lines found
 moev-install: AVISO sin suma de verificación (canal local de desarrollo)

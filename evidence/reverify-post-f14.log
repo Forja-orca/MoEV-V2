@@ -1,3 +1,4 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
 === MIRI POST-F14 INICIO 02:45:17 ===
 fatal error: `cargo metadata` exited with an error: error: failed to load manifest for workspace member `/home/z/my-project/download/moev/crates/moev-relay`
   No such file or directory (os error 2)

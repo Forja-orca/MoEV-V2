@@ -1,3 +1,4 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
 # T2 — nftables en netns (iter-12, 2026-12-09)
 
 Objetivo: motor nft REAL (no iptables) aplicando la política de egreso dentro

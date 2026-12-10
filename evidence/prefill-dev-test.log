@@ -1,3 +1,4 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
    Compiling moev-prefill v0.1.0 (/home/z/my-project/download/moev/crates/moev-prefill)
 warning: the `must_use` attribute cannot be used on constants
   --> crates/moev-prefill/src/lib.rs:40:3

@@ -1,3 +1,4 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
 Q8_POW node_id_len=36 pow_bits=4 (2^4 hashes esperados por identidad) trials=20
 Q8_POW sanity nonce=26 leading_zero_bits=4 exige=4 cumple=true
 Q8_POW trial=1/20 nonce=26 tiempo_us=2 tiempo_ms=0

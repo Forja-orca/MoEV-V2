@@ -1,3 +1,4 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
 llama-cli pid=5005 label=32768_q80_limpio ctx=32768 extra=-ctk q8_0 -ctv q8_0
 EXIT=0
 MAX_RSS_KB=931252 MAX_RSS_MB=909

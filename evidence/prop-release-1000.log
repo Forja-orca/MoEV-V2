@@ -1,3 +1,4 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
 === T1-A SUITE COMPLETA 1000 CASOS RELEASE (post-fix F1-4) ===
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s
 RELEASE1000_EXIT=0 WALL=1s PROPTEST_CASES=default(256 por propiedad en dev? release usa el binario con default)
