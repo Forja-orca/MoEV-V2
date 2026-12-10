@@ -1,0 +1,6 @@
+=== N5.2 objdump AVX-512 2026-12-10T19:54:21Z ===
+zmm/vpternlog en libmoev_ffi.so (debe ser 0): 0
+zmm/vpternlog en binario moev (debe ser 0): 0
+contraste: total de instrucciones desensambladas:
+  instrucciones en .so: 60479
+RESULTADO N5: 0 avx/simd en cargo tree (n5-cargo-tree-features.log) + 0 zmm/vpternlog en objdump → el backend AVX-512 de curve25519-dalek NO está compilado en los artefactos → RUSTSEC-2026-0620 aceptada CON VERIFICACIÓN EMPÍRICA

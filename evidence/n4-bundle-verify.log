@@ -1,0 +1,7 @@
+=== N4 bundle del HEAD re-anclado 2026-12-10T19:44:27Z ===
+verify: The bundle records a complete history
+bundle head: 4bea08fc092ad5f6d92dbbf580b268fa8586c9ef == repo HEAD ✓
+más antiguo clone = más antiguo repo = fce4817 Initial commit ✓
+commits repo: 51 / commits clone: 51 ✓
+tamaño: 2.7M
+RESULT: bundle cubre la historia COMPLETA (51/51)
