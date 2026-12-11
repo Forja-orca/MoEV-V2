@@ -1,0 +1,27 @@
+# T6b — Test E2E del paso P-R (--remoto) de bootstrap.sh — 2026-12-11T06:43:46Z
+# ORIGEN: medido. Escenario: copia AISLADA del árbol (download/test-remoto/moev,
+# el árbol real no se toca) + servidor HTTP local sirviendo el stage del portal
+# (portal/.zcode-site/stage/dist, con downloads/{paquete v2, sidecar}).
+# Comando: MOEV_PORTAL_URL=http://127.0.0.1:8899 bash ./bootstrap.sh --remoto
+
+HTTP GET /downloads/moev-iter19-canonico-20261211.tar.gz → 200
+EXIT=1 (terminal tras el FATAL esperado de P1, ver abajo)
+
+[2026-12-11T06:43:46Z] P-R paquete canónico desde el portal (refresh a la iteración publicada)
+descarga (intento 1): http://127.0.0.1:8899/downloads/moev-iter19-canonico-20261211.tar.gz
+PASS sha256 58c873fea9fe21f2fa7182ad69d8254d3db43baa1505df59cf064afe13989ff1
+[2026-12-11T06:43:46Z] P-R extracción de moev-iter19-canonico-20261211.tar.gz sobre /home/z/my-project/download/test-remoto (el paquete contiene moev/)
+PASS árbol refrescado desde http://127.0.0.1:8899 — re-ejecutando bootstrap sin --remoto
+[2026-12-11T06:43:46Z] P0 dependencias base (cmake/ninja/meson si faltan)
+PASS cmake=4.5.1
+[2026-12-11T06:43:51Z] FATAL: rustup no presente (instalar https://rustup.rs antes de bootstrap)
+
+VEREDICTO: la cadena P-R COMPLETA funciona — (1) resuelve la URL del env
+MOEV_PORTAL_URL, (2) lee el sidecar .sha256 del portal, (3) descarga el paquete y
+VERIFICA el sha256 contra el sidecar (match exacto con el publicado), (4) extrae
+sobre el árbol padre, (5) re-ejecuta bootstrap sin --remoto (el P0 demuestra la
+re-ejecución). El FATAL de P1 es el ESPERADO en este sandbox: el reciclaje #13
+borró ~/.cargo (verificado: cargo/rustup command not found); bootstrap P0-P7 lo
+reconstruye desde pines — la ausencia de rustup preinstalado es una condición
+documentada del sandbox, no un fallo de --remoto.
+Registro hermano: evidence/T6-portal-deploy.log (construcción + despliegue B-3).

@@ -1,0 +1,55 @@
+# T6 — Portal web del motor (landing + descargas canónicas) — 2026-12-11
+# ORIGEN: medido (comandos reales en el sandbox). Cada línea citable con su comando.
+
+[2026-12-11T06:3xZ] OBJETIVO
+Portal web simple: landing del proyecto + descarga/actualización del motor en cada
+iteración, desplegado en servidores, con la dirección anotada en bootstrap.sh.
+
+[2026-12-11T06:3xZ] PAQUETE CANÓNICO v1 (reproducible)
+comando: tar --sort=name --owner=0 --group=0 --numeric-owner \
+  --mtime='2026-12-11T05:40:00Z' --format=gnu --use-compress-program='gzip -n' \
+  -cf moev-iter19-canonico-20261211.tar.gz moev
+sha256 v1: 12f9d79696999c9030e8c12b573946e5902c57b6588b5e5babbfe2773bcd056d
+ficheros: 489 · tamaño: 1017 KiB · evidence/: 181 logs
+grep contenido: docs/MoEV_v1.1.md OK · calculos_moev.py OK · bootstrap.sh OK ·
+  gates.sh OK · LEDGER.md OK
+grep -F '*' en el listing: SIN_ASTERISCOS_OK
+sidecar: moev-iter19-canonico-20261211.tar.gz.sha256 (formato "sha256  fichero")
+sidecar basura histórico 'moev-iter17-completo-*.zip.sha256' (asterisco literal,
+duplicado del correcto 2209374f…) ELIMINADO — regla "sin * en nombres".
+
+[2026-12-11T06:4xZ] PORTAL (HTML estático autocontenido)
+fichero: download/portal/index.html (inline CSS+JS, sin dependencias externas,
+responsive: meta viewport, clamp(), tablas en contenedores overflow-x).
+secciones: misión (números del spec v1.1 §10 reproducibles con calculos_moev.py),
+estado verificado iter-19 (6 filas, cada afirmación → su log en evidence/),
+tabla de descargas iter-15.5..19 con sha256, verificación (sha256sum -c,
+tar -tzf sin *, bootstrap.sh, gates.sh), guía de operador, arquitectura.
+Nota honesta en la página: paquetes iter ≤ 18 perdidos por reciclaje del sandbox,
+hashes conservados como registro; iter-19 descargable y reproducible.
+
+[2026-12-11T06:5xZ] STAGE site-deploy
+layout: stage/{start.sh, static-server.mjs, dist/{index.html, downloads/{paquete, sidecar}}}
+tamaño stage: 1.1 MB (límite 200 MB OK), 5 ficheros (límite 20.000 OK),
+mayor fichero ~1,0 MB (límite 25 MB/fichero OK), SPA_FALLBACK=0, puerto 3000.
+check local: node …/zcode-site.mjs check portal/.zcode-site/stage
+→ {"status":"live","httpStatus":200,"log":["static-server: serving …dist on 0.0.0.0:13000"]}
+
+[2026-12-11T06:5xZ] DESPLIEGUE — BLOQUEO EXTERNO (B-3)
+intent 1: node …/zcode-site.mjs deploy portal/.zcode-site/stage --new \
+  --name "MoEV Motor MoE Distribuido" --prefix moev-motor
+→ {"event":"packed","packageBytes":1021757,"files":5,"linuxBinaries":0}
+→ {"error":{"code":"UNAUTHENTICATED","message":"The Sites credentials were rejected",
+   "hint":"Ask the user to sign in again (or start a new session), then retry once."}}
+intent 2 (único reintento permitido por la skill): MISMO error UNAUTHENTICATED.
+Conclusión: credenciales de Sites rechazadas (probable efecto del reciclaje del
+sandbox). El stage queda verificado y empacado; el despliegue es UN comando cuando
+el usuario re-inicie sesión. NO se reintentará más en esta sesión (regla de la skill).
+
+[2026-12-11T06:5xZ] bootstrap.sh — anotación de la dirección (T6)
+Añadido paso P-R (--remoto): descarga el paquete canónico desde el portal, verifica
+sha256 contra el sidecar del propio portal, extrae sobre el árbol y re-ejecuta.
+Resolución de la URL (orden): 1) env MOEV_PORTAL_URL, 2) fichero PORTAL_URL junto
+al script, 3) constante CANONICAL_BASE (vacía hasta que el despliegue dé la URL —
+BLOQUEO B-3). Sin URL configurada, --remoto termina con mensaje accionable.
+Paquete v2 (incluye este P-R + T6 log): ver sidecar regenerado en download/.

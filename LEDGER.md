@@ -147,7 +147,9 @@ anteriores no se reescriben.
   → evidence/T4-128k-medicion.log
 - **T5 ESP32 en QEMU**: boot loop reproducido (51 resets/45 s) con el flash del árbol; 0/8; causa raíz confirmada (ESP-NOW stub + QEMU sin WiFi); T4-A abierto (transporte UART).
   → evidence/T5-esp32-8de8.log
-- **T6/T7**: PENDIENTES al corte de la sesión (disco: fuzz ASAN ~2 GB no cabe con el caché de llama.cpp; presupuesto de sesión agotado). El trabajo queda commiteado; paquete canónico iter-19 a regenerar en la continuación con gates.sh + comm -23 vacío.
+- **T6 portal web del motor**: landing (misión con cifras del spec reproducibles) + estado verificado por log + tabla de descargas iter-15.5..19 con sha256 + guía de operador + arquitectura; HTML estático autocontenido y responsivo. Paquete canónico REPRODUCIBLE regenerado (tar --sort=name --mtime fijo + gzip -n → mismo árbol, mismo sha256): v1 489 ficheros `12f9d796…` (pre-P-R) → v2 con `--remoto` `58c873fe…` → **v3 (canónica): 491 ficheros / `a0e9ecd6…`**, sin `*`, contenido completo (spec, calculos_moev.py, bootstrap, gates, LEDGER, 183 evidencias). Test E2E del P-R en copia aislada contra servidor local: HTTP 200 → descarga → PASS sha256 (match con el publicado) → extracción → re-ejecución (P0 PASS cmake; FATAL rustup esperado — reciclaje #13 borró ~/.cargo). Stage site-deploy verificado en local: `check` → {"status":"live","httpStatus":200}. Despliegue público BLOQUEADO por credenciales (B-3): stage empacado, a un comando. bootstrap.sh lleva la anotación de la dirección desde esta iteración: paso P-R `--remoto` (descarga el paquete canónico, verifica sha256 contra el sidecar del portal, extrae sobre el árbol y re-ejecuta; resolución env → PORTAL_URL → constante).
+  → evidence/T6-portal-deploy.log · evidence/T6-remoto-test.log
+- **T7 gates + paquete final**: PENDIENTE (fuzz ASAN ~2 GB; además el reciclaje #13 borró toolchain y ~/.cargo — bootstrap P0-P7 lo reconstruye; paquete v1/v2 regenerado sin gates por eso).
 
 ### Afirmaciones verificadas en esta iteración
 | Afirmación | Log | Contexto real |
@@ -158,8 +160,13 @@ anteriores no se reescriben.
 | El prefill REAL mide 221/174/103 tok/s a 512/2K/8K (RSS ~780 MB); 128K = ESTIMACIÓN no medida (RAM) | evidence/T4-128k-medicion.log (ORIGEN=medido) | 2 vCPU, llama.cpp 7de1119, Qwen Q2_K |
 | El firmware ESP32 NO arranca en QEMU (boot loop, 0/8) — T4-A abierto | evidence/T5-esp32-8de8.log | qemu-xtensa 9.2.2 pin, flash rev_min=0 |
 
-### Pendiente para iteración 19
-- Cableado del sistema según el prompt iter-19 (Qwen integrado en el comité
-  vía FFI llama-cpp-2, HotStuff conectado a red+ledger, red multi-proceso
-  TCP/QUIC real, diagrama iter-19).
+### Pendiente para iteración 19 (continuación)
+- Prompt iter-19 re-scoped: T2 MockQwen4MoE (dimensiones exactas 2048/40 capas/
+  256 expertos/top-8/moe_intermediate 512; coste de red del enrutamiento con
+  RTT simulado 20/50/100 ms y throughput con 8 nodos), T3 bootstrap.sh
+  `--model qwen4-35b|qwen2.5-0.5b` + dry-run + docs/HARDWARE_REQUIREMENTS.md,
+  T4 docs/OPERATOR_GUIDE.md operativa con lo ejecutable en sandbox,
+  T5 paquete canónico con gates.sh verde y comm -23 vacío.
+- Desplegar el portal (B-3: un comando tras re-iniciar sesión de Sites) y
+  anotar la URL en CANONICAL_BASE + PORTAL_URL.
 - Resolver los FAIL/SKIP que dejen los gates de esta iteración.

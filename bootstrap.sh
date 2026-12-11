@@ -18,6 +18,9 @@
 # Variables de entorno:
 #   MOEV_CACHE   (por defecto /tmp/kv/moev-cache) — descargas compartidas por
 #                contenido; el paso siempre VERIFICA el sha256 de lo que usa.
+#   MOEV_PORTAL_URL  (opcional) — URL del portal MoEV para --remoto; si no se
+#                define, se lee del fichero PORTAL_URL (junto a este script) o
+#                de la constante CANONICAL_BASE del paso P-R.
 set -uo pipefail
 
 cd "$(dirname "$0")" || exit 1
@@ -58,6 +61,32 @@ fetch() { # fetch <url> <dest> <sha256>
 }
 step() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"; }
 die()  { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] FATAL: $*" >&2; exit 1; }
+
+# ── P-R paquete canónico desde el portal (iter-19 T6) ────────────────────────
+# La dirección del portal del motor queda anotada en ESTE SCRIPT. Orden de
+# resolución: 1) env MOEV_PORTAL_URL, 2) fichero PORTAL_URL junto a este
+# script, 3) constante CANONICAL_BASE (se rellena al desplegar el portal).
+CANONICAL_BASE=""  # ← URL pública del portal (iter-19 T6: pendiente, ver BLOQUEOS_EXTERNOS.md B-3)
+resolve_portal_url() {
+    if [ -n "${MOEV_PORTAL_URL:-}" ]; then printf '%s\n' "$MOEV_PORTAL_URL"; return 0; fi
+    if [ -f "$PWD/PORTAL_URL" ]; then head -1 "$PWD/PORTAL_URL" | tr -d '[:space:]'; return 0; fi
+    printf '%s\n' "$CANONICAL_BASE"
+}
+if [ "${1:-}" = "--remoto" ]; then
+    step "P-R paquete canónico desde el portal (refresh a la iteración publicada)"
+    BASE=$(resolve_portal_url)
+    [ -n "$BASE" ] || die "--remoto sin URL del portal: exporta MOEV_PORTAL_URL=https://… o escribe la URL en el fichero PORTAL_URL (junto a bootstrap.sh); la constante CANONICAL_BASE (más arriba) se rellena al desplegar"
+    PKG="moev-iter19-canonico-20261211.tar.gz"
+    SHA_ESPERADO=$(curl -fsSL --connect-timeout 30 "$BASE/downloads/$PKG.sha256" | cut -d' ' -f1) \
+        || die "--remoto: sidecar .sha256 no legible en $BASE/downloads/"
+    [ -n "$SHA_ESPERADO" ] || die "--remoto: sidecar .sha256 vacío en $BASE"
+    fetch "$BASE/downloads/$PKG" "$CACHE/$PKG" "$SHA_ESPERADO" || die "--remoto: descarga $PKG"
+    PARIENTE=$(dirname "$PWD")
+    step "P-R extracción de $PKG sobre $PARIENTE (el paquete contiene moev/)"
+    tar -xzf "$CACHE/$PKG" -C "$PARIENTE" || die "--remoto: extracción"
+    echo "PASS árbol refrescado desde $BASE — re-ejecutando bootstrap sin --remoto"
+    exec bash "$0"
+fi
 
 step "P0 dependencias base (cmake/ninja/meson si faltan)"
 command -v cmake >/dev/null 2>&1 || { pip3 install -q cmake || die "cmake no instalable"; }

@@ -38,3 +38,22 @@ debe dar `exit 0` en el log de Actions. Mientras no exista ese run, lo
 VERIFICADO es solo la medición local del mismo paso (exit 0, 161 s, 2 CPUs —
 evidence/n1-cidebug-consensus.log, iter-17). B1.1 queda cerrado por N1.b;
 N1.a queda bloqueado externamente con este registro.
+
+=== B-3 (iter-19 T6): despliegue del portal en ZCode Sites — credenciales rechazadas ===
+El portal (landing + descargas canónicas del motor) está construido, empacado y
+verificado en local: `zcode-site check` → {"status":"live","httpStatus":200}
+(evidence/T6-portal-deploy.log). El `zcode-site deploy` devuelve
+UNAUTHENTICATED "The Sites credentials were rejected" en 2 intentos (el segundo
+es el único reintento que permite la skill; causa probable: reciclaje del
+sandbox que invalidó las credenciales de Sites).
+
+| columna      | valor |
+|--------------|-------|
+| coste        | 0 € |
+| tiempo       | ~2 min (1 comando tras re-iniciar sesión) |
+| responsable  | usuario: re-iniciar sesión de ZCode Sites (o abrir sesión nueva) y ejecutar node skills/site-deploy/scripts/zcode-site.mjs deploy portal/.zcode-site/stage |
+
+Mientras tanto: NO existe URL pública, por eso bootstrap.sh lleva CANONICAL_BASE
+vacía más resolución MOEV_PORTAL_URL / PORTAL_URL (P-R). En cuanto el despliegue
+ocurra, la URL se anota en la constante CANONICAL_BASE de bootstrap.sh, en el
+fichero download/moev/PORTAL_URL y se regenera el paquete canónico siguiente.
