@@ -1,0 +1,39 @@
+# Auditoría del paquete iter-18 re-enviado por el operador — 2026-12-11T06:49Z
+# ORIGEN: medido. Upload: upload/moev-iter18-canonico-20261211.tar.gz (3.8 MB).
+# Precedente: post-cierre-baseline-0215.log (iter-18, mismo flujo re-envío→verificación).
+
+[1] INTEGRIDAD — MATCH EXACTO
+sha256sum upload/moev-iter18-canonico-20261211.tar.gz
+→ 1c902f44cb699cfca6fff3d98ee018d9b760611fa1f240e640683f9e17067083
+registro superviviente (download/moev-iter18-canonico-20261211.tar.gz.sha256)
+→ 1c902f44cb699cfca6fff3d98ee018d9b760611fa1f240e640683f9e17067083  ✓ IDENTICO
+
+[2] LISTING
+ficheros: 479 · evidence/: 175 · grep -F '*': SIN_ASTERISCOS_OK
+contenido clave: docs/MoEV_v1.1.md OK · calculos_moev.py OK · bootstrap.sh OK ·
+  gates.sh OK · LEDGER.md OK · moev/moev-completo.bundle OK (2.8 MB)
+
+[3] BUNDLE GIT — CLONE_OK
+git clone -q <paquete>/moev-completo.bundle → HEAD:
+4f11da0 moev iter-18 CIERRE: A7 reconstrucción desde el paquete canónico
+VERIFICADA — bootstrap exit 0 + gates.sh GATES_PASS=9/10 SKIP=1 FAILED=0 exit 0...
+historia reciente: 859a842 (receta) → dcca5bd (A1+B1/B2) → 6fc3904 (gate2) →
+ab2a7fc (C3 ESP32) → 4f11da0 (CIERRE)
+Importación al repo exterior SIN tocar main:
+  git fetch <bundle> 'refs/heads/*:refs/iter18-restaurada/*'
+  → refs/iter18-restaurada/main = 4f11da0  ✓ historia iter-11→18 recuperable
+
+[4] DELTA vs árbol vivo iter-19 (comm de find . -type f)
+solo-en-iter18 (ausentes del árbol): 2
+  ./evidence/r1-continuous.log     (log del proceso R1 muerto por el reciclaje)
+  ./moev-completo.bundle           (el propio bundle)
+→ AMBOS RESTAURADOS al árbol (cp desde la extracción verificada por sha256)
+nuevos-en-iter19: 18 (T1..T6 + T6-remoto + LEDGER/RELEASE actualizados)
+bootstrap.sh: DIFIERE — esperado (iter-19 lleva el paso P-R --remoto)
+
+[5] ACCIONES DERIVADAS
+- moev-completo.bundle y evidence/r1-continuous.log de vuelta en download/moev/
+  → el paquete canónico iter-19 vuelve a ser AUTOCONTENIDO (bundle dentro, T5).
+- iter-18 pasa a DESCARGABLE en el portal: downloads/{tar.gz, sidecar};
+  fila de la tabla actualizada (⚠️ hash conservado → ✅ Descargable).
+- El fichero subido NO se modificó (solo lectura; extracción en dir limpio).

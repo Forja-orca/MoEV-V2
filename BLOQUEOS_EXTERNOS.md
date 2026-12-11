@@ -43,9 +43,11 @@ N1.a queda bloqueado externamente con este registro.
 El portal (landing + descargas canónicas del motor) está construido, empacado y
 verificado en local: `zcode-site check` → {"status":"live","httpStatus":200}
 (evidence/T6-portal-deploy.log). El `zcode-site deploy` devuelve
-UNAUTHENTICATED "The Sites credentials were rejected" en 2 intentos (el segundo
-es el único reintento que permite la skill; causa probable: reciclaje del
-sandbox que invalidó las credenciales de Sites).
+UNAUTHENTICATED "The Sites credentials were rejected" en 3 intentos (2 en el
+turno de construcción + 1 en el turno siguiente tras el re-envío del paquete
+iter-18; causa probable: reciclaje del sandbox que invalidó las credenciales
+de Sites). El empacado SIEMPRE funciona (7,7 MB / 7 ficheros); solo falla la
+autenticación.
 
 | columna      | valor |
 |--------------|-------|

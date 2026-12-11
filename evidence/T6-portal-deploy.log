@@ -53,3 +53,9 @@ Resolución de la URL (orden): 1) env MOEV_PORTAL_URL, 2) fichero PORTAL_URL jun
 al script, 3) constante CANONICAL_BASE (vacía hasta que el despliegue dé la URL —
 BLOQUEO B-3). Sin URL configurada, --remoto termina con mensaje accionable.
 Paquete v2 (incluye este P-R + T6 log): ver sidecar regenerado en download/.
+
+[2026-12-11T06:52Z] intento 3 (turno siguiente, tras el re-envío del paquete
+iter-18 por el operador): MISMO error UNAUTHENTICATED — B-3 sigue vigente.
+packed OK: {"packageBytes":7768938,"unpackedBytes":7845498,"files":7} (stage
+7,6 MB con iter-19 v4 + iter-18 alojados). NO se reintentará más hasta
+re-inicio de sesión explícito del usuario.
