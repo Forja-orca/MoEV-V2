@@ -1,17 +1,17 @@
 //! Q5 (iter-15) — canonicidad de receipts entre hardware distinto.
 //!
 //! Recalcula la cadena de receipts de iter-13/14 (`kv_receipts.py`):
-//!   h_0 = SHA256(genesis)
-//!   h_i = SHA256(h_{i-1} || seg_i)      (hash crudo concatenado)
+//!   `h_0` = SHA256(genesis)
+//!   `h_i` = SHA256(h_{i-1} || `seg_i`)      (hash crudo concatenado)
 //! sobre un transcript FIJO (65536 bytes deterministas, aritmética entera
 //! pura — sin floats, sin reloj, sin RNG). El tamaño es múltiplo de
 //! `n_segmentos`, así que los límites `n*k/nseg` son división exacta y no
 //! dependen del redondeo flotante de Python.
 //!
-//! Ejecutar en x86_64 Y en aarch64 (qemu-aarch64-static, build musl) y
+//! Ejecutar en `x86_64` Y en aarch64 (qemu-aarch64-static, build musl) y
 //! comparar byte a byte:
-//!   cargo build --release -p moev-agent --example receipt_canonical
-//!   cargo build --release -p moev-agent --example receipt_canonical \
+//!   cargo build --release -p moev-agent --example `receipt_canonical`
+//!   cargo build --release -p moev-agent --example `receipt_canonical` \
 //!     --target aarch64-unknown-linux-musl
 //!   qemu-aarch64-static target/aarch64-unknown-linux-musl/release/examples/receipt_canonical
 
@@ -67,5 +67,6 @@ fn main() {
 }
 
 fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    b.iter()
+        .fold(String::new(), |acc, x| format!("{acc}{x:02x}"))
 }

@@ -1,0 +1,13 @@
+=== Verificación post-cierre del paquete -0215 re-enviado por el usuario (2026-12-11) ===
+sha256 subido: 42a778e4df0791f290cb604c7cc79a8ae814ee9f2c91ca07e89bbeaec0684809
+match EXACTO con el registro del LEDGER (paquete canónico al inicio de iter-18 v2, congelado en P4/db1cf55).
+
+Contenido verificado por extracción:
+- 386 ficheros (v1); el paquete v2 entregado tiene 416: delta +30, 0 retirados (superconjunto).
+- AUSENTES en v1 (los defectos A1 que la evaluación externa señaló): docs/MoEV_v1.1.md, calculos_moev.py, audit.toml, bootstrap.sh, gates.sh, LEDGER.md.
+- PRESENTES en v1: RECOVERY.md (versión antigua específica de sandbox), moev-completo.bundle (clona hasta 372f34c, P1-P6), PACKAGING_POLICY.md.
+- Añadidos v2 además de los 6: crates/moev-core/tests/real_model.rs (B1), docs/tablas_presupuesto_v1.1.md, 17 evidence/*, fuzz/corpus/* (semillas de los smoke).
+
+Integridad re-verificada HOY del paquete entregado: sha256 -c moev-iter18-canonico-20261211.tar.gz.sha256 → OK (1c902f44…).
+Conclusión: el -0215 subido es el baseline histórico auténtico; para reconstrucción usar el paquete final (1c902f44…), único con bootstrap.sh+gates.sh verificados (A7: GATES_PASS=9/10 exit 0).
+POSTCIERRE_BASELINE_OK

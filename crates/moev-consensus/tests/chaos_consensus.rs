@@ -391,9 +391,13 @@ fn q6_vc_particion_durante_view_change() {
     let pre = states[3].committed_height;
 
     // PARTICIÓN: la mayoría {0,1,2} hace VC + h3; la réplica 3 queda aislada.
+    // T2 (iter-19): apply_view_change VERIFICA la firma del firmante
+    // declarado — cada réplica firma SU view-change con SU clave (antes el
+    // test explotaba el hueco: todos firmados con la clave del líder).
     let vcs_mayoria: Vec<moev_consensus::ViewChange> = states[..3]
         .iter_mut()
-        .map(|st| st.on_timeout(NodeId(2), &keys[2]))
+        .enumerate()
+        .map(|(i, st)| st.on_timeout(NodeId(2), &keys[i]))
         .collect();
     for st in &mut states[..3] {
         for vc in &vcs_mayoria {
@@ -439,7 +443,7 @@ fn q6_vc_particion_durante_view_change() {
     let _voto3 = states[3]
         .on_proposal(&block3)
         .expect("minoría acepta h3 tras saneo");
-    let vc_heal: moev_consensus::ViewChange = states[0].on_timeout(NodeId(2), &keys[2]);
+    let vc_heal: moev_consensus::ViewChange = states[0].on_timeout(NodeId(2), &keys[0]);
     states[3]
         .apply_view_change(&vc_heal)
         .expect("VC de saneamiento aplicado");

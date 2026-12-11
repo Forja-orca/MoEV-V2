@@ -6,12 +6,12 @@
 //!
 //! NOTA de duplicación deliberada: `civil()` y `format_utc()` replican
 //! EXACTAMENTE la lógica de `tests/real_clock.rs` (líneas 97-108 y 155-159)
-//! para que este test sea autónomo; si real_clock.rs cambia, este test debe
+//! para que este test sea autónomo; si `real_clock.rs` cambia, este test debe
 //! cambiar con él (la igualdad bit a bit es el contrato, cf. Q5).
 
 /// Días epoch → (y, m, d) civil (Howard Hinnant's algorithm, idéntico a
-/// real_clock.rs).
-fn civil(z: u64) -> (u64, u64, u64) {
+/// `real_clock.rs`).
+const fn civil(z: u64) -> (u64, u64, u64) {
     let z = z + 719_468;
     let era = z / 146_097;
     let doe = z % 146_097;
@@ -24,8 +24,8 @@ fn civil(z: u64) -> (u64, u64, u64) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// ms epoch → string RFC-3339 UTC (idéntico al formatter de real_clock.rs,
-/// CORREGIDO: la parte de fecha usa ms/86_400_000 — días — UNA sola vez).
+/// ms epoch → string RFC-3339 UTC (idéntico al formatter de `real_clock.rs`,
+/// CORREGIDO: la parte de fecha usa `ms/86_400_000` — días — UNA sola vez).
 fn format_utc(ms: u64) -> String {
     let (d, rem) = (ms / 86_400_000, ms % 86_400_000);
     let (y, mo, da) = civil(d);

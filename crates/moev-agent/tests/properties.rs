@@ -79,6 +79,11 @@ proptest! {
                     moev_agent::ledger::LedgerKind::Escalated { .. } => "E",
                     moev_agent::ledger::LedgerKind::SchemaViolation { .. } => "S",
                     moev_agent::ledger::LedgerKind::EgressDenied { .. } => "N",
+                    // T2 (iter-19): los registros de consenso nunca salen del
+                    // bucle MAPE-K (solo del plano HotStuff), pero el match es
+                    // exhaustivo — una letra propia para el determinismo
+                    moev_agent::ledger::LedgerKind::ConsensusCommit { .. } => "C",
+                    moev_agent::ledger::LedgerKind::ViewChange { .. } => "W",
                 })
             }).collect();
             (it.step, kinds)

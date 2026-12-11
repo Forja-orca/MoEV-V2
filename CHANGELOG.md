@@ -645,3 +645,30 @@ log todavía: no se afirman y se trabajan en la continuación de la iteración.
   receipts (§5), MoE distribuido (§6), esquema criptográfico (§7), CU (§8), fallos con Raft
   (§9), presupuesto de latencia (§10), plan F0–F4 y decisión de lenguaje (§11), criterios de
   aceptación (§12), referencias [1]–[17] (§13).
+
+## [0.3.6] — iter-18 (2026-12-11)
+
+### Firmware / T4-A (T2)
+- `firmware/esp32-relay`: primera compilación REAL del firmware xtensa
+  (esp-hal 1.3.0 + build-std core/alloc del fork esp-rs v1.100.0.0 +
+  crosstool-NG gcc 16.2 con dynconfig + esp-bootloader-esp-idf 0.7.0).
+  Radio UART real (framing 0x7E + MAC 6B + len u16 LE), panic handler propio,
+  esp_app_desc. ELF 8.548 bytes, exit 0. El ELF bootea en QEMU 9.2.2 (ROM +
+  bootloader ESP-IDF 2nd stage verificados en el run 02:07-02:10Z).
+- El PIPELINE 8/8 attestations NO se cerró en esta iteración (mandato de
+  empaquetado llegó antes): el bloqueo restante es el chip-revision check del
+  bootloader (requiere v3.0, qemu emula v0.0; el espflash --min-chip-rev 0.0
+  no afectó al header — camino de desbloqueo documentado en ESTADO-18).
+
+### Operación (T1/T3/T4/T5/T6)
+- Reciclaje #12: R1 muerto y reiniciado con `nohup setsid` (PID 25703).
+- T4: RECOVERY.md con procedimiento real + test de rollback verificado.
+- T3.c: B-2 formalizado con coste/tiempo/responsable en BLOQUEOS_EXTERNOS.md.
+- T5: cargo audit exit 0 (188 deps, 0 advisories) + dry-run 4 updates
+  documentados, decisión de congelar lockfile (D-40).
+
+### Empaquetado (P1-P6)
+- Snapshot canónico autocontenido: `moev-iter18-canonico-20261211-0215.tar.gz`
+  (bundle de git DENTRO + RELEASE_NOTES.md en la raíz + política de
+  exclusiones `docs/PACKAGING_POLICY.md` con verificación cruzada 1/380
+  ficheros excluidos, 0 críticos perdidos, sha256 registrado).

@@ -18,7 +18,7 @@ use moev_core::committee::LocalCommittee;
 use moev_core::error::CoreError;
 use moev_core::int8::Tensor;
 use moev_core::merkle::{MerkleTree, LEAF_SIZE};
-use moev_core::model::{stable_argmax, Model, ModelConfig};
+use moev_core::model::{stable_argmax, ModelConfig, TinyModel};
 use moev_core::platform::sim::SimClock;
 use moev_core::receipt::{verify_chain, Receipt, RECEIPT_BODY_LEN, RECEIPT_LEN};
 use moev_core::verify::{reference_greedy_tokens, SpeculativeSession};
@@ -315,7 +315,7 @@ proptest! {
         };
         let sid = u128::from(seed_u8) + 1;
         let committee = LocalCommittee::new(seed, sid, k, 0, SimClock::new()).expect("comité");
-        let draft = Model::from_seed(seed, ModelConfig::tiny(), Some(6));
+        let draft = TinyModel::from_seed(seed, ModelConfig::tiny(), Some(6));
         let mut session = SpeculativeSession::new(sid, committee, draft, 4, 3);
         let stats = session.run_until(tokens).expect("sesión");
         prop_assert!(usize::try_from(stats.tokens).unwrap_or(0) >= tokens);
@@ -325,7 +325,7 @@ proptest! {
         );
         session.verify_session_chain().expect("cadena de sesión");
         let reference = reference_greedy_tokens(
-            &Model::from_seed(seed, ModelConfig::tiny(), None),
+            &TinyModel::from_seed(seed, ModelConfig::tiny(), None),
             3,
             usize::try_from(stats.tokens).unwrap_or(0),
         )
@@ -351,7 +351,7 @@ proptest! {
         let sid = u128::from(seed_u8) + 100;
         let k = 2usize;
         let committee = LocalCommittee::new(seed, sid, k, 0, SimClock::new()).expect("comité");
-        let draft = Model::from_seed(seed, ModelConfig::tiny(), Some(6));
+        let draft = TinyModel::from_seed(seed, ModelConfig::tiny(), Some(6));
         let mut session = SpeculativeSession::new(sid, committee, draft, 4, 3);
         session.run_until(16).expect("sesión");
         let all: Vec<Receipt> = session
@@ -483,7 +483,7 @@ proptest! {
         };
         let sid = u128::from(seed_u8) + 900;
         let committee = LocalCommittee::new(seed, sid, 2, 0, SimClock::new()).expect("comité");
-        let draft = Model::from_seed(seed, ModelConfig::tiny(), Some(6));
+        let draft = TinyModel::from_seed(seed, ModelConfig::tiny(), Some(6));
         let mut session = SpeculativeSession::new(sid, committee, draft, 4, 3);
         session.run_until(16).expect("sesión");
         let chain: Vec<Receipt> = session

@@ -1,0 +1,17 @@
+=== A2: inventario del árbol fuente 2026-12-11T02:51:42Z ===
+-- ruta: /home/z/my-project/download/moev --
+ficheros fuente: 388
+tamaño total (sin target/.git/gguf ya que el find los excluye del conteo): 484M .
+1.5G	./firmware/
+469M	./models/
+5.2M	./evidence/
+1.6M	./crates/
+300K	./fuzz/
+192K	./docs/
+24K	./scripts/
+20K	./pins/
+20K	./installer/
+16K	./updater/
+12K	./config/
+-- incluido nuevo en A1: docs/MoEV_v1.1.md --
+55822 docs/MoEV_v1.1.md

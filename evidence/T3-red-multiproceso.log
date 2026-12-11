@@ -1,0 +1,15 @@
+=== T3 (iter-19) — Red multi-proceso REAL (TCP + protobuf) ===
+fecha: 2026-12-11T05:53:35Z
+commit: 09bdddb
+comando: cargo test -p moev-net --release --test red_multiproceso -- --nocapture (8/8 runs exit 0)
+hardware: sandbox x86_64, 2 vCPU; CUATRO PROCESOS SEPARADOS (binario moev-proc: client, prefill, committee, relay) por TCP loopback con protobuf prost (framing varint-length)
+
+T3 paso=1 relay_proceso=1 addr=127.0.0.1:44167 proto=prost_tcp_framing ms=7
+T3 paso=2 prefill_proceso=1 committee_proceso=1 claves=seed_determinista ms=28
+T3 paso=3 cliente_proceso=1 PIPELINE_OK procesos=4 proto=prost_tcp chunks=8 acks=8 veredictos=8 receipts_verificados_en_proceso_distinto=true ms_total=46
+T3 paso=4 prefill_proceso_completo PREFILL_OK chunks=8 receipts_firmados=8
+T3 paso=4 committee_proceso_completo COMMITTEE seq=0 verificado=true cadena=1
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+T3_EXIT=0 (0 = T3_RED_MULTIPROCESO_OK)
+NOTAS: (a) el plano de datos habla PROST (pipeline.rs), no serde_json — el plano de control ya era prost desde iter-17; QUIC queda como siguiente paso (moev-net::quic_config, feature quic) — decisión D-43: protobuf/TCP primero porque TLS/quinn añade distribución de certificados al onboarding sin cambio semántico del protocolo; (b) el prefill usa el trait Model de T1 (TinyModel hoy, Qwen real mañana — misma interfaz); (c) receipts firmados en el proceso prefill y verificados en el proceso committee SIN memoria compartida — la confirmación autoritativa es el veredicto del comité, los acks son señal de progreso (pueden perder la carrera con el último veredicto cuando el relay sale al rutear el mensaje 32); (d) el relay enruta por rol (Discovery) y atestigua cada chunk extremo a extremo como el pipeline P1 de iter-14.

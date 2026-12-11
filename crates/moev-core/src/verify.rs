@@ -16,7 +16,7 @@ use crate::committee::LocalCommittee;
 use crate::error::CoreError;
 use crate::int8::stable_argmax;
 use crate::merkle::MerkleTree;
-use crate::model::{Model, ModelConfig};
+use crate::model::{ModelConfig, TinyModel};
 use crate::receipt::{Receipt, RECEIPT_BODY_LEN};
 
 /// Ronda de la sesión: receipts emitidos por cada etapa y tokens aceptados.
@@ -55,9 +55,9 @@ pub struct SpeculativeSession {
     /// Comité local (propietario de las claves por etapa).
     pub committee: LocalCommittee,
     /// Modelo master (verificación).
-    master: Model,
+    master: TinyModel,
     /// Modelo draft (propuestas).
-    draft: Model,
+    draft: TinyModel,
     /// Estado μ del master.
     state: Vec<f32>,
     /// Tokens emitidos (3 bytes por token, LE del índice de vocabulario).
@@ -76,14 +76,14 @@ impl SpeculativeSession {
     pub fn new(
         session_id: u128,
         committee: LocalCommittee,
-        draft: Model,
+        draft: TinyModel,
         k_drafts: usize,
         _warmup_rounds: usize,
     ) -> Self {
         // El master se reconstruye de la MISMA semilla que generó el draft
         // (None → pesos canónicos Int8 con escala declarada, S-34). El draft
         // es de 6 bits: solo afecta a α, nunca a la corrección.
-        let master = Model::from_seed(&draft.seed, ModelConfig::tiny(), None);
+        let master = TinyModel::from_seed(&draft.seed, ModelConfig::tiny(), None);
         let mut committee = committee;
         committee.assign_slabs(master.config.layers);
         let state = vec![0.5_f32; master.config.d_model];
@@ -305,7 +305,7 @@ fn serialize(state: &[f32]) -> Vec<u8> {
 }
 
 /// Forward de una capa compartido con el master (misma función — R-15).
-fn slab_layer_forward(master: &Model, layer: usize, input: &[f32]) -> Vec<f32> {
+fn slab_layer_forward(master: &TinyModel, layer: usize, input: &[f32]) -> Vec<f32> {
     master.layer_forward(layer, input)
 }
 
@@ -314,7 +314,7 @@ fn slab_layer_forward(master: &Model, layer: usize, input: &[f32]) -> Vec<f32> {
 /// # Errors
 /// Devuelve [`CoreError`] si el modelo no puede generar (vocabulario vacío).
 pub fn reference_greedy_tokens(
-    model: &Model,
+    model: &TinyModel,
     token_len: usize,
     n: usize,
 ) -> Result<Vec<Vec<u8>>, CoreError> {

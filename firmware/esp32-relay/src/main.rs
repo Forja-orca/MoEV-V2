@@ -34,11 +34,15 @@
 //! - `tests` (host) — pruebas de protocolo/codec/máquina, NO ejecutadas
 //!   todavía en este sandbox (desbloqueo: `cargo test`).
 
-#![cfg_attr(not(test), no_std)]
-#![cfg_attr(not(test), no_main)]
+#![cfg_attr(not(test), no_std)]#![cfg_attr(not(test), no_main)]
 // Skeleton: varios elementos existen como diseño y solo se usan tras el
 // desbloqueo (HAL xtensa) o en pruebas; se silencia dead_code hasta entonces.
 #![allow(dead_code)]
+// App descriptor para el bootloader ESP-IDF 2nd stage (espflash save-image
+// --merge lo exige): versiones, fecha de build y hash del binario.
+#[cfg(all(target_arch = "xtensa", not(test)))]
+esp_bootloader_esp_idf::esp_app_desc!();
+
 
 // ============================== protocolo ==============================
 // PARIDAD CON crates/moev-relay/src/lib.rs — NO CAMBIAR SIN BUMP DE
@@ -681,12 +685,237 @@ mod hal {
     }
 }
 
+
+// ==================== hal_uart (QEMU / UART0, feature "uart-transport") ====
+// Transporte REAL del pipeline T4-A en QEMU: el emulador no tiene radio
+// WiFi (esp-wifi exige hardware físico), así que el Nivel 1 se ejercita
+// sobre UART0 con framing propio. El host (scripts/t4a-qemu-host.py) habla
+// EXACTAMENTE el mismo codec binario (mod codec) y el mismo framing — la
+// paridad se demuestra EMPÍRICAMENTE: el host verifica las 8 attestations
+// recomputando blake3 de forma independiente.
+#[cfg(all(target_arch = "xtensa", feature = "uart-transport"))]
+mod hal_uart {
+    use super::codec::{self, EncodedBuf};
+    use super::protocol::Msg;
+    use super::relay::{MacAddr, Transport};
+    use esp_hal::uart::{Config as UartConfig, Uart};
+
+    /// Byte de inicio/fin de frame UART. El codec binario nunca produce
+    /// 0x7E en los tags (01-04) y el framing valida len exacto antes del
+    /// END; un 0x7E spúreo provoca desincronización detectable y el parser
+    /// se reinicia.
+    pub const FRAME_DELIM: u8 = 0x7E;
+
+    /// relay_id fijo del relay-QEMU ("QMOEV" + 0x01 + 0x00 + 0x01). En
+    /// hardware real se deriva de la MAC (módulo hal ESP-NOW); en QEMU no
+    /// hay MAC física — se fija UNA vez y el host lo usa en su verificación
+    /// (la attestation liga relay_id al tramo).
+    pub const QEMU_RELAY_ID: [u8; 8] = [0x51, 0x4D, 0x4F, 0x45, 0x56, 0x01, 0x00, 0x01];
+
+    /// MAC "peer" que el host presenta al firmware: todo lo que entra por
+    /// UART se trata como tráfico ESP-NOW entrante de ese peer.
+    pub const HOST_MAC: MacAddr = [0x24, 0x6f, 0x28, 0x00, 0x00, 0x02];
+
+    /// Radio UART: UART0 en modo Blocking. send escribe con write() en bucle
+    /// (write puede enviar parcialmente el FIFO); recv drena lo YA recibido
+    /// con read_buffered() (NUNCA bloquea — el bucle del relay sigue). Ambos
+    /// son #[instability::unstable] en esp-hal 1.3 → feature "unstable".
+    pub struct UartRadio {
+        uart: Uart<'static, esp_hal::Blocking>,
+        frame: [u8; 8 + codec::MAX_ENCODED],
+        frame_len: usize,
+        done_dst: MacAddr,
+        done_len: usize,
+        done_payload: [u8; codec::MAX_ENCODED],
+        done: bool,
+    }
+
+    impl UartRadio {
+        pub fn bringup(uart0: esp_hal::peripherals::UART0<'static>) -> Self {
+            let uart = Uart::new(uart0, UartConfig::default())
+                .expect("UART0 disponible en ESP32");
+            Self {
+                uart,
+                frame: [0u8; 8 + codec::MAX_ENCODED],
+                frame_len: 0,
+                done_dst: [0u8; 6],
+                done_len: 0,
+                done_payload: [0u8; codec::MAX_ENCODED],
+                done: false,
+            }
+        }
+
+        /// Frame UART: [0x7E][dst 6B][len u16 LE][payload][0x7E]
+        fn write_frame(&mut self, dst: MacAddr, payload: &[u8]) -> bool {
+            let mut buf = [0u8; 2 + 6 + 2 + codec::MAX_ENCODED];
+            buf[0] = FRAME_DELIM;
+            buf[1..7].copy_from_slice(&dst);
+            let len = payload.len() as u16;
+            buf[7..9].copy_from_slice(&len.to_le_bytes());
+            buf[9..9 + payload.len()].copy_from_slice(payload);
+            let n = 9 + payload.len();
+            buf[n] = FRAME_DELIM;
+            let mut data = &buf[..n + 1];
+            while !data.is_empty() {
+                match self.uart.write(data) {
+                    Ok(0) => return false,
+                    Ok(k) => data = &data[k..],
+                    Err(_) => return false,
+                }
+            }
+            true
+        }
+
+        /// Máquina de estados del parser de frames (sin heap): DELIM → MAC
+        /// (6 B) → len (2 B LE) → payload (len B) → DELIM. Un byte fuera de
+        /// sitio reinicia la búsqueda de DELIM (autocorrección).
+        fn feed_byte(&mut self, b: u8) {
+            let n = self.frame_len;
+            if n == 0 {
+                if b == FRAME_DELIM {
+                    self.frame[0] = b;
+                    self.frame_len = 1;
+                }
+                return;
+            }
+            if n < 9 {
+                self.frame[n] = b;
+                self.frame_len = n + 1;
+                return;
+            }
+            let len = (self.frame[7] as usize) + ((self.frame[8] as usize) << 8);
+            let end_at = 9 + len;
+            if end_at > self.frame.len() {
+                self.frame_len = 0; // len imposible: reset
+                return;
+            }
+            if n < end_at {
+                self.frame[n] = b;
+                self.frame_len = n + 1;
+                return;
+            }
+            if b == FRAME_DELIM {
+                self.done_dst = [
+                    self.frame[1], self.frame[2], self.frame[3],
+                    self.frame[4], self.frame[5], self.frame[6],
+                ];
+                self.done_len = len;
+                self.done_payload[..len].copy_from_slice(&self.frame[9..end_at]);
+                self.done = true;
+            }
+            self.frame_len = 0;
+        }
+
+        /// Marcador textual de boot (no es frame del protocolo: lo filtra
+        /// el parser del host). Sirve para distinguir "el app no arranca"
+        /// de "el app arranca y el protocolo no fluye".
+        pub fn tx_boot_marker(&mut self, msg: &[u8]) -> bool {
+            let mut data = msg;
+            while !data.is_empty() {
+                match self.uart.write(data) {
+                    Ok(0) => return false,
+                    Ok(k) => data = &data[k..],
+                    Err(_) => return false,
+                }
+            }
+            true
+        }
+
+        /// Devuelve el frame completado si hay, tras drenar el FIFO.
+        fn take_frame(&mut self) -> Option<(MacAddr, &[u8])> {
+            if !self.done {
+                let mut tmp = [0u8; 128];
+                'outer: loop {
+                    // read_ready() es público y garantiza que read() no
+                    // bloquea (doc esp-hal 1.3 uart::mod:1444-1448)
+                    if !self.uart.read_ready() {
+                        break;
+                    }
+                    let got = match self.uart.read(&mut tmp) {
+                        Ok(k) => k,
+                        Err(_) => 0,
+                    };
+                    if got == 0 {
+                        break;
+                    }
+                    for &b in &tmp[..got] {
+                        self.feed_byte(b);
+                        if self.done {
+                            break 'outer;
+                        }
+                    }
+                }
+            }
+            if self.done {
+                self.done = false;
+                let len = self.done_len;
+                return Some((self.done_dst, &self.done_payload[..len]));
+            }
+            None
+        }
+    }
+
+    impl Transport for UartRadio {
+        fn send(&mut self, dst: MacAddr, msg: &Msg) -> bool {
+            let mut buf = EncodedBuf::new();
+            if codec::encode(msg, &mut buf).is_err() {
+                return false;
+            }
+            self.write_frame(dst, &buf)
+        }
+
+        fn recv(&mut self) -> Option<(MacAddr, Msg)> {
+            let (_dst, payload) = self.take_frame()?;
+            match codec::decode(payload) {
+                Ok(m) => Some((HOST_MAC, m)),
+                Err(_) => None,
+            }
+        }
+    }
+}
+
 // ============================== entry point ==============================
 // Host (no xtensa): el crate NO provee `fn main` — el uso en host es
 // `cargo test` (cfg(test) levanta no_std/no_main y ejecuta los tests SIN
 // HAL). El build xtensa usa el entry de esp-hal.
-#[cfg(target_arch = "xtensa")]
-#[esp_hal::main] // AJUSTAR: macro de entry según la versión emparejada
+// Panic handler del firmware (esp-hal 1.3 no lo provee por defecto): el
+// relay en fallo se detiene en loop — en hardware real se sustituye por
+// esp_backtrace con reset. Sin stdout de logs: el fallo silencioso es
+// aceptable porque el HOST detecta la ausencia de attestations (timeout).
+#[cfg(all(target_arch = "xtensa", not(test)))]
+#[panic_handler]
+fn moev_panic(_: &core::panic::PanicInfo) -> ! {
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+#[cfg(all(target_arch = "xtensa", feature = "uart-transport", not(feature = "esp-now")))]
+#[esp_hal::main]
+fn main() -> ! {
+    use hal_uart::UartRadio;
+
+    let peripherals = esp_hal::init(esp_hal::Config::default());
+    let mut radio = UartRadio::bringup(peripherals.UART0);
+    let relay_id = hal_uart::QEMU_RELAY_ID;
+    let mut core = relay::RelayCore::new(relay_id);
+    // Marcador de boot (una línea, texto): el host lo ignora (no es frame).
+    let _ = radio.tx_boot_marker(b"MOEV-RELAY-BOOT");
+
+    // Self-test de boot: si el blake3 local no coincide con el vector dorado
+    // de moev-relay, el relay NO entra en servicio (integridad primero).
+    assert!(protocol::selftest_attestation(), "selftest attestation FALLA");
+
+    let mut tick: u32 = 0;
+    loop {
+        let _ = core.step(&mut radio, tick);
+        tick = tick.wrapping_add(1);
+        core::hint::spin_loop();
+    }
+}
+
+#[cfg(all(target_arch = "xtensa", feature = "esp-now"))]
+#[esp_hal::main]
 fn main() -> ! {
     // TODO(desbloqueo) — bring-up real, ver módulo `hal`:
     //   1. heap esp-alloc MÍNIMO (solo buffers internos de esp-wifi);

@@ -14,9 +14,19 @@ quic = ["dep:quinn", "dep:tokio"]
 prost = "0.13"
 quinn = { version = "0.11", optional = true }
 tokio = { version = "1", optional = true, features = ["net", "rt", "time"] }
+# T3 (iter-19): el pipeline multi-proceso REAL — 4 procesos (cliente,
+# prefill, comité, relay) hablando protobuf por TCP. El binario `moev-proc`
+# ejecuta un rol por proceso.
+moev-core = { path = "../moev-core" }
+moev-relay = { path = "../moev-relay" }
+blake3.workspace = true
 
 [dev-dependencies]
 proptest = "1"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[[bin]]
+name = "moev-proc"
+path = "src/bin/moev-proc.rs"

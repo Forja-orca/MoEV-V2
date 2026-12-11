@@ -1,0 +1,19 @@
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 0.02s
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 0.02s
+     Running `fuzz/target/x86_64-unknown-linux-gnu/release/verify_merkle_proof -artifact_prefix=/home/z/my-project/download/moev/fuzz/artifacts/verify_merkle_proof/ -max_total_time=60 /home/z/my-project/download/moev/fuzz/corpus/verify_merkle_proof`
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 192084942
+INFO: Loaded 1 modules   (1689 inline 8-bit counters): 1689 [0x55a8b62465d0, 0x55a8b6246c69), 
+INFO: Loaded 1 PC tables (1689 PCs): 1689 [0x55a8b6246c70,0x55a8b624d600), 
+INFO:       21 files found in /home/z/my-project/download/moev/fuzz/corpus/verify_merkle_proof
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 21 min: 1b max: 4096b total: 24928b rss: 33Mb
+#22	INITED cov: 218 ft: 324 corp: 19/18Kb exec/s: 0 rss: 36Mb
+#65536	pulse  cov: 218 ft: 324 corp: 19/18Kb lim: 4096 exec/s: 32768 rss: 234Mb
+#131072	pulse  cov: 218 ft: 324 corp: 19/18Kb lim: 4096 exec/s: 43690 rss: 396Mb
+#262144	pulse  cov: 218 ft: 324 corp: 19/18Kb lim: 4096 exec/s: 37449 rss: 404Mb
+#524288	pulse  cov: 218 ft: 324 corp: 19/18Kb lim: 4096 exec/s: 40329 rss: 406Mb
+#1048576	pulse  cov: 218 ft: 324 corp: 19/18Kb lim: 4096 exec/s: 38836 rss: 408Mb
+#2097152	pulse  cov: 218 ft: 324 corp: 19/18Kb lim: 4096 exec/s: 37449 rss: 409Mb
+#2199927	DONE   cov: 218 ft: 324 corp: 19/18Kb lim: 4096 exec/s: 36064 rss: 409Mb
+Done 2199927 runs in 61 second(s)

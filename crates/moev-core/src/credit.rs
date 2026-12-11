@@ -96,9 +96,10 @@ pub fn cu_consumido_milli(tokens_generados: u64, w_modelo: WeightsModel) -> u64 
         .unwrap_or(u64::MAX)
 }
 
-/// Entrada del ledger de crédito — proto del mensaje `CREDIT_APPEND`
-/// (tabla 5 de la spec: Guardianes → ledger, firmada por quórum, por ronda
-/// verificada o por consumo). Encadenada (prev_hash BLAKE3-128, igual
+/// Entrada del ledger de crédito — proto del mensaje `CREDIT_APPEND`.
+///
+/// Tabla 5 de la spec: `Guardianes` → ledger, firmada por quórum, por ronda
+/// verificada o por consumo. Encadenada (`prev_hash` `BLAKE3-128`, igual
 /// convención que los receipts §5.3) y firmada Ed25519 por el guardián
 /// emisor; la entrada solo se aplica con quórum (la verificación de quórum
 /// vive en moev-consensus, el ledger aquí).
@@ -156,8 +157,9 @@ impl CreditEntry {
 
     /// Crea y firma una entrada de APORTE con la clave del guardián.
     ///
-    /// # Errors
-    /// Devuelve `String` si la conversión produce overflow aritmético.
+    /// La conversión satura a `u64::MAX` (no puede desbordar), por eso no
+    /// devuelve `Result`.
+    #[must_use]
     pub fn nuevo_aporte(
         session_id: u128,
         node_id: u64,
@@ -166,7 +168,7 @@ impl CreditEntry {
         rol: Rol,
         prev_hash: [u8; 16],
         key: &ed25519_dalek::SigningKey,
-    ) -> Result<Self, String> {
+    ) -> Self {
         let cu = cu_emitido_milli(tokens_verificados, w_modelo, rol);
         let e = Self {
             session_id,
@@ -182,6 +184,12 @@ impl CreditEntry {
     }
 
     /// Crea y firma una entrada de CONSUMO del cliente.
+    ///
+    /// # Panics
+    ///
+    /// Si la firma no puede aplicarse (no ocurre con `u64` razonables: el
+    /// consumo se satura a `u64::MAX` antes de firmar).
+    #[must_use]
     pub fn nuevo_consumo(
         session_id: u128,
         node_id: u64,
@@ -201,16 +209,12 @@ impl CreditEntry {
             prev_hash,
             sig: [0_u8; 64],
         };
-        Self::firmar(e, true, key).expect("consumo no puede desbordar con u64 razonables")
+        Self::firmar(e, true, key)
     }
 
-    fn firmar(
-        mut e: Self,
-        es_consumo: bool,
-        key: &ed25519_dalek::SigningKey,
-    ) -> Result<Self, String> {
+    fn firmar(mut e: Self, es_consumo: bool, key: &ed25519_dalek::SigningKey) -> Self {
         e.sig = key.sign(&e.to_sign_bytes(es_consumo)).to_bytes();
-        Ok(e)
+        e
     }
 
     /// Verifica firma + coherencia del delta con la conversión (§8.1: la
@@ -308,9 +312,9 @@ impl Ewma {
 #[derive(Debug, Clone, Copy)]
 pub struct Perfil {
     /// Latencia medida en rondas reales (half-life 1 h en la spec; aquí
-    /// hl_up=4 h lenta, hl_down=1 h rápida).
+    /// `hl_up`=4 h lenta, `hl_down`=1 h rápida).
     pub q_lat: Ewma,
-    /// Disponibilidad (24 h según spec; asimetría 4× como Q_lat).
+    /// Disponibilidad (24 h según spec; asimetría 4× como `Q_lat`).
     pub q_avail: Ewma,
     /// Ancho de banda útil medido en transferencias KV reales (la spec no
     /// fija half-life: D-32 asume 6 h/1,5 h — calibración del operador).
@@ -320,8 +324,8 @@ pub struct Perfil {
 }
 
 impl Perfil {
-    /// Score S en per-mille: 0,35·Q_lat + 0,25·Q_avail + 0,2·Q_bw +
-    /// 0,2·Q_audit (pesos ×10⁻² en per-mille: 350/250/200/200).
+    /// Score `S` en per-mille: 0,35·`Q_lat` + 0,25·`Q_avail` + 0,2·`Q_bw`
+    /// + 0,2·`Q_audit` (pesos ×10⁻² en per-mille: 350/250/200/200).
     #[must_use]
     pub fn score(&self) -> u32 {
         let s = 350 * u64::from(self.q_lat.valor)
@@ -354,10 +358,11 @@ impl Default for Umbrales {
     }
 }
 
-/// Selección determinista por semilla del cliente (§8.3 + §6.2): entre los
-/// nodos ELEGIBLES (S ≥ umbral del rol), ordena por blake3(semilla ||
-/// node_id) y devuelve los k primeros — auditable y anti-captura: la
-/// riqueza no compra ruta, el perfil medido habilita.
+/// Selección determinista por semilla del cliente (§8.3 + §6.2).
+///
+/// Entre los nodos ELEGIBLES (`S` ≥ umbral del rol), ordena por
+/// blake3(semilla || `node_id`) y devuelve los `k` primeros — auditable y
+/// anti-captura: la riqueza no compra ruta, el perfil medido habilita.
 #[must_use]
 pub fn seleccionar_por_rol(
     nodos: &[(u64, &Perfil)],
@@ -367,10 +372,9 @@ pub fn seleccionar_por_rol(
     semilla_cliente: &[u8],
 ) -> Vec<u64> {
     let umbral = match rol {
-        Rol::Decode => umbrales.decode,
+        Rol::Decode | Rol::Auditoria => umbrales.decode,
         Rol::Prefill => umbrales.prefill,
         Rol::Frio => umbrales.frio,
-        Rol::Auditoria => umbrales.decode,
     };
     let mut elegibles: Vec<(u64, [u8; 32])> = nodos
         .iter()
@@ -432,8 +436,7 @@ mod tests {
             Rol::Decode,
             [0_u8; 16],
             &key,
-        )
-        .expect("entrada");
+        );
         e.verificar(false, &vk).expect("entrada válida");
         // Contra-inflado (§8.2): declarar más CU que la conversión NO pasa.
         let mut inflada = e.clone();

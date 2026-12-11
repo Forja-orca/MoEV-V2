@@ -46,10 +46,10 @@ pub enum AdmissionError {
         /// Tope configurado.
         cap: u8,
     },
-    /// CAOS iter-11 (escenario 13): el MISMO node_id re-anuncia un ASN
+    /// CAOS iter-11 (escenario 13): el MISMO `node_id` re-anuncia un ASN
     /// distinto al ya visto — spoofing de ASN del propio nodo.
     AsnMismatch {
-        /// ASN ya conocido para ese node_id.
+        /// ASN ya conocido para ese `node_id`.
         seen: u32,
         /// ASN del nuevo anuncio.
         claimed: u32,

@@ -1,0 +1,7 @@
+=== A4: procedimiento RECOVERY.md ejecutado desde el paquete canónico 2026-12-11T04:04:14Z ===
+Paso 1 (integridad): sha256sum -c moev-iter18-canonico-20261211.tar.gz.sha256 → OK (arriba)
+Paso 2 (extracción en directorio limpio): tar -xzf → /tmp/a7-usuario/moev (416 ficheros, evidence 137, docs 20)
+Paso 3 (bash bootstrap.sh): BOOTSTRAP_COMPLETO exit 0 (2 s con cache content-addressed; pines verificados: Cargo.lock 76d91a1c…, modelo 9ee36184…, cosign 8b24b946…, qemu fbc3bffa…, llama 7de1119…, cargo 1.100.1) — ver /tmp/a7-paso1.log y evidence/A1-bootstrap-desde-cero.log
+Paso 4 (bash gates.sh desde el paquete): **GATES_PASS=9/10 SKIP=1 FAILED=0, exit 0** (pasaron 1,2,3,4,5,6,7,9,10; SKIP 8 qemu-aarch64) — evidence/A7-gates-desde-paquete.log
+Paso 5 (tail LEDGER.md): la última entrada es la de iter-18 ✓
+NOTA sandbox: los artefactos compartidos (cache) se re-verifican por sha256 en cada ejecución — el procedimiento en una máquina limpia de red hace las descargas en frío (~30 min)

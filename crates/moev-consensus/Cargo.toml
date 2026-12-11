@@ -8,9 +8,14 @@ description = "HotStuff BFT: bloques, votos, QCs y view-change"
 [dependencies]
 ed25519-dalek = { workspace = true }
 blake3.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 proptest = "1"
+# T2 (iter-19): el Ledger firmado del agente registra los commits y los
+# view-changes con quórum (solo dev-dependency: la lib sigue sin I/O).
+moev-agent = { path = "../moev-agent" }
+serde_json.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

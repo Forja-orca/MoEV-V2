@@ -1,72 +1,62 @@
-# RECOVERY.md — restauración del workspace MoEV (comandos exactos, sin prosa)
+# RECOVERY.md — reconstruir el proyecto desde cero en una máquina limpia
 
-## 1. Restaurar el repo desde el tarball
+Procedimiento probado (la prueba real, con su log, está en
+`evidence/A4-recovery-desde-canonico.log` y
+`evidence/A7-reconstruccion-usuario.log`).
 
-```bash
-cd /home/z/my-project/download
-tar -xzf moev-backup-YYYYMMDD-HHMM.tar.gz   # sustituir por el nombre real
-# o desde git: el árbol vive en el repo /home/z/my-project (rama main)
-cd /home/z/my-project && git checkout main -- download/moev
-```
+## 1. Requisitos previos
 
-## 2. Reinstalar el toolchain (se pierde entre sesiones: ~/.cargo no persiste)
+- Linux x86_64 (el sandbox de referencia es Debian/Ubuntu; en otras distros
+  los nombres de paquetes del P0 pueden variar).
+- Git, curl, python3. Sin estos no se puede continuar.
+- ~6 GB de disco libres (toolchain Rust + nightly/miri + build de llama.cpp
+  + modelo Q2_K ~400 MB + target/ de cargo).
+- `rustup` instalado (https://rustup.rs). bootstrap.sh NO lo instala porque
+  es el único requisito que depende de la máquina.
 
-```bash
-sh /home/z/my-project/scripts/reinstall-toolchain.sh
-# equivale a:
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
-. "$HOME/.cargo/env"
-rustup toolchain install nightly --profile minimal --component miri
-rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-pc-windows-msvc aarch64-linux-android armv7-linux-androideabi
-cargo install cargo-fuzz --locked
-```
-
-## 3. Re-extraer QEMU (se pierde: vive en /tmp)
+## 2. Procedimiento
 
 ```bash
-python3 /home/z/my-project/scripts/get_qemu_static.py both
-# binarios en /tmp/qemu-extract/{qemu-aarch64-static,qemu-arm-static}
+# 1) Descargar el paquete canónico y su suma
+#    (moev-iter18-canonico-20261211.tar.gz + .sha256)
+sha256sum -c moev-iter18-canonico-20261211.tar.gz.sha256
+
+# 2) Descomprimir en un directorio limpio
+mkdir -p /tmp/recovery && tar -xzf moev-iter18-canonico-20261211.tar.gz -C /tmp/recovery
+
+# 3) Reconstruir todo el entorno (idempotente; puede tardar ~30 min la
+#    primera vez: compila llama.cpp y descarga toolchains/modelo)
+cd /tmp/recovery/moev && bash bootstrap.sh
+
+#    La última línea debe ser BOOTSTRAP_COMPLETO, y la tabla P7 debe mostrar
+#    estos pines:
+#      modelo       9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+#      cosign       8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+#      qemu.tar.xz  fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+#      llama.cpp    commit 7de1119facdc7d8184594929e9182774beaf16c4
+#      toolchain    cargo 1.100.1
+
+# 4) Ejecutar los 10 gates
+bash gates.sh
+#    Debe terminar con GATES_PASS=N/10 SKIP=… FAILED=…
+#    exit 0 solo si FAILED=0.
+
+# 5) Verificar el ledger
+tail -60 LEDGER.md   # la última entrada debe ser la de la iteración más reciente
 ```
 
-## 4. Re-ejecutar las verificaciones (en orden)
+## 3. Si algo falla: diagnóstico exacto
 
-```bash
-cd /home/z/my-project/download/moev
-. "$HOME/.cargo/env"
-# T1: verificación completa (tests + clippy + fmt)
-cargo test --release --all-targets
-cargo clippy --all-targets -- -D warnings -W clippy::pedantic -W clippy::nursery
-cargo fmt --all --check
-# selftest x86_64 ejecutado (no solo compilado)
-cargo run --release --bin moev -- selftest --data-dir /tmp/moev-x86 --k 4
-# T2: Miri alcance declarado
-sh /home/z/my-project/scripts/miri-scoped.sh > evidence/miri-scoped.log 2>&1
-# T3: QEMU arm64/armv7
-RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" cargo build --release --target aarch64-unknown-linux-musl -p moev-node
-RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" cargo build --release --target armv7-unknown-linux-musleabihf -p moev-node
-/tmp/qemu-extract/qemu-aarch64-static target/aarch64-unknown-linux-musl/release/moev selftest --data-dir /tmp/moev-arm64 --k 4
-/tmp/qemu-extract/qemu-arm-static target/armv7-unknown-linux-musleabihf/release/moev selftest --data-dir /tmp/moev-armv7 --k 4
-# T4: fuzzing 10^6 × 3
-cd fuzz && cargo +nightly fuzz run parse_activation -- -runs=1000000 -max_len=4096
-cargo +nightly fuzz run parse_receipt -- -runs=1000000 -max_len=4096
-cargo +nightly fuzz run verify_merkle_proof -- -runs=1000000 -max_len=4096
-```
+| Síntoma | Causa probable | Comando para diagnosticar | Qué hacer |
+|---|---|---|---|
+| `P0` falla | sin cmake/ninja/meson | `pip3 install cmake ninja meson` | reejecutar bootstrap |
+| `P1` falla con `nightly+miri` | red a static.rust-lang.org cortada | `rustup toolchain install nightly --component miri --profile minimal` | reintentar; sin nightly el gate 5 será FAIL (documentarlo en el ledger) |
+| `P2/P6` falla de sha256 | release movida o proxy alterando binarios | `sha256sum <fichero>` contra el pin impreso | NO desactivar la verificación; reportar el sha obtenido |
+| `P3` falla en cmake/build | dependencia del sistema ausente | `tail -30 /tmp/kv/moev-cache/llama-cmake.log` y `…/llama-build.log` | instalar las librerías que el log pida y reejecutar |
+| `P5` falla | HuggingFace inaccesible | `curl -fsSI https://huggingface.co` | reintentar (fetch tiene 3 intentos) |
+| gate 3 FAIL | regresión real en tests | `grep -B5 FAILED evidence/D1-tests.log` | el fallo es del código, no del entorno; abrir issue con el log |
+| gate 5 FAIL (miri `unsupported operation`) | miri no soporta una operación SIMD/FFI del crate | `cargo +nightly miri test --lib -p <crate>` y ver la traza | documentar en LEDGER.md como limitación conocida, con la traza |
+| gate 6 FAIL (cargo-audit) | aviso RustSec en dependencias | `cargo audit` sin `--deny warnings` | actualizar la dependencia o justificar en `audit.toml` con fecha |
+| gate 10 SKIP | no hay paquete canónico adyacente | crear el paquete (A6) o exportar `MOEV_PKG=<ruta>` | SKIP es aceptable fuera del sandbox |
 
-## 5. Orquestador de toda la iteración (un solo comando)
-
-```bash
-sh /home/z/my-project/scripts/iteracion.sh > evidence/iteracion.log 2>&1
-```
-
-## 6. Subir a un host público (requiere CUENTA del operador)
-
-```bash
-cd /home/z/my-project/download/moev
-git init -b main && git add -A && git commit -m "moev fase1"
-# Codeberg:
-git remote add codeberg https://codeberg.org/<USUARIO>/moev.git && git push -u codeberg main
-# GitHub:
-gh repo create moev --public --source . --remote origin --push
-# alternativa sin gh: git bundle para transferir el repo completo:
-git bundle create /home/z/my-project/download/moev.bundle --all
-```
+Nunca se afirma un gate sin su log: si el paso no dejó log, no existió.

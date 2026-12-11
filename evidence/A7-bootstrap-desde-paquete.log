@@ -1,0 +1,8 @@
+-- paquete extraído en /tmp/a7-usuario (directorio limpio) --
+evidence ficheros: 137
+docs ficheros: 20
+-- paso 1: bash bootstrap.sh (cache content-addressed ya caliente) --
+toolchain    cargo 1.100.1 (3acc79c0c 2026-11-05)
+BOOTSTRAP_OK 2026-12-11T04:03:47Z
+BOOTSTRAP_COMPLETO
+BOOTSTRAP_EXIT=0

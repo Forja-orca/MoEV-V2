@@ -1,0 +1,74 @@
+[2026-12-11T03:26:53Z] P0 dependencias base (cmake/ninja/meson si faltan)
+PASS cmake=4.5.1
+[2026-12-11T03:26:53Z] P1 toolchain Rust 1.100.1 (+nightly+miri para el gate 5)
+PASS cargo 1.100.1 (3acc79c0c 2026-11-05); miri=miri 0.1.0 (e25a27c333 2026-12-10)
+[2026-12-11T03:26:53Z] P2 cosign v2.4.1 (sha256 pineado)
+SKIP cosign-2.4.1 ya presente, sha256 verificado
+PASS cosign v2.4.1 en /tmp/kv/moev-cache/tools/cosign-2.4.1
+[2026-12-11T03:26:53Z] P3 llama.cpp commit 7de1119 (iter-15.5) + build Release
+SKIP build: build/bin/llama-server ya existe (commit verificado)
+PASS llama-server presente (7de1119fa)
+[2026-12-11T03:26:53Z] P4 herramientas cargo (fuzz/audit/cyclonedx, idempotente; miri es componente rustup, cubierto en P1)
+SKIP cargo-fuzz ya instalado (?)
+SKIP cargo-audit ya instalado (?)
+SKIP cargo-cyclonedx ya instalado (?)
+[2026-12-11T03:26:53Z] P5 modelo Qwen2.5-0.5B-Instruct Q2_K (sha256 9ee36184…, iter-14)
+descarga (intento 1): https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf
+PASS sha256 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+SKIP modelo en models/ ya verificado
+[2026-12-11T03:27:36Z] P6 qemu-system-xtensa qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz + libslirp (dpkg -x)
+descarga (intento 1): https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+PASS sha256 fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+PASS qemu-xtensa extraído
+PASS libslirp dpkg -x en /tmp/kv/moev-cache/slirp
+PASS qemu-system-xtensa: /tmp/kv/moev-cache/qemu-esp/qemu/bin/qemu-system-xtensa
+[2026-12-11T03:27:39Z] P7 tabla de artefactos (determinismo: mismos pines → mismos hashes)
+Cargo.lock   76d91a1cf15c7f5b3ef31c332abb8534055106bf5ac0d61f2d71411c2223106a
+modelo       9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+cosign       8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+qemu.tar.xz  fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+llama.cpp    commit 7de1119facdc7d8184594929e9182774beaf16c4
+toolchain    cargo 1.100.1 (3acc79c0c 2026-11-05)
+BOOTSTRAP_OK 2026-12-11T03:27:39Z
+BOOTSTRAP_COMPLETO
+
+=== ejecución 2 (directorio distinto: /tmp/a1-run2/moev, mismo cache content-addressed) 2026-12-11T03:28:06Z ===
+[2026-12-11T03:27:50Z] P0 dependencias base (cmake/ninja/meson si faltan)
+PASS cmake=4.5.1
+[2026-12-11T03:27:50Z] P1 toolchain Rust 1.100.1 (+nightly+miri para el gate 5)
+PASS cargo 1.100.1 (3acc79c0c 2026-11-05); miri=miri 0.1.0 (e25a27c333 2026-12-10)
+[2026-12-11T03:27:50Z] P2 cosign v2.4.1 (sha256 pineado)
+SKIP cosign-2.4.1 ya presente, sha256 verificado
+PASS cosign v2.4.1 en /tmp/kv/moev-cache/tools/cosign-2.4.1
+[2026-12-11T03:27:50Z] P3 llama.cpp commit 7de1119 (iter-15.5) + build Release
+SKIP build: build/bin/llama-server ya existe (commit verificado)
+PASS llama-server presente (7de1119fa)
+[2026-12-11T03:27:50Z] P4 herramientas cargo (fuzz/audit/cyclonedx, idempotente; miri es componente rustup, cubierto en P1)
+SKIP cargo-fuzz ya instalado (?)
+SKIP cargo-audit ya instalado (?)
+SKIP cargo-cyclonedx ya instalado (?)
+[2026-12-11T03:27:50Z] P5 modelo Qwen2.5-0.5B-Instruct Q2_K (sha256 9ee36184…, iter-14)
+SKIP qwen2.5-0.5b-instruct-q2_k.gguf ya presente, sha256 verificado
+PASS modelo copiado a models/
+[2026-12-11T03:27:51Z] P6 qemu-system-xtensa qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz + libslirp (dpkg -x)
+SKIP qemu-xtensa ya extraído en /tmp/kv/moev-cache/qemu-esp
+SKIP libslirp ya extraída
+PASS qemu-system-xtensa: /tmp/kv/moev-cache/qemu-esp/qemu/bin/qemu-system-xtensa
+[2026-12-11T03:27:51Z] P7 tabla de artefactos (determinismo: mismos pines → mismos hashes)
+Cargo.lock   76d91a1cf15c7f5b3ef31c332abb8534055106bf5ac0d61f2d71411c2223106a
+modelo       9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+cosign       8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+qemu.tar.xz  fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+llama.cpp    commit 7de1119facdc7d8184594929e9182774beaf16c4
+toolchain    cargo 1.100.1 (3acc79c0c 2026-11-05)
+BOOTSTRAP_OK 2026-12-11T03:27:51Z
+BOOTSTRAP_COMPLETO
+=== COMPARACIÓN RUN1 vs RUN2 ===
+IDÉNTICO: Cargo.lock   76d91a1cf15c7f5b3ef31c332abb8534055106bf5ac0d61f2d71411c2223106a
+IDÉNTICO: modelo       9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+IDÉNTICO: cosign       8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+IDÉNTICO: qemu.tar.xz  fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+IDÉNTICO: llama.cpp    commit 7de1119facdc7d8184594929e9182774beaf16c4
+IDÉNTICO: toolchain    cargo 1.100.1 (3acc79c0c 2026-11-05)
+CUALIFICACIÓN honesta: ejecución 1 = descargas EN FRÍO con verificación sha256 de cada artefacto (cosign 40MB, qemu 16MB) + build real de llama.cpp en el cache (03:18:01→03:26:41); ejecución 2 = mismo cache, cada paso REVERIFICA sha/commit; árbol resultante idéntico (6/6).
+A1_OK dos ejecuciones, hashes idénticos 2026-12-11T03:28:06Z

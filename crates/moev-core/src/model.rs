@@ -10,6 +10,17 @@
 //!
 //! Sin `mul_add` en ninguna ruta aritmética (R-15): las dos rutas comparten
 //! exactamente las mismas funciones de matriz y puntos flotantes.
+//!
+//! **Trait [`Model`] (iter-19 T1):** superficie uniforme del motor para el
+//! comité. `TinyModel` lo implementa con su estado μ interno; el modelo REAL
+//! (`moev_ffi::llama::QwenModel`, feature `llama` de moev-ffi, llama.cpp
+//! pineado) lo implementa con su KV cache. El contrato de receipts es el
+//! mismo para ambos: `canonical_state()` = bytes canónicos del estado, y
+//! `greedy_token()` = la MISMA regla de argmax estable en ambas rutas.
+
+// El trait `Model` y `ModelConfig` repiten el nombre del módulo `model` —
+// allow cosmético con el mismo justificativo de verify.rs (D-19).
+#![allow(clippy::module_name_repetitions)]
 
 /// Configuración del modelo de prueba.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,9 +48,41 @@ impl ModelConfig {
     }
 }
 
+/// Trait del motor (iter-19 T1): lo implementan `TinyModel` y el modelo real.
+///
+/// El modelo real llega vía FFI de llama.cpp (`moev_ffi::llama::QwenModel`).
+/// El comité emite receipts sobre `canonical_state()` y decide tokens con
+/// `greedy_token()` — la MISMA interfaz para el modelo de juguete y el real.
+pub trait Model {
+    /// Identificador canónico del modelo (entra en logs, no en receipts:
+    /// el receipt es sobre el estado, no sobre el nombre — B2).
+    fn name(&self) -> &'static str;
+
+    /// Tamaño del vocabulario (nº de logits por paso).
+    fn vocab_len(&self) -> usize;
+
+    /// Avanza UN token: actualiza el estado interno y deja disponibles los
+    /// logits del siguiente paso en [`Model::logits`].
+    fn step(&mut self, token: usize);
+
+    /// Logits del último [`Model::step`] (vacíos antes del primero).
+    fn logits(&self) -> &[f32];
+
+    /// Bytes canónicos del estado actual (`out_root` de receipts). Para
+    /// `TinyModel`: serialización LE del estado μ. Para el modelo real:
+    /// dominio `moev-qwen-state-v1` + posición + logits LE.
+    fn canonical_state(&self) -> Vec<u8>;
+
+    /// Token greedy: argmax ESTABLE sobre los logits (misma función en
+    /// ambas rutas — `moev_core::int8::stable_argmax`, empates → menor índice).
+    fn greedy_token(&self) -> usize {
+        crate::int8::stable_argmax(self.logits())
+    }
+}
+
 /// Modelo de prueba: pesos por capa + embedding + unembedding.
 #[derive(Debug, Clone)]
-pub struct Model {
+pub struct TinyModel {
     /// Semilla de origen (para reconstruir el master canónico del draft).
     pub seed: Vec<u8>,
     /// Configuración.
@@ -52,9 +95,13 @@ pub struct Model {
     pub embedding: Vec<Vec<f32>>,
     /// Unembedding (`vocab` × `d_model`) para logits.
     pub unembedding: Vec<Vec<f32>>,
+    /// Estado μ interno (arranca en 0,5 — §3.3).
+    state: Vec<f32>,
+    /// Logits del último paso del trait.
+    last_logits: Vec<f32>,
 }
 
-impl Model {
+impl TinyModel {
     /// Construye el modelo desde una semilla. Con `quant_bits = None` el
     /// modelo ES el master canónico (pesos = dequant(quant(w, 0,01))). Con
     /// `Some(bits)` (draft) los pesos se cuantizan a esa resolución gruesa.
@@ -97,6 +144,8 @@ impl Model {
             biases,
             embedding,
             unembedding,
+            state: vec![0.5_f32; d],
+            last_logits: Vec::new(),
         }
     }
 
@@ -145,6 +194,29 @@ impl Model {
     }
 }
 
+impl Model for TinyModel {
+    fn name(&self) -> &'static str {
+        "tinymoe-4x8-v1"
+    }
+
+    fn vocab_len(&self) -> usize {
+        self.config.vocab
+    }
+
+    fn step(&mut self, token: usize) {
+        self.state = Self::apply_token(self, &self.state, token);
+        self.last_logits = Self::forward_logits(self, &self.state);
+    }
+
+    fn logits(&self) -> &[f32] {
+        &self.last_logits
+    }
+
+    fn canonical_state(&self) -> Vec<u8> {
+        serialize_f32(&self.state)
+    }
+}
+
 /// Valores canónicos: master = dequant(quant(w, 0,01)); draft = cuantización
 /// gruesa a `bits` bits. `None` = sin draft (devuelve el canonico Int8 master).
 fn canon(values: &[f32], scale: f32, quant_bits: Option<u8>) -> Vec<f32> {
@@ -172,6 +244,16 @@ const fn relu(x: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// Serialización fija de un estado f32 (LE) — la MISMA convención que
+/// `verify::serialize` para las raíces de activaciones.
+pub(crate) fn serialize_f32(state: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(state.len() * 4);
+    for v in state {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
 }
 
 pub use crate::int8::stable_argmax;

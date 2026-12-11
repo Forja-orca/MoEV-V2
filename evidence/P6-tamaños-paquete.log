@@ -1,0 +1,30 @@
+=== P6: tamaños por directorio dentro del paquete extraído (completo) ===
+11M	.
+-- desglose completo (dirs + docs raíz) --
+5.2M	./evidence/
+1.6M	./crates/
+300K	./fuzz/
+136K	./firmware/
+132K	./docs/
+40K	./CHANGELOG.md
+32K	./DECISIONES.md
+24K	./scripts/
+24K	./SUPUESTOS.md
+20K	./pins/
+20K	./installer/
+16K	./updater/
+16K	./RIESGOS.md
+12K	./config/
+12K	./ITERACION-16-ESTADO.md
+12K	./ITERACION-15.5-ESTADO.md
+8.0K	./RECOVERY.md
+8.0K	./ITERACION-17-ESTADO.md
+8.0K	./ITERACION-15-ESTADO.md
+8.0K	./ITERACION-11-ESTADO.md
+8.0K	./ISSUES.md
+4.0K	./RELEASE_NOTES.md
+4.0K	./PARALELISMO.md
+4.0K	./ITERACION-14-ESTADO.md
+4.0K	./ITERACION-13-ESTADO.md
+4.0K	./ITERACION-12-ESTADO.md
+4.0K	./BLOQUEOS_EXTERNOS.md

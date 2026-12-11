@@ -1,7 +1,11 @@
-//! CAOS iter-11 — escenario 13: spoofing de ASN por node_id. Sin reverse-DNS
+//! CAOS iter-11 — escenario 13: spoofing de ASN por `node_id`. Sin reverse-DNS
 //! en el sandbox, la detección LOCAL es la coherencia por identidad: el
-//! mismo node_id que re-anuncia un ASN distinto al visto → rechazo.
+//! mismo `node_id` que re-anuncia un ASN distinto al visto → rechazo.
 //! (Validación externa del ASN = S-54, NO COMPROBADO.)
+
+// D-19 (iter-18): allow JUSTIFICADO — el PRNG del caos trunca u64→u8 a propósito
+// (los bytes del IP y de la firma son derivados del estado, no valores reales)
+#![allow(clippy::cast_possible_truncation)]
 
 use moev_dht::admission::{mine_nonce, AdmissionError, AdmissionPolicy};
 use moev_dht::{NodeId, RoutingTable};
@@ -42,15 +46,14 @@ fn chaos_asn_spoof_por_node_id() {
         })
     );
     println!(
-        "CHAOS_SCENARIO name=asn_spoof inyeccion=mismo_node_id_con_asn_9999 detectado={} accion=rechazo({r:?}) nota=validacion_externa_reverse_dns=S-54_NO_COMPROBADO",
-        d
+        "CHAOS_SCENARIO name=asn_spoof inyeccion=mismo_node_id_con_asn_9999 detectado={d} accion=rechazo({r:?}) nota=validacion_externa_reverse_dns=S-54_NO_COMPROBADO"
     );
     assert!(d, "el spoofing de ASN del mismo node_id debe detectarse");
     println!("CHAOS_RESULT 13 asn_spoof=DETECTADO(reverse_dns=NO_COMPROBADO,S-54)");
 }
 
 /// T8 (iter-12) — attestación de ASN: coherencia (fuente externa fake),
-/// spoofing, frescura, tampering y node_id mismatch.
+/// spoofing, frescura, tampering y `node_id` mismatch.
 mod t8_attestation {
     use ed25519_dalek::{Signer, SigningKey};
     use moev_dht::attestation::{AsnAttestation, AttestationError, ATTESTATION_FRESH_MS};
@@ -123,7 +126,7 @@ mod t8_attestation {
 
     /// Fuzz estructural: 100k attestaciones con firma basura (LCG) — verify
     /// devuelve Err o Ok, NUNCA panic. 10⁵ por coste de ed25519 (~10 s
-    /// release); el fuzz 10⁶ completo es para el parser decode_strict.
+    /// release); el fuzz 10⁶ completo es para el parser `decode_strict`.
     /// Bajo Miri se reduce a 1k (S-35: la seguridad de memoria se valida en
     /// lógica, el volumen en el fuzz release con log).
     #[test]

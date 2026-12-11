@@ -1,7 +1,9 @@
 # SUPUESTOS.md — MoEV v1.1
 
-Todo supuesto tiene un identificador `S-nn`, se cita desde `docs/MoEV_v1.1.md` y desde las
-constantes de `calculos_moev.py`. Un supuesto no citado no debe existir; un número del documento
+Todo supuesto tiene un identificador `S-nn`, se cita desde `docs/MoEV_v1.1.md` (incluido
+en el repo desde iter-18, extraído del docx de diseño) y desde las constantes del script
+de cálculo del diseño `calculos_moev.py` (artefacto EXTERNO al repo — ver
+docs/PACKAGING_POLICY.md §2bis). Un supuesto no citado no debe existir; un número del documento
 que no sea re-validación de la v1.0, cálculo del script o supuesto de esta lista es un defecto.
 
 | ID | Supuesto | Valor | Dónde se usa | Justificación |
@@ -274,3 +276,13 @@ por tabla precomputada de factores por-mille.
 
 ## iter-17
 Los procesos nohup setsid NO sobreviven al reciclaje del sandbox (R-27 confirmado con R1 muerto tras el reciclaje #11). El log de R1 sí sobrevive si está en el zip.
+
+### Supuestos iter-18
+- El crosstool-NG gcc 16.2.0_20261109 + fork esp-rs v1.100.0.0 son
+  compatibles entre sí (el link exit 0 lo confirma para este firmware; no se
+  ha validado el par para TODOS los targets xtensa).
+- El chip-revision check del bootloader ESP-IDF v6.1 (min v3.0) se puede
+  relajar por configuración del app image; el qemu emula rev 0.0.
+- El pipeline T2 8/8 asume que el relay UART del firmware procesa chunks
+  recibidos por UART0 exactamente como en el loopback de los tests host —
+  sin verificar todavía (run interrumpido).

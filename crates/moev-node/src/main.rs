@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use moev_core::committee::LocalCommittee;
-use moev_core::model::{Model, ModelConfig};
+use moev_core::model::{ModelConfig, TinyModel};
 use moev_core::platform::sim::SimClock;
 use moev_core::storage::SessionLog;
 use moev_core::verify::{reference_greedy_tokens, SpeculativeSession};
@@ -154,13 +154,13 @@ fn selftest(opts: &Opts) {
     let k = opts.k.max(1);
     let committee =
         LocalCommittee::new(SELFTEST_SEED, 1, k, 0, SimClock::new()).expect("comité del selftest");
-    let draft = Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
+    let draft = TinyModel::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(1, committee, draft, 4, 3);
     let stats = session.run_until(40).expect("sesión del selftest");
 
     // 1. igualdad bit a bit con la referencia densa (contrato central F1)
     let reference = reference_greedy_tokens(
-        &Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), None),
+        &TinyModel::from_seed(SELFTEST_SEED, ModelConfig::tiny(), None),
         3,
         usize::try_from(stats.tokens).unwrap_or(0),
     )
@@ -211,7 +211,7 @@ fn bench(opts: &Opts) {
     let k = opts.k.max(1);
     let committee =
         LocalCommittee::new(SELFTEST_SEED, 7, k, 0, SimClock::new()).expect("comité del bench");
-    let draft = Model::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
+    let draft = TinyModel::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(7, committee, draft, 4, 3);
     let target_tokens = opts.rounds * 3;
     let wall = Instant::now();

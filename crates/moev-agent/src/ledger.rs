@@ -27,6 +27,22 @@ pub enum LedgerKind {
     SchemaViolation { detail: String },
     /// Endpoint de egreso denegado.
     EgressDenied { target: String },
+    /// Bloque comprometido por `HotStuff` con `QC` de quórum `2f+1` (T2).
+    ///
+    /// Altura, hash `BLAKE3` hex del bloque y los votantes del quórum.
+    ConsensusCommit {
+        height: u64,
+        block_hash: String,
+        qc_signers: Vec<u64>,
+    },
+    /// Transición de vista de `HotStuff` respaldada por `2f+1` view-changes.
+    ///
+    /// Nueva vista, próximo líder y firmantes (iter-19 T2).
+    ViewChange {
+        new_view: u64,
+        next_leader: u64,
+        backers: Vec<u64>,
+    },
 }
 
 /// Entrada del ledger: payload canónico → hash blake3 encadenado → firma.

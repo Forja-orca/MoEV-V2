@@ -491,3 +491,48 @@ asserts y la medición local con 2 CPUs da **exit 0 en 161 s** (build+test),
 6x por debajo del presupuesto de 900 s. El CI remoto sigue sin poder
 ejecutarse desde el sandbox (sin credenciales gh) — se declara en
 BLOQUEOS_EXTERNOS; lo VERIFICADO es el perfil y su medición local.
+
+### D-40 — Lockfile congelado en 0.3.6 (iter-18)
+`cargo update --dry-run` muestra 4 updates compatibles (combine 4.6.10,
+cpufeatures 0.3.2, rand 0.10.5, schannel 0.1.31). Decisión: NO aplicar — el
+lockfile queda congelado para reproducibilidad; ninguna es security-fix (el
+audit de 188 deps da 0 advisories con --deny warnings). Revisión en iter-19.
+Log: evidence/t5-cargo-update-dryrun.log + evidence/t5-cargo-audit-fresco.log.
+
+### D-41 — Toolchain xtensa sin espup (iter-18)
+espup 0.19 no es usable sin GITHUB_TOKEN (rate-limit de la API de GitHub).
+Camino reproducible adoptado: fork esp-rs v1.100.0.0 desde las releases de
+esp-rs/rust-build (rust + rust-src, install.sh a ~/.rustup/toolchains/esp) +
+crosstool-NG gcc 16.2.0_20261109 (sha256 verificado) + esp-bootloader-esp-idf
+0.7.0 para los linker scripts + `-mdynconfig=xtensa_esp32.so` con
+XTENSA_GNU_CONFIG. Nota: `git bundle verify`/component-add no funcionan en
+toolchains linked; `-Tlinkall.x` directo al gcc falla (hay que usar
+`-Wl,-Tlinkall.x`). El 1.5 GB de target/ del firmware es regenerable.
+Log: el build exit 0 del firmware (ELF 8.548 B).
+
+
+## ADR-013 (iter-18): la verificación bit-a-bit sobrevive con pesos reales
+
+**Contexto (B1/B2, evaluación externa):** TinyMoE garantiza dequant(quant(w)) == w
+por construcción (S-34/R-15); con un modelo REAL cuantizado (Qwen2.5-0.5B Q2_K,
+sha256 9ee36184…) la pregunta era si dos ejecuciones independientes del mismo
+GGUF producen el mismo receipt bit a bit.
+
+**Resultado medido** (`evidence/B1-modelo-real-comite.log`): **MODEL_REAL_OK ×3**
+— dos instancias separadas de llama-server (commit pineado 7de1119…), mismas
+condiciones (threads=1, temperature=0 greedy, seed=42, n_predict=32,
+cache_prompt=false) → receipts blake3 idénticos `f290a1e0…e2e7` (master y nodo).
+
+**Incidente documentado:** la primera ejecución dio BIT_A_BIT_FAIL (byte 0) por
+un bug del PROPIO TEST: la cadena del rol ("master"/"node") entraba en el hash,
+con lo que los receipts diferían por construcción. El receipt hashifica solo
+estado del cómputo (prompt, longitud+contenido, longitud+tokens); el rol es
+etiqueta de log. Corregido y re-verificado ×2 (4,16 s / 4,19 s).
+
+**Decisión:** el comité puede verificar con modelo real SIN tolerancia numérica
+siempre que se cumplan las condiciones de determinismo (threads=1 obligatorio,
+greedy, seed fija). La regla del §11.3 del spec (comparar Int8 con tolerancia,
+nunca floats crudos, entre GPUs distintas) queda como salvaguarda para
+hardware heterogéneo, no necesaria para instancias homogéneas del mismo
+binario. El parámetro `role` se conserva en `canonical_bytes()` para los
+mensajes de error, fuera del hash.

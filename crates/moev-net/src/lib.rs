@@ -29,6 +29,12 @@ pub mod profile;
 /// para construir el endpoint `quinn`.
 pub mod quic_config;
 
+/// Framing por longitud del plano de datos (iter-19 T3).
+pub mod frame;
+
+/// Mensajes del plano de DATOS del pipeline multi-proceso (iter-19 T3).
+pub mod pipeline;
+
 pub use control::{ControlHeader, ControlMsg, MsgType, PlanProposal, StageAssignment, Verdict};
 pub use profile::{HardwareClass, NodeProfile, PrivacyTier};
 

@@ -1,0 +1,26 @@
+=== P1: inventario del árbol fuente 2026-12-11T02:13:31Z ===
+-- ruta real del repo: /home/z/my-project/download/moev --
+-- comando: find . -type f -not -path '*/target/*' -not -path './.git/*' -not -name '*.gguf' -not -name '*.tar.gz' -not -name '*.zip' -not -name '*.bundle' --
+ficheros fuente: 380
+-- tamaño total del árbol fuente (sin target/ ni .git/) --
+12M	.
+-- desglose por directorio (top-level) --
+5.2M	./evidence/
+4.2M	./firmware/
+1.6M	./crates/
+300K	./fuzz/
+128K	./docs/
+24K	./scripts/
+20K	./pins/
+20K	./installer/
+16K	./updater/
+12K	./config/
+-- ficheros por extensión (top 8) --
+    106 log
+     75 rs
+     48 md
+     20 txt
+     18 toml
+     12 xml
+      9 stderr
+      7 stdout

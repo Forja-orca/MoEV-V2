@@ -1,11 +1,11 @@
-//! Q8 (iter-15) — benchmark de PoW de admisión (ISS-3) en condiciones
+//! Q8 (iter-15) — benchmark de `PoW` de admisión (ISS-3) en condiciones
 //! objetivo: 2 núcleos / 2 GB (el mandato exige medir en hardware
 //! objetivo, no en el host sin límites; aquí se lanza bajo
 //! `taskset -c 0,1` + `ulimit -v 2097152` desde `scripts/q8_pow_bench.sh`).
 //!
 //! Mide `mine_nonce` con `pow_bits = 4` (2⁴, el valor de iter-11) sobre un
-//! node_id fijo: tiempo por identidad y throughput de hashes/s.
-//! Criterio del mandato: si la PoW media > 5 s, ajustar bits con datos.
+//! `node_id` fijo: tiempo por identidad y throughput de hashes/s.
+//! Criterio del mandato: si la `PoW` media > 5 s, ajustar bits con datos.
 
 use moev_dht::admission::{leading_zero_bits, mine_nonce, pow_satisfies};
 use std::time::Instant;
@@ -55,10 +55,10 @@ fn main() {
     let hash_s = 200_000_u128 * 1_000_000 / t0.elapsed().as_micros().max(1);
     println!("Q8_POW throughput_hashes_por_segundo={hash_s} sink={sink}");
 
-    let avg_s = avg_us / 1_000_000;
+    let promedio_seg = avg_us / 1_000_000;
     println!(
-        "Q8_POW_RESUMEN tiempo_medio_por_identidad_us={avg_us} tiempo_medio_ms={} tiempo_medio_s={avg_s} umbral_mandato_s=5 decision={}",
+        "Q8_POW_RESUMEN tiempo_medio_por_identidad_us={avg_us} tiempo_medio_ms={} tiempo_medio_s={promedio_seg} umbral_mandato_s=5 decision={}",
         avg_us / 1_000,
-        if avg_s > 5 { "AJUSTAR_BITS(>5s)" } else { "MANTENER_2^4(<=5s)" }
+        if promedio_seg > 5 { "AJUSTAR_BITS(>5s)" } else { "MANTENER_2^4(<=5s)" }
     );
 }

@@ -27,3 +27,12 @@
 
 ## iter-17
 R1 corriendo en paralelo con los builds release/ci-debug (cualificador: métricas de sesiones bajo contención CPU 2 cores; sesiones=critério de salud, no latencia).
+
+### Iter-18
+- Mientras el bootstrap reinstalaba la toolchain (cargo/llama), corrieron en
+  paralelo: espup/fork xtensa download, T4 test de recovery (git-only) y
+  T3.c (B-2, sin docker verificado).
+- El build del firmware (10+ intentos de linker con log en /tmp/fw-build*.log)
+  corrió en background mientras se escribían RECOVERY.md y BLOQUEOS_EXTERNOS.md.
+- El empaquetado P1-P6 se ejecutó en serie al llegar el mandato; el último
+  run del T2 (150 s) corrió en background durante P1-P3.

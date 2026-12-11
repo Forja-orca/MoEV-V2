@@ -1,0 +1,43 @@
+=== C3: ESP32 — los 8 pasos de attestation Nivel 1 en QEMU Xtensa (2026-12-11) ===
+Contexto hardware: qemu-system-xtensa 9.2.2 esp_develop_9.2.2_20261109 (el
+prebuilt pineado de iter-17, descargado y verificado hoy por bootstrap.sh P6,
+sha256 fbc3bffa…), máquina esp32, flash-img.bin 4 MB (factory en 0x10000),
+firmware esp32-relay (esp-hal 1.0.0-rc, xtensa-esp32-none-elf).
+
+RESULTADO: **0/8 pasos PASS — T4-A sigue ABIERTO** (regla 13: no se cierra
+por "QEMU operativo").
+
+| Paso Nivel 1 | Resultado | Causa exacta |
+|---|---|---|
+| 0. Boot del firmware en QEMU | FAIL (corregido parcialmente) | (1) el bootloader rechazaba la app: `chip revision check failed. Required >= v3.0, found v0.0` — la imagen apunta a silicona rev ≥3 y QEMU emula rev 0.0. Corregido parcheando `min_chip_rev_full` (u16 LE en offset 0x1000F del header de app, campo empacado tras `min_chip_rev` u8 en 0x1000E) de 0x012C→0x0000 por `scripts/patch_flash_rev.py` (documentado; solo emulación, el código no cambia). (2) tras el parche la app NO arranca: **boot loop** — 110 `rst:` (SW_RESET / TG0WDT_SYS_RESET) y 545 cargas de imagen en 90 s; muere antes de emitir cualquier línea propia |
+| 1. Descubrimiento | FAIL | el relay nunca alcanza `Discover` (muere en boot) |
+| 2. PoW admisión | FAIL | idem — además el PoW corre en los nodos Linux, pero sin relay no hay sesión |
+| 3. Prefill chunked vía ESP32 | FAIL | sin transporte |
+| 4. Decode especulativo | FAIL | sin transporte |
+| 5. Receipts/anchor | FAIL | sin transporte |
+| 6. Liquidación CU | FAIL | sin transporte |
+| 7. Robot observe-only | FAIL | sin métricas reales de sesión |
+| 8. Caos + view-change | FAIL | sin sesión que romper |
+
+CAUSA RAÍZ (del código fuente, main.rs):
+- `mod hal` (solo xtensa) — "Radio ESP-NOW (STUB). TODO(esp-now): reemplazar
+  por el tipo real de esp-wifi (`EspNow`) de la versión emparejada" — el
+  transporte de radio NO está implementado (TODO esp-now-frag tampoco).
+- QEMU esp_develop NO modela WiFi/ESP-NOW: ni con hal real habría radio en
+  emulación.
+- El boot-loop es consistente con el wifi-init stub: la app llama a un HAL
+  que no existe (TODO) y el watchdog de tareas (TG0WDT) la reinicia.
+
+Desbloqueo exacto (T4-A abierto):
+1. Hardware real: implementar `EspNowRadio` con esp-wifi emparejado y probar
+   en ESP32 física (el sandbox no tiene /dev/ttyUSB — verificado iter-12).
+2. Emulación: añadir al firmware un transporte UART (cfg feature
+   `uart-transport`) y puentear la serial de QEMU a TCP con socat/pexpect;
+   re-ejecutar los 8 pasos con dos nodos Linux + QEMU-UART-relay.
+3. Reconstruir la imagen para rev 0 desde fuente (ESP_HAL_CONFIG chip rev
+   mínimo) para no depender del parche del header.
+
+NOTA de integridad: el flash-img.bin del árbol fuente quedó con rev_min=0
+(parche de emulación); el paquete canónico lo EXCLUYE (regenerable con
+espflash save-image --merge, firmware/esp32-relay/README.md).
+C3_ESP32_RESULTADO 0/8 T4A_ABIERTO

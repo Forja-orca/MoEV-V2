@@ -15,8 +15,14 @@
 
 #![forbid(unsafe_code)]
 
+/// Serialización de red de los mensajes de consenso (iter-19 T2).
+///
+/// La máquina de estados sigue sin I/O; este módulo es la capa canónica de
+/// transporte que el test `hotstuff_ledger_red` conecta a sockets TCP reales.
+pub mod wire;
+
 use ed25519_dalek::{Signer, Verifier};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Longitud de los identificadores de bloque/etapa (BLAKE3-256).
 pub const HASH_LEN: usize = 32;
@@ -133,6 +139,21 @@ fn vote_bytes(block: &[u8; HASH_LEN], height: u64) -> Vec<u8> {
     out
 }
 
+/// Bytes firmados de un view-change (T2/iter-19: incluye al firmante).
+///
+/// La verificación ata identidad + vista + líder. Public: la capa de
+/// transporte/verificación externa (tests, nodos) necesita recomputar los
+/// bytes exactos para validar `ViewChange.sig`.
+#[must_use]
+pub fn view_bytes(new_view: u64, next_leader: NodeId, voter: NodeId) -> Vec<u8> {
+    let mut out = Vec::with_capacity(28);
+    out.extend_from_slice(b"MOEV-VIEW-1");
+    out.extend_from_slice(&new_view.to_le_bytes());
+    out.extend_from_slice(&next_leader.0.to_le_bytes());
+    out.extend_from_slice(&voter.0.to_le_bytes());
+    out
+}
+
 /// Certificado de quórum: `2f+1` votos válidos sobre el mismo bloque.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QC {
@@ -151,6 +172,9 @@ pub struct ViewChange {
     pub new_view: u64,
     /// Réplica que entra como líder de la vista.
     pub next_leader: NodeId,
+    /// Réplica que EMITE el view-change (T2/iter-19: antes el firmante era
+    /// anónimo y la firma nadie la verificaba — hueco cerrado).
+    pub voter: NodeId,
     /// QC más alto conocido del réplica que lo emite.
     pub high_qc: Option<QC>,
     /// Firma del réplica sobre la vista (protección contra view-changes falsos).
@@ -321,8 +345,14 @@ impl HotStuffState {
             votes: bucket.clone(),
         };
         self.pending.remove(&vote.height);
-        // regla de dos-cadenas: si el padre del bloque certificado ya tenía QC
-        // consecutivo, el bloque bloqueado se compromete
+        self.apply_qc_commit(&qc);
+        self.high_qc = Some(qc.clone());
+        Ok(Some(qc))
+    }
+
+    /// Regla de commit de dos-cadenas (§9.1): si el padre del bloque
+    /// certificado ya tenía QC consecutivo, el padre se compromete.
+    fn apply_qc_commit(&mut self, qc: &QC) {
         if let Some(block) = self.blocks.get(&qc.block).cloned() {
             if let Some(parent) = self.blocks.get(&block.parent).cloned() {
                 if parent.height + 1 == block.height && parent.height > self.committed_height {
@@ -332,8 +362,43 @@ impl HotStuffState {
                 }
             }
         }
-        self.high_qc = Some(qc.clone());
-        Ok(Some(qc))
+    }
+
+    /// Adopta un `QC` BROADCAST por el líder (T2/iter-19 — `HotStuff` conectado).
+    ///
+    /// Los réplica que no son líder no ven los votos individuales, ven el `QC`.
+    /// Verifica quórum `2f+1` de votos firmados, distintos y del mismo bloque,
+    /// aplica la regla de commit de dos-cadenas y adopta el `high_qc`.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::BadVoter`] si un votante no está en el
+    /// comité o vota duplicado, [`ConsensusError::BadSignature`] si un voto
+    /// no verifica y [`ConsensusError::NoQuorum`] sin quórum o con votos
+    /// mezclados de bloques distintos.
+    pub fn on_qc(&mut self, qc: &QC) -> Result<(), ConsensusError> {
+        let mut seen: BTreeSet<NodeId> = BTreeSet::new();
+        for v in &qc.votes {
+            let pk = self
+                .committee
+                .get(&v.voter)
+                .ok_or(ConsensusError::BadVoter)?;
+            if !seen.insert(v.voter) {
+                return Err(ConsensusError::BadVoter);
+            }
+            v.verify(pk)?;
+        }
+        if qc.votes.len() < self.config.quorum() {
+            return Err(ConsensusError::NoQuorum);
+        }
+        if qc.votes.iter().any(|v| v.block != qc.block) {
+            return Err(ConsensusError::NoQuorum);
+        }
+        self.apply_qc_commit(qc);
+        match &self.high_qc {
+            Some(current) if current.height >= qc.height => {}
+            _ => self.high_qc = Some(qc.clone()),
+        }
+        Ok(())
     }
 
     /// View-change local por timeout: nueva vista con el `high_qc` arrastrado.
@@ -345,25 +410,60 @@ impl HotStuffState {
     ) -> ViewChange {
         self.view += 1;
         let vc_view = self.view;
-        let mut bytes = Vec::with_capacity(16);
-        bytes.extend_from_slice(b"MOEV-VIEW-1");
-        bytes.extend_from_slice(&vc_view.to_le_bytes());
-        bytes.extend_from_slice(&next_leader.0.to_le_bytes());
-        let sig = key.sign(&bytes).to_bytes();
+        let sig = key
+            .sign(&view_bytes(vc_view, next_leader, self.local))
+            .to_bytes();
         ViewChange {
             new_view: vc_view,
             next_leader,
+            voter: self.local,
             high_qc: self.high_qc.clone(),
             sig,
         }
     }
 
-    /// Aplica un view-change de otro réplica: monotonicidad de vistas y
-    /// adopción del `high_qc` si es más alto.
+    /// Firma un `NewView` para `target_view` SIN avanzar la vista local.
+    ///
+    /// T2/iter-19: el próximo líder ya adoptó la vista aplicando los
+    /// `NewView` ajenos — su PROPIO respaldo debe contar para la vista que se
+    /// está formando, no para la siguiente (con `on_timeout` el comité rotaba
+    /// de líder sin cerrar nunca el quórum: cada `timeout` re-avanzaba la
+    /// vista del líder electo antes de que contara su firma).
+    #[must_use]
+    pub fn sign_new_view(
+        &self,
+        target_view: u64,
+        next_leader: NodeId,
+        key: &ed25519_dalek::SigningKey,
+    ) -> ViewChange {
+        let sig = key
+            .sign(&view_bytes(target_view, next_leader, self.local))
+            .to_bytes();
+        ViewChange {
+            new_view: target_view,
+            next_leader,
+            voter: self.local,
+            high_qc: self.high_qc.clone(),
+            sig,
+        }
+    }
+
+    /// Aplica un view-change de otra réplica: VERIFICA la firma contra la
+    /// clave pública del firmante declarado (T2/iter-19), monotonicidad de
+    /// vistas y adopción del `high_qc` si es más alto.
     ///
     /// # Errors
-    /// Devuelve [`ConsensusError::StaleView`] si la vista no avanza.
+    /// Devuelve [`ConsensusError::BadVoter`] si el firmante no está en el
+    /// comité, [`ConsensusError::BadSignature`] si la firma no verifica y
+    /// [`ConsensusError::StaleView`] si la vista no avanza.
     pub fn apply_view_change(&mut self, vc: &ViewChange) -> Result<(), ConsensusError> {
+        let pk = self
+            .committee
+            .get(&vc.voter)
+            .ok_or(ConsensusError::BadVoter)?;
+        let sig = ed25519_dalek::Signature::from_bytes(&vc.sig);
+        pk.verify(&view_bytes(vc.new_view, vc.next_leader, vc.voter), &sig)
+            .map_err(|_| ConsensusError::BadSignature)?;
         if vc.new_view <= self.view {
             return Err(ConsensusError::StaleView);
         }

@@ -15,3 +15,26 @@ está en el workflow y corre en cada push); tiempo: n/a; responsable:
 operador con repo remoto en GitHub (primer push ejecuta el workflow y el
 log de Actions cierra la verificación N1.a). Mientras tanto: B1.1 queda
 cerrado POR N1.b (perfil ci-debug medido localmente), no por N1.a.
+
+=== B-2 cierre T3.c (iter-18): CI remoto de GitHub Actions — bloqueo externo formal ===
+Intentos documentados (sin log de ejecución posible):
+- T3.a gh/token: el sandbox no tiene credenciales gh ni un remote GitHub del
+  repo (git remote -v vacío). Verificado iter-17/18: `gh --version` no
+  existe y no hay token en el entorno (no se busca ni almacena — regla).
+- T3.b act+Docker: `docker` NO existe en el sandbox (command not found,
+  verificado 2026-12-11T01:16Z); `act` requiere Docker sí o sí. Descartado.
+- T3.c (elegida): registro formal del bloqueo.
+
+| columna      | valor |
+|--------------|-------|
+| coste        | 0 € (paso ya en ci.yml desde iter-17; corre gratis en cada push a un repo GitHub) |
+| tiempo       | 5 min de operador (push al remoto + leer el run) |
+| responsable  | operador de sesión con un repo GitHub remoto |
+
+Criterio de desbloqueo exacto: push del repo a un remoto GitHub con Actions
+habilitado y revisar `gh run list --workflow ci.yml` (o la URL del run) —
+el paso "moev-consensus en perfil ci-debug con timeout 900 s (B1.1/N1.b)"
+debe dar `exit 0` en el log de Actions. Mientras no exista ese run, lo
+VERIFICADO es solo la medición local del mismo paso (exit 0, 161 s, 2 CPUs —
+evidence/n1-cidebug-consensus.log, iter-17). B1.1 queda cerrado por N1.b;
+N1.a queda bloqueado externamente con este registro.

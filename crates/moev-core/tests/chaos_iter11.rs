@@ -1,11 +1,11 @@
 //! CAOS iter-11 — escenarios 11, 12 y 17 (integridad de receipts/sesiones).
 //!
-//! Ejecutar: cargo test -p moev-core --test chaos_iter11 -- --nocapture
+//! Ejecutar: `cargo test -p moev-core --test chaos_iter11 -- --nocapture`
 
 use ed25519_dalek::Signer;
 use moev_core::anchor::{session_anchor_key, ChainAnchor};
 use moev_core::committee::LocalCommittee;
-use moev_core::model::{Model, ModelConfig};
+use moev_core::model::{ModelConfig, TinyModel};
 use moev_core::platform::sim::SimClock;
 use moev_core::receipt::{verify_chain, verify_chain_with_keys, Receipt};
 use moev_core::verify::SpeculativeSession;
@@ -20,7 +20,7 @@ fn cadena_sesion(tag: &str) -> (Vec<Receipt>, Vec<ed25519_dalek::VerifyingKey>) 
     let sid = u128::from_le_bytes(h[..16].try_into().expect("16 bytes"));
     let committee = LocalCommittee::new(&seed, sid, 2, 0, SimClock::new()).expect("comité");
     let claves_publicas = committee.public_keys();
-    let draft = Model::from_seed(&seed, ModelConfig::tiny(), Some(6));
+    let draft = TinyModel::from_seed(&seed, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(sid, committee, draft, 4, 3);
     session.run_until(8).expect("sesión");
     let chain: Vec<Receipt> = session
@@ -44,7 +44,7 @@ fn clave_de_etapa(seed: &[u8], stage: usize) -> ed25519_dalek::SigningKey {
 /// CAOS 11 — receipt replay CROSS-SESSION: los receipts de la sesión A
 /// reenviados como si fueran de la sesión B. El binding es criptográfico:
 /// los receipts se firman con claves de etapa derivadas del seed de SU
-/// sesión → el verificador de B los rechaza (BadSignature).
+/// sesión → el verificador de B los rechaza (`BadSignature`).
 #[test]
 fn chaos_receipt_replay_cross_session() {
     let (cadena_a, _vks_a) = cadena_sesion("caos11-A");
@@ -68,7 +68,7 @@ fn chaos_receipt_replay_cross_session() {
     println!("CHAOS_RESULT 11 receipt_replay_cross_session=DETECTADO");
 }
 
-/// CAOS 12 — ChainAnchor mismatch: un ancla cuyo root comprometido NO es el
+/// CAOS 12 — `ChainAnchor` mismatch: un ancla cuyo root comprometido NO es el
 /// root de la cadena (atacante re-ancla con SU clave).
 #[test]
 fn chaos_anchor_root_mismatch() {
@@ -82,8 +82,7 @@ fn chaos_anchor_root_mismatch() {
     let r = anchor_falsa.verify(&chain, &key_atacante.verifying_key());
     let d = matches!(r, Err(moev_core::anchor::AnchorError::RootMismatch));
     println!(
-        "CHAOS_SCENARIO name=chain_anchor_mismatch inyeccion=root_falso_re-firmado detectado={} accion=rechazo({r:?}) nota=la firma del atacante ES válida: solo el root de la cadena real pasa",
-        d
+        "CHAOS_SCENARIO name=chain_anchor_mismatch inyeccion=root_falso_re-firmado detectado={d} accion=rechazo({r:?}) nota=la firma del atacante ES válida: solo el root de la cadena real pasa"
     );
     assert!(
         d,
@@ -107,7 +106,7 @@ fn chaos_receipt_sig_malleability() {
     // siguiente (BrokenChain — tamper-evident por dos vías). Para ejercitar
     // el rechazo ESTRICTO de ed25519-dalek (el objetivo del escenario) se
     // altera la firma del ÚLTIMO receipt, que ningún prev_hash cubre.
-    let mut c = chain.clone();
+    let mut c = chain;
     let ultimo = c.len() - 1;
     let mut full = [0u8; moev_core::receipt::RECEIPT_LEN];
     full[..moev_core::receipt::RECEIPT_BODY_LEN]
@@ -119,8 +118,7 @@ fn chaos_receipt_sig_malleability() {
     let r = verify_chain_with_keys(&c, &vks);
     let d = matches!(r, Err(moev_core::error::CoreError::BadSignature));
     println!(
-        "CHAOS_SCENARIO name=receipt_sig_malleability inyeccion=s_alterado_1_byte_ultimo_receipt detectado={} accion=rechazo({r:?}) nota=intermedio tambien cae por prev_hash(BrokenChain): la cadena cubre las firmas",
-        d
+        "CHAOS_SCENARIO name=receipt_sig_malleability inyeccion=s_alterado_1_byte_ultimo_receipt detectado={d} accion=rechazo({r:?}) nota=intermedio tambien cae por prev_hash(BrokenChain): la cadena cubre las firmas"
     );
     assert!(
         d,

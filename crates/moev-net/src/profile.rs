@@ -98,7 +98,7 @@ pub enum ProfileError {
     },
     /// Decodificación prost falló (malformado, no solo corto).
     Malformed,
-    /// node_id ausente, de longitud distinta a 32 o todo ceros.
+    /// `node_id` ausente, de longitud distinta a 32 o todo ceros.
     BadNodeId,
     /// Campos físicos fuera de cotas (vram/rtt/reliability absurdos).
     OutOfPhysicalBounds,
@@ -117,7 +117,7 @@ impl core::fmt::Display for ProfileError {
 
 impl std::error::Error for ProfileError {}
 
-/// Longitud mínima de un perfil REAL: campo 1 (node_id) requiere al menos
+/// Longitud mínima de un perfil REAL: campo 1 (`node_id`) requiere al menos
 /// 2 bytes de cabecera + 32 de id; cualquier perfil anunciado legítimo la
 /// supera con holgura (hardware, vram, rtt, tiers, reliability...).
 pub const MIN_PROFILE_BYTES: usize = 40;

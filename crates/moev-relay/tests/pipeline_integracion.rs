@@ -22,7 +22,7 @@ use moev_agent::MapeKAgent;
 use moev_core::anchor::session_anchor_key;
 use moev_core::committee::LocalCommittee;
 use moev_core::merkle::MerkleTree;
-use moev_core::model::{Model, ModelConfig};
+use moev_core::model::{ModelConfig, TinyModel};
 use moev_core::platform::sim::SimClock;
 use moev_core::receipt::{verify_chain, verify_chain_with_keys, Receipt};
 use moev_core::verify::SpeculativeSession;
@@ -172,7 +172,7 @@ fn pipeline_integracion_end_to_end() {
     // ── (3) PREFILL CHUNKED: 8 chunks × 8 tokens por el relay con
     //       attestation extremo a extremo; B los prefill-rea en el modelo ─
     let prompt: Vec<usize> = (0..PROMPT_TOKENS).collect();
-    let model_b = Model::from_seed(&SESSION_SEED, ModelConfig::tiny(), None);
+    let model_b = TinyModel::from_seed(&SESSION_SEED, ModelConfig::tiny(), None);
     let mut estado = vec![0.5_f32; model_b.config.d_model];
     let committee =
         LocalCommittee::new(&SESSION_SEED, 0xA11CE, 3, 0, SimClock::new()).expect("comité k=3");
@@ -249,7 +249,7 @@ fn pipeline_integracion_end_to_end() {
     let _ = a.write_all(&wire(&Msg::Ack { seq: TOTAL_CHUNKS }));
 
     // ── (4) DECODE ESPECULATIVO con el comité k=3 ─────────────────────────
-    let draft = Model::from_seed(&SESSION_SEED, ModelConfig::tiny(), Some(6));
+    let draft = TinyModel::from_seed(&SESSION_SEED, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(0xA11CE, committee.clone(), draft, 4, 0);
     let t_decode = Instant::now();
     let stats = session.run_until(32).expect("decode especulativo");
@@ -398,7 +398,7 @@ fn pipeline_integracion_end_to_end() {
     extendida.push(vc);
     verify_chain(&extendida).expect("cadena extendida tras view-change");
     // (c) el decode REANUDA en el comité reducido (nueva sesión anclada):
-    let draft2 = Model::from_seed(&SESSION_SEED, ModelConfig::tiny(), Some(6));
+    let draft2 = TinyModel::from_seed(&SESSION_SEED, ModelConfig::tiny(), Some(6));
     let mut s2 = SpeculativeSession::new(0x0A11C_EBEEF, nuevo.clone(), draft2, 4, 0);
     let stats2 = s2.run_until(16).expect("decode tras view-change");
     s2.verify_with_signatures()

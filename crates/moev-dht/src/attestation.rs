@@ -1,11 +1,15 @@
 //! T8 (iter-12): attestación de ASN — el nodo firma {asn, ip, timestamp,
-//! node_id} con su clave Ed25519; el peer verifica la firma, la frescura y
-//! la coherencia del ASN contra una fuente externa INYECTABLE (reverse DNS
-//! `asn.cymru.com`, whois.cymru.com:43 o HTTPS ipinfo.io — el sandbox solo
-//! alcanza la vía HTTPS, ver evidence/attestation-iter12.log).
+//! `node_id`} con su clave `Ed25519`.
+//!
+//! El peer verifica la firma, la frescura y la coherencia del ASN contra
+//! una fuente externa inyectable.
+//!
+//! Fuentes externas inyectables: reverse DNS `asn.cymru.com`,
+//! whois.cymru.com:43 o HTTPS ipinfo.io — el sandbox solo alcanza la vía
+//! HTTPS, ver evidence/attestation-iter12.log.
 //!
 //! Incoherencia entre el ASN declarado y el ASN de la fuente externa para
-//! el MISMO node_id → [`AttestationError::AsnSpoof`]; la coherencia alimenta
+//! el MISMO `node_id` → [`AttestationError::AsnSpoof`]; la coherencia alimenta
 //! la reputación (S-54).
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
@@ -24,7 +28,7 @@ pub enum AttestationError {
         /// Edad medida en ms.
         age_ms: u64,
     },
-    /// El node_id de la attestación no coincide con la clave verificadora.
+    /// El `node_id` de la attestación no coincide con la clave verificadora.
     NodeIdMismatch,
     /// El ASN declarado no coincide con la fuente externa para esa IP.
     AsnSpoof {
@@ -74,13 +78,13 @@ impl std::error::Error for AttestationError {}
 /// Attestación de ASN: `{asn, ip, ts, node_id}` firmado por la clave del nodo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AsnAttestation {
-    /// ASN auto-declarado (wire tag 8 de NodeProfile).
+    /// ASN auto-declarado (wire tag 8 de `NodeProfile`).
     pub asn: u32,
     /// IP de origen del anuncio (IPv4).
     pub ip: [u8; 4],
     /// Marca temporal de emisión (ms desde época).
     pub ts_ms: u64,
-    /// node_id del firmante (blake3 de la clave pública).
+    /// `node_id` del firmante (blake3 de la clave pública).
     pub node_id: [u8; 32],
     /// Firma Ed25519 sobre `to_be_signed()`.
     pub sig: [u8; 64],
@@ -115,7 +119,7 @@ impl AsnAttestation {
         a
     }
 
-    /// Verifica firma + frescura + node_id + coherencia del ASN contra la
+    /// Verifica firma + frescura + `node_id` + coherencia del ASN contra la
     /// fuente externa (inyectable: DNS/whois en producción, fake en tests).
     ///
     /// # Errors
@@ -146,11 +150,11 @@ impl AsnAttestation {
         Ok(())
     }
 
-    /// Verifica firma + frescura + node_id (igual que [`Self::verify`]) pero
+    /// Verifica firma + frescura + `node_id` (igual que [`Self::verify`]) pero
     /// exige CONSENSO entre DOS fuentes independientes de ASN (S-57,
     /// iter-14): ambas coinciden con el firmado → Ok; discrepan entre sí →
-    /// [`AttestationError::AsnUncertain`]; una sola responde → LookupFailed;
-    /// coinciden entre sí pero difieren del firmado → AsnSpoof.
+    /// [`AttestationError::AsnUncertain`]; una sola responde → `LookupFailed`;
+    /// coinciden entre sí pero difieren del firmado → `AsnSpoof`.
     ///
     /// # Errors
     /// [`AttestationError`] con la razón exacta.
