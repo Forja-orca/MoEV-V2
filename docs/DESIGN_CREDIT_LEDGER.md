@@ -109,3 +109,61 @@ cableado en la iteración siguiente con el ledger replicado.
       exactos (0,35/0,25/0,2/0,2), selección determinista con exclusión.
       Ejecución: `cargo test -p moev-core credit` (log en evidence/).
 - [ ] Integración con quórum de guardianes y liquidación real — iter-17.
+
+## 7. Economía del aporte (iter-27 T6 — pregunta del operador)
+
+**Qué responde esta sección**: "1 hora de prefill = ¿cuántas horas de uso?"
+La aritmética está ejecutada en código (evidence/T6-economia-aporte.log con
+la salida íntegra); NADA de esta tabla se calculó a mano.
+
+### 7.1 Consumo de uso (CU/hora del cliente)
+
+Con la fórmula de §1 (`CU_consumido = tokens/1000 × w_modelo`):
+
+| Modelo de uso | Velocidad | CU/hora consumidos |
+|---|---|---|
+| MoE-8B | 10 tok/s | 14,4 |
+| MoE-20B | 4 tok/s | 14,4 |
+
+Ambos dan 14,4 CU/h por la DEFINICIÓN de CU (1 CU = 1.000 tokens de la
+referencia 20B; el 8B pesa 0,4 pero genera 2,5× más rápido al mismo
+coste por token ponderado). Es la referencia de consumo de toda la tabla.
+
+### 7.2 Emisión por rol (CU/hora aportadas) y su conversión
+
+Cifras DECLARADAS de la pregunta del operador (iter-27; clase de hardware
+mini-PC/estación, modelo Ternary-Bonsai-2-9B). NOTA honesta: la tabla
+w_modelo de §1 solo define 8B/20B/230B — el peso exacto del 9B y la
+medición real de estos CU/h con receipts quedan para el ADR que esta
+sección abre:
+
+| Rol aportado | CU/hora emitidas | 1 h aportada = X h de uso |
+|---|---|---|
+| prefill (Ternary-Bonsai-2-9B) | ~1.152 | **80,0 h** |
+| decode (Ternary-Bonsai-2-9B) | ~8,6 | 0,60 h (~36 min) |
+| coordinador (DHT+HotStuff+auditoría) | ~30 | 2,08 h |
+
+### 7.3 Declaración explícita (lo que el sistema GARANTIZA y lo que no)
+
+**Los t/s que recibes como usuario NO dependen de tu aporte.** La
+velocidad de tu sesión depende del MODELO, de K (productores del ring) y
+del RTT del pool — PREFILL_LIMITS.md §1-§2. El aporte compra CU
+(CANTIDAD de uso futuro), no VELOCIDAD: quien aporta más obtiene más
+horas, no horas más rápidas.
+
+### 7.4 Pregunta abierta para ADR (decisión de política PENDIENTE)
+
+¿Es equitativo que el hardware grande reciba ~40× más acceso que el
+pequeño? Los ratios del modelo:
+
+- El **prefill rinde ~134× más CU/hora que el decode** (1.152 vs 8,6):
+  una hora de prefill equivale a 80 h de uso; una hora de decode a 0,6 h.
+- El **hardware de 16 GB aporta prefill** (80 h de uso por hora
+  aportada); **el de 2 GB solo puede coordinar** (2,1 h por hora
+  aportada) → ratio de ACCESO a la red de ~38× entre clases de hardware.
+- Opciones a decidir por ADR: (a) mantener la proporcionalidad cruda
+  (el prefill financia la red, el coordinador la gobierna — los CU no
+  son la única recompensa), (b) pisar el ratio con un factor de
+  igualación por rol, (c) cuota mínima garantizada por nodo activo.
+  SIN DECISIÓN AÚN — marcada como política pendiente, no como número
+  del protocolo.

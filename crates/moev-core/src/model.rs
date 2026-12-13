@@ -8,8 +8,14 @@
 //! a α (aceptación), nunca a la corrección (el comité verifica contra el
 //! master).
 //!
-//! Sin `mul_add` en ninguna ruta aritmética (R-15): las dos rutas comparten
-//! exactamente las mismas funciones de matriz y puntos flotantes.
+//! `mul_add` EXPLÍCITO en las funciones compartidas de las rutas (R-15,
+//! evolucionado por ADR-014): ambas rutas (master/especulativa y densa) usan
+//! EXACTAMENTE las mismas funciones, y el fma explícito está CORRECTAMENTE
+//! REDONDEADO en toda ISA (`fmadd` en aarch64; `fmaf` de libm en x86_64 sin
+//! FMA3 — ambos definidos por IEEE con resultado único) → producto punto bit
+//! a bit idéntico entre arquitecturas. Sin fma explícito, el backend contrae
+//! mul+add en FMA SEGÚN LA ISA (medido en iter-21 T1: x86_64 vs aarch64 bajo
+//! QEMU divergen desde el receipt 000) y los receipts dejan de ser portables.
 //!
 //! **Trait [`Model`] (iter-19 T1):** superficie uniforme del motor para el
 //! comité. `TinyModel` lo implementa con su estado μ interno; el modelo REAL
@@ -159,11 +165,12 @@ impl TinyModel {
             .iter()
             .enumerate()
             .map(|(j, _)| {
-                let dot: f32 = w[j]
-                    .iter()
-                    .zip(input.iter())
-                    .map(|(wij, xi)| wij * xi)
-                    .sum();
+                // fma explícito (ADR-014): correctly-rounded en toda ISA —
+                // sin él el backend contrae mul+add según la arquitectura.
+                let mut dot = 0.0_f32;
+                for (wij, xi) in w[j].iter().zip(input.iter()) {
+                    dot = wij.mul_add(*xi, dot);
+                }
                 relu(dot + b[j]) + input[j]
             })
             .collect()
@@ -178,7 +185,14 @@ impl TinyModel {
         }
         self.unembedding
             .iter()
-            .map(|row| row.iter().zip(h.iter()).map(|(a, b)| a * b).sum())
+            .map(|row| {
+                // fma explícito (ADR-014) — igual que layer_forward.
+                let mut dot = 0.0_f32;
+                for (a, b) in row.iter().zip(h.iter()) {
+                    dot = a.mul_add(*b, dot);
+                }
+                dot
+            })
             .collect()
     }
 
@@ -189,7 +203,7 @@ impl TinyModel {
         state
             .iter()
             .zip(emb.iter())
-            .map(|(s, e)| s * 0.75_f32 + e)
+            .map(|(s, e)| s.mul_add(0.75_f32, *e)) // fma explícito (ADR-014)
             .collect()
     }
 }
@@ -246,8 +260,10 @@ const fn relu(x: f32) -> f32 {
     }
 }
 
-/// Serialización fija de un estado f32 (LE) — la MISMA convención que
-/// `verify::serialize` para las raíces de activaciones.
+/// Serialización fija de un estado f32 (LE) — misma convención LE que
+/// `verify::serialize_int8`, que CUANTIZA a Int8 antes de hashear (ADR-014):
+/// el estado es arch-idéntico gracias al fma explícito y la cuantización
+/// añade la tolerancia declarada del spec para hardware heterogéneo.
 pub(crate) fn serialize_f32(state: &[f32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(state.len() * 4);
     for v in state {

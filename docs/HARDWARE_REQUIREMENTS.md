@@ -1,0 +1,101 @@
+# HARDWARE_REQUIREMENTS.md — requisitos por perfil de modelo (iter-20 T7)
+
+MoEV usa tres perfiles de modelo para cubrir desde un portátil viejo hasta una
+
+Ámbito de producto: ver DECISIONES.md ADR-016 — MoEV Tiny Verified es el producto principal;
+nodos 2-4 GB ejecutan coordinador+verificador (sin forward); inferencia real solo en ≥6 GB (B-4).
+El gate de producto es ACCEPTANCE_TINY_PASS (perfil tiny).
+estación con GPU. Cada dato indica su ORIGEN: **medido** (ejecutado en el
+proyecto con log en `evidence/`), **HF-verificado** (metadatos reales de
+HuggingFace consultados por API el 2026-12-12) o **referencia externa** (cifra
+objetivo del prompt del proyecto, sin medición propia todavía).
+
+## Tabla principal
+
+| Perfil | Modelo | RAM | Disco | Velocidad CPU | Runtime |
+|---|---|---|---|---|---|
+| `tiny` | Qwen2.5-0.5B Q2_K | 2 GB | ~300 MB | 20-40 tok/s | llama.cpp upstream |
+| `standard` | Ternary-Bonsai-2-9B Q2_0 | 4-8 GB | 2.56 GB | ~6 tok/s | llama.cpp upstream (b11556+) |
+| `high` | Qwen4-35B-A3B IQ2_S | 16-32 GB + 2-4 GB VRAM | 12-15 GB | ~24-28 tok/s | fork llama.cpp (`qwen4exp`), `--n-cpu-moe` |
+
+Las velocidades de la tabla son la **referencia externa** del prompt iter-20
+para nodos reales; las mediciones propias de cada perfil van abajo y son, en
+general, más conservadoras (el sandbox verifica con 2 vCPU y `threads=1`).
+
+## Perfil `tiny` — Qwen2.5-0.5B Q2_K (medido en este proyecto)
+
+Es el modelo de tests/CI y el default de `bootstrap.sh`. Mediciones reales:
+
+- Carga ×2 instancias independientes vía FFI del llama.cpp pineado 7de1119 y
+  receipts BIT A BIT idénticos (24/24, 4.632 bytes): `INTEGRATION_OK` +
+  `BIT_A_BIT_PASS` — evidence/T1-qwen-en-comite.log (iter-19).
+- Decode greedy `threads=1`: 32 tokens en 4,16 s ≈ **7,7 tok/s** (ADR-013 en
+  DECISIONES.md, evidence/B1-modelo-real-comite.log). Con varios hilos en un
+  nodo real se alcanza el rango 20-40 tok/s de la tabla (referencia externa).
+- Prefill real: 221/174/103 tok/s a 512/2K/8K, RSS ~780 MB
+  (evidence/T4-128k-medicion.log).
+- Fichero: `qwen2.5-0.5b-instruct-q2_k.gguf`, sha256 pineado `9ee36184…`
+  (bootstrap.sh P5 lo verifica en cada ejecución).
+
+## Perfil `standard` — Ternary-Bonsai-2-9B Q2_0 (HF-verificado; NO ejecutado, B-4)
+
+El perfil que hace MoEV accesible a portátiles de 4-8 GB RAM.
+
+- Repo: `prism-ml/Ternary-Bonsai-2-9B-gguf` — API HF HTTP 200 el 2026-12-12
+  (2.451.420 descargas; tags: gguf, ternary, 2-bit, llama-cpp; base
+  `Qwen/Qwen3.5-9B`; licencia apache-2.0).
+- Fichero: `Ternary-Bonsai-2-9B-Q2_0.gguf`, **2.556.640.128 bytes = 2,56 GB**
+  (coincide con la cifra del prompt iter-20).
+- sha256 OFICIAL, tomado del `SHA256SUMS` publicado por el propio repo (el pin
+  de `bootstrap.sh --model standard` lo verifica antes de usar el modelo):
+  `1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d`
+- Runtime: llama.cpp **upstream** b11556+ (referencia externa del prompt;
+  regla 3 de iter-20: NO usar PTQ1_0, que requiere fork de PrismML — el repo
+  lo publica pero queda fuera del perfil).
+- Ejecución: **PENDIENTE** — BLOQUEO EXTERNO B-4: el sandbox tiene 3,9 Gi de
+  RAM (< 6 GB exigidos por la regla del prompt) y no se descargó
+  (evidence/T4-bonsai-carga.log, con df/free medidos). Los ~6 tok/s de la
+  tabla son referencia externa.
+- Nota del repo: publica además `DFlash2-Q8_0` (modelo draft para decodificación
+  especulativa) y `mmproj-*` (visión); son integraciones futuras, no parte del
+  perfil standard.
+
+## Perfil `high` — Qwen4-35B-A3B IQ2_S (pin PARCIAL; regla 10: nunca en sandbox)
+
+- Repo base: `Qwen/Qwen4-35B-A3B` — API HF HTTP 200 el 2026-12-12, arch
+  `qwen4_moe` (transformers/safetensors).
+- Repo GGUF del prompt: `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` — API HF HTTP
+  200 el 2026-12-12 (PÚBLICO; también IQ3_S/IQ3_XXS/Q2_K_XL + mmproj BF16).
+- **Hallazgo T3 (B-6)**: el IQ2_S está PARTICIONADO en 2 partes y SOLO la
+  primera está publicada — la `-00002-of-00002` devuelve **404** (verificado
+  2026-12-12); el repo no trae SHA256SUMS. Parte 1 pineada por metadatos LFS
+  de la API (autoritativos):
+  `d7d93422aa6c6dc9b98aec2e641f4d623c01345e51a7252056694c794e09af11`
+  (13.386.391.840 B ≈ 13,4 GB; total esperado ≈15 GB, dentro del rango de la
+  tabla).
+- El pin del perfil queda **PENDIENTE_VERIFICAR** (regla 4: sin checksum
+  público COMPLETO no hay "pin") y `bootstrap.sh --model high` NO descarga
+  nada sin sha256 completo. Desbloqueos (B-6): el autor sube la parte 2; o
+  token para los mirrors gated (bartowski/mradermacher → 401 anónimo); o
+  conversión propia desde los safetensors oficiales en hardware real.
+- Requiere el fork `llama.cpp (qwen4exp)` y `--n-cpu-moe` (referencia externa
+  del prompt iter-20). Nadie ha ejecutado este perfil todavía; se documenta
+  para el primer operador con 16+ GB.
+- Enrutamiento con hotspots (T2 iter-21 + T1 iter-22): dimensionar la red con
+  6,5-8,7 tok/s de enrutamiento con Zipf(1.15) (mock uniforme: 74,6 tok/s — NO
+  usar ese número para el perfil high). Con la réplica ADAPTIVA de expertos
+  ya implementada EN EL MOTOR (ISS-7 cerrada, ventana 512 tokens, umbral 20%,
+  cola menor): 8,8 tok/s con 8 nodos y 12,3 tok/s con 16 nodos — verificado en
+  evidence/T1-iss7-replica.log. Punto de operación recomendado: 16 nodos +
+  réplica adaptiva.
+
+## Verificación de requisitos antes de descargar (bootstrap.sh)
+
+- `bash bootstrap.sh --model <perfil> --dry-run` muestra el plan completo
+  (RAM exigida, disco exigido, URL y sha256 del modelo) SIN descargar nada.
+- Antes de cada descarga real, bootstrap verifica: disco libre ≥ tamaño +
+  margen, y RAM total del equipo contra el umbral del perfil (tiny ≥ 2 GB,
+  standard ≥ 6 GB, high ≥ 16 GB). Si no cumple: FAIL con el dato medido, sin
+  descargar (misma regla que produjo B-4 en el sandbox).
+- Sandbox actual (referencia): 2 vCPU, 3,9 Gi RAM, ~8 GB disco → solo `tiny`
+  es verificable aquí; `standard`/`high` quedan listos para hardware real.

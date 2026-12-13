@@ -8,5 +8,15 @@ ignore = [
     # está BLOQUEADA upstream: ed25519-dalek 2.2.0 (última 2.x) aún depende
     # de curve25519-dalek 4.x ("Locking 0 packages"). Seguimiento: R-29 en
     # RIESGOS.md (revisar cuando ed25519-dalek publique soporte dalek >=5.1).
+    # iter-26 T6: la justificación tiene FECHA DE REVISIÓN — si dalek
+    # sube de major (v5) en el árbol, el gate 6 FALLA y hay que revisar.
+    # fecha de revisión: 2027-03-12 · comando: cargo tree -i curve25519-dalek
     "RUSTSEC-2026-0620",
 ]
+
+# --- Recordatorio operativo (iter-26 T6) — SOLO comentarios (cargo audit
+# --- rechaza secciones desconocidas: error verificado en evidence/T6).
+# Revisar RUSTSEC-2026-0620 el 2027-03-12 (o antes si ed25519-dalek publica
+# 2.x con curve25519 >=5.1): cargo tree -i curve25519-dalek
+# Si la versión del árbol deja de ser 4.x → la justificación EXPIRA y el
+# gate 6 de gates.sh FALLA con el recordatorio (simulación v5 verificada).

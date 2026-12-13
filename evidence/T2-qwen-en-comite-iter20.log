@@ -1,0 +1,41 @@
+# T2 iter-20 — re-verificación de T1 iter-19: Qwen2.5-0.5B REAL en el comité — 2026-12-12T01:25Z
+# ORIGEN: medido. cargo test -p moev-ffi --test qwen_en_comite --release --features llama -- --nocapture
+# Entorno: sandbox 2 vCPU, toolchain pineada 1.100.1, llama.cpp FFI pin 7de1119, GGUF Q2_K pin
+# 9ee36184 (396 MB en models/, descargado y verificado por bootstrap P5 esta sesión).
+
+[0] INCIDENTE RESUELTO EN EL CAMINO — P3b había perdido el flag PIC
+Primera ejecución: el enlace de la cdylib FALLO con ~decenas de
+  rust-lld: error: relocation R_X86_64_PC32 cannot be used against symbol
+  'VTT for std::__cxx11::basic_stringstream<...>'; recompile with -fPIC
+  >>> referenced by llama-batch.cpp.o in /tmp/kv/moev-cache/llama.cpp/build-static/src/libllama.a
+Causa raíz: el paso P3b del bootstrap.sh reconstruyó las estáticas SIN
+  -DCMAKE_POSITION_INDEPENDENT_CODE=ON (el flag que iter-19 T1 documentó como
+  necesario: "libs estáticas PIC nuevas P3b; el build compartido no enlaza en
+  cdylib sin PIC"). El reciclaje borró /tmp y el rebuild de esta sesión usó el
+  script sin el flag → estáticas no-PIC → enlace imposible.
+CORRECCIÓN: bootstrap.sh P3b vuelve a llevar -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+  (fix de raíz en la receta, no parche local); rm -rf build-static; re-bootstrap:
+  P0-P4 SKIP, "PASS build estático libllama.a", BOOTSTRAP_COMPLETO (2,5 min).
+
+[1] RESULTADO (tras el fix) — test result: ok. 1 passed; 0 failed (5,76 s)
+T1 paso=1 carga_real instancias=2 gguf=qwen2.5-0.5b-instruct-q2_k.gguf n_ctx=512
+    n_vocab=151936/151936 carga_ms=470                      → 2 instancias FFI REALES cargan
+T1 paso=2 tokenizacion_bit_a_bit prompt_tokens=36 stream=64 idéntico=true
+T1 paso=3 prefill_chunked chunks=8 tokens=64 receipts=24 firma_comité=true ms=5660
+T1 paso=4 nodo_reproduce receipts_bit_a_bit=24 idénticos=true bytes_totales=4632
+T1 paso=5 decode_greedy tokens=16 eos=false bit_a_bit=true
+T1 paso=6 cadenas_verificadas estructura=OK firmas_etapa=OK lados=2 receipt_ref=74312d71…
+INTEGRATION_OK qwen=real pasos=6 cargas=2 tokenizacion=OK prefill=OK
+    nodo_reproduce=OK decode_greedy=OK cadenas=OK BIT_A_BIT_PASS
+    receipt_master=74312d7177656e2d0800000002…c35f4197084a8a9b4c75121b015333f938bf662409f31e1f8…
+    ms_total=5662
+
+[2] CONCLUSIÓN
+- El comité de MoEV con modelo REAL (Qwen2.5-0.5B-Instruct Q2_K vía FFI del
+  llama.cpp pineado) produce receipts BIT A BIT reproducibles entre instancias
+  independientes: 24/24 idénticos (4.632 bytes), firmas ed25519 verificadas en
+  ambas direcciones. Coincide con el resultado iter-19 (T1-qwen-en-comite.log)
+  → el "estado incierto" del prompt iter-20 queda VERIFICADO en esta sesión.
+- Conditions de determinismo (ADR-013): threads=1, greedy, seed fija, ts=0.
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.76s

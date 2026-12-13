@@ -24,6 +24,10 @@ jni = ["dep:jni"]
 # build del pin (MOEV_LLAMA_BUILD / $MOEV_CACHE/llama.cpp/build). Sin build
 # en disco el crate compila y el test de integración se salta.
 llama = []
+# Wiring del modelo de producción Ternary-Bonsai-2-9B-Q2_0 (ISS-6, iter-22
+# T2): implica `llama` (mismo pin upstream — NO PTQ1_0/fork PrismML) y añade
+# `BonsaiModel` con dominio canónico propio y guard de RAM (B-4, ≥6 GB).
+bonsai = ["llama"]
 
 [lints.rust]
 # El único crate con unsafe permitido (mandato §4 del prompt de Fase 1)

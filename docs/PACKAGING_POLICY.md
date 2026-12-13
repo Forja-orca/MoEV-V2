@@ -70,3 +70,23 @@ tail -60 LEDGER.md
 El procedimiento completo fue ejecutado por el agente como usuario sobre el
 paquete recién creado; la salida real está en
 `evidence/A7-reconstruccion-usuario.log` y `evidence/A4-recovery-desde-canonico.log`.
+
+## 5. Reproducibilidad byte a byte (iter-20 T0, D-44)
+
+La receta completa del paquete canónico:
+
+```bash
+tar --sort=name --owner=0 --group=0 --numeric-owner \
+    --mtime=2026-12-11T07:20:00Z --format=gnu \
+    --mode=a-x,u+rwX,go+rX,go-w \
+    --use-compress-program='gzip -n' \
+    -cf moev-iterNN-canonico-YYYYMMDD.tar.gz -C <raíz> moev
+```
+
+`--mode` normaliza las entradas DENTRO del paquete (ficheros 644, directorios
+755): el sha256 deja de depender de los permisos del worktree, que el sandbox
+altera en cada reciclaje (el reciclaje #14 dejó 373 ficheros a 755 y rompió la
+reproducción del v4 `b8da7712…`). Prueba A/B/C en
+`evidence/T0-reparacion-arbol-iter20.log`: árbol 644, árbol todo-755 y árbol
+con modos de HEAD producen el MISMO paquete (`d3585b17…` para el contenido
+iter-19). El v4 queda regenerado como v4.1 `d3585b17…` (mismo contenido).

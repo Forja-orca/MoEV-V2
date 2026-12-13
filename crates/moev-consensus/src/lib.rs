@@ -401,6 +401,72 @@ impl HotStuffState {
         Ok(())
     }
 
+    /// ISS-5 (iter-26 T5): block-sync tras view-change con broadcast parcial.
+    ///
+    /// Inserta un bloque recibido de OTRA réplica con su JUSTIFICACIÓN (el QC
+    /// que certifica a su padre — el `high_qc` que llevaba la propuesta
+    /// original). Valida, en orden: quórum `2f+1` de votos firmados del QC
+    /// (votantes del comité, sin duplicados, todos sobre el MISMO bloque),
+    /// encadenado estricto (`justify.block == block.parent` y
+    /// `justify.height + 1 == block.height`), existencia del padre (génesis
+    /// o inserciones previas del mismo sync) e idempotencia (re-insertar el
+    /// mismo bloque es `Ok` sin efecto). Al insertar, el `high_qc` avanza si
+    /// la justificación es más alta — la réplica queda en condición de votar
+    /// propuestas que extienden este bloque.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::BadSignature`] si un voto del QC no
+    /// verifica, [`ConsensusError::BadVoter`] si el votante no está en el
+    /// comité, [`ConsensusError::NoQuorum`] si el QC no alcanza el quórum o
+    /// mezcla votos de bloques distintos y [`ConsensusError::InvalidProposal`]
+    /// si el QC no certifica al padre del bloque o el padre es desconocido.
+    pub fn insert_block_from_peer(
+        &mut self,
+        block: &Block,
+        justify: &QC,
+    ) -> Result<(), ConsensusError> {
+        // 1. QC con quórum de firmas válidas (misma disciplina que on_qc).
+        let mut seen: BTreeSet<NodeId> = BTreeSet::new();
+        let mut verificados = 0_usize;
+        for v in &justify.votes {
+            let pk = self
+                .committee
+                .get(&v.voter)
+                .ok_or(ConsensusError::BadVoter)?;
+            if !seen.insert(v.voter) {
+                return Err(ConsensusError::BadVoter);
+            }
+            if v.block != justify.block || v.height != justify.height {
+                return Err(ConsensusError::NoQuorum);
+            }
+            v.verify(pk)?;
+            verificados += 1;
+        }
+        if verificados < self.config.quorum() {
+            return Err(ConsensusError::NoQuorum);
+        }
+        // 2. encadenado estricto: el bloque EXTENDE el bloque certificado.
+        if justify.block != block.parent || justify.height + 1 != block.height {
+            return Err(ConsensusError::InvalidProposal);
+        }
+        // 3. el padre debe existir (génesis o sync anterior del mismo lote).
+        if !self.blocks.contains_key(&block.parent) {
+            return Err(ConsensusError::InvalidProposal);
+        }
+        // 4. inserción idempotente.
+        let hash = block.hash();
+        if self.blocks.contains_key(&hash) {
+            return Ok(());
+        }
+        self.blocks.insert(hash, block.clone());
+        // 5. el high_qc avanza si la justificación es más alta.
+        match &self.high_qc {
+            Some(current) if current.height >= justify.height => {}
+            _ => self.high_qc = Some(justify.clone()),
+        }
+        Ok(())
+    }
+
     /// View-change local por timeout: nueva vista con el `high_qc` arrastrado.
     #[must_use]
     pub fn on_timeout(

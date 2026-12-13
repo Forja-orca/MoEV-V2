@@ -1,11 +1,5 @@
+   Compiling moev-consensus v0.1.0 (/home/z/my-project/download/moev/crates/moev-consensus)
    Compiling moev-net v0.1.0 (/home/z/my-project/download/moev/crates/moev-net)
-   Compiling moev-core v0.1.0 (/home/z/my-project/download/moev/crates/moev-core)
-   Compiling moev-dht v0.1.0 (/home/z/my-project/download/moev/crates/moev-dht)
-   Compiling moev-prefill v0.1.0 (/home/z/my-project/download/moev/crates/moev-prefill)
-   Compiling moev-ffi v0.1.0 (/home/z/my-project/download/moev/crates/moev-ffi)
-   Compiling moev-node v0.1.0 (/home/z/my-project/download/moev/crates/moev-node)
-   Compiling moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay)
-   Compiling moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent)
 warning: unused dependency `serde_json`
  --> crates/moev-relay/Cargo.toml:9:1
   |
@@ -16,19 +10,19 @@ warning: unused dependency `serde_json`
 help: consider removing the dependency on `serde_json`
 help: to still use for development builds, move to `dev-dependencies`
 warning: `moev-relay` (manifest) generated 1 warning
-    Finished `release` profile [optimized] target(s) in 4m 00s
-     Running unittests src/lib.rs (target/release/build/moev-agent/079df964406850b0/out/moev_agent-079df964406850b0)
+    Finished `release` profile [optimized] target(s) in 18.52s
+     Running unittests src/lib.rs (target/release/build/moev-agent/4443d155fe32031f/out/moev_agent-4443d155fe32031f)
 
 running 17 tests
-test actions::tests::enum_cerrado_siete_variantes ... ok
 test actions::tests::rechaza_accion_no_declarada ... ok
+test actions::tests::enum_cerrado_siete_variantes ... ok
 test egress::tests::allowlist_solo_tres_destinos ... ok
 test egress::tests::endpoint_no_autorizado_se_descarta ... ok
-test execute::tests::stage1_nunca_ejecuta ... ok
 test execute::tests::backend_debil_denega_accion_high ... ok
-test ledger::tests::cadena_firmada_y_verificable ... ok
+test execute::tests::stage1_nunca_ejecuta ... ok
 test ledger::tests::mutar_una_entrada_rompe_cadena ... ok
 test metrics::tests::esquema_acepta_json_valido ... ok
+test ledger::tests::cadena_firmada_y_verificable ... ok
 test metrics::tests::rechaza_campos_desconocidos ... ok
 test metrics::tests::rechaza_nan_y_rango ... ok
 test metrics::tests::valida_snapshot_sano ... ok
@@ -40,34 +34,34 @@ test verify::tests::revierte_por_timeout_a_los_30s ... ok
 
 test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/bench_loop.rs (target/release/build/moev-agent/50f1d29991822769/out/bench_loop-50f1d29991822769)
+     Running tests/bench_loop.rs (target/release/build/moev-agent/2e41c75159dca5ba/out/bench_loop-2e41c75159dca5ba)
 
 running 1 test
 test bucle_mapek_por_debajo_de_100ms ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
-     Running tests/chaos.rs (target/release/build/moev-agent/8f2f8a12343c42f5/out/chaos-8f2f8a12343c42f5)
+     Running tests/chaos.rs (target/release/build/moev-agent/1eb78b66dbb42925/out/chaos-1eb78b66dbb42925)
 
 running 1 test
 test chaos_5_escenarios ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/fault_sim.rs (target/release/build/moev-agent/3331dcce3d2f8d18/out/fault_sim-3331dcce3d2f8d18)
+     Running tests/fault_sim.rs (target/release/build/moev-agent/f36f82fd7866b976/out/fault_sim-f36f82fd7866b976)
 
 running 7 tests
 test escenario_actualizacion_rota_revierte_en_menos_de_30s ... ok
 test escenario_par_bizantino_y_red_degradada ... ok
 test escenario_subsistema_caido_requiere_recurso_y_stage3 ... ok
 test escenario_reparacion_fallida_se_revierte_y_escalado_con_breaker ... ok
-test stage1_observe_only_registra_sin_ejecutar ... ok
 test golden_state_reconstruye_verificador_externo ... ok
+test stage1_observe_only_registra_sin_ejecutar ... ok
 test t6_observe_only_1h_reloj_acelerado ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running tests/golden_dataset.rs (target/release/build/moev-agent/db3242f3f93ad8e8/out/golden_dataset-db3242f3f93ad8e8)
+     Running tests/golden_dataset.rs (target/release/build/moev-agent/7c99c79cafbbd306/out/golden_dataset-7c99c79cafbbd306)
 
 running 2 tests
 test dataset_tiene_los_seis_tipos_de_fallo ... ok
@@ -75,7 +69,7 @@ test golden_dataset_precision_mayor_igual_95 ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/properties.rs (target/release/build/moev-agent/2cfb925bc715ca37/out/properties-2cfb925bc715ca37)
+     Running tests/properties.rs (target/release/build/moev-agent/323f1e3823093f32/out/properties-323f1e3823093f32)
 
 running 2 tests
 test prop_clasificacion_determinista ... ok
@@ -83,7 +77,7 @@ test prop_bucle_determinista_stage1 ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
-     Running tests/real_clock.rs (target/release/build/moev-agent/2818dc9e41acf7b3/out/real_clock-2818dc9e41acf7b3)
+     Running tests/real_clock.rs (target/release/build/moev-agent/b89d7f09479d30fb/out/real_clock-b89d7f09479d30fb)
 
 running 2 tests
 test t6_real_1h_reloj_real ... ignored, long: MOEV_LONG_TESTS=1 — 1 h de reloj real; lanzar explícitamente con --ignored
@@ -91,23 +85,23 @@ test t6b_real_10min_utc_fix ... ignored, long: MOEV_LONG_TESTS=1 — 10 min de r
 
 test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/receipt_canonical.rs (target/release/build/moev-agent/5eb258965885d197/out/receipt_canonical-5eb258965885d197)
+     Running tests/receipt_canonical.rs (target/release/build/moev-agent/a6cd08d72e651e8c/out/receipt_canonical-a6cd08d72e651e8c)
 
 running 1 test
 test q5_receipt_canonical_cadena_identica_a_referencia ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/regression_utc.rs (target/release/build/moev-agent/1faaa211516d9180/out/regression_utc-1faaa211516d9180)
+     Running tests/regression_utc.rs (target/release/build/moev-agent/bf4915d8270b0e74/out/regression_utc-bf4915d8270b0e74)
 
 running 3 tests
-test regutc_caso_central_600s ... ok
 test regutc_fechas_limite ... ok
+test regutc_caso_central_600s ... ok
 test regutc_roundtrip_365_dias ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/runbooks.rs (target/release/build/moev-agent/d226527c537c6fae/out/runbooks-d226527c537c6fae)
+     Running tests/runbooks.rs (target/release/build/moev-agent/821f93fc3254f1cc/out/runbooks-821f93fc3254f1cc)
 
 running 4 tests
 test runbook_1_nodo_no_arranca ... ok
@@ -117,13 +111,13 @@ test runbook_4_ledger_corrupcion ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/lib.rs (target/release/build/moev-consensus/d16865abc9fa2249/out/moev_consensus-d16865abc9fa2249)
+     Running unittests src/lib.rs (target/release/build/moev-consensus/ba89d41529bed607/out/moev_consensus-ba89d41529bed607)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/chaos_consensus.rs (target/release/build/moev-consensus/00dec1d7575b360e/out/chaos_consensus-00dec1d7575b360e)
+     Running tests/chaos_consensus.rs (target/release/build/moev-consensus/d0ba8453d2eb64d1/out/chaos_consensus-d0ba8453d2eb64d1)
 
 running 6 tests
 test chaos_lider_bizantino ... ok
@@ -135,14 +129,35 @@ test q6_vc_particion_durante_view_change ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running tests/pentest_consensus.rs (target/release/build/moev-consensus/da5db3e8cb835f85/out/pentest_consensus-da5db3e8cb835f85)
+     Running tests/coordinator_role.rs (target/release/build/moev-consensus/74ee30f3d2f581c3/out/coordinator_role-74ee30f3d2f581c3)
+
+running 1 test
+test coordinator_participa_y_verifica_sin_modelo ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running tests/hotstuff_ledger_red.rs (target/release/build/moev-consensus/9d37ecf84ec13cc0/out/hotstuff_ledger_red-9d37ecf84ec13cc0)
+
+running 1 test
+test hotstuff_red_chaos_view_change_ledger ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+
+     Running tests/iss5_block_sync.rs (target/release/build/moev-consensus/29fa2bd7d893890e/out/iss5_block_sync-29fa2bd7d893890e)
+
+running 1 test
+test iss5_block_sync_tras_view_change ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pentest_consensus.rs (target/release/build/moev-consensus/6fa5334b8a950a37/out/pentest_consensus-6fa5334b8a950a37)
 
 running 1 test
 test pentest_consensus ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/properties.rs (target/release/build/moev-consensus/e056bf47291e3f81/out/properties-e056bf47291e3f81)
+     Running tests/properties.rs (target/release/build/moev-consensus/9fd164e0382aad38/out/properties-9fd164e0382aad38)
 
 running 5 tests
 test prop_config_validation ... ok
@@ -151,11 +166,11 @@ test prop_rejections ... ok
 test prop_view_change_preserves_prefix ... ok
 test prop_safety_contiguous_commits ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.41s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.98s
 
      Running unittests src/lib.rs (target/release/build/moev-core/c57ec31d38f52ab7/out/moev_core-c57ec31d38f52ab7)
 
-running 18 tests
+running 25 tests
 test credit::tests::cu_conversion_exacta_seccion_8_1 ... ok
 test credit::tests::ewma_sube_lento_baja_rapido ... ok
 test credit::tests::score_y_seleccion_determinista_anti_riqueza ... ok
@@ -163,19 +178,26 @@ test int8::tests::argmax_estable_primer_maximo ... ok
 test int8::tests::escala_invalida_rechazada ... ok
 test credit::tests::credit_entry_firma_y_contra_inflado ... ok
 test int8::tests::roundtrip_con_escala_declarada ... ok
-test int8::tests::prop_roundtrip ... ok
 test int8::tests::saturacion_a_127 ... ok
 test merkle::tests::hoja_grande_rechazada_en_verificacion ... ok
 test merkle::tests::inclusion_exclusion_y_promocion ... ok
+test int8::tests::prop_roundtrip ... ok
 test merkle::tests::vacio_rechazado ... ok
+test mock_qwen4::tests::dimensiones_y_rng_deterministas ... ok
+test mock_qwen4::tests::zipf_sin_reemplazo ... ok
 test receipt::tests::decode_longitud_incorrecta ... ok
 test receipt::tests::firma_y_cadena ... ok
 test receipt::tests::layout_y_roundtrip ... ok
-test storage::tests::crc_y_truncado ... ok
-test storage::tests::create_append_open_roundtrip ... ok
 test merkle::tests::prop_proofs ... ok
+test replica::tests::rebalance_determinista ... ok
+test replica::tests::ruta_al_nodo_menos_cargado ... ok
+test replica::tests::release_libera_cola ... ok
+test replica::tests::umbral_20pct_replica_solo_al_hotspot ... ok
+test replica::tests::ventana_deslizante_cuenta_exacta ... ok
+test storage::tests::create_append_open_roundtrip ... ok
+test storage::tests::crc_y_truncado ... ok
 
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests/chaos_iter11.rs (target/release/build/moev-core/ce05b035fa029a7e/out/chaos_iter11-ce05b035fa029a7e)
 
@@ -185,6 +207,38 @@ test chaos_receipt_replay_cross_session ... ok
 test chaos_receipt_sig_malleability ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/handoff_in_process.rs (target/release/build/moev-core/8b9d84b5f7869435/out/handoff_in_process-8b9d84b5f7869435)
+
+running 1 test
+test handoff_in_process_7_mensajes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/iss7_adaptive_replica.rs (target/release/build/moev-core/2b37a6d8e5d8d206/out/iss7_adaptive_replica-2b37a6d8e5d8d206)
+
+running 1 test
+test throughput_baseline_vs_replica_adaptiva ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/mock_qwen4_hotspots.rs (target/release/build/moev-core/894bf1d4b710ce74/out/mock_qwen4_hotspots-894bf1d4b710ce74)
+
+running 2 tests
+test distribucion_zipf_sana ... ok
+test enrutamiento_realista_y_replica ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/mock_qwen4_routing.rs (target/release/build/moev-core/252b37fbb243c6a5/out/mock_qwen4_routing-252b37fbb243c6a5)
+
+running 4 tests
+test dimensiones_y_tamanos_de_mensaje ... ok
+test enrutamiento_por_capa_estimacion ... ok
+test coste_serializacion ... ok
+test latencia_y_throughput_rtt_20_50_100 ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.75s
 
      Running tests/pentest_receipts.rs (target/release/build/moev-core/3aa03a1d8718ec41/out/pentest_receipts-3aa03a1d8718ec41)
 
@@ -206,11 +260,11 @@ test prop_merkle_tamper ... ok
 test prop_quant_argmax ... ok
 test prop_quant_roundtrip ... ok
 test prop_receipt_bad_signature ... ok
-test prop_committee_session ... ok
 test prop_receipt_chain_and_tamper ... ok
+test prop_committee_session ... ok
 test prop_receipt_cross_check ... ok
 
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.19s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.43s
 
      Running tests/real_model.rs (target/release/build/moev-core/593d7ecdc5f40a15/out/real_model-593d7ecdc5f40a15)
 
@@ -219,17 +273,17 @@ test modelo_real_bit_a_bit_en_comite ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/lib.rs (target/release/build/moev-dht/80f3ba476387d7b6/out/moev_dht-80f3ba476387d7b6)
+     Running unittests src/lib.rs (target/release/build/moev-dht/b97940904999df3d/out/moev_dht-b97940904999df3d)
 
 running 4 tests
-test attestation::s57_tests::consenso_coincidente_confirma ... ok
 test attestation::s57_tests::consenso_contra_firmado_es_spoof ... ok
+test attestation::s57_tests::consenso_coincidente_confirma ... ok
 test attestation::s57_tests::discrepancia_da_incierto_no_spoof ... ok
 test attestation::s57_tests::una_sola_fuente_no_consensa ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/chaos_asn.rs (target/release/build/moev-dht/2608b95fea7ccd7d/out/chaos_asn-2608b95fea7ccd7d)
+     Running tests/chaos_asn.rs (target/release/build/moev-dht/eac61b2e06f8a0a4/out/chaos_asn-eac61b2e06f8a0a4)
 
 running 6 tests
 test chaos_asn_spoof_por_node_id ... ok
@@ -241,14 +295,14 @@ test t8_attestation::t8_attestation_fuzz_100k ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
 
-     Running tests/pentest_sybil.rs (target/release/build/moev-dht/fbf24e2a47925e8e/out/pentest_sybil-fbf24e2a47925e8e)
+     Running tests/pentest_sybil.rs (target/release/build/moev-dht/6930d6fd595e098a/out/pentest_sybil-6930d6fd595e098a)
 
 running 1 test
 test pentest_dht_sybil_admision ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/properties.rs (target/release/build/moev-dht/011efc7239940f8f/out/properties-011efc7239940f8f)
+     Running tests/properties.rs (target/release/build/moev-dht/67f7b87048ee6c37/out/properties-67f7b87048ee6c37)
 
 running 5 tests
 test prop_bootstrap_gate ... ok
@@ -259,25 +313,49 @@ test prop_sybil_capped_by_asn ... ok
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
-     Running unittests src/lib.rs (target/release/build/moev-ffi/cb7345169a97b2c9/out/moev_ffi-cb7345169a97b2c9)
+     Running unittests src/lib.rs (target/release/build/moev-ffi/c023d570c55ccc13/out/moev_ffi-c023d570c55ccc13)
 
 running 6 tests
 test buffer::tests::copia_y_lectura_de_ventana ... ok
 test buffer::tests::buffer_corto_rechazado ... ok
 test buffer::tests::sobreescritura_y_reuso ... ok
+test cabi::tests::contratos_c ... ok
 test buffer::tests::ventana_fuera_de_rango ... ok
 test cabi::tests::smoke_desde_rust ... ok
-test cabi::tests::contratos_c ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/lib.rs (target/release/build/moev-net/6cf7f6b4d7e09691/out/moev_net-6cf7f6b4d7e09691)
+     Running tests/bonsai_en_comite.rs (target/release/build/moev-ffi/43635598c7c056e6/out/bonsai_en_comite-43635598c7c056e6)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/pentest_net.rs (target/release/build/moev-net/34f44ed59c41a5cd/out/pentest_net-34f44ed59c41a5cd)
+     Running tests/qwen_en_comite.rs (target/release/build/moev-ffi/8c3acef1e2b0ddc9/out/qwen_en_comite-8c3acef1e2b0ddc9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/moev-net/f0513e936c7c2d4e/out/moev_net-f0513e936c7c2d4e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/moev-handoff.rs (target/release/build/moev-net/57b4075c974301db/out/moev_handoff-57b4075c974301db)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/moev-proc.rs (target/release/build/moev-net/ee51a1fc4bea67da/out/moev_proc-ee51a1fc4bea67da)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pentest_net.rs (target/release/build/moev-net/3dfc10e74232daf1/out/pentest_net-3dfc10e74232daf1)
 
 running 2 tests
 test pentest_protobuf_truncation_y_desconocidos ... ok
@@ -285,7 +363,7 @@ test fuzz_decode_strict_1e6 ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
-     Running tests/properties.rs (target/release/build/moev-net/e2b153fccb61e71f/out/properties-e2b153fccb61e71f)
+     Running tests/properties.rs (target/release/build/moev-net/f22aa8d7abba7542/out/properties-f22aa8d7abba7542)
 
 running 3 tests
 test prop_hostile_decode ... ok
@@ -294,7 +372,14 @@ test prop_profile_policies ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/main.rs (target/release/build/moev-node/f0dd9f937f3869f8/out/moev-f0dd9f937f3869f8)
+     Running tests/red_multiproceso.rs (target/release/build/moev-net/f72a50008fa2d9f1/out/red_multiproceso-f72a50008fa2d9f1)
+
+running 1 test
+test pipeline_cuatro_procesos_por_red ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/main.rs (target/release/build/moev-node/01af48adf3ef6de3/out/moev-01af48adf3ef6de3)
 
 running 0 tests
 
@@ -318,22 +403,22 @@ running 15 tests
 test flops_formulas_estandar ... ok
 test chunk_errores_validos ... ok
 test kv_blob_corrupto_da_error ... ok
-test kv_roundtrip_int8_error_acotado ... ok
 test kv_roundtrip_splitzip4_error_acotado ... ok
+test kv_roundtrip_int8_error_acotado ... ok
 test kv_tamanos_exactos_y_monotonos ... ok
 test prop_sim_ttft_componentes_ordenados ... ok
 test prop_transfer_paralela_menor_o_igual_que_serie ... ok
 test ring_acotado_y_monotono ... ok
+test prop_chunks_suman_y_acotan ... ok
 test sched_asigna_todos_los_chunks ... ok
 test sim_determinista_con_semilla_fija ... ok
 test sim_mas_ancho_de_banda_ttft_no_crece ... ok
 test sim_participacion_y_mix_correctos ... ok
 test sim_pool_vacio_da_error ... ok
-test prop_chunks_suman_y_acotan ... ok
 
 test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/lib.rs (target/release/build/moev-relay/2cdc0f19828d7ba3/out/moev_relay-2cdc0f19828d7ba3)
+     Running unittests src/lib.rs (target/release/build/moev-relay/2249c8a37d1cfdee/out/moev_relay-2249c8a37d1cfdee)
 
 running 2 tests
 test tests::chunk_grande_rechazado ... ok
@@ -341,26 +426,26 @@ test tests::attestation_detecta_mutacion ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/pentest_relay.rs (target/release/build/moev-relay/dc92e1a6f66ce282/out/pentest_relay-dc92e1a6f66ce282)
+     Running tests/pentest_relay.rs (target/release/build/moev-relay/4dd594478defa4a0/out/pentest_relay-4dd594478defa4a0)
 
 running 6 tests
 test chaos_chunk_timeout_reasignacion ... ok
-test chaos_handshake_flood_100 ... ok
 test chaos_kv_corruption_resolicitud_relog ... ok
-test pentest_relay_replay_guard ... ok
 test pentest_relay_kv_corruption_resolicitud ... ok
+test pentest_relay_replay_guard ... ok
+test chaos_handshake_flood_100 ... ok
 test pentest_relay_resource_exhaustion ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.20s
 
-     Running tests/pipeline_integracion.rs (target/release/build/moev-relay/cb2cc5ffafd3dbf4/out/pipeline_integracion-cb2cc5ffafd3dbf4)
+     Running tests/pipeline_integracion.rs (target/release/build/moev-relay/53460de8c278e9ae/out/pipeline_integracion-53460de8c278e9ae)
 
 running 1 test
 test pipeline_integracion_end_to_end ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running tests/pipeline_l1.rs (target/release/build/moev-relay/0f27e72753a4a356/out/pipeline_l1-0f27e72753a4a356)
+     Running tests/pipeline_l1.rs (target/release/build/moev-relay/db642c6aeb2a90dc/out/pipeline_l1-db642c6aeb2a90dc)
 
 running 1 test
 test pipeline_nivel1_relay_entre_dos_nodos_linux ... ok

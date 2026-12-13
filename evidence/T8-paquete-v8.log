@@ -1,0 +1,22 @@
+=== T7 iter-23-b (2ª pasada) — paquete canónico v8 regenerado con T0-T8 corregido ===
+Fecha: 2026-12-12T04:26:37Z
+
+[1] INTEGRIDAD
+16M	download/moev-iter23-canonico-20261212.tar.gz
+4173a3332e6d551fe35d3c44a626adbc591334cf76b2abe62988db05014b758a  download/moev-iter23-canonico-20261212.tar.gz
+sidecar sin '*': 0
+
+[2] CONTENIDO
+ficheros (sin dirs): 496 · evidencias: 221 (v8 1ª pasada: 485/213 → +11 fich, +8 evid de la versión corregida)
+grep '*' listing: 0 · bundle iter-23-b dentro ✓ · docs/MoEV_v1.1.md ✓ · calculos_moev.py ✓
+nuevos: RECEIPTS_VS_LITERATURE.md ✓ · coordinator_role.rs ✓ · 5 logs T0-T6 corregidos ✓
+
+[3] comm BIDIRECCIONAL
+comm -23 (faltan): 1 — moev/evidence/T8-paquete-v8.log (log auto-referencial, excepción documentada v5-v8)
+comm -13 (sobra): SBOM regenerables por política (misma clase v6/v7)
+
+RESUMEN: PAQUETE_COMPLETO_V8_B — receta D-44 · bundle dentro · docs dentro · sin '*' · comm -23 vacío salvo el log auto-referencial · hook D9 (tar fuera de git)
+
+[4] PORTAL — fila iter-23 actualizada al sha 4173a333 (8,0 MB · 496 fich · 221 evid),
+v8-b + sidecar en stage/dist/downloads, check live HTTP 200, descarga verificada
+por servidor temporal (HTTP 200, tamaño íntegro). Deploy público: B-3 a un comando.

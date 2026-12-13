@@ -1,0 +1,40 @@
+=== T0 iter-27 — RE-CAPTURA DEFINITIVA (cabeceras Running, sin filtros que pierdan líneas) ===
+Fecha: 2026-12-13 · toolchain 1.100.1 · --test-threads=2
+
+[A] cargo test -p moev-consensus --release -- --test-threads=2
+     Running unittests src/lib.rs (target/release/build/moev-consensus/316944f595c3089c/out/moev_consensus-316944f595c3089c)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/chaos_consensus.rs (target/release/build/moev-consensus/d9924d41b645ef4c/out/chaos_consensus-d9924d41b645ef4c)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/coordinator_role.rs (target/release/build/moev-consensus/062eaf8c03103ad4/out/coordinator_role-062eaf8c03103ad4)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+     Running tests/hotstuff_ledger_red.rs (target/release/build/moev-consensus/e18bcec271ec26c0/out/hotstuff_ledger_red-e18bcec271ec26c0)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+     Running tests/iss5_block_sync.rs (target/release/build/moev-consensus/438e61582bc92ff5/out/iss5_block_sync-438e61582bc92ff5)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/pentest_consensus.rs (target/release/build/moev-consensus/2be7c9e79b74d0c7/out/pentest_consensus-2be7c9e79b74d0c7)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/properties.rs (target/release/build/moev-consensus/1cf60a59d4d7a6ae/out/properties-1cf60a59d4d7a6ae)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.32s
+   Doc-tests moev_consensus
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[B] cargo test -p moev-consensus --profile=ci-debug -- --test-threads=2
+     Running unittests src/lib.rs (target/ci-debug/build/moev-consensus/434e7cb35b109f51/out/moev_consensus-434e7cb35b109f51)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/chaos_consensus.rs (target/ci-debug/build/moev-consensus/e97534e22304095a/out/chaos_consensus-e97534e22304095a)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/coordinator_role.rs (target/ci-debug/build/moev-consensus/1eb5adc47eedbee5/out/coordinator_role-1eb5adc47eedbee5)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+     Running tests/hotstuff_ledger_red.rs (target/ci-debug/build/moev-consensus/38a3e675a3f864e8/out/hotstuff_ledger_red-38a3e675a3f864e8)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+     Running tests/iss5_block_sync.rs (target/ci-debug/build/moev-consensus/fac0434ac8fd8ac8/out/iss5_block_sync-fac0434ac8fd8ac8)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/pentest_consensus.rs (target/ci-debug/build/moev-consensus/c523b10c8fd56c6c/out/pentest_consensus-c523b10c8fd56c6c)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/properties.rs (target/ci-debug/build/moev-consensus/1528a9ad6ce77e63/out/properties-1528a9ad6ce77e63)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.17s
+   Doc-tests moev_consensus
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+FIN_T0_DEFINITIVO

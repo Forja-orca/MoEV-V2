@@ -1,0 +1,78 @@
+=== T3 iter-23 — B-2: cierre FINAL con comando exacto (Codeberg) ===
+Fecha: 2026-12-12T03:22:08Z
+
+--- Lo que el sandbox SÍ puede (verificado hoy) ---
+* Red a Codeberg OK: curl https://codeberg.org/ → HTTP 200
+  git ls-remote https://codeberg.org/forgejo/forgejo.git HEAD → fd3f0d9b… (acceso de LECTURA OK)
+  → un git push desde aquí funcionaría SI existieran credenciales
+
+--- Lo que el sandbox NO puede (causa exacta) ---
+Crear la cuenta/repo exige registro WEB con email + captcha + confirmación:
+interacción de usuario. El sandbox no tiene credenciales de ningún git hosting
+(no se buscan ni almacenan — regla) y no puede completar un registro web.
+
+--- Los 4 comandos EXACTOS para el usuario (10 min, cierra N1.a) ---
+  1) crear cuenta en https://codeberg.org (gratis, sin tarjeta)
+  2) crear repo VACÍO 'moev' (sin README/.gitignore/licencia — para no rechazar el push)
+  3) cd /home/z/my-project/download/moev && git remote add origin https://codeberg.org/<USUARIO>/moev.git && git push -u origin main
+  4) Codeberg → Settings del repo → Actions/CD → habilitar Woodpecker/Forgejo Actions
+     → el primer run lee .github/workflows/ci.yml (paso 'moev-consensus en perfil ci-debug
+     con timeout 900 s' — B1.1/N1.a); adaptación documentada si el runner lo exige:
+     Woodpecker usa .woodpecker.yml — copiar los 3 pasos del job ci.yml (fmt/clippy/test/
+     ci-debug) a sintaxis pipeline YAML de Woodpecker es un cambio mecánico de cabecera;
+     Forgejo Actions (Go runners) acepta .github/workflows/ci.yml SIN cambios.
+
+Criterio de cierre B-2: URL del primer run con exit 0 del paso consensus ci-debug en el
+log de Actions. Responsable: usuario (cuenta+push). Mientras tanto: B2_BLOCKED_FINAL,
+la verificación N1.b local (161 s, exit 0 — evidence/n1-cidebug-consensus.log) sigue siendo
+el estado verificado.
+
+VEREDICTO: B2_BLOCKED_FINAL — bloqueo de IDENTIDAD (no de red ni de herramienta): la única
+acción restante es del usuario. No queda indefinidamente abierto: el comando exacto y el
+criterio de cierre están en este log y en BLOQUEOS_EXTERNOS.md.
+
+=== T3 iter-25 — B-2 Codeberg: intento concreto ejecutado → B2_BLOCKED_FINAL (re-confirmado) ===
+Fecha: 2026-12-12
+
+INTENTOS REALES HOY (con salida exacta; añaden client/API a la evidencia de iter-23):
+
+[a] red/API: curl https://codeberg.org/api/v1/version → HTTP 200
+    {"version":"17.0.0-166-9de2751+gitea-1.22.0"} — la RED y la API siguen
+    abiertas desde el sandbox (consistente con el intento de iter-23).
+
+[b] crear repo por API SIN token:
+    POST https://codeberg.org/api/v1/user/repos → HTTP 401
+    {"message":"token is required","url":"https://codeberg.org/api/swagger"}
+
+[e] registro de cuenta vía API: POST /api/v1/sign-up → HTTP 404
+    "404 page not found" — Codeberg NO expone registro por API: la creación
+    de cuenta exige la WEB con verificación de email (imposible en sandbox:
+    no hay buzón ni humano que confirme el enlace).
+
+[f] tea (Gitea CLI) 0.16.0 instalado como binario estático linux-amd64 y
+    funcional: "Version: 0.16.0 golang: 1.26.6 go-sdk: v1.2.0".
+
+[g] tea login add --url https://codeberg.org --token "" → "Error: no token
+    set" — el cliente exige un token de una cuenta EXISTENTE.
+
+[c] referencia: no existe repo previo (GET /api/v1/repos/moev/moev → 404).
+
+VEREDICTO iter-25: B2_BLOCKED_FINAL (re-confirmado con 5 intentos concretos
+HOY). El bloqueo es de IDENTIDAD, no de red ni de herramientas: sin cuenta
+con email verificado no hay token, y sin token ni la API ni tea crean nada.
+Coste/tiempo/responsable (sin cambio):
+
+| columna    | valor |
+|------------|-------|
+| coste      | 0 € (el workflow ya está en el árbol desde iter-17; Forgejo Actions usa la misma sintaxis) |
+| tiempo     | ~10 min del operador (pasos 1-6 de la sección iter-23 + el paso 6b de abajo) |
+| responsable| operador con una cuenta en Codeberg |
+
+AÑADIDO iter-25 al desbloqueo de iter-23 (paso 6):
+  # 6b) la ruta .github/workflows/ci.yml NO la reconoce Forgejo/Gitea —
+  #    moverla a .forgejo/workflows/ci.yml (misma sintaxis de Actions) y
+  #    push, o habilitar Woodpecker CI de Codeberg (woodpecker.codeberg.org).
+  #    El primer run de ci-debug cierra N1.a (B-2): exit 0 con timeout 900 s
+  #    (medido localmente: exit 0, 161 s, 2 CPUs — iter-17).
+Mientras el run no exista, lo VERIFICADO sigue siendo la medición local del
+mismo paso (N1.b). B2_CLOSED queda CONDICIONADO a los pasos del operador.

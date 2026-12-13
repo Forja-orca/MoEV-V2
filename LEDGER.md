@@ -986,3 +986,34 @@ review-package/ (material de trabajo) quedan FUERA del repo.
   está hecho), ADR-019 en DECISIONES.md, ISS-8 en ISSUES.md
   (evidence/T3-docs.log). v12 intacto: todo el trabajo es fichero nuevo
   encima del paquete canónico.
+
+## Iteración 30 — 2026-12-13 (rotación fractal EN EL MOTOR + subida a GitHub)
+- **T0 toolchain**: rustup 1.29.3 + Rust 1.100.1 (pin de bootstrap P1)
+  reconstruidos tras el reciclaje; `cargo +1.100.1` operativo.
+- **T1/T2 motor**: módulo `crates/moev-core/src/rotation/` — fair.rs (WDRR
+  con pesos de credit::Rol y cap 2·Q_i), two_choices.rs (xorshift64\*,
+  d-elecciones + jerárquico), epoch_seq.rs (dedup idempotente),
+  erasure.rs (RS Cauchy GF(2⁸), MDS). Integración: `pub mod rotation` en
+  lib.rs, `CoreError::Rotation(String)` en error.rs. 3 fallos de test
+  encontrados y CORREGIDOS durante el desarrollo (métrica de la cota 2q
+  mal escalada ×2, cota jerárquica multiplicativa no aditiva) — el log
+  final muestra la versión corregida.
+- **T3 verificación**: cargo test -p moev-core VERDE (48 tests: 38 lib +
+  10 integración) con los 4 criterios de ISS-8
+  (tests/rotation_cierre_iss8.rs). Hallazgo: coste_serializacion (iter-20,
+  <100 µs/8 KB) falla SOLO con la suite completa corriendo a la vez
+  (contención de CPU del sandbox) — verde en máquina desahogada
+  (mock_qwen4_routing 4/4, 17,7 s).
+- **Suite workspace**: 16 suites ok en la primera pasada; moev-consensus
+  (proptest HotStuff) EXCEDE el presupuesto de este sandbox: 45+ CPU-min
+  en debug sin terminar (protocolo propio de la CI del proyecto para este
+  caso: EXCEEDED-900s → registrar en ESTADO). El gate de consenso lo
+  ejecutan los runners reales de GitHub Actions tras el push
+  (.github/workflows/ci.yml, timeout 900 s, perfil ci-debug).
+- **T4 subida**: github.com/Forja-orca/MoEV — repo construido por
+  subdirectory-filter (download/moev → raíz, historia completa), .gitignore
+  reforzado, LICENSE Apache-2.0 preservada del remoto, README nuevo con
+  banner (docs/moev-banner.png: orca —realismo digital— disolviéndose en
+  capas de dibujo técnico; 4 intentos, elegido el de anatomía íntegra),
+  auditoría de secretos y tamaños antes del push (evidence/T4-github.log).
+  ISS-8 → IMPLEMENTADO; ISS-8b (MBB W=2 s) nueva tarea.

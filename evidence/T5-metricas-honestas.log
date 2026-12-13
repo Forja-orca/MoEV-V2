@@ -1,0 +1,26 @@
+=== T5 iter-22 — métricas HONESTAS en documentación pública ===
+Fecha: 2026-12-12T02:58:28Z
+Regla: ningún documento público dice '74,6 tok/s' sin el contexto de Zipf (hotspots).
+
+--- [1] Auditoría ANTES del cambio (grep 74,6 en los 4 docs del prompt) ---
+RELEASE_NOTES.md:135 → 'throughput pipeline 8 nodos ≈ 74,6 tok/s' SIN contexto Zipf (entrada histórica iter-20) → CORREGIR
+docs/HARDWARE_REQUIREMENTS.md:81 → 'NO con los 74,6 tok/s del mock uniforme' → contexto presente ✓ pero sin el resultado ISS-7 → ACTUALIZAR
+docs/OPERATOR_GUIDE.md → 0 menciones de 74,6 y 0 menciones de tok/s de enrutamiento propio → revisado, nada que corregir ✓
+docs/MoEV_v1.1.md → menciones de tok/s son referencias EXTERNAS etiquetadas (VERIFICADO/NO VERIFICADO), no cifras de enrutamiento MoEV → nada que corregir ✓
+
+--- [2] Cambios aplicados ---
+1. RELEASE_NOTES.md (entrada histórica T3 iter-20): 74,6 ahora dice 'CON CARGA UNIFORME' + rango Zipf 6,5-8,7 + réplica adaptiva del motor 8,8/12,3 (ISS-7 cerrada) + NO dimensionar con 74,6 + los 3 logs.
+2. docs/HARDWARE_REQUIREMENTS.md (sección high): regla de dimensionado ampliada con la réplica ADAPTIVA EN EL MOTOR (ISS-7): 8,8 tok/s (8 nodos) / 12,3 tok/s (16 nodos), punto de operación recomendado 16 nodos, evidence/T1-iss7-replica.log.
+3. docs/OPERATOR_GUIDE.md: revisado — sin cifras de throughput de enrutamiento que corregir (0 cambios).
+4. docs/MoEV_v1.1.md: revisado — sus tok/s son de terceros con etiqueta de verificación (0 cambios).
+
+--- [3] Auditoría DESPUÉS (toda mención de 74,6 lleva contexto Zipf/réplica) ---
+RELEASE_NOTES.md:135:  (2-RTT conservador) < umbral 500 ms; throughput pipeline 8 nodos ≈ 74,6 tok/s CON CARGA
+RELEASE_NOTES.md:138:  y 12,3 tok/s con 16; NO dimensionar con 74,6); serialización
+docs/HARDWARE_REQUIREMENTS.md:81:  6,5-8,7 tok/s de enrutamiento con Zipf(1.15) (mock uniforme: 74,6 tok/s — NO
+
+--- [4] Resultado ISS-7 citado en los docs (grep 12,3) ---
+RELEASE_NOTES.md:138:  y 12,3 tok/s con 16; NO dimensionar con 74,6); serialización
+docs/HARDWARE_REQUIREMENTS.md:84:  cola menor): 8,8 tok/s con 8 nodos y 12,3 tok/s con 16 nodos — verificado en
+
+VEREDICTO: SIN_MENTIRAS — ninguna mención de 74,6 tok/s sin contexto de carga; el resultado verificado de ISS-7 (8,8/12,3 tok/s con réplica adaptiva) está en los dos documentos con cifras de dimensionado.

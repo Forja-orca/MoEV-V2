@@ -1,0 +1,43 @@
+# T5 iter-21 — test de aceptación en hardware real (sandbox: tiny PASS, standard SKIP B-4) — 2026-12-12T02:20Z
+# El script existe, bash -n pasa y se EJECUTÓ en el sandbox con --model tiny (lógica verificada)
+# y con --model standard (SKIP correcto vía guard B-4). Uso real: portátil ≥6 GB RAM.
+
+[0] FICHERO Y REGLAS
+tests/acceptance/real-hardware.sh — uso:
+  bash tests/acceptance/real-hardware.sh --model tiny      (2-4 GB RAM; sandbox/CI)
+  bash tests/acceptance/real-hardware.sh --model standard  (portátil ≥6 GB RAM)
+Pasos que verifica: bootstrap idempotente con guard de recursos → modelo presente (sha) →
+comité FFI bit a bit (INTEGRATION_OK + BIT_A_BIT_PASS; solo tiny: el comité de Ternary-Bonsai
+llega con ISS-6) → generación de 10 tokens ×2 idéntica (llama-cli del pin, threads=1 greedy
+seed 42) → VRAM (si hay GPU) → scripts/moev status legible. Salidas: ACCEPTANCE_<MODELO>_PASS /
+_SKIP (B-4) / FAIL. Sin dependencias más allá de rustup + bash + curl (bootstrap instala el resto).
+
+[1] RUN --model tiny EN EL SANDBOX → **ACCEPTANCE_TINY_PASS** (6 pasos, 0 fallos)
+[ACEPT] PASS  bootstrap exit 0 (16 pasos PASS/SKIP)
+[ACEPT] PASS  modelo: models/qwen2.5-0.5b-instruct-q2_k.gguf (396M, sha256 9ee36184e616dfc7…)
+[ACEPT] PASS  comité: 2 instancias FFI, receipts bit a bit (24/24)
+[ACEPT] PASS  salida de 2 ejecuciones IDÉNTICA (intra-máquina bit a bit del texto)
+[ACEPT] PASS  RSS n/a (/usr/bin/time no instalado); velocidad en las líneas eval time
+[ACEPT] PASS  n/a — nodo solo CPU (esperado en perfiles tiny/standard)
+[ACEPT] PASS  status legible
+Velocidad medida en la línea de llama-cli: Generation ≈ 27-29 t/s (0.5B Q2_K, 2 vCPU,
+prompt 135 t/s) — con pines de la sesión.
+
+[2] RUN --model standard EN EL SANDBOX → **ACCEPTANCE_STANDARD_SKIP** (vía B-4, exit 0)
+[02:16:53Z] FATAL: B-4: RAM 3.9 GB < 6 GB exigidos por el perfil 'standard' — NO se descarga
+[ACEPT] ACCEPTANCE_STANDARD_SKIP — B-4: recursos insuficientes en este equipo
+(esto es un resultado CORRECTO del guard: ejecutar en hardware real ≥6 GB RAM, ver
+BLOQUEOS_EXTERNOS.md B-4). El script distingue FAIL de SKIP: el guard B-4 NO es un fallo.
+
+[3] BUGS DEL PROPIO SCRIPT CORREGIDOS EN EL CAMINO (honestidad de registro)
+1) PASO sin inicializar (set -u abortaba el resumen) → PASO=0 + paso() incrementa.
+2) El filtro de líneas volátiles no cubría el formato del pin
+   "[ Prompt: X t/s | Generation: Y t/s ]" → la comparación fallaba SOLO por esa línea
+   (el texto generado era idéntico). Añadidos 't/s' y '[ Prompt:' al filtro.
+Tras los fixes: TINY_PASS reproducible.
+
+[4] LO QUE ESTE TEST NO CUBRE (honesto)
+- RSS exacto: /usr/bin/time no está en el sandbox → el script lo reporta como n/a y usa las
+  líneas eval time de llama-cli; en hardware real con /usr/bin/time da RSS máx.
+- El comité del perfil standard (Ternary-Bonsai): llega con ISS-6 (wiring FFI bonsai, B-4/B-5).
+- Cross-hardware (x86 vs arm): cubierto por scripts/run-cross-hardware.sh (T1) y B-5 para la capa FFI.

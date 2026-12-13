@@ -42,7 +42,19 @@ for C in moev-core moev-ffi moev-consensus; do
     cargo +nightly miri test --lib -p "$C" 2>&1 | grep -E "test result:|error\[|unsupported operation" | head -4
 done'
 
-gate 6 "cargo-audit" bash -c "cargo audit --deny warnings"
+# iter-26 T6: además del audit, la justificación de audit.toml exige que
+# curve25519-dalek siga en 4.x — si sube a v5 (o aparece doble versión),
+# la justificación expira y el gate FALLA con recordatorio.
+gate 6 "cargo-audit" bash -c '
+cargo audit --deny warnings || exit 1
+# iter-26 T6: la justificación de audit.toml exige curve25519-dalek 4.x —
+# si sube a v5, la justificación EXPIRA y el gate falla con recordatorio.
+if cargo tree -i curve25519-dalek 2>/dev/null | grep -q "curve25519-dalek v4"; then
+    echo "dalek 4.x: justificación vigente (revisión programada 2027-03-12)"
+else
+    echo "FALLO: curve25519-dalek ya no es 4.x — justificación expirada; revisar audit.toml (RUSTSEC-2026-0620, fecha de revisión 2027-03-12)"
+    exit 1
+fi'
 
 if [ -x "$HOME/.cargo/bin/cargo-fuzz" ] || cargo install --list 2>/dev/null | grep -q "^cargo-fuzz "; then
     gate 7 "fuzz-smoke-60s" bash -c '
@@ -62,29 +74,43 @@ if command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/d
     gate 8 "canonicidad-cross-hardware" bash -c '
     Q=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
     echo "qemu-aarch64 presente: $Q"
-    cargo build --release -p moev-core --quiet
-    echo "canonicidad: binario x86_64 construido; herramienta aarch64 disponible para contraste"'
+    # iter-26 T1: el gate ejecuta el FLUJO REAL (build x86_64 + build aarch64
+    # estático + qemu + comparación bit a bit), no solo compilar el nativo.
+    bash scripts/run-cross-hardware.sh "$Q" || exit 1'
 else
-    echo "GATE 8 SKIP: qemu aarch64 no disponible en este entorno"; SKIP=$((SKIP+1))
+    echo "GATE 8 SKIP: qemu aarch64 no disponible en este entorno (el flujo real vive en scripts/run-cross-hardware.sh — iter-26 T1)"; SKIP=$((SKIP+1))
 fi
 
 gate 9 "git-bundle-verify" bash -c "git bundle verify moev-completo.bundle 2>&1 | grep -E 'complete history|not a valid' | head -2"
 
 gate 10 "verificacion-paquete" bash -c '
-PKG=$(ls -1t ${MOEV_PKG:-../moev-iter18-canonico-}*.tar.gz 2>/dev/null | head -1)
+# iter-26 T1: glob DINÁMICO (cualquier iteración) + checks de contenido de la
+# federación y de los docs de escalado — no solo iter-18.
+PKG=$(ls -1t ${MOEV_PKG:-../moev-iter*-canonico-*.tar.gz} 2>/dev/null | head -1)
 if [ -z "${PKG:-}" ]; then echo "SKIP: no hay paquete canónico adyacente (se valida al empaquetar)"; exit 125; fi
 echo "paquete: $PKG"
 tar -tzf "$PKG" | sort > /tmp/gates-paquete.txt || exit 1
 if grep -n "\*" /tmp/gates-paquete.txt; then echo "FALLO: hay * en nombres"; exit 1; fi
-tar -tzf "$PKG" | grep -q "moev/docs/MoEV_v1.1.md" || { echo "FALLO: falta docs/MoEV_v1.1.md"; exit 1; }
-tar -tzf "$PKG" | grep -q "moev/calculos_moev.py" || { echo "FALLO: falta calculos_moev.py"; exit 1; }
-tar -tzf "$PKG" | grep -q "moev/evidence/" || { echo "FALLO: falta evidence/"; exit 1; }
-tar -tzf "$PKG" | grep -q "moev/bootstrap.sh" || { echo "FALLO: falta bootstrap.sh"; exit 1; }
-tar -tzf "$PKG" | grep -q "moev/gates.sh" || { echo "FALLO: falta gates.sh"; exit 1; }
-tar -tzf "$PKG" | grep -q "moev/moev-completo.bundle" || { echo "FALLO: falta bundle dentro"; exit 1; }
-echo "PASS: sin *, MoEV_v1.1.md+calculos_moev.py+evidence+bootstrap+gates+bundle presentes"'
+for f in moev/docs/MoEV_v1.1.md moev/calculos_moev.py moev/bootstrap.sh moev/gates.sh \
+         moev/moev-completo.bundle moev/docs/HANDOFF_CONTRACT.md moev/docs/HANDOFF_SECURITY.md \
+         moev/docs/SCALING_LIMITS.md moev/scripts/scaling_model.py moev/scripts/handoff_anchor_example.py \
+         moev/DECISIONES.md moev/rust-toolchain.toml moev/evidence/; do
+    grep -q "^${f}" /tmp/gates-paquete.txt || { echo "FALLO: falta $f"; exit 1; }
+done
+tar -xzf "$PKG" -O moev/DECISIONES.md 2>/dev/null | grep -q "ADR-018" || { echo "FALLO: ADR-018 ausente de DECISIONES.md"; exit 1; }
+tar -tzf "$PKG" | grep -q "moev/.cargo/registry" && { echo "FALLO: caché .cargo/registry dentro"; exit 1; }
+echo "PASS: sin *, bundle+docs federados+escalado+ADRs dentro, sin caché cargo"'
 
 echo "════════════════════════════════════════"
 echo "GATES_PASS=${PASS}/${TOTAL} SKIP=${SKIP} FAILED=${FAIL} (pasaron:${PASSED_LIST})"
+# iter-27 T4 — higiene de disco: el gate 7 (fuzz) deja ~293 MB de caché
+# REGENERABLE en fuzz/target (documentado en RECOVERY.md §4). Se elimina
+# al terminar el run con mensaje claro de cuánto se libera; el corpus de
+# regresión (fuzz/corpus) NUNCA se toca.
+if [ -d fuzz/target ]; then
+    ANTES=$(du -sh fuzz/target | cut -f1)
+    rm -rf fuzz/target
+    echo "HIGIENE: fuzz/target (${ANTES}) eliminado tras el run — el gate 7 lo regenera cuando vuelva a correr (coste temporal documentado: ~293 MB, RECOVERY.md §4)"
+fi
 if [ "$FAIL" -eq 0 ]; then echo "GATES_EXIT=0 $(date -u +%Y-%m-%dT%H:%M:%SZ)"; exit 0
 else echo "GATES_EXIT=1 primer fallo arriba $(date -u +%Y-%m-%dT%H:%M:%SZ)"; exit 1; fi

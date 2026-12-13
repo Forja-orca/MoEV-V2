@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# moev - estado del nodo para operadores (iter-20 T7).
+# 'status' NO requiere cargo: informa de lo que hay en disco con hashes.
+set -u
+cd "$(dirname "$0")/.." || exit 1   # raiz del arbol moev/
+CACHE="${MOEV_CACHE:-/tmp/kv/moev-cache}"
+LLAMA_DIR="$CACHE/llama.cpp"
+
+cmd="${1:-help}"
+case "$cmd" in
+  status)
+    TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    echo "== moev status ($TS) =="
+    ROL=$(cat .moev-rol 2>/dev/null | tr -d '[:space:]')
+    ROL="${ROL:-donor}"
+    case "$ROL" in
+      coordinator)
+        echo "rol: $ROL (nodo 2-4 GB, ADR-016)"
+        echo "capacidades: DHT (descubrimiento) · HotStuff (réplica) · almacenamiento de KV cache · verificación de receipts — SIN forward de modelo"
+        echo "  nota: la verificación es CRIPTOGRÁFICA (cadena+firmas de receipts de nodos con modelo, ADR-015)";;
+      federated)
+        echo "rol: $ROL (cluster v1 completo + gateway de handoff, ADR-018)"
+        PEERS_FICH=".moev-directorio-peers"
+        N_P=$(grep -cve '^[[:space:]]*$' "$PEERS_FICH" 2>/dev/null || echo 0)
+        echo "capacidades: DHT (descubrimiento) · HotStuff (réplica) · almacenamiento de KV cache · verificación de receipts · gateway de handoff (HANDOFF_CONTRACT.md §12) · directorio estático con ${N_P} peers (§15)"
+        PIDF=".moev-directorio.pid"
+        if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+          PORT_DIR=${FED_PORT:-9150}
+          if (exec 3<>"/dev/tcp/127.0.0.1/$PORT_DIR") 2>/dev/null; then
+            echo "directory: listening 127.0.0.1:$PORT_DIR (PID $(cat "$PIDF"), $N_P peers cargados)"
+          else
+            echo "directory: PID vivo pero puerto $PORT_DIR sin aceptar (aún arrancando?)"
+          fi
+        else
+          echo "directory: NO en marcha (bootstrap P-f lo arranca, o: target/debug/moev-handoff directory --port 9150 --peers .moev-directorio-peers)"
+        fi
+        echo "gateway: por sesión — target/debug/moev-handoff cluster --id <id> --gateway --dir 127.0.0.1:9150 --peers .moev-directorio-peers --seed-hex <64> --session <n> --out bundle.mhvb --ledger ledger.log"
+        echo "  nota: handoff TCP real VERIFICADO en localhost (iter-26 T3: HANDOFF_2CLUSTERS_PASS_TINY); entre máquinas físicas = B-7 restante";;
+      *)
+        echo "rol: $ROL (nodo donante con modelo)"
+        echo "capacidades: forward (prefill/decode según profile) · receipts firmados · DHT · HotStuff · KV";;
+    esac
+    MODELO_UNO=$(ls models/*.gguf 2>/dev/null | head -1)
+    if [ -n "$MODELO_UNO" ]; then
+      for f in models/*.gguf; do
+        SHA=$(sha256sum "$f" | cut -c1-16)
+        TAM=$(du -h "$f" | cut -f1)
+        echo "modelo: $f  sha256=${SHA}  tamano=${TAM}"
+      done
+    elif [ "$ROL" = coordinator ] || [ "$ROL" = federated ]; then
+      echo "modelo: ninguno (ESPERADO con rol $ROL — ADR-016)"
+    else
+      echo "modelo: NINGUNO - ejecuta: bash bootstrap.sh --model tiny|standard|high"
+    fi
+    if [ -x "$LLAMA_DIR/build/bin/llama-server" ]; then
+      LLAMA_COMMIT=$(git -C "$LLAMA_DIR" rev-parse --short HEAD 2>/dev/null)
+      echo "llama-server: OK commit ${LLAMA_COMMIT:-?} ($LLAMA_DIR)"
+    else
+      echo "llama-server: ausente (bootstrap P3)"
+    fi
+    if command -v cargo >/dev/null 2>&1; then
+      CARGO_V=$(cargo --version 2>/dev/null)
+      echo "cargo: ${CARGO_V}"
+    else
+      echo "cargo: ausente (instala rustup; bootstrap P1 pinea la toolchain)"
+    fi
+    RAM_TOTAL=$(free -h | awk '/^Mem:/{print $2}')
+    RAM_AVAIL=$(free -h | awk '/^Mem:/{print $7}')
+    DISC_FREE=$(df -h . | awk 'NR==2{print $4}')
+    echo "ram:    ${RAM_TOTAL} total / ${RAM_AVAIL} disponibles"
+    echo "disco:  ${DISC_FREE} libres"
+    GATES_LOG=$(ls -t evidence/gates-*.log 2>/dev/null | head -1)
+    if [ -n "$GATES_LOG" ]; then
+      echo "gates:  ultimo log $GATES_LOG"
+    else
+      echo "gates:  sin registro en evidence/ - ejecuta: bash gates.sh"
+    fi
+    ;;
+  moev-directory)
+    # T2 iter-27 — ciclo de vida del directorio de la federación (§15)
+    ACTION="${2:-status}"; shift 2>/dev/null; shift 2>/dev/null || true
+    BIN="target/debug/moev-handoff"
+    [ -x "$BIN" ] || BIN="target/release/moev-handoff"
+    PIDF=".moev-directorio.pid"; PORT_DIR="${FED_PORT:-9150}"
+    PEERS_FICH=".moev-directorio-peers"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --port) PORT_DIR="$2"; shift 2;;
+        --peers) PEERS_FICH="$2"; shift 2;;
+        *) shift;;
+      esac
+    done
+    case "$ACTION" in
+      start)
+        if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+          echo "moev-directory: already running (PID $(cat "$PIDF") en 127.0.0.1:$PORT_DIR)"
+        else
+          [ -f "$PEERS_FICH" ] || { echo "ERROR: falta $PEERS_FICH (bootstrap --role federated lo crea)"; exit 1; }
+          mkdir -p "${MOEV_CACHE:-.cache}"
+          nohup "$BIN" directory --port "$PORT_DIR" --peers "$PEERS_FICH" \
+            > "${MOEV_CACHE:-.cache}/directorio-federacion.log" 2>&1 &
+          echo $! > "$PIDF"; sleep 0.3
+          if kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+            N_P=$(grep -cve '^[[:space:]]*$' "$PEERS_FICH")
+            echo "moev-directory: started (PID $(cat "$PIDF"), puerto $PORT_DIR, $N_P peers)"
+          else
+            echo "moev-directory: FALLO al arrancar (ver .cache/directorio-federacion.log)"; exit 1
+          fi
+        fi
+        ;;
+      stop)
+        if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+          kill "$(cat "$PIDF")" 2>/dev/null
+          for _ in 1 2 3 4 5; do kill -0 "$(cat "$PIDF")" 2>/dev/null || break; sleep 0.2; done
+          rm -f "$PIDF"
+          echo "moev-directory: stopped"
+        else
+          rm -f "$PIDF"
+          echo "moev-directory: not running (pidfile limpiado si existía)"
+        fi
+        ;;
+      status)
+        if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+          N_P=$(grep -cve '^[[:space:]]*$' "$PEERS_FICH" 2>/dev/null || echo 0)
+          echo "moev-directory: running (PID $(cat "$PIDF"), puerto $PORT_DIR, $N_P peers)"
+        else
+          rm -f "$PIDF" 2>/dev/null
+          echo "moev-directory: not running"
+        fi
+        ;;
+      *) echo "uso: scripts/moev moev-directory start|stop|status [--port N] [--peers FICH]"; exit 2;;
+    esac
+    ;;
+  moev-cluster)
+    # T2 iter-27 — ciclo de vida del cluster gateway (A). NOTA honesta: en el
+    # prototipo el gateway ejecuta UN flujo de 7 mensajes por sesión y sale —
+    # "start" lanza esa sesión en background; al completarse el PID muere y
+    # "status" lo reporta como exited (comportamiento POR DISEÑO, no un fallo).
+    ACTION="${2:-status}"; shift 2>/dev/null; shift 2>/dev/null || true
+    BIN="target/debug/moev-handoff"
+    [ -x "$BIN" ] || BIN="target/release/moev-handoff"
+    PIDF=".moev-cluster.pid"
+    case "$ACTION" in
+      start)
+        if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+          echo "moev-cluster: already running (PID $(cat "$PIDF"))"
+        else
+          [ $# -gt 0 ] || { echo "uso: scripts/moev moev-cluster start --id N --gateway --dir 127.0.0.1:9150 --peers F --seed-hex HEX --session N --out BUNDLE --ledger LOG"; exit 2; }
+          mkdir -p "${MOEV_CACHE:-.cache}"
+          nohup "$BIN" cluster "$@" > "${MOEV_CACHE:-.cache}/cluster-gateway.log" 2>&1 &
+          echo $! > "$PIDF"; sleep 0.2
+          echo "moev-cluster: started (PID $(cat "$PIDF") — el flujo de la sesión corre en background; log en .cache/cluster-gateway.log)"
+        fi
+        ;;
+      stop)
+        if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+          kill "$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"
+          echo "moev-cluster: stopped"
+        else
+          rm -f "$PIDF" 2>/dev/null
+          echo "moev-cluster: not running"
+        fi
+        ;;
+      status)
+        if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+          echo "moev-cluster: running (PID $(cat "$PIDF"))"
+        elif [ -f "$PIDF" ]; then
+          echo "moev-cluster: exited (el flujo de la sesión terminó — POR DISEÑO; log en .cache/cluster-gateway.log)"
+          rm -f "$PIDF"
+        else
+          echo "moev-cluster: not running"
+        fi
+        ;;
+      *) echo "uso: scripts/moev moev-cluster start|stop|status [args del gateway]"; exit 2;;
+    esac
+    ;;
+  help|*)
+    cat <<'EOF'
+uso: scripts/moev <status|moev-directory|moev-cluster|help>   (iter-27 T2)
+  status               - modelo(s), pin, toolchain, RAM/disco y último gates
+  moev-directory start|stop|status [--port N] [--peers FICH]
+                       - ciclo de vida del DIRECTORIO de la federación (§15)
+  moev-cluster start|stop|status [args del gateway]
+                       - ciclo de vida del cluster gateway (A); el flujo es
+                         POR SESIÓN: al terminar, status dice exited (diseño)
+Perfil y requisitos: docs/HARDWARE_REQUIREMENTS.md - Operacion: docs/OPERATOR_GUIDE.md
+EOF
+    ;;
+esac

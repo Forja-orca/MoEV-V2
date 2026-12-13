@@ -1,0 +1,39 @@
+=== T4 iter-26 — --role federated FUNCIONAL (no stub) ===
+Fecha: 2026-12-12/13
+
+[1] bootstrap.sh --role federated --peers — RUN REAL COMPLETO (P0-P7):
+  exit=0 (log íntegro en evidence/T4-federated-bootstrap.log adjunto abajo)
+toolchain    cargo 1.100.1 (3acc79c0c 2026-11-05)
+BOOTSTRAP_OK 2026-12-13T01:21:49Z
+[2026-12-13T01:21:49Z] P-f federación: directorio estático EN MARCHA (iter-26 T4, ADR-018/§15)
+PASS directorio EN MARCHA: PID 8920 en 127.0.0.1:9150 con 2 peers
+  gateway POR SESIÓN (comando exacto, el prototipo ejecuta un flujo
+  de 7 mensajes por sesión y sale):
+    target/debug/moev-handoff cluster --id ID_LOCAL --gateway --dir 127.0.0.1:9150 --peers .moev-directorio-peers --seed-hex SEED_64HEX --session N --out /tmp/handoff-bundle.mhvb --ledger /tmp/ledger-a.log
+BOOTSTRAP_COMPLETO (rol coordinator: DHT+HotStuff+KV+verificación de receipts sin modelo — ADR-016; verificación criptográfica de receipts en moev-consensus/tests/coordinator_role.rs)
+
+[2] P-f ya NO es un stub: construye moev-handoff y ARRANCA el directorio
+    como daemon (nohup + .moev-directorio.pid + log en cache):
+    PASS directorio EN MARCHA: PID en 127.0.0.1:9150 con 2 peers
+
+[3] scripts/moev status con el árbol federated EN VIVO:
+rol: federated (cluster v1 completo + gateway de handoff, ADR-018)
+capacidades: DHT (descubrimiento) · HotStuff (réplica) · almacenamiento de KV cache · verificación de receipts · gateway de handoff (HANDOFF_CONTRACT.md §12) · directorio estático con 2 peers (§15)
+directory: listening 127.0.0.1:9150 (PID 8920, 2 peers cargados)
+gateway: por sesión — target/debug/moev-handoff cluster --id <id> --gateway --dir 127.0.0.1:9150 --peers .moev-directorio-peers --seed-hex <64> --session <n> --out bundle.mhvb --ledger ledger.log
+  nota: handoff TCP real VERIFICADO en localhost (iter-26 T3: HANDOFF_2CLUSTERS_PASS_TINY); entre máquinas físicas = B-7 restante
+
+[4] gateway POR SESIÓN con comando exacto (el prototipo ejecuta un
+    flujo de 7 mensajes por sesión y sale — opción 'o documentar
+    comando exacto' del criterio):
+    target/debug/moev-handoff cluster --id ID_LOCAL --gateway --dir 127.0.0.1:9150 --peers .moev-directorio-peers --seed-hex SEED_64HEX --session N --out bundle.mhvb --ledger ledger.log
+
+[5] BUGS corregidos en el camino: LLAMA_DIR unbound en P7 con set -u
+    (bug pre-existente del rol coordinator); atributo allow en posición
+    de expresión (E0658); '<64 hex>' interpretado como redirect.
+
+VEREDICTO: FED_OK — bash -n OK; bootstrap --role federated --peers
+ejecutado REAL (exit 0); moev status muestra role=federated,
+directory=listening (PID+puerto+peers) y el comando exacto del gateway
+por sesión. Multietapa y CLUSTER_REGISTER/CAPACITY_PUBLISH dinámicos
+del §15 viajan con B-7 hardware (bloqueo documentado).

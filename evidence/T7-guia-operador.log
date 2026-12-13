@@ -1,0 +1,28 @@
+# T7 iter-20 — HARDWARE_REQUIREMENTS.md + OPERATOR_GUIDE.md + scripts/moev — 2026-12-12T01:05Z
+# ORIGEN: los documentos se crearon con datos de origen etiquetado (medido / HF-verificado /
+# referencia externa). Verificación de existencia y del comando nuevo:
+
+$ ls -l docs/HARDWARE_REQUIREMENTS.md docs/OPERATOR_GUIDE.md scripts/moev
+  (los tres presentes; HARDWARE_REQUIREMENTS nuevo, OPERATOR_GUIDE reescrito desde la versión
+   iter-14 — cuyo contenido histórico se conserva en su §8 — y scripts/moev nuevo)
+
+$ bash scripts/moev status        (captura real, sin modelo aún — bootstrap P3 en curso)
+== moev status (2026-12-12T01:02:08Z) ==
+modelo: NINGUNO - ejecuta: bash bootstrap.sh --model tiny|standard|high
+llama-server: ausente (bootstrap P3)
+cargo: cargo 1.100.1 (3acc79c0c 2026-11-05)
+ram:    3.9Gi total / 2.4Gi disponibles
+disco:  5.3G libres
+gates:  sin registro en evidence/ - ejecuta: bash gates.sh
+
+# bash -n scripts/moev → SINTAXIS_OK (la primera versión falló por comillas anidadas
+# awk/'/' dentro de $() dentro de "..." — reescrita con variables planas)
+
+# Contenido verificado de los docs:
+- HARDWARE_REQUIREMENTS.md: tabla con los 3 perfiles EXACTA al prompt (tiny/standard/high con
+  RAM, disco, tok/s y runtime) + secciones por perfil con ORIGEN de cada cifra + reglas de
+  verificación previa a la descarga (disc/RAM thresholds → B-4).
+- OPERATOR_GUIDE.md: elegir perfil (--dry-run ×3), instalar (bootstrap PASS/SKIP/FAIL),
+  verificar integridad del paquete, scripts/moev status, arrancar en red (moev-proc roles),
+  unirse/aportar (bench → moevlog firmado → saldo CU), perfil high como referencia externa.
+# Re-ejecución de status con modelo presente queda registrada en evidence/T6-bootstrap-perfiles.log

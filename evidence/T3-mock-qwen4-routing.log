@@ -1,0 +1,35 @@
+# T3 iter-20 — MockQwen4MoE: coste de red del enrutamiento Qwen4-35B-A3B — 2026-12-12T01:02Z
+# ORIGEN: medido con hilos REALES (std::thread) y RTT SIMULADO (sleep). El mock no computa:
+# los tensores son Vec<f32> vacíos; se miden TAMAÑOS de mensaje, serialización y latencia/throughput.
+# Dimensiones fijadas por el prompt iter-20 (repo Qwen/Qwen4-35B-A3B existe en HF, arch qwen4_moe).
+
+[0] COMANDO
+cargo test -p moev-core --test mock_qwen4_routing --release -- --nocapture
+(entorno: 2 vCPU, toolchain pineada 1.100.1; cargo autoselecciona por rust-toolchain.toml)
+
+[1] DIMENSIONES Y TAMAÑOS (asserts verdes)
+MOCK dims = hidden=2048 layers=40 num_experts=256 top_k=8 moe_intermediate=512
+MOCK token→experto=8192 B (hidden×4 = 8 KB), experto→coord=2048 B (moe_intermediate×4 = 2 KB),
+msgs/token=9 (top_k=8 envíos + 1 respuesta agregada)                     ✓ exacto al prompt
+
+[2] COSTE DE SERIALIZACIÓN
+MOCK serialización 8 KB: 10610 ns/op (1000 iteraciones, f32→LE sin unsafe)
+→ ~10,6 µs por mensaje de 8 KB: despreciable frente a cualquier RTT de red real.
+
+[3] LATENCIA POR TOKEN (8 expertos en PARALELO, hilos reales) Y THROUGHPUT (pipeline 8 nodos)
+MOCK RTT= 20 ms | latencia/token 1-RTT=33.48ms  2-RTT=56.94ms | throughput≈230.3 tok/s (64 tokens)
+MOCK RTT= 50 ms | latencia/token 1-RTT=64.85ms  2-RTT=114.78ms | throughput≈117.7 tok/s (64 tokens)
+MOCK RTT=100 ms | latencia/token 1-RTT=109.78ms 2-RTT=208.75ms | throughput≈74.6 tok/s (64 tokens)
+(1-RTT = respuesta de los 8 expertos en paralelo; 2-RTT = caso conservador con la respuesta
+agregada del coordinador DESPUÉS de los expertos. Pipeline = cada experto lleva 1 token por
+ventana RTT → 8 tokens por RTT.)
+
+[4] CONCLUSIÓN
+ROUTING_VIABLE — latencia por token con RTT 100 ms (caso conservador 2-RTT) = 208,7 ms,
+muy por debajo del umbral de 500 ms del prompt. Throughput con 8 nodos ≈ 75 tok/s con pipeline
+(enrutamiento por token; sin pipeline ≈ 1/2-RTT ≈ 9-10 tok/s — el pipeline es la decisión de diseño
+que hace viable el perfil high en red).
+Nota de alcance: MoE real enruta POR CAPA → 40 capas × 9 = 360 mensajes/token (estimación
+aritmética impresa por el test); el prompt mide el enrutamiento por token y así se reporta.
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.53s

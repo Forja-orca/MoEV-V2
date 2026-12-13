@@ -1,0 +1,52 @@
+=== T2 iter-25 — roles: --role federated + --peers, status, guía de operador ===
+Fecha: 2026-12-12
+
+[1] bash -n bootstrap.sh:
+  OK sintaxis
+
+[2] --role federated --peers --dry-run (plan):
+== MOEV BOOTSTRAP PLAN (dry-run — nada se descarga ni instala) ==
+rol:         federated (sin modelo: DHT+HotStuff+KV+verificación de receipts, ADR-016) (cluster v1 completo + gateway de handoff + directorio estático — ADR-018, HANDOFF_CONTRACT.md §12/§15)
+perfil:      coordinator
+modelo:      ninguno (rol coordinator: sin modelo) (0 B)
+url:         -
+sha256:      -
+directorio:  peers: /tmp/peers.demo (2 clusters) → .moev-directorio-peers
+requisitos:  RAM >= 2 GB (equipo: 3.9 GB → OK) · disco >= 1 GB libres (equipo: 6.2 GB → OK)
+pasos:       P0 deps · P1 toolchain 1.100.1+miri · P2 cosign 2.4.1 · P3 llama.cpp 7de1119 · P3b estático FFI · P4 cargo tools · P5 DESCARGA DEL MODELO (aquí, tras verificar recursos) · P6 qemu-xtensa+libslirp · P7 tabla de hashes  (rol coordinator: P3/P3b/P5/P6 se saltan)  (rol federated: P3/P3b/P5/P6 se saltan + P-f directorio estático)
+nota:        la verificación de recursos se repite EN P5 justo antes de la descarga real.
+
+[3] --role coordinator --dry-run (comportamiento iter-23 intacto):
+rol:         coordinator (sin modelo: DHT+HotStuff+KV+verificación de receipts, ADR-016)
+pasos:       P0 deps · P1 toolchain 1.100.1+miri · P2 cosign 2.4.1 · P3 llama.cpp 7de1119 · P3b estático FFI · P4 cargo tools · P5 DESCARGA DEL MODELO (aquí, tras verificar recursos) · P6 qemu-xtensa+libslirp · P7 tabla de hashes  (rol coordinator: P3/P3b/P5/P6 se saltan)
+
+[4] rechazos esperados:
+exige --peers <fichero> (formato: cluster_id|endpoint|pin_sha256 por línea)
+solo es válido con --role federated
+
+[5] scripts/moev status con rol federated (demo en la raíz del árbol,
+    ficheros de estado creados y ELIMINADOS tras la demo; añadidos a
+    .gitignore para que el estado de ejecución no entre al paquete):
+== moev status (2026-12-12T05:35:45Z) ==
+rol: federated (cluster v1 completo + gateway de handoff, ADR-018)
+capacidades: DHT (descubrimiento) · HotStuff (réplica) · almacenamiento de KV cache · verificación de receipts · gateway de handoff (HANDOFF_CONTRACT.md §12) · directorio estático con 2 peers (§15)
+  nota: handoff VERIFICADO in-process (iter-25 T1: HANDOFF_PROTOCOL_OK_TINY); mensajes inter-cluster reales = B-7 mitad 2
+modelo: ninguno (ESPERADO con rol federated — ADR-016)
+llama-server: ausente (bootstrap P3)
+cargo: ausente (instala rustup; bootstrap P1 pinea la toolchain)
+ram:    3.9Gi total / 2.9Gi disponibles
+disco:  6.2G libres
+gates:  sin registro en evidence/ - ejecuta: bash gates.sh
+
+[6] scripts/moev status con rol coordinator (regresión iter-23):
+== moev status (2026-12-12T05:35:45Z) ==
+rol: coordinator (nodo 2-4 GB, ADR-016)
+capacidades: DHT (descubrimiento) · HotStuff (réplica) · almacenamiento de KV cache · verificación de receipts — SIN forward de modelo
+  nota: la verificación es CRIPTOGRÁFICA (cadena+firmas de receipts de nodos con modelo, ADR-015)
+
+[7] OPERATOR_GUIDE.md: sección 'Roles (iter-25 T2)' con los 4 roles (node/coordinator/federated/standard) + reglas de compatibilidad §12 + estado honesto (in-process verificado, inter-cluster = B-7 mitad 2). grep: 0
+
+VEREDICTO: T2_OK — bash -n OK; --role federated --peers funcional en dry-run
+(plan con P-f directorio y N peers); rechazos de argumentos correctos;
+scripts/moev status muestra rol federated + capacidades (gateway §12,
+directorio §15, honestidad B-7); coordinator sin regresión.

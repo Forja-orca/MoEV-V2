@@ -1,0 +1,28 @@
+=== T5 iter-27 — 264K de contexto (pregunta del operador) ===
+Fecha: 2026-12-13
+
+[1] scripts/scaling_model.py: sección kv_264k() añadida — CONSTANTES
+    DECLARADAS (totales FP16 de la pregunta del operador; NO medidas) +
+    aritmética en código (q8_0 = FP16/2, 4-bit = FP16/4, bytes/token
+    implícitos). La config de capas/kv_heads que produce cada total NO se
+    inventa: pertenece a la ficha de cada modelo; medir end-to-end = B-9.
+[2] SALIDA REAL (python3 scripts/scaling_model.py, sección final):
+tokens: 270,336 · KV LOCAL sin comprimir (NO es la KV
+  comprimida del ring de PREFILL_LIMITS §1 — cosas distintas)
+modelo                                FP16    q8_0   4-bit  KB/tok FP16
+Ternary-Bonsai-2-9B                   8.4G    4.2G    2.1G        30.3
+Qwen4-35B-A3B (MoE, A3B activos)      5.3G    2.6G    1.3G        19.1
+  coherencia verificada: q8_0 = FP16/2 ✓ · 4-bit = FP16/4 ✓
+  recomendación: Ternary-Bonsai-2-9B con q8_0 (4,2 GB de KV) cabe
+  en una clase 8-10 GB RAM con el GGUF Q2_0 (~6 GB) NO residente
+  simultáneo completo — DECLARADO, sin medición end-to-end (B-9).
+[3] docs/PREFILL_LIMITS.md §5 añadido: tabla 264K + recomendación
+    (Ternary-Bonsai-2-9B q8_0 = 4,2 GB de KV en clase 8-10 GB RAM) +
+    distinción explícita respecto a la KV comprimida del ring (§1) +
+    honestidad (modelo, no medición; límite de transferencia de §1 aplica).
+[4] VERIFICACIÓN DE COHERENCIA EN CÓDIGO: q8_0 = FP16/2 ✓ y 4-bit = FP16/4 ✓
+    (el script lo asserta en la salida); los totales declarados son
+    internamente consistentes entre cuantizaciones.
+
+VEREDICTO: T5_OK — tabla 264K generada por scaling_model.py y §5 en
+PREFILL_LIMITS.md; sin medición end-to-end (requiere hardware real, B-9).

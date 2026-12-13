@@ -476,3 +476,20 @@ benchmark; mock ≠ consenso real).
   (bootstrap la reconstruye); criterio de cierre cuantificado.
 - Estado: v12 intacto (ficheros nuevos); contrato HANDOFF_CONTRACT §8
   SIN cambiar (la ventana MBB es propuesta de ADR-019).
+
+## iter-30 (2026-12-13) — rotación fractal EN EL MOTOR + subida a GitHub
+- **crates/moev-core/src/rotation/**: el bucle E→B→A→D→C ya es código del
+  motor, no solo modelo — WDRR por aporte con la cota 2q (pesos reales de
+  credit::Rol), d-elecciones (máx ≤ ln ln n/ln d + O(1) verificada a
+  n=10⁶), dedup (epoch,seq) idempotente del handoff MBB y erasure
+  Reed–Solomon Cauchy GF(2⁸) con MDS exhaustivo en RS(6,4) y RS(20,12)
+  sobreviviendo 8 pérdidas.
+- **tests/rotation_cierre_iss8.rs**: los 4 criterios cuantificados de
+  ISS-8, verdes en cargo test -p moev-core (48 tests: 38 lib + 10
+  integración).
+- **Subida a GitHub** (github.com/Forja-orca/MoEV): historia completa vía
+  subdirectory-filter, .gitignore reforzado (target/, bundles, modelos,
+  estado de sesión), LICENSE Apache-2.0 preservada del remoto, auditoría
+  de secretos y tamaños antes del push.
+- ISS-8 → IMPLEMENTADO (ISS-8b: ventana MBB W=2 s, pendiente). ADR-019
+  estado actualizado en DECISIONES.md.

@@ -1,0 +1,36 @@
+# T3 iter-21 — pin del perfil high (Qwen4-35B-A3B IQ2_S) — 2026-12-12T02:15Z
+# Opciones del prompt: T3.a token (no hay HF_TOKEN) · T3.b mirrors · T3.c PENDIENTE documentado.
+
+[1] T3.a descartada: HF_TOKEN UNSET (el proyecto no busca ni almacena credenciales).
+
+[2] T3.b mirrors — sondas API (2026-12-12, metadatos SIN descargar nada):
+  ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF → HTTP 200   ← el repo del prompt, PÚBLICO
+  mradermacher/Qwen_Qwen4-35B-A3B-GGUF   → HTTP 401
+  bartowski/Qwen_Qwen4-35B-A3B-GGUF      → HTTP 401
+  Qwen/Qwen4-35B-A3B-GGUF                → HTTP 401
+
+[3] Árbol del repo 200 (API /tree/main): el IQ2_S EXISTE pero PARTICIONADO en 2 partes:
+  Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf   13.386.391.840 B
+    sha256 LFS (metadatos autoritativos de la propia API de HF):
+    d7d93422aa6c6dc9b98aec2e641f4d623c01345e51a7252056694c794e09af11
+  Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf   → HTTP 404 (NO PUBLICADA;
+    verificado con GET range 0-0). El repo tampoco trae SHA256SUMS ("Entry not found").
+  (el repo trae además IQ3_S/IQ3_XXS/Q2_K_XL — todas también sin parte 2 — y mmproj BF16.)
+
+[4] VEREDICTO: **PIN_PENDING** (regla 4 del prompt: sin checksum público COMPLETO es
+    PENDIENTE_VERIFICAR, no "pin"). Un GGUF particionado sin su parte 2 NO es utilizable.
+    Pin PARCIAL registrado y listo para completar:
+      parte 1: d7d93422…af11 · 13.386.391.840 B (≈13,4 GB)
+      parte 2: NO EXISTE (404) — total esperado ≈15 GB (encaja con los 12-15 GB del
+      perfil high de HARDWARE_REQUIREMENTS).
+
+[5] Comandos de desbloqueo (formalizado como B-6 en BLOQUEOS_EXTERNOS.md):
+  a) el autor completa la parte 2 → sha256sum de AMBAS partes → pinear en bootstrap.sh
+  b) HF_TOKEN=… huggingface-cli download bartowski/Qwen_Qwen4-35B-A3B-GGUF --include "*IQ2_S*"
+     (bartowski/mradermacher están gated para anónimos: 401)
+  c) convertir los safetensors oficiales (Qwen/Qwen4-35B-A3B, API 200, arch qwen4_moe) con
+     llama.cpp convert_hf_to_gguf.py en un nodo con RAM suficiente → pinear el resultado
+
+[6] El bootstrap.sh --model high MANTIENE el guard PENDIENTE_VERIFICAR: NO descarga
+    NADA sin sha256 completo (comportamiento probado en iter-20 T6: --dry-run muestra el
+    plan con la advertencia y la ejecución real muere en P5 antes de descargar).

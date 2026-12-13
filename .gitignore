@@ -2,3 +2,32 @@ target/
 moev/target/
 moev/fuzz/corpus/
 *.moevlog
+
+# estado de ejecución de bootstrap (roles iter-23/25)
+.moev-rol
+.moev-directorio-peers
+.moev-directorio.pid
+
+# ── subida a GitHub (iter-30) ─────────────────────────────────────────────
+# entregables pesados: bundle git de 23 MB, paquetes y modelos GGUF
+# (el motor los reconstruye con bootstrap.sh; los pines viven en pins/)
+moev-completo.bundle
+*.tar.gz
+*.zip
+models/
+*.gguf
+
+# estado de sesión local del sandbox (logs de directorio/gateway en marcha)
+.cache/
+nohup.out
+
+# artefactos que la CI escribe en el working tree
+selftest-*.txt
+q5-*.txt
+install-log.txt
+rss-gate-run.txt
+
+# oráculos Python: cachés de intérprete
+__pycache__/
+*.pyc
+.pytest_cache/

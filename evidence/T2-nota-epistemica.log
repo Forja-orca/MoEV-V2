@@ -1,0 +1,18 @@
+=== T2 iter-23 — nota epistémica en LEDGER.md ===
+Fecha: 2026-12-12T03:47:32Z
+
+Verificación de la inserción (ANTES de Iteración 18):
+8:> **Nota de lectura** (iter-23 T2): los logs de `evidence/` de iter-1 a
+17:## Iteración 18 — 2026-12-11 (reconstrucción determinista + trabajo pendiente)
+  nota en línea 8 < iteración-18 en línea 17
+  POSICION_OK
+
+Texto insertado:
+> **Nota de lectura** (iter-23 T2): los logs de `evidence/` de iter-1 a
+> iter-17 **preceden** a la regla epistémica estricta (iter-18 en adelante).
+> Se leen exclusivamente con el contexto de su iteración (qué se había
+> verificado entonces, qué mocks había, qué reglas no existían aún). Las
+> afirmaciones públicas posteriores a iter-18 siguen la regla "solo se afirma
+> con log + contexto real".
+
+VEREDICTO: NOTA_EPISTEMICA_INSERTADA — posición y texto verificados.

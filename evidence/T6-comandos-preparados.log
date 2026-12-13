@@ -1,0 +1,29 @@
+=== T6 iter-23 — comandos preparados: B-3 / B-4 / T4-A (3 bloques verificados) ===
+Fecha: 2026-12-12T04:00:05Z
+
+--- BLOQUE 1: B-3 (deploy del portal a un comando) ---
+{"status":"live","httpStatus":200,"log":["static-server: serving /home/z/my-project/portal/.zcode-site/stage/dist on 0.0.0.0:13000 (SPA fallback)"]}
+  downloads del stage: 6 paquetes (iter-18..iter-23) + sidecars sha256 sin *
+  fila iter-23 en index con sha b0653f3a… (v8 de esta iteración se re-empaqueta en T7 → sha actualizado al final)
+  COMANDO (tras re-login del usuario, NO se reintenta en sandbox — regla):
+    node skills/site-deploy/scripts/zcode-site.mjs deploy portal/.zcode-site/stage
+
+--- BLOQUE 2: B-4 (acceptance de hardware real, ≥6 GB RAM) ---
+  bash -n real-hardware.sh → OK
+  menciones de B-4 en BLOQUEOS_EXTERNOS.md: 7
+  pin standard: 10:#     · standard: Ternary-Bonsai-2-9B-Q2_0.gguf, sha256 
+  COMANDO: bash bootstrap.sh --model standard && bash tests/acceptance/real-hardware.sh --model standard
+  → BONSAI_FFI_STANDARD_PASS cierra B-4 (guard de RAM ≥6 GB en bootstrap P5)
+
+--- BLOQUE 3: T4-A (5 comandos con espup) ---
+  firmware TOML OK · features: ['default', 'uart-transport', 'esp-now', 'json']
+  py_compile patch_flash_rev.py OK
+  T4A_HOST_PARITY dorado_blake3=OK framing_uart=OK codec_binario=OK coreografia_tramo=OK attestation_verificada=OK mutacion_detectada=OK
+  COMANDOS (nodo con espup o placa):
+    1) cargo install espup && espup run
+    2) cd firmware/esp32-relay && cargo build --release --target xtensa-esp32-none-elf
+    3) espflash save-image --merge esp32 flash-img.bin target/xtensa-esp32-none-elf/release/moev-esp32-relay
+    4) cd ../.. && python3 scripts/patch_flash_rev.py
+    5) python3 scripts/t4a-qemu-host.py --qemu "$QEMU_BIN -M esp32 -drive file=flash-img.bin,if=mtd,format=raw -nographic"
+
+VEREDICTO: B3_PREPARADO · B4_PREPARADO · T4A_PREPARADO — los tres con comando exacto y responsable: usuario / operador ≥6 GB / operador con espup.

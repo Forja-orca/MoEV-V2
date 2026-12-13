@@ -1,0 +1,16 @@
+=== T7 iter-27 — BLOQUEOS_EXTERNOS.md e ISSUES.md actualizados ===
+Fecha: 2026-12-13
+[1] B-7 REFINADO: mitad 2 TCP localhost VERIFICADA (3 procesos, iter-26 T3);
+    lo pendiente es FÍSICO (Qwen real + máquinas distintas) → apunta a B-9.
+    grep: 1 sección iter-27.
+[2] B-9 NUEVO: verificación física restante — (a) handoff entre máquinas
+    (PASS sin _TINY), (b) 264K end-to-end, (c) cap ASN + réplicas del
+    directorio a implementar; coste 0 €, tiempo 1-2 iteraciones, comando
+    de partida exacto (acceptance script con peers a IPs reales).
+[3] B-2 SIN CAMBIO (identidad, no se reintenta) · B-3 SIN CAMBIO (deploy
+    vigente) · B-5(a) RESUELTO_MEDIDO · B-8 SIN CAMBIO.
+[4] ISS-5 verificado CERRADO: cabecera iter-26 en ISSUES.md (grep →
+    1) y el test iss5_block_sync dentro de la
+    suite completa de T0 (0 failed en release y ci-debug).
+[5] RELEASE_NOTES iter-27: sección con T0/T1/T3/T5/T6 y estado B-7/B-9.
+VEREDICTO: T7_OK — bloqueos con el estado real y el B-9 con comando.

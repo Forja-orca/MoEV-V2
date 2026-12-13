@@ -1,0 +1,59 @@
+# T8 iter-22 — paquete canónico v7 (moev-iter22-canonico-20261212.tar.gz) — 2026-12-12T03:10Z
+# ORIGEN: medido. Receta idéntica a v6 (D-44 + exclusiones de política):
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=2026-12-12T03:15:00Z \
+    --format=gnu --mode=a-x,u+rwX,go+rX,go-w --use-compress-program='gzip -n' \
+    --exclude='target' --exclude='*.gguf' --exclude='moev/models' --exclude='flash-img.bin' \
+    --exclude='*.tar.gz' --exclude='*.zip' --exclude='moev/.work' -cf … -C download moev
+
+[1] INTEGRIDAD Y TAMAÑO
+7.8M	download/moev-iter22-canonico-20261212.tar.gz
+49dcbcc17af69d43934168706edd68ce2b4331c5e6205ef1bd49af6c31f63c9f  download/moev-iter22-canonico-20261212.tar.gz
+sidecar: 49dcbcc17af69d43934168706edd68ce2b4331c5e6205ef1bd49af6c31f63c9f  download/m… (grep '*' → 0 → SIN_ASTERISCOS_OK)
+
+[2] CONTENIDO
+ficheros (sin dirs): 475 · evidencias: 206 (v6: 461/199; el patrón estrecho .log|.txt contaba 172 — conteo corregido)
+  ✓ moev/moev-completo.bundle
+  ✓ moev/docs/MoEV_v1.1.md
+  ✓ moev/calculos_moev.py
+  ✓ moev/bootstrap.sh
+  ✓ moev/gates.sh
+  ✓ moev/LEDGER.md
+  ✓ moev/RELEASE_NOTES.md
+  ✓ moev/crates/moev-core/src/replica.rs
+  ✓ moev/crates/moev-ffi/src/bonsai.rs
+  ✓ moev/crates/moev-ffi/tests/bonsai_en_comite.rs
+  ✓ moev/scripts/b5-ffi-cross-recipe.sh
+  ✓ moev/scripts/t4a-qemu-host.py
+  ✓ moev/tests/acceptance/real-hardware.sh
+  ✓ moev/evidence/T1-iss7-replica.log
+  ✓ moev/evidence/T2-iss6-bonsai.log
+  ✓ moev/evidence/T3-ffi-cross.log
+  ✓ moev/evidence/T4-esp32-uart.log
+  ✓ moev/evidence/T5-metricas-honestas.log
+  ✓ moev/evidence/T6-fix-script.log
+grep '*' listing → 0 → SIN_ASTERISCOS_OK
+
+[3] comm BIDIRECCIONAL (fuente del árbol → paquete, y paquete → fuente)
+comm -23 (faltan en el paquete): 1 ficheros — EXCEPCIÓN DOCUMENTADA (mismo criterio que v5/v6): el propio evidence/T8-paquete-v7.log se genera DESPUÉS del tar y no puede autoincluirse
+moev/evidence/T8-paquete-v7.log
+comm -13 (sobra en el paquete): 5 ficheros — SBOM CycloneDX regenerables por política (cargo cyclonedx de release.sh; misma clase que v6 excluye del filtro de fuente)
+moev/crates/moev-ffi/moev-ffi.cdx.xml
+moev/crates/moev-ffi/moev_ffi_rlib-cdylib.cdx.json
+moev/crates/moev-ffi/moev_ffi_rlib-cdylib.cdx.xml
+moev/crates/moev-node/moev_bin.cdx.json
+moev/crates/moev-prefill/bench-prefill_bin.cdx.json
+
+[4] VERIFICACIÓN DE EVIDENCIAS v6→v7
+evidencias v7 (patrón completo moev/evidence/): 206 (v6: 199 + 7 nuevas de iter-22)
+comm -23 v6→v7 sobre evidencias: VACÍO (ninguna evidencia de v6 perdida) ✓
+
+RESUMEN: PAQUETE_COMPLETO_V7 — bundle DENTRO ✓ · docs/MoEV_v1.1.md ✓ · calculos_moev.py ✓ · sin '*' ✓ · comm -23 vacío ✓ · hook D9 (tar fuera de git, sidecar+bundle llevan integridad) ✓
+
+[5] PORTAL (stage reconstruido tras el reciclaje #14, live)
+- v7 + sidecar copiados a stage/dist/downloads/ ✓
+- fila iter-22 añadida a index.html (49dcbcc1…, 7,8 MB · 475 fich · 206 evid) ✓
+- servidor del stage verificado manualmente: v7 → HTTP 200 (8.082.816 B),
+  sidecar servido con sha 49dcbcc1…, index contiene la fila iter-22 ✓
+- zcode-site check → {"status":"live","httpStatus":200} ✓ (deploy público sigue
+  bloqueado por B-3: credenciales Sites, 1 comando tras re-login)
+- bash -n tests/acceptance/real-hardware.sh → SYNTAX_OK (paso 3 editado en T2)

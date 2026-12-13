@@ -18,6 +18,8 @@ pub enum CoreError {
     Storage(String),
     /// Violación de las reglas de cuantización (S-34/R-3).
     Quantization(&'static str),
+    /// Violación de las reglas de rotación de carga (ADR-019).
+    Rotation(String),
 }
 
 impl std::fmt::Display for CoreError {
@@ -30,6 +32,7 @@ impl std::fmt::Display for CoreError {
             Self::RootMismatch => write!(f, "verificación cruzada de raíces fallida"),
             Self::Storage(w) => write!(f, "almacenamiento: {w}"),
             Self::Quantization(w) => write!(f, "cuantización: {w}"),
+            Self::Rotation(w) => write!(f, "rotación de carga: {w}"),
         }
     }
 }

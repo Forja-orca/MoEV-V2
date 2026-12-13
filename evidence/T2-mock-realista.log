@@ -1,0 +1,52 @@
+# T2 iter-21 — mock REALISTA del enrutamiento (hotspots Zipf) — 2026-12-12T02:10Z
+# ORIGEN: medido (simulación determinista, SplitMix64 semilla 0xA11CE_C0DE — misma secuencia
+# en toda ISA/runner, verificado en el test). "Mock uniforme" ≠ "mock realista": este test
+# sustituye la carga balanceada de iter-20 T3 por Zipf(1.15) sobre 256 expertos.
+# Comando: cargo test -p moev-core --test mock_qwen4_hotspots --release -- --nocapture
+
+[0] DISTRIBUCIÓN (test distribucion_zipf_sana — ok)
+- Zipf(1.15) sobre 256 expertos: p(e1)=0.230; el top-8 de expertos concentra
+  55,6% de las activaciones (uniforme: 3,1%) → hotspot severo, como en MoE real.
+
+[1] MEDICIONES (RTT 100 ms · 4096 tokens · top-8 de 256 · servicio secuencial 1 llamada/RTT/nodo)
+| Config                        | p50    | p99    | max    | throughput | nodo caliente          |
+|-------------------------------|--------|--------|--------|------------|------------------------|
+| 8 nodos, sin réplica          | 200 ms | 400 ms | 500 ms | 6,5 tok/s  | 19,1% (1,53 llam/token)|
+| 16 nodos, sin réplica         | 200 ms | 300 ms | 400 ms | 8,7 tok/s  | 14,4% (1,15 llam/token)|
+| 8 nodos, top-16 replicado     | 200 ms | 400 ms | 500 ms | 6,8 tok/s  | 18,3% (1,46 llam/token)|
+| 16 nodos, top-16 replicado    | 200 ms | 300 ms | 400 ms | 8,0 tok/s  | 15,6% (1,25 llam/token)|
+Referencia uniforme (iter-20 T3, 8 nodos): p99≈209 ms · 74,6 tok/s.
+
+[2] VEREDICTO (criterio del prompt: p99 < 500 ms con RTT 100 ms)
+**ROUTING_VIABLE_REALISTA** — p99=400 ms < 500 ms con 8 nodos y sin réplica.
+PERO el hallazgo central es el THROUGHPUT: 6,5 tok/s frente a 74,6 tok/s del
+mock uniforme (11,5× peor). La latencia cabe porque cada token solo espera a
+SU nodo más cargado (máx 1,53 llamadas concurrentes); lo que se derrumba es el
+rendimiento sostenido: el nodo caliente (19% de las llamadas, 1,53/token)
+sirve UNA llamada por ventana de RTT y su cola manda sobre el lote completo.
+
+[3] EXPERIMENTO DE RÉPLICA (top-16 expertos replicados en todos los nodos,
+reparto round-robin): mejora MARGINAL (6,5→6,8 tok/s con 8 nodos; p99 igual).
+Lectura honesta: con Zipf(1.15) el hotspot residual (expertos 17-64 del nodo
+caliente) sigue concentrado y mantener réplicas no compensa. La palanca real:
+MÁS NODOS (16 → p99 300 ms y +34% de throughput). Siguiente paso registrado
+como ISS-7: réplica ADAPTIVA según frecuencia medida + balanceo por cola menor.
+
+[4] IMPLICACIONES DE DISEÑO (para HARDWARE_REQUIREMENTS/OPERATOR_GUIDE)
+- El dimensionado de nodos para el perfil high NO puede usar el 74,6 tok/s del
+  mock uniforme: con hotspots realistas el mismo hardware da ~6-9 tok/s de red
+  para el enrutamiento (el cómputo local se añade aparte).
+- La réplica estática del top-k NO es la palanca principal; sí lo son el número
+  de nodos y (futuro) la réplica adaptativa.
+- Toda la simulación es determinista (semilla fija): reproducible en cualquier
+  nodo — requisito del proyecto (un benchmark no reproducible no es benchmark).
+
+[5] FUENTE EMPÍRICA (enlace del operador, evaluado SIN descargar)
+- DavidAU/Qwen2.5-MOE-2X1.5B-DeepSeek-Uncensored-Censored-4B-gguf: EXISTE en HF
+  (API 200, MoE 2×1.5B mergekit, tags gguf/MOE). Permitiría una distribución
+  EMPÍRICA de expertos (opción b del prompt) pero requiere llama.cpp
+  INSTRUMENTADO (dump de gates por experto) — upstream no lo expone → queda
+  registrado en ISS-7 como fuente futura; Zipf(1.15) es el sustituto honesto
+  de hoy, declarado como tal (supuesto, no medición).
+
+test result: ok. 2 passed; 0 failed (0,30 s)

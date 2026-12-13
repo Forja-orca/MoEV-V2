@@ -1,0 +1,64 @@
+=== T1 iter-22 — ISS-7: réplica ADAPTIVA en el MOTOR (no solo mock) ===
+Fecha: 2026-12-12T02:43:46Z · máquina: Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64
+Código: crates/moev-core/src/replica.rs (módulo del motor) + tests/iss7_adaptive_replica.rs (banco)
+Política: ventana deslizante N=512 tokens · umbral 20% (participación en TOKENS) · cola menor + rotación determinista
+Metodología del banco: idéntica a iter-21 T2 (Zipf(1.15) sobre 256 expertos, 4096 tokens, RTT 100 ms, servicio 1 llamada/nodo/ventana, lote cerrado FIFO) para comparabilidad del baseline
+
+--- [1] Tests unitarios del módulo replica (ventana, umbral, cola menor, determinismo, release) ---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running unittests src/lib.rs (target/debug/build/moev-core/1cc6fb5c71c9b236/out/moev_core-1cc6fb5c71c9b236)
+
+running 5 tests
+test replica::tests::release_libera_cola ... ok
+test replica::tests::ruta_al_nodo_menos_cargado ... ok
+test replica::tests::umbral_20pct_replica_solo_al_hotspot ... ok
+test replica::tests::ventana_deslizante_cuenta_exacta ... ok
+test replica::tests::rebalance_determinista ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.01s
+
+
+--- [2] Banco throughput baseline vs réplica adaptiva ---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/iss7_adaptive_replica.rs (target/debug/build/moev-core/fd670b226aa256bf/out/iss7_adaptive_replica-fd670b226aa256bf)
+
+running 1 test
+ISS7 === Zipf(1.15) · 256 expertos · top_k=8 · 4096 tokens · RTT 100 ms ===
+ISS7 8 nodos  BASELINE  (e%nodos)   : p50=200 ms p99=400 ms | throughput=6.5 tok/s | nodo_caliente=19.1% llamadas (1.53/token)
+ISS7 8 nodos  ADAPTIVO  (motor)    : p50=200 ms p99=400 ms | throughput=8.8 tok/s | nodo_caliente=14.2% llamadas (1.14/token)
+ISS7 16 nodos BASELINE  (e%nodos)   : p50=200 ms p99=300 ms | throughput=8.7 tok/s | nodo_caliente=14.4% llamadas (1.15/token)
+ISS7 16 nodos ADAPTIVO  (motor)    : p50=200 ms p99=400 ms | throughput=12.3 tok/s | nodo_caliente=10.1% llamadas (0.81/token)
+ISS7 SENSIBILIDAD 8 nodos umbral=10%: throughput=9.7 tok/s (diagnóstico; la política por defecto es 20%)
+ISS7 referencia iter-21: baseline 6,5 tok/s (8 nodos) · 8,7 tok/s (16 nodos) · réplica ESTÁTICA top-16: 6,8 tok/s
+ISS7 TECHO: 8 nodos × 1 llamada/ventana = 8 llamadas/ventana; demanda top_k=8 llamadas/token → 10,0 tok/s máximo teórico (ρ=1,0); cualquier desbalance residual baja de ahí
+ISS7 DELTA: 8 nodos +2.2 tok/s (+34%) · 16 nodos +3.6 tok/s (+42%)
+ISS7 VEREDICTO: THROUGHPUT_IMPROVED — motor con réplica adaptiva (ventana 512, umbral 20%): 6.5 → 8.8 tok/s (8 nodos), 8.7 → 12.3 tok/s (16 nodos); objetivo ≥10 tok/s ALCANZADO
+test throughput_baseline_vs_replica_adaptiva ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.79s
+
+
+--- [3] Suite completa moev-core sin regresión ---
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.76s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.84s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.77s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.37s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- [4] Lectura honesta ---
+* Baseline REPRODUCE iter-21 exacto (6.5 tok/s, nodo caliente 19.1%, 1.53 llam/token) → metodología comparable.
+* THROUGHPUT_IMPROVED con la política por defecto del motor (ventana 512, umbral 20%):
+  - 8 nodos: 6.5 → 8.8 tok/s (+34%), nodo caliente 19.1% → 14.2%.
+  - 16 nodos: 8.7 → 12.3 tok/s (+42%), nodo caliente 14.4% → 10.1% → objetivo >=10 tok/s ALCANZADO.
+* Hallazgo de diseño (D-46): el umbral del 20% medido sobre LLAMADAS es infactible con top_k=8 sin
+  reemplazo (techo 1/top_k = 12.5%): la participación se mide en TOKENS que activaron al experto.
+* La réplica adaptiva SUPERA a la estática de iter-21 (top-16 fijo: 6.5→6.8; adaptiva: 6.5→8.8):
+  el presupuesto se gasta solo en los expertos calientes medidos de la ventana actual.
+* Techo residual 8 nodos: rho=1.0 (8 llamadas/ventana = 8 llamadas/token → 10.0 tok/s máximo teórico).
+* El punto de operación recomendado es 16 nodos + réplica adaptiva: 12.3 tok/s verificados aquí.
+
+VEREDICTO: THROUGHPUT_IMPROVED (ISS-7 implementado en el motor: moev-core/src/replica.rs)

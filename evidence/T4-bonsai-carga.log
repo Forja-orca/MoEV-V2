@@ -1,0 +1,43 @@
+//! T4 iter-20 — integración de Ternary-Bonsai-2-9B Q2_0 como modelo `standard` — 2026-12-12
+# ORIGEN: medido. La regla del prompt: ANTES de descargar 2,56 GB, ejecutar df -h y free -h;
+# si hay menos de 4 GB de disco libre o menos de 6 GB de RAM, NO descargar → BLOQUEO EXTERNO B-4.
+
+[1] MEDICIÓN DE RECURSOS (ejecutada antes de cualquier descarga)
+$ df -h /home/z
+  c-6b1c967f-…-rootfs  9.9G  1.5G  7.9G  16% /          → 7,9 GB libres: CUMPLE (≥ 4 GB)
+$ free -h
+  Mem:  3.9Gi total   807Mi used   2.7Gi free   617Mi buff/cache   3.2Gi available
+  → 3,9 Gi TOTAL / 3,2 Gi available: NO CUMPLE (< 6 GB exigidos)
+
+[2] DECISIÓN (regla 2 del prompt iter-20)
+BONSAI_LOAD_SKIP — NO se descarga el modelo. La RAM del sandbox (3,9 Gi) es inferior al umbral
+de 6 GB; cargar un 9B Q2_0 (2,56 GB en disco, ~3+ GB residentes al decuantificar) además
+comprometería el bootstrap y los tests que corren en paralelo.
+
+[3] PIN OFICIAL DEL MODELO (verificado por API de HuggingFace SIN descargar — metadatos)
+- repo:   prism-ml/Ternary-Bonsai-2-9B-gguf   (API /api/models/... → HTTP 200, 2.451.420 downloads)
+- tags del repo: gguf, ternary, 2-bit, llama-cpp, base_model:Qwen/Qwen3.5-9B, license apache-2.0
+- fichero del perfil standard: Ternary-Bonsai-2-9B-Q2_0.gguf
+- tamaño:  2.556.640.128 bytes = 2,56 GB (coincide con la cifra del prompt iter-20)
+- sha256 OFICIAL (SHA256SUMS del propio repo, descargado y verificado):
+  1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d  Ternary-Bonsai-2-9B-Q2_0.gguf
+- variantes del repo NO usadas y por qué: PTQ1_0 (3561df7a…) requiere fork PrismML — regla 3 del
+  prompt prohibe; PQ2_0 (7a89ab48…) es otra variante cuantizada fuera del perfil; DFlash2-Q8_0 y
+  mmproj-* (draft/visión) — integración futura, no del perfil standard.
+- runtime según prompt: llama.cpp UPSTREAM b11556+ (no fork) para Q2_0.
+
+[4] CÓDIGO PREPARADO PARA HARDWARE REAL (aunque el sandbox no lo ejecute)
+- bootstrap.sh --model standard: descarga CON verificación de RAM (≥6 GB) y disco (≥3,1 GB)
+  ANTES de descargar; --dry-run muestra el plan completo sin tocar la red (evidence/T6-bootstrap-perfiles.log).
+- pin integrado en bootstrap.sh con el sha256 oficial de [3].
+- docs/HARDWARE_REQUIREMENTS.md filas standard con ORIGEN por dato (HF-verificado vs referencia externa).
+- BLOQUEOS_EXTERNOS.md B-4: coste/tiempo/responsable documentados.
+- feature flag `bonsai` en moev-core/moev-ffi: PENDIENTE de activar junto a la primera carga real
+  (el trait Model de iter-19 ya define la interfaz; el wiring FFI se hace cuando exista el binario
+  llama.cpp upstream b11556+ en un nodo que cumpla B-4). Registrado en ISSUES.md.
+
+[5] T5 (verificación bit a bit con Bonsai): N/A — condicionada a B-4 (sin carga no hay forward
+pass). La hipótesis del prompt (escalas FP16 + rotación Hadamard pueden introducir no determinismo
+con pesos ternarios) queda registrada para cuando se ejecute en hardware real; el precedente
+ADR-013 (determinismo con modelo real cuantizado bajo threads=1/greedy/seed fija) es la referencia
+metodológica del test.

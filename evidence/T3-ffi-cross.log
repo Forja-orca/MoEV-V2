@@ -1,0 +1,46 @@
+=== T3 iter-22 — B-5: FFI/Qwen cross-arch (x86_64 nativo vs aarch64-QEMU) — EJECUTADO Y MEDIDO ===
+Fecha: 2026-12-12T03:07:00Z · host: Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64
+Receta reproducible completa: scripts/b5-ffi-cross-recipe.sh (debs→sysroot→llama aarch64→cargo cross→qemu→comparación)
+
+--- [1] La barrera de iter-21 YA NO EXISTE (hallazgo de herramienta) ---
+La nota B-5 de iter-21 asumía 'el sandbox no puede con la cascada de debs + rebuild'. Medido hoy:
+· apt-get download de 22 debs (122 MB) en ~10 s; dpkg -x a un sysroot local (sin root).
+· gcc-aarch64-linux-gnu 14.2 enlaza tras relativizar los linker scripts (sed en libc.so etc:
+  las rutas absolutas /usr/aarch64-linux-gnu/… duplican el --sysroot — causa exacta del 1er fallo).
+· llama.cpp 7de1119 cross-compilado estático aarch64 (GGML_NATIVE=OFF GGML_CPU_AARCH64=ON GGML_OPENMP=OFF): libllama.a OK.
+· moev-ffi enlaza el test FFI para aarch64-unknown-linux-gnu (exit 0) y corre bajo qemu-aarch64 10.0.13.
+
+--- [2] x86_64 NATIVO (referencia) ---
+(ver .work/b5-cross/x86-run.log: CROSS_DIGEST receipts=24 bytes=4632 digest=bbee311749f0918f9345cbc4033400cfa119f9fd8ca7a29ea0dcf6729d70461a; INTEGRATION_OK BIT_A_BIT_PASS; receipt_master=74312d71… invariante de iter-21)
+
+--- [3] aarch64 bajo QEMU (167 s emulación) ---
+CROSS_DIGEST receipts=24 bytes=4632 digest=c242ebc4ef627b2d34b6aac839444577ff2368f3386f5f65ef5d65d267085b49
+INTEGRATION_OK qwen=real pasos=6 cargas=2 tokenizacion=OK prefill=OK nodo_reproduce=OK decode_greedy=OK cadenas=OK BIT_A_BIT_PASS receipt_master=74312d7177656e2d080000000200010000000000000029e0bef5e39e25e9e8656d6b83311b1a5dc2aae35e66ffcdd466c77dea438233660feb321a1010a12dbb8d39f17dacffcc9fcfd0bd230b6a586c35f4197084a8f377322a0238b6c354127d696d6702ffb1175e291ff26c804058f35472701bdc00000000000000000000008f4c9ff290ef9200e0ff56b490a3bc0d03558aaafbcea78b09c64c234ec09d4e121aa5b6879a035387ecb79f0e0d45a1077342972de935ab1c504ba63123eb08 ms_total=166841
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 167.31s
+
+--- [4] Comparación bit a bit ENTRE arquitecturas ---
+CROSS_DIGEST x86_64 = bbee311749f0918f9345cbc4033400cfa119f9fd8ca7a29ea0dcf6729d70461a
+CROSS_DIGEST receipts=24 bytes=4632 digest=c242ebc4ef627b2d34b6aac839444577ff2368f3386f5f65ef5d65d267085b49
+
+--- [5] Análisis del PRIMER divergente (receipt 000, 193 B) ---
+· session/seq/stage/prev(0^32)/in_root(Merkle del payload de tokens): IDÉNTICOS.
+· campo divergente: out_root (offset 78..110), byte +8 — out_root = blake3(estado canónico)
+  = blake3('moev-qwen-state-v1' + pos LE + LOGITS f32 LE).
+  x86 out_root: 098deeb115c22fffdcc6e7093bbd6eb5…
+  a64 out_root: 098deeb115c22fffe445df3390bd45ed7… (prefijo común de 8 B, cascade hash)
+· Causa medida: los LOGITS f32 difieren entre arqs — kernels CPU de ggml distintos
+  (x86 AVX2/FMA vs aarch64 NEON/FMLA, orden de acumulación distinto, sin garantía
+  correctly-rounded cross-ISA). Los receipts 1-23 divergen en prev (cadena) y sig.
+
+--- [6] Lo que SÍ se cumple (contrato de operador) ---
+· BIT_A_BIT_PASS INTRA-máquina en AMBAS arquitecturas: master==nodo bit a bit con
+  el MISMO GGUF y threads=1 (x86_64: INTEGRATION_OK; aarch64: INTEGRATION_OK).
+· El determinismo ADR-014 de la capa MOTOR (TinyMoE+comité) ya estaba probado cross-arch
+  (iter-21 T1: CROSS_HW_PASS) y no cambia.
+
+VEREDICTO: FFI_CROSS_FAIL (medido, no bloqueado) — causa exacta: out_root del receipt 000
+diverge por logits f32 de kernels ggml por-arquitectura. B-5 pasa de 'no se puede' a
+'ejecutado y medido': el determinismo cross-arch de la FFI exige kernels idénticos
+(-ffp-contract=off + GGML sin SIMD en ambas arqs — comando en la receta) o tolerancia
+Int8 en el límite FFI (con advertencia de fronteras de cuantización). Responsable: próximo
+operador con la receta scripts/b5-ffi-cross-recipe.sh (~35 min).

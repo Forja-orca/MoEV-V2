@@ -1,0 +1,70 @@
+=== T0 iter-25 — auditoría del paquete v9 (secretos / caché / tamaño) ===
+Fecha: 2026-12-12
+NOTA DE CONTEXTO (reciclaje): entre iter-24 y iter-25 el sandbox recicló:
+(1) la historia git se revirtió a 8907ea4 (iter-19) con el ÁRBOL iter-24
+intacto; (2) se podaron los ficheros grandes: los tars v18-v24 y el bundle.
+RESTAURACIÓN: la historia iter-20→24 se recuperó desde el bundle (fetch de
+refs/heads/main=f7a727c + reset --hard, commit d04fd87 encima). El TAR v9
+original (ce9c026f…) NO sobrevivió: su sha queda en el sidecar como registro
+de integridad. La auditoría se ejecuta sobre la RECONSTRUCCIÓN del paquete
+(/tmp/v9-rebuild.tar.gz, sha 4a1db1b5…, misma receta D-44 y árbol f7a727c)
+— el veredicto aplica al CONTENIDO, que es lo que audita T0.
+ANOMALÍA DETECTADA Y DOCUMENTADA: el bundle dentro de la reconstrucción es
+el fichero iter-23-b (19.466.396 B, HEAD e08c700) que el reciclaje restauró
+DESPUÉS del fetch de restauración (el fetch leyó el bundle iter-24 real,
+23.746.700 B, HEAD f7a727c — de ahí salió la historia recuperada). El bundle
+obsoleto NO forma parte del veredicto de secretos; se REGENERARÁ en T5 con
+la historia completa restaurada.
+
+[1] du -sh por directorio de primer nivel (extraído):
+  5.6M evidence/ · 1.8M crates/ · 336K fuzz/ · 284K docs/ · 136K firmware/
+  104K scripts/ · 20K tests/ · 20K pins/ · 20K installer/ · 16K updater/
+  12K config/ · (.cargo/ y .github/ ocultos, pequeños)
+
+[2] .cargo: SOLO .cargo/audit.toml (raíz) y firmware/esp32-relay/.cargo/
+    config.toml — REVISADO el config.toml completo: target xtensa, build-std,
+    linker crosstool-NG; SIN [registries], SIN auth, SIN mirror con token.
+
+[3] find .cargo/registry, .cargo/git → 0 resultados. NO HAY CACHÉ DE CARGO.
+
+[4] *.pem / *.key / *.env → 0 resultados.
+
+[5] credentials*/config.toml/.netrc/*.token → 1 resultado:
+    firmware/esp32-relay/.cargo/config.toml (ver [2]: limpio).
+
+[6] grep -rIn "ghp_\|hf_\|sk-\|token=\|password=" (excluye evidence/ y
+    docs/) → 8 hits, TODOS falsos positivos verificados uno a uno:
+    - "disk-full" contiene "sk-" (4 hits en moev-agent/src y comentarios)
+    - "token={}" y "apply_token=" son format strings de enrutamiento MoE
+      (mock_qwen4_routing.rs, cross_hardware.rs) — nada de credenciales
+    - "convert_hf_to_gguf.py" contiene "hf_" (LEDGER, BLOQUEOS) — nombre de
+      script de conversión, y "HF_TOKEN" aparece SOLO como opción de
+      DESBLOQUEO documentada SIN valor (BLOQUEOS_EXTERNOS.md B-6: "operador
+      con HF_TOKEN") — instrucción, no secreto
+    → CERO secretos reales en el paquete.
+
+[7] TAMAÑOS: bundle 19.466.396 B (fichero restaurado obsoleto — ver nota) ·
+    contenido SIN bundle: 8.7 MB (< 12 MB ✓) · tar reconstruido: 20.658.017 B.
+    El tar ORIGINAL v9 era 24.952.077 B porque incluía el bundle iter-24 de
+    23.746.700 B (política "bundle dentro"). La banda >12 MB del paquete
+    completo la EXPLICAN el bundle (mandatado por política desde iter-18),
+    no caché: la caché real que T0 temía (.cargo/registry) está AUSENTE.
+
+[8] Caché Python: __pycache__/*.pyc → 0 en el árbol reconstruido (el
+    reciclaje los podó; estaban en el v9 original: la poda explica parte de
+    la diferencia de sha — mejora, no regression: los .pyc son artefactos
+    no reproducibles). En v10 se añade --exclude='__pycache__' para fijarlo.
+
+[9] Listado reconstrucción: 505 ficheros / 227 evidencias (el original:
+    508/228 — diferencia EXACTAMENTE los 3 .pyc del __pycache__ podados y
+    el estado del bundle; el resto del set es idéntico).
+
+VEREDICTO: V9_CLEAN_CON_NOTA
+  - sin secretos ✓ · sin .cargo/registry ✓ · sin .pyc ✓ · contenido 8.7 MB ✓
+  - NOTA 1: el tar v9 original (ce9c026f…) se perdió con el reciclaje; el
+    sidecar conserva su sha como registro histórico.
+  - NOTA 2: el bundle del árbol quedó en versión iter-23-b por el reciclaje
+    tardío; T5 lo regenera desde la historia restaurada.
+  - No se publica v9.1 (no hay secretos que eliminar); el canónico nuevo
+    será el v10 de T5, que ya incluirá --exclude='__pycache__' y el bundle
+    regenerado.

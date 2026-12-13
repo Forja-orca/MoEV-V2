@@ -60,3 +60,18 @@ tail -60 LEDGER.md   # la última entrada debe ser la de la iteración más reci
 | gate 10 SKIP | no hay paquete canónico adyacente | crear el paquete (A6) o exportar `MOEV_PKG=<ruta>` | SKIP es aceptable fuera del sandbox |
 
 Nunca se afirma un gate sin su log: si el paso no dejó log, no existió.
+
+## 4. Higiene de disco (iter-27 T4)
+
+- **El gate 7 (fuzz-smoke) genera ~293 MB de caché temporal en
+  `fuzz/target`** (medido en iter-26: el build del fuzz target con sus
+  dependencias). Es REGENERABLE: si lo borras, el gate 7 lo reconstruye
+  (el corpus de regresión en `fuzz/corpus/` — 328 KB — se conserva SIEMPRE;
+  no es caché).
+- **Limpieza AUTOMÁTICA**: desde iter-27, `gates.sh` elimina `fuzz/target`
+  al FINAL de cada run (bloque de higiene, con mensaje de cuánto liberó).
+  Si ejecutaste gates a mano y lo quieres liberar antes:
+  `rm -rf fuzz/target` (≈293 MB recuperados).
+- **El paquete canónico excluye** `fuzz/target` (y `__pycache__`) por la
+  receta D-44 iter-26 — el usuario que recibe el tar NUNCA lo descarga;
+  el coste de disco es SOLO para quien ejecuta gates en su máquina.

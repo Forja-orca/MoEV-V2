@@ -1,0 +1,29 @@
+=== T6 iter-23 — T4-A: los 5 comandos de desbloqueo verificados (nodo con espup/placa) ===
+Fecha: 2026-12-12T03:21:48Z
+
+--- [1] cargo install espup && espup run ---
+   cargo cargo 1.100.1 (3acc79c0c 2026-11-05) presente; espup NO instalado en sandbox (D-41: toolchain xtensa ausente, ~1 GB disco, NO se instala aquí — regla de no afirmar lo no verificado)
+--- [2] cargo build del firmware (feature uart-transport es DEFAULT) ---
+   firmware/esp32-relay/Cargo.toml: TOML válido (tomllib)
+   features: default=[uart-transport] · uart-transport · esp-now · json ✓
+   src/main.rs: módulo hal_uart implementado (framing [0x7E][dst 6B][len u16 LE][payload][0x7E], parser autocorrectivo, boot marker) — código en el árbol, NO compilado aquí (sin target xtensa)
+--- [3] espflash save-image --merge esp32 flash-img.bin <target> ---
+   espflash NO instalado en sandbox (comando del operador; el README §3 lo documenta)
+--- [4] python3 scripts/patch_flash_rev.py ---
+   py_compile OK · ejecutado HOY con buffer sintético 4MB: PATCH_OK min_chip_rev_full 0x012C→0x0000 ✓
+--- [5] python3 scripts/t4a-qemu-host.py --qemu "$QEMU_BIN -M esp32 -drive file=flash-img.bin,if=mtd,format=raw -nographic" ---
+   py_compile OK · --selftest re-ejecutado HOY:
+T4A_HOST_PARITY dorado_blake3=OK framing_uart=OK codec_binario=OK coreografia_tramo=OK attestation_verificada=OK mutacion_detectada=OK
+   qemu-system-xtensa del pin P6:  (pin esp-develop-9.2.2, sha fbc3bffa… — P6 de bootstrap.sh)
+
+--- El pipeline EXACTO para el primer operador ---
+  1) cargo install espup && espup run
+  2) cd firmware/esp32-relay && cargo build --release --target xtensa-esp32-none-elf
+  3) espflash save-image --merge esp32 flash-img.bin target/xtensa-esp32-none-elf/release/moev-esp32-relay
+  4) cd ../.. && python3 scripts/patch_flash_rev.py
+  5) python3 scripts/t4a-qemu-host.py --qemu "$QEMU_BIN -M esp32 -drive file=flash-img.bin,if=mtd,format=raw -nographic"
+     ($QEMU_BIN = find /tmp/kv/moev-cache/qemu-esp -name qemu-system-xtensa — o placa: espflash flash flash-img.bin + /dev/ttyUSB0)
+
+VEREDICTO: T4A_PREPARADO — todo el pipeline está en el árbol y verificado en su mitad HOST
+(paridad 6/6 incluido el dorado blake3 byte-a-byte); el firmware xtensa requiere espup (D-41).
+ESP32_8_8_PASS se emite desde el paso 5 (T4A_QEMU_SESSION_OK) en un nodo con espup (~20 min).

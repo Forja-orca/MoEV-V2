@@ -45,3 +45,30 @@ Un nodo de portátil/mini-PC (~0,8 TFLOPS, la clase `cpu` del pool) prefiliendo 
 
 
 [arXiv 2402.02750]: https://arxiv.org/abs/2402.02750
+
+## 5. 264K de contexto (iter-27 T5 — pregunta del operador)
+
+**Qué es esta tabla**: la KV **LOCAL sin comprimir** que un nodo necesita
+en RAM para sostener 264K tokens de contexto con cada modelo. NO es la KV
+comprimida del ring de la §1 (que mide TRANSFERENCIA de red, otra cosa).
+Los totales FP16 son CONSTANTES DECLARADAS (pregunta del operador,
+iter-27); la aritmética la hace `scripts/scaling_model.py` (`kv_264k`),
+que verifica en código la coherencia de cuantización (q8_0 = FP16/2,
+4-bit = FP16/4) y calcula los bytes/token implícitos:
+
+| Modelo @264K (270.336 tokens) | FP16 | q8_0 | 4-bit | KB/tok FP16 |
+|---|---|---|---|---|
+| Ternary-Bonsai-2-9B | 8,4 GB | 4,2 GB | 2,1 GB | 30,3 |
+| Qwen4-35B-A3B (MoE, A3B activos) | 5,3 GB | 2,6 GB | 1,3 GB | 19,1 |
+
+**Recomendación**: Ternary-Bonsai-2-9B con **q8_0** — 4,2 GB de KV que
+caben en la clase 8-10 GB RAM (con el GGUF Q2_0 del modelo, ~6 GB en
+disco, paginado; el balanceo exacto RAM↔disco es de implementación).
+Qwen4-35B-A3B con q8_0 (2,6 GB) es aún más ligera en KV por su GQA
+agresivo — pero exige el FFI y la clase de hardware del perfil standard.
+
+**Honestidad**: números de un MODELO (constantes declaradas + aritmética
+verificada en código), NO una medición end-to-end — sostener 264K reales
+exige hardware (bloqueo B-9). El límite físico de transferencia de la §1
+sigue aplicando: 264K por el ring a 100 Mbps es del orden de ~1,5 min
+(escala lineal de 44 s @128K), a 1 Gbps ~9 s.

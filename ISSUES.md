@@ -211,16 +211,32 @@ y el consenso queda SIN PROGRESO hasta que exista sincronización de bloques.
   UNIFORME; con hotspots realistas y réplica adaptiva del motor el rango
   verificado es 8,8 tok/s (8 nodos) y 12,3 tok/s (16 nodos).
 
-## ISS-8 (ABIERTO iter-29 — bucle de rotación fractal EN EL MOTOR; el modelo y la ADR-019 ya existen)
-- **Qué falta**: portar a moev-core/moev-net (1) WDRR con pesos del
-  CREDIT_LEDGER §4 y cota 2q, (2) asignación jerárquica 2-elecciones,
-  (3) dedup (epoch,seq) idempotente + ventana MBB W=2 s en el handoff
-  (requiere editar HANDOFF_CONTRACT §8 en iteración propia), (4) RS(20,12)
-  para shards de ledger/anclas.
-- **Bloqueo**: cargo ausente en el sandbox (reciclaje; bootstrap P0-P7 lo
-  reconstruye). No es bloqueo de diseño: scripts/rotation_model.py es el
-  oráculo ejecutable (semilla 2718).
-- **Criterio de cierre**: cargo test -p moev-core con (a) WDRR: desviación
-  ≤ 2q en saturación, (b) 2-elecciones: máx ≤ ln ln n/ln d + 3, (c) replay
-  de (epoch,seq) duplicado no muta el ledger, (d) RS(20,12) reconstruye con
-  8 shards borrados.
+## ISS-8 (IMPLEMENTADO iter-30 — bucle de rotación fractal EN EL MOTOR; los 4 criterios cuantificados verdes en cargo test -p moev-core)
+- **Qué se implementó (iter-30)**: módulo `crates/moev-core/src/rotation/`
+  portando el oráculo scripts/rotation_model.py (semilla 2718) al motor:
+  (1) `fair.rs` — WDRR con los pesos REALES de `credit::Rol::per_mille`
+  (decode 1000 / prefill 800 / frío 300 / auditoría 1200), cota
+  `|S_i·w_j − S_j·w_i| ≤ 2q·w_i·w_j` (forma exacta de |S_i/w_i−S_j/w_j| ≤ 2q
+  sin divisiones) y cap de déficit 2·Q_i; (2) `two_choices.rs` — d-elecciones
+  con xorshift64\* determinista (sin dep rand) y test jerárquico de 2 niveles;
+  (3) `epoch_seq.rs` — dedup (epoch,seq) idempotente: el replay no muta;
+  (4) `erasure.rs` — RS(n,k) sistemático con matriz de Cauchy sobre GF(2⁸)
+  (polinomio 0x11D, tablas exp/log en OnceLock), reconstrucción Gauss–Jordan,
+  MDS exhaustivo RS(6,4) (los 15 subsets) y RS(20,12) con 8 pérdidas.
+- **Criterio de cierre (CUMPLIDO iter-30)**: cargo test -p moev-core verde
+  (48 tests: 38 de librería + 10 de integración), incl.
+  `tests/rotation_cierre_iss8.rs`: (a) WDRR ≤ 2q con
+  reparto EXACTO en saturación y cap verificado en transitorio, (b) carga
+  máx ≤ 6 a n=10⁶ (ln ln n / ln 2 + 3 = 6,79) y d=1 estrictamente peor,
+  (c) el replay de (epoch,seq) NO añade registros al SessionLog (reabierto
+  del disco: 100 originales en orden), (d) RS(20,12) reconstruye con 8
+  shards borrados (peor caso 4 dato + 8 paridad + 25 subsets aleatorios).
+  Nota: `coste_serializacion` (iter-20) es sensible a carga de CPU —
+  exige <100 µs por serialización de 8 KB — y solo falla si la suite
+  COMPLETA del workspace corre a la vez en la misma máquina; verde en
+  máquina desahogada (re-verificado al cierre de iter-30).
+- **Pendiente (ISS-8b)**: ventana MBB W=2 s en el handoff (requiere editar
+  HANDOFF_CONTRACT §8 en iteración propia — no tocado en iter-30).
+- **Bloqueo resuelto**: rustup + toolchain 1.100.1 reconstruidos vía
+  bootstrap P1 (idempotente); moev-ffi compila sin enlazar llama.cpp sin la
+  feature `llama` (degradación honesta, sin modelo real NO se afirma nada).

@@ -1,0 +1,37 @@
+# T8 iter-20 — paquete canónico v5 (moev-iter20-canonico-20261212.tar.gz) — 2026-12-12T01:28Z
+# ORIGEN: medido. Receta (D-44, PACKAGING_POLICY §5):
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=2026-12-12T01:30:00Z \
+    --format=gnu --mode=a-x,u+rwX,go+rX,go-w --use-compress-program='gzip -n' \
+    --exclude='target' --exclude='*.gguf' --exclude='moev/models' \
+    --exclude='flash-img.bin' --exclude='*.tar.gz' --exclude='*.zip' \
+    -cf moev-iter20-canonico-20261212.tar.gz -C download moev
+# (los --exclude son la implementación de PACKAGING_POLICY §2; necesarios AHORA porque
+#  esta sesión compiló con cargo y dejó target/ en el árbol y bootstrap P5 copió el
+#  modelo a models/ — los paquetes v1..v4 se construyeron sin esos dirs en disco)
+
+[1] INTEGRIDAD Y TAMAÑO
+-rw-r--r-- 3.8M  download/moev-iter20-canonico-20261212.tar.gz
+sha256 8e88b078668e220775c1d462709a688597a5cc32e0a008c5311516703453b8a7  (sidecar .sha256 escrito)
+
+[2] CONTENIDO
+ficheros (sin dirs): 450  · evidencias: 192  · fuente: 258
+por-dir: evidence 190(+2 sueltos) · crates 109 · fuzz 76 · docs 21 · scripts 6 ·
+         firmware 6 · pins 4 · installer 3 · updater 2 · config 2 · rust-toolchain.toml ·
+         moev-completo.bundle · Cargo.lock · bootstrap.sh · gates.sh · LEDGER.md ·
+         RELEASE_NOTES.md · calculos_moev.py · docs/MoEV_v1.1.md · docs/HARDWARE_REQUIREMENTS.md ·
+         docs/OPERATOR_GUIDE.md · scripts/moev · mock_qwen4.rs + su test
+grep -F '*' sobre el listing → SIN_ASTERISCOS_OK ✓
+
+[3] comm -23 (criterio de aceptación)
+árbol fuente filtrado por política (target/, *.gguf, moev/models/, flash-img.bin) vs paquete:
+  → 0 ficheros faltantes ✓   (comm -13 también vacío: el paquete no añade nada)
+Nota honesta: el DISCO tenía 55 ficheros regenerables más que el paquete (target/ de los builds
+de esta sesión, models/qwen2.5-0.5b-instruct-q2_k.gguf 396M, flash-img.bin) — excluidos por
+PACKAGING_POLICY §2, exactamente como en iter-18 (A6: 1/381, flash-img justificado).
+vs v4.1 (494 fich): +7 evidencias nuevas (T0/T1/T2/T3/T4/T6/T7/T8) +4 fuente nueva
+(HARDWARE_REQUIREMENTS.md, OPERATOR_GUIDE.md reescrita, scripts/moev, mock_qwen4.rs+test),
+0 ficheros fuente eliminados.
+
+[4] NOTA DE CONTENIDO AUTOCONTENIDO (regla 5)
+bundle DENTRO ✓ · docs/MoEV_v1.1.md ✓ · calculos_moev.py ✓ · sin '*' ✓ · hook D9: el .tar.gz
+NO se versiona en git (>1 MB; sidecar + portal + bundle llevan la integridad), el bundle SÍ.

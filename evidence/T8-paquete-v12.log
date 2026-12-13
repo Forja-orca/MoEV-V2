@@ -1,0 +1,51 @@
+=== T8 iter-27 — paquete canónico v12 regenerado y verificado ===
+Fecha: 2026-12-13
+
+[1] INTEGRIDAD
+25.143.904 B (25,14 MB)  download/moev-iter27-canonico-20261213.tar.gz
+2d7570216add593ed7d2c66c77c1f0665bee47ebfe97b888f1bc7aab400bc8e1
+sidecar sin '*' (sha256sum -c → OK)
+bundle DENTRO con la historia COMPLETA (HEAD 38d579b = LEDGER iter-27 —
+todo el trabajo de la iteración queda dentro del paquete y su historia)
+receta D-44 (--sort=name --owner=0 --group=0 --numeric-owner
+  --mtime=2026-12-13T02:45:00Z --format=gnu --mode=a-x,u+rwX,go+rX,go-w
+  --use-compress-program='gzip -n') + exclusiones: target/, fuzz/target/
+  (la caché de 293 MB del gate 7), firmware targets, .git, .work,
+  __pycache__, *.gguf, *.tar.gz, *.zip, pidfiles
+
+[2] CONTENIDO
+ficheros: 553 · evidencias: 253 · grep '*': 0 · __pycache__: 0 ·
+fuzz/target: 0 · .cargo/registry: 0
+DENTRO ✓ (nuevos de iter-27 verificados por nombre): docs/SCALING_SECURITY.md
+· docs/PYTHON_DEPS.md · scripts/handoff_verify_offline.py con el guard de
+dependencia · scripts/scaling_model.py con kv_264k() ·
+crates/moev-consensus/tests/iss5_block_sync.rs · RECOVERY.md §4 ·
+LEDGER.md (iter-26+27) · RELEASE_NOTES.md · BLOQUEOS_EXTERNOS.md (B-9) ·
+ISSUES.md · bootstrap.sh · gates.sh con el bloque de higiene
+DENTRO ✓ (de iter-26): moev-handoff.rs · tests/acceptance/
+handoff-2clusters.sh · bundle con HANDOFF de TCP + ISS-5 dentro
+VERIFICADO EN CONTENIDO: "## 7. Economía del aporte" en
+DESIGN_CREDIT_LEDGER.md ✓ · "## 5. 264K de contexto" en PREFILL_LIMITS.md ✓
+
+[3] comm BIDIRECCIONAL: comm -23 = 0 · comm -13 = 0 — EXACTO al árbol
+fuente con las exclusiones de política. Tras crear ESTE log, el único
+fichero fuera del paquete es el propio evidence/T8-paquete-v12.log
+(excepción auto-referencial documentada desde v5).
+
+[4] GATE10 EXPLÍCITO CONTRA EL V12 (el gate 10 del run de T4 ya pasó
+contra el v11 adyacente; aquí corre contra el v12 recién creado):
+**GATE10_PASS** — sin *, bundle+docs federados+escalado+ADRs dentro, sin
+caché cargo (glob dinámico iter-26 T1 funcionando).
+
+[5] ESTADO DEL PROYECTO DENTRO DEL PAQUETE: suite consensus completa verde
+post-ISS-5 (15/0 release + ci-debug — T0) · gates 9/10 (T4) · handoff TCP
+localhost verificado con verificador offline (iter-26 T3) · SCALING_SECURITY
+con las 5 secciones y límites honestos (T1) · economía del aporte en §7
+(T6) · 264K en §5 (T5) · ciclo de vida federated 7→9 familias (T2) ·
+verificador reproducible por el usuario (T3) · higiene de disco (T4) ·
+B-7/B-9 al día (T7).
+
+RESUMEN: PAQUETE_COMPLETO_V12 — D-44 + exclusiones · bundle con iter-27
+dentro · SCALING_SECURITY + PYTHON_DEPS + §7 + §5 dentro · sin '*' · comm
+vacío · sha256 sin '*' · GATE10_PASS. El v11/v12 queda release candidate
+VERIFICABLE: la suite que avala el RC incluye el propio cambio.

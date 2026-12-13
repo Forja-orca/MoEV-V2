@@ -1,0 +1,55 @@
+=== T1 iter-23 — B-5(a): ¿kernels deterministas cierran la portabilidad FFI? — EJECUTADO Y MEDIDO ===
+Fecha: 2026-12-12T03:36:05Z · host: Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64
+Receta: scripts/b5a-rebuild-determinista.sh (rebuild llama.cpp 7de1119 en AMBAS arqs con GGML_NATIVE=OFF, switches SIMD OFF, GGML_OPENMP=OFF, -ffp-contract=off -fno-fast-math)
+Logs crudos: .work/b5-cross/{cmake-x86-det,build-x86-det,cmake-a64-det,build-a64-det,cargo-a64-det,x86-det-run,a64-det-run}.log
+
+--- [1] Resultado ---
+CROSS_DIGEST receipts=24 bytes=4632 digest=46f5150a7c8c6c8de6bc22e93a33b97ce29b465c0d5ae52a29564438a153e2b3
+INTEGRATION_OK qwen=real pasos=6 cargas=2 tokenizacion=OK prefill=OK nodo_reproduce=OK decode_greedy=OK cadenas=OK BIT_A_BIT_PASS receipt_master=74312d7177656e2d0800000002000100000000000000fad08d4e3a71f02b878e6f889702101235601e5be2af3c8562243c925c9593dd660feb321a1010a12dbb8d39f17dacffcc9fcfd0bd230b6a586c35f4197084a800648466f7cf300dd15a13c9b5d9219c798f0d4f068ba122e03984e4dddee9f700000000000000000000003af8c82eb84ae21337127f17a8e235657d7f142b225e4485554d43d5a610f9baa58c06bbbaf92231ade6462fb0bf4ccaaf8e09f46d4193956cde460ae7aa0f07 ms_total=35172
+CROSS_DIGEST receipts=24 bytes=4632 digest=66ef6d91e93c421e4b70ee57d5741356d4be6dcfc0a3f41370aad8b5f840d774
+INTEGRATION_OK qwen=real pasos=6 cargas=2 tokenizacion=OK prefill=OK nodo_reproduce=OK decode_greedy=OK cadenas=OK BIT_A_BIT_PASS receipt_master=74312d7177656e2d08000000020001000000000000004722f889c360aa5b1e0b56e852b1b74dac4c39898f355b63d45d68f9a5e40e4e660feb321a1010a12dbb8d39f17dacffcc9fcfd0bd230b6a586c35f4197084a826f221651408eee425ab00822410b3f6bc81724c41d0bee22d12d37804582c1b0000000000000000000000aa99cffd87fb242de050ed31e8d4efbbfa85d5c95b43a981ea11f9084941bca32740451ec8ab2abcd44bec25b98544fb5751d611e4e026a11d5bf3f299140f0f ms_total=168366
+
+--- [2] Comparación entre arqs (ambas builds deterministas) ---
+x86_64 digest = 46f5150a7c8c6c8de6bc22e93a33b97ce29b465c0d5ae52a29564438a153e2b3
+aarch64 digest = 66ef6d91e93c421e4b70ee57d5741356d4be6dcfc0a3f41370aad8b5f840d774
+→ DIFIEREN
+
+--- [3] Localización de la divergencia (receipt 000, 193 B) ---
+session/seq/stage/prev/in_root: IDÉNTICOS
+campo divergente: out_root (+8) — idéntico patrón que iter-22: out_root = blake3(logits f32)
+→ los logits DIFIEREN entre arqs INCLUSO sin SIMD, sin contraición FP y con las mismas
+  flags IEEE en ambas compilaciones (gcc 14.2.0-19 host y cross, verificado)
+
+--- [4] Causas descartadas empíricamente (micro-test libm, scripts en .work/b5-cross/micro-libm-cross.c) ---
+12 valores × expf/logf/tanhf/sinf/cosf + sqrtf/powf + compuesto rmsnorm-softmax,
+compilado con las MISMAS flags en ambas arqs: TODOS los bits IDÉNTICOS salvo el signo del
+NaN de logf(-1.5) (ffc00000 vs 7fc00000) — caso de dominio inválido que el forward nunca
+llama. → libm NO es la causa de la divergencia del forward.
+
+--- [5] Causa residual (honesto: localizada a la capa, no al byte) ---
+El pipeline por-arquitectura de llama.cpp/ggml introduce diferencias que no provienen de
+SIMD explícito, contraición FP ni libm. Candidatas concretas (no discriminadas aquí):
+a) rutas #if por-arquitectura del propio ggml (p.ej. fp16↔fp32 por tabla en x86 vs fcvt
+   hardware en ARM — ambas exactas, pero cualquier otra ruta diferida con resultado no-exacto
+   produce este patrón);
+b) decisiones de código-máquina del compilador por-target (selección de instrucciones en
+   bucles FP, scheduling) que alteran el ORDEN efectivo de evaluación pese a IEEE-strict;
+c) auto-vectorización NEON-baseline en aarch64 (NEON es ISA base: activa sin -march) — el
+   vectorizador de GCC en bucles elementales no reordena, pero sí elige rutas distintas.
+Discriminar entre a/b/c exige un bisect por capa (dump de logits por capa bajo ambas arqs)
+— instrumentación adicional NO disponible en el pin (queda registrado como siguiente experimento).
+
+--- [6] Coste medido del modo determinista (para la decisión ADR-015) ---
+x86_64: carga+comité 35,2 s con kernels genéricos vs 6,4 s con SIMD (iter-22) → ~5,5× más
+lento EN CARGA y probablemente mucho más en generación (el decode domina en producción).
+aarch64 bajo QEMU: 168,8 s (emulación domina en ambos modos).
+
+--- [7] Lo que SÍ se cumple (invariante del operador) ---
+BIT_A_BIT_PASS intra-máquina en AMBAS arquitecturas con kernels deterministas
+(INTEGRATION_OK ×2) — el contrato de determinismo por nodo NO depende de esta brecha.
+
+VEREDICTO: FFI_CROSS_FAIL_STILL — los kernels genéricos C sin SIMD ni contraición NO alcanzan
+la portabilidad bit-a-bit de la FFI. La decisión de diseño pasa a ADR-015 (T2): contrato
+intra-máquina como primaria + Int8 en el límite FFI como mejora futura documentada; (a) queda
+MEDIDA como insuficiente con coste 5,5×. Responsable del siguiente experimento (bisect por
+capa): operador con instrumentación ggml (env dump logits por capa) — receta base ya en el árbol.

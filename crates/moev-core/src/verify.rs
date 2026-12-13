@@ -167,7 +167,7 @@ impl SpeculativeSession {
                 h = slab_layer_forward(&self.master, l, &h);
             }
             let in_root = if from == 0 {
-                blake3::hash(&serialize(&state_master))
+                blake3::hash(&serialize_int8(&state_master, self.master.config.scale))
                     .as_bytes()
                     .to_owned()
             } else {
@@ -175,7 +175,9 @@ impl SpeculativeSession {
                     .last()
                     .map_or([0_u8; 32], |r: &Receipt| r.out_root)
             };
-            let out_root = blake3::hash(&serialize(&h)).as_bytes().to_owned();
+            let out_root = blake3::hash(&serialize_int8(&h, self.master.config.scale))
+                .as_bytes()
+                .to_owned();
             let receipt = self.committee.issue_receipt(
                 s,
                 round_no,
@@ -295,11 +297,22 @@ fn token_bytes(idx: usize) -> Vec<u8> {
     le[..3].to_vec()
 }
 
-/// Serialización fija del estado μ (para raíces de activaciones).
-fn serialize(state: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(state.len() * 4);
+/// Serialización INT8 del estado μ para las raíces de activaciones (§11.3 y
+/// S-34; ADR-014). El f32 crudo NO es portable entre ISAs: la contracción
+/// mul+add en FMA (aarch64/NEON) y el orden de acumulación vectorial producen
+/// bits distintos del mismo cómputo (medido en iter-21 T1: `x86_64` vs aarch64
+/// divergen desde el receipt 000 con serialización cruda). Con la escala FIJA
+/// declarada del modelo, la cuantización Int8 es aritmética entera → mismos
+/// bytes en cualquier ISA; el paso de cuantización es la tolerancia que el
+/// spec declara para hardware heterogéneo.
+fn serialize_int8(state: &[f32], scale: f32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(state.len());
     for v in state {
-        out.extend_from_slice(&v.to_le_bytes());
+        // ADR-014 regla 1: el i8 de quantize_one se escribe como u8 por
+        // reinterpretación de bits (offset del especificador Int8) — sign
+        // loss INTENCIONAL y idéntico en toda ISA.
+        #[allow(clippy::cast_sign_loss)]
+        out.push(crate::int8::quantize_one(*v, scale) as u8);
     }
     out
 }

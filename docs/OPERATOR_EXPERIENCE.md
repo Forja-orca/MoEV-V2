@@ -129,7 +129,25 @@ moev rollback                        # volver a la ranura anterior (manual)
 moev help
 ```
 
-Ningún otro comando existe en la superficie del operador: todo lo demás
-(perfiles de transporte, tipos protobuf, parámetros de DHT) es interno y se
-gobierna por perfil, no por flags — reducir la superficie de error del
-operador a siete comandos es la decisión central de esta capa.
+Ningún otro comando existe en la superficie del operador DE NODO: todo lo
+demás (perfiles de transporte, tipos protobuf, parámetros de DHT) es
+interno y se gobierna por perfil, no por flags — reducir la superficie de
+error del operador a siete comandos sigue siendo la decisión central de
+esta capa.
+
+**Ampliación por el rol federated (iter-27 T2 — 7 → 9 familias)**: el rol
+`federated` de iter-26 T4 arranca el DIRECTORIO de la federación como
+daemon — sin ciclo de vida el operador tendría que matar el proceso a
+mano (deuda de UX). Se añaden DOS familias (start|stop|status cada una),
+que SOLO existen con ese rol:
+
+```bash
+scripts/moev moev-directory start|stop|status [--port N] [--peers FICH]
+scripts/moev moev-cluster start|stop|status [args del gateway]
+```
+
+La superficie de NODO sigue en 7; las 2 familias nuevas son de FEDERACIÓN
+(el 9 no rompe la regla: quien no opera federado no las ve). Aceptación
+con logs: evidence/T2-federated-lifecycle.log — incluida la nota de que
+`moev-cluster` ejecuta UN flujo de handoff por sesión y sale POR DISEÑO
+(status → exited), no es un daemon permanente en el prototipo.

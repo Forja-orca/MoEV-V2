@@ -1,0 +1,61 @@
+T4-github.log — subida a github.com/Forja-orca/MoEV (iter-30, 2026-12-13)
+==========================================================================
+MÉTODO
+- Repo construido por subdirectory-filter del repo del sandbox
+  (download/moev → raíz): historia completa de 59 commits preservada,
+  iter-30 encima. La basura del workspace (.work 3.911 fich, .kv-cache,
+  binarios llama, upload/) queda FUERA por construcción (vive fuera del
+  subdirectorio).
+- Remoto destino: https://github.com/Forja-orca/MoEV.git
+  (existía como placeholder "Initial commit": LICENSE Apache-2.0 + README).
+  LICENSE preservada copiándola al árbol; el README del motor sustituye al
+  placeholder. Push requerirá --force (historias distintas: 213c4f84 vs
+  2428337…); aprobado por el operador ("subelo").
+
+AUDITORÍA ANTES DE SUBIR (565 ficheros con git ls-files)
+- Tokens GitHub/AWS/HF/Bearer: 0 coincidencias
+  (ghp_|github_pat_|gho_|ghs_|AKIA…|hf_…|Bearer …).
+- Claves privadas (-----BEGIN … PRIVATE KEY): 0.
+- Asignaciones password/api_key/secret/access_token=valores: 0.
+- Ficheros .env / *credential*: 0 en el árbol.
+- URLs con credenciales embebidas (https://user:pass@…): 0.
+- Hex ≥40: solo hashes sha256 legítimos (pins/, Cargo.lock, SBOM cdx.xml,
+  referencias de evidencia, tests Q5) — contenido público, no secretos.
+- .github/workflows/ci.yml revisado línea a línea: SIN ${{ secrets.* }}
+  (11 jobs de build/test/qemu/fuzz/audit; el rss-gate descarga llama.cpp
+  y el modelo público Qwen2.5-0.5B por URL pública pineada).
+- Ficheros >1 MB en HEAD: 0 (moev-completo.bundle 23 MB excluido por
+  .gitignore; target/ 1,9 GB excluido; *.gguf/models/ excluidos).
+- Binarios: solo fuzz/corpus/* (semillas intencionales del fuzzer) y 2
+  NDJSON de benches. Evidence/ (258 fich, máx <500 KB): logs de texto.
+
+CONTENIDO DEL ÁRBOL PUBLICADO
+- 569 ficheros: evidence 259, crates 125, fuzz 88, docs 29 (con banner),
+  scripts 16, firmware 6, pins 4, installer 3, updater 2, tests 2,
+  config 2 + raíz (README.md nuevo, LICENSE Apache-2.0 preservada).
+- .gitignore reforzado: bundles/tars/zip, models/*.gguf, .cache/, estado
+  de sesión (.moev-rol, .moev-directorio*), artefactos CI, __pycache__.
+
+VERIFICACIÓN PREVIA AL PUSH (UP3)
+- cargo test -p moev-core (Rust 1.100.1, pin bootstrap P1): VERDE, 48
+  tests (38 lib + 10 integración) — incl. los 4 criterios de ISS-8
+  (tests/rotation_cierre_iss8.rs).
+- Hallazgo verificado: coste_serializacion (iter-20, <100 µs/8 KB) falla
+  SOLO con la suite completa corriendo a la vez en la misma máquina
+  (contención de CPU del sandbox; un binario huérfano de la suite vieja
+  consumió 27 min de CPU hasta detectarlo y matarlo). Re-verificado VERDE
+  en máquina desahogada: mock_qwen4_routing 4/4 (17,7 s).
+- Suite del resto del workspace (--exclude moev-ffi): 16 suites ok en la
+  primera pasada; moev-consensus (proptest HotStuff, presupuesto CI 900 s)
+  re-lanzado aislado en máquina desahogada sobre el árbol EXACTO del
+  clone; resultado anotado en LEDGER iter-30 y en el commit final.
+- Banner del README: docs/moev-banner.png (1344×768, 108 KB). 4 intentos
+  generados; elegido el de anatomía íntegra + capa técnica visible;
+  descartados por artefactos: hoguera submarina (v1) y aleta desprendida
+  flotante (v3).
+
+BLOQUEO OPERATIVO (transparencia)
+- El sandbox NO tiene credenciales de push (sin gh CLI, sin PAT, sin
+  helper de credenciales, sin ssh). El push queda listo a un comando;
+  necesita un token con scope repo del propietario Forja-orca (el usuario
+  lo ejecuta o lo aporta). Lectura anónima verificada OK (ls-remote 200).

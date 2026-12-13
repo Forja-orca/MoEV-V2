@@ -303,6 +303,21 @@ fn qwen_real_bit_a_bit_en_comite() {
         t0.elapsed().as_millis()
     );
 
+    // Digest CROSS-ARCH (T3 iter-22): blake3 sobre la concatenación de TODOS
+    // los receipts del lado master — una sola línea comparable bit a bit
+    // entre x86_64 nativo y aarch64 bajo QEMU (B-5). Determinista: los
+    // receipts son canónicos (ADR-014: reloj lógico + firma ed25519 fija).
+    let mut digest = blake3::Hasher::new();
+    for r in &receipts_m {
+        digest.update(r);
+    }
+    println!(
+        "CROSS_DIGEST receipts={} bytes={} digest={}",
+        receipts_m.len(),
+        receipts_m.iter().map(|r| r.len()).sum::<usize>(),
+        digest.finalize()
+    );
+
     println!(
         "INTEGRATION_OK qwen=real pasos=6 cargas=2 tokenizacion=OK prefill=OK \
          nodo_reproduce=OK decode_greedy=OK cadenas=OK BIT_A_BIT_PASS \

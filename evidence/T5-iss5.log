@@ -1,0 +1,42 @@
+=== T5 iter-26 — ISS-5: block-sync tras view-change → ISS5_CLOSED ===
+Fecha: 2026-12-12/13
+
+[1] IMPLEMENTACIÓN: HotStuffState::insert_block_from_peer(block, justify)
+    en crates/moev-consensus/src/lib.rs (espeja la disciplina de on_qc):
+      1. quórum 2f+1 de votos firmados del QC justificante (comité, sin
+         duplicados, todos sobre el MISMO bloque — BadVoter/NoQuorum/
+         BadSignature en caso contrario);
+      2. encadenado estricto: justify.block == block.parent ∧
+         justify.height + 1 == block.height (InvalidProposal);
+      3. existencia del padre (génesis o inserciones previas del lote);
+      4. inserción IDEMPOTENTE (re-insertar es Ok sin efecto);
+      5. high_qc avanza si la justificación es más alta.
+
+[2] TEST DE REPLAY (crates/moev-consensus/tests/iss5_block_sync.rs):
+cargo test -p moev-consensus --test iss5_block_sync -- --nocapture
+  [1] h1 comprometible: QC(h1) con 3 firmas adoptado por las 4
+  [2] h2 difundida a 2/4, líder muere: SIN QC — R3 no conoce h2
+  [3] BUG REPRODUCIDO: R3 rechaza h3 (BadHeight; con tip h-1 el mismo caso
+      superficie InvalidProposal) — sin sync, sin progreso
+  [4] SYNC: insert_block_from_peer(h2, QC(h1)) → R3 ya vota h3
+  [5] ISS5 liveness: QC(h3) → dos-cadenas committea h2 en TODAS
+      (committed_height=2, h2 comprometida en la réplica que NO tenía el bloque)
+  [6] negativos: firma falsificada y QC sin encadenado RECHAZADOS;
+      re-inserción idempotente
+test result: ok. 1 passed; 0 failed (0.40 s)
+
+[3] LECCIONES DEL PRIMER RUN (documentadas en el test):
+    - el parent de h1 es el HASH DE BLOQUE del génesis (install_genesis lo
+      devuelve), NO el payload hash;
+    - el voto del líder sale de on_proposal dentro de propose();
+    - los votos de la ronda de recuperación son FRESCOS (no se reutilizan
+      los votos de h2 — BadVoter);
+    - la variante de error de R3 depende del tip (BadHeight con tip=h1,
+      InvalidProposal con tip=h-1) — en ambos el consenso queda sin
+      progreso, que es lo que ISS-5 declara (liveness, no safety).
+
+[4] ALCANCE: la máquina de estados verifica el sync COMPLETO; el transporte
+    (qué réplica sirve el bloque por moev-net) viaja con B-7 hardware.
+
+VEREDICTO: ISS5_CLOSED (10 iteraciones desde iter-15). ISSUES.md §ISS-5
+actualizado a CERRADO con referencia al test y al entry point.

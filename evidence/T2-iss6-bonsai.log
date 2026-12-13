@@ -1,0 +1,34 @@
+=== T2 iter-22 — ISS-6: wiring de Ternary-Bonsai-2-9B en el MOTOR (feature bonsai de moev-ffi) ===
+Fecha: 2026-12-12T02:50:08Z · máquina: Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64 · RAM disponible: 2.9 GB
+Código: crates/moev-ffi/src/bonsai.rs (BonsaiModel) · feature bonsai=["llama"] · tests/bonsai_en_comite.rs
+Regla del wiring: llama.cpp UPSTREAM pineado 7de1119… (Q2_0; NO PTQ1_0/fork PrismML) · guard de RAM B-4 ≥6 GB · dominio canónico propio moev-bonsai-state-v1
+
+--- [1] BONSAI_FFI_COMPILED: build de la feature bonsai (rlib + cdylib, enlaza libllama.a estática del pin) ---
+    Finished `release` profile [optimized] target(s) in 0.04s
+cargo build exit=0 (compilado y enlazado → BONSAI_FFI_COMPILED)
+
+--- [2] Test del comité vía BonsaiModel (ruta FFI con PROXY qwen2.5-0.5b + gate del 9B) ---
+BONSAI_FFI_SKIP modelo=ternary-bonsai-2-9b-q2_0.gguf gguf=/home/z/my-project/download/moev/models/ternary-bonsai-2-9b-q2_0.gguf causa=B-4 (GGUF no descargado: sin modelo NO se afirma nada) desbloqueo="bash bootstrap.sh --model standard" (portátil ≥6 GB RAM; el pin upstream 7de1119… sirve el Q2_0; NO PTQ1_0/fork PrismML)
+test bonsai_9b_gate_standard ... ok
+ISS6 paso=1 carga_via_BonsaiModel instancias=2 gguf=qwen2.5-0.5b-instruct-q2_k.gguf ram_gb_disponible=2.2 (guard B-4: 6.0 GB para el 9B) ms=520
+ISS6 paso=2 tokenizacion prompt_tokens=22 stream=32 dominio_estado=moev-bonsai-state-v1
+ISS6 paso=3 comité_bit_a_bit receipts=12/12 idénticos=true estado_canónico=idéntico firmas=OK ms=2950
+BONSAI_FFI_TEST_PASS ruta_ffi=BonsaiModel proxy=qwen2.5-0.5b receipts_bit_a_bit=OK dominio=moev-bonsai-state-v1 ms_total=2950
+test bonsai_ruta_ffi_proxy_bit_a_bit ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.07s
+
+--- [3] Lectura honesta ---
+* BONSAI_FFI_COMPILED: la feature bonsai compila y enlaza contra el pin estático (libllama.a).
+* BONSAI_FFI_TEST_PASS (proxy): BonsaiModel carga el GGUF proxy, ejecuta prefill chunked + decode
+  greedy con receipts firmados por el comité (12/12 idénticos bit a bit entre 2 instancias) y
+  estados canónicos idénticos bajo el dominio moev-bonsai-state-v1. La RUTA FFI del bonsai queda
+  verificada; solo esperan los PESOS del bonsai (hardware real).
+* Gate del modelo de producción (bonsai_9b_gate_standard): BONSAI_FFI_SKIP con causa B-4 —
+  el GGUF del bonsai no está descargado (nunca lo estuvo en sandbox) y la RAM disponible
+  (2.8 GB) es < 6 GB. SKIP LIMPIO, no fallo: el guard es el comportamiento diseñado.
+* real-hardware.sh paso 3 ACTUALIZADO: perfil standard ya NO es SKIP intencional — ejecuta
+  el comité del modelo de producción vía BonsaiModel (BONSAI_FFI_STANDARD_PASS) o SKIP B-4
+  documentado; perfil tiny verifica además la ruta con proxy.
+* Desbloqueo (hardware real ≥6 GB): bash bootstrap.sh --model standard && bash tests/acceptance/real-hardware.sh --model standard
+
+VEREDICTO: BONSAI_FFI_COMPILED + BONSAI_FFI_TEST_PASS (proxy) + BONSAI_FFI_SKIP (B-4, 9B) — ISS-6 wiring completo en el motor

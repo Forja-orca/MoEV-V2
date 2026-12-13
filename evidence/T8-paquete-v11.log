@@ -1,0 +1,56 @@
+=== T8 iter-26 — paquete canónico v11 regenerado y verificado ===
+Fecha: 2026-12-12/13
+
+[0] CONTEXTO: el v10 quedó CONFIRMADO canónico por la auditoría T0
+    (V10_CLEAN). El v11 es el canónico NUEVO: incluye TODO el trabajo
+    iter-26 (T0-T7) con el BUNDLE REGENERADO desde la historia completa
+    restaurada (HEAD 2a80ba5, iter-26 T7).
+
+[1] INTEGRIDAD
+25.072.661 B (25,07 MB)  download/moev-iter26-canonico-20261213.tar.gz
+5c444b1d77c50d0be082b1edc763028c324f789cc12a9b383543c4e6176aabf6
+sidecar sin '*' (sha256sum -c → OK)
+receta D-44 (--sort=name --owner=0 --group=0 --numeric-owner
+  --mtime=2026-12-13T01:45:00Z --format=gnu --mode=a-x,u+rwX,go+rX,go-w
+  --use-compress-program='gzip -n') + exclusiones de política + NUEVAS
+  exclusiones: '__pycache__' (desde T0 iter-25) y 'fuzz/target' (el gate 7
+  de iter-26 dejó 293 MB de artefactos de fuzz-build — CACHÉ regenerable,
+  fuera; el corpus 328K y los targets del fuzz SÍ quedan dentro)
+
+[2] CONTENIDO
+ficheros (sin dirs): 534 · evidencias: 243 · grep '*': 0 · __pycache__: 0
+· .cargo/registry: 0
+bundle DENTRO con la historia COMPLETA (git bundle verify: complete
+history, HEAD 2a80ba5 — incluye iter-11→26)
+DENTRO ✓ (verificados por nombre): moev-completo.bundle ·
+docs/HANDOFF_CONTRACT.md · docs/HANDOFF_SECURITY.md · docs/SCALING_LIMITS.md
+· scripts/scaling_model.py · scripts/handoff_anchor_example.py ·
+scripts/handoff_verify_offline.py (T2) · crates/moev-net/src/bin/
+moev-handoff.rs (T3) · tests/acceptance/handoff-2clusters.sh (T3) ·
+crates/moev-consensus/tests/iss5_block_sync.rs (T5) · DECISIONES.md ·
+LEDGER.md (iter-25+26) · RELEASE_NOTES.md · BLOQUEOS_EXTERNOS.md ·
+ISSUES.md (ISS-5 cerrado) · docs/MoEV_v1.1.md · calculos_moev.py ·
+bootstrap.sh (rol federated T4) · gates.sh (gates 8/10 reales T1)
+
+[3] comm BIDIRECCIONAL (normalizada barra final): comm -23 = 0 ·
+comm -13 = 0 — EXACTO al árbol fuente con las exclusiones de política.
+Tras crear ESTE log, el único fichero fuera del paquete es el propio
+evidence/T8-paquete-v11.log (excepción auto-referencial documentada desde v5).
+
+[4] GATE 10 EXPLÍCITO CONTRA EL V11 (el gate SKIPa en gates.sh por no
+haber paquete adyacente en ese momento — aquí corre CON el paquete):
+MOEV_PKG=moev-iter26-canonico-20261213.tar.gz <cuerpo del gate 10> →
+**GATE10_PASS**: sin *, bundle+docs federados+escalado+ADRs dentro, sin
+caché cargo (glob dinámico funcionando).
+
+[5] ESTADOS DENTRO DEL PAQUETE: v1.5 protocolo verificado in-process (T1
+iter-25) Y sobre TCP entre 3 procesos reales en localhost (T3 iter-26,
+HANDOFF_2CLUSTERS_PASS_TINY) — NO entre máquinas físicas (B-7 hardware);
+B-2 B2_BLOCKED_FINAL (identidad, sin reintento); B-5(a) RESUELTO_MEDIDO;
+ISS-5 CERRADO (ISS5_CLOSED, replay verificado); B-8 sin cambio; LEDGER
+iter-26 con 8 afirmaciones↔logs.
+
+RESUMEN: PAQUETE_COMPLETO_V11 — receta D-44 + __pycache__ + fuzz/target
+excluidos · bundle con iter-26 dentro · prototipo TCP + verificador
+offline + block-sync dentro · docs federados dentro · sin '*' · comm
+vacío · sha256 sin '*' · hook D9 (tar fuera de git).

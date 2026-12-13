@@ -907,3 +907,12 @@ toolchain del sandbox, bootstrap la reconstruye); p de fallo por epoch
 **Referencias**: docs/ROTACION_FRACTAL.md (derivaciones y números),
 scripts/rotation_model.py, evidence/T1-rotacion-model.log,
 evidence/T2-sin-cargo.log, ADR-017/018, HANDOFF_CONTRACT.md §3/§8.
+
+**Estado (iter-30)**: piezas [A]/[B]/[D]/[C] IMPLEMENTADAS en el motor —
+`crates/moev-core/src/rotation/` (fair.rs, two_choices.rs, epoch_seq.rs,
+erasure.rs) + criterios cuantificados en
+`crates/moev-core/tests/rotation_cierre_iss8.rs` (cargo test -p moev-core
+verde, 38 tests). [E] (admisión λ_admit) queda en el oráculo Python:
+portarla exige medir prefill con la FFI de llama.cpp (pendiente de
+toolchain completo). La ventana MBB W=2 s del handoff queda abierta como
+ISS-8b (no se edita HANDOFF_CONTRACT §8 en iter-30).

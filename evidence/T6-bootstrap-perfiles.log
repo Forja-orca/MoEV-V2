@@ -1,0 +1,53 @@
+# T6 iter-20 — bootstrap.sh con tres perfiles (--model tiny|standard|high) + --dry-run — 2026-12-12T01:18Z
+# ORIGEN: medido. bootstrap.sh reemplazado por la versión con perfiles (bash -n OK); los tres
+# --dry-run se ejecutaron sobre la RUTA REAL. Antes del reemplazo se ensayó en staging (.work/
+# bootstrap-new.sh) con salida idéntica. El guard de recursos REAL se probó con el perfil
+# standard (debe morir en P5 sin descargar — resultado abajo).
+
+[1] dry-run --model tiny  → exit 0
+== MOEV BOOTSTRAP PLAN (dry-run — nada se descarga ni instala) ==
+perfil:      tiny
+modelo:      qwen2.5-0.5b-instruct-q2_k.gguf (~330 MB)
+url:         https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf
+sha256:      9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+requisitos:  RAM >= 2 GB (equipo: 3.9 GB → OK) · disco >= 1 GB libres (equipo: 4.0 GB → OK)
+pasos:       P0 deps · P1 toolchain 1.100.1+miri · P2 cosign 2.4.1 · P3 llama.cpp 7de1119 · P3b estático FFI · P4 cargo tools · P5 DESCARGA DEL MODELO (aquí, tras verificar recursos) · P6 qemu-xtensa+libslirp · P7 tabla de hashes
+
+[2] dry-run --model standard → exit 0
+perfil:      standard
+modelo:      Ternary-Bonsai-2-9B-Q2_0.gguf (2,56 GB (2.556.640.128 B))
+url:         https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/main/Ternary-Bonsai-2-9B-Q2_0.gguf
+sha256:      1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d   ← pin OFICIAL del SHA256SUMS del repo (T4)
+requisitos:  RAM >= 6 GB (equipo: 3.9 GB → NO CUMPLE (BLOQUEO B-4)) · disco >= 4 GB libres (equipo: 4.0 GB → OK)
+
+[3] dry-run --model high → exit 0
+perfil:      high
+modelo:      qwen4-35b-a3b-IQ2_S.gguf (12-15 GB)
+url:         PENDIENTE_VERIFICAR (los repos -GGUF consultados devuelven 401)
+sha256:      PENDIENTE_VERIFICAR
+requisitos:  RAM >= 16 GB (equipo: 3.9 GB → NO CUMPLE (BLOQUEO B-4)) · disco >= 15 GB libres (equipo: 4.0 GB → NO CUMPLE)
+
+[4] perfil inválido → FATAL exit 1
+FATAL: perfil desconocido: 'bogus' (soportados: tiny|standard|high)
+
+[5] PRUEBA DEL GUARD REAL (perfil standard, sin --dry-run): P0-P4 saltan por idempotencia
+    (todo ya instalado por el bootstrap de fondo de esta sesión) y P5 frena ANTES de descargar:
+[01:18:38Z] P0 dependencias base …  [P1/P2/P3/P4 SKIP/PASS en ~1 s]
+[01:18:39Z] P5 modelo del perfil 'standard': Ternary-Bonsai-2-9B-Q2_0.gguf (sha256 1f884aa56aacd2bb…)
+[01:18:39Z] FATAL: B-4: RAM 3.9 GB < 6 GB exigidos por el perfil 'standard' — NO se descarga (regla iter-20 T4; ver BLOQUEOS_EXTERNOS.md)
+exit real del script = 1 (verificado en segunda captura sin tubería; la primera medición
+mostró exit=0 por capturar el exit del grep de la tubería — se corrige aquí para el registro).
+→ CONFIRMADO: el guard de recursos funciona y NADA se descargó (ls $CACHE/models sigue sin el bonsai).
+
+[6] DETALLES DE IMPLEMENTACIÓN
+- parse de args: --model X · --dry-run · --remoto (los tres combinables); default tiny.
+- El guard se ejecuta DOS veces: en el plan (dry-run) y EN REAL justo antes del fetch (P5),
+  midiendo /proc/meminfo y df -PB1 de $CACHE.
+- --remoto preserva el perfil: exec bash "$0" --model "$PERFIL" tras el refresh.
+- La tabla P7 registra el nombre del modelo del perfil junto a su sha256.
+- ram_gb()/disco_gb()/recursa_ok() definidos junto a fetch/step/die (sin quoting anidado).
+
+[7] VERIFICACIÓN CRUZADA
+- El modelo del perfil tiny quedó descargado y verificado por el bootstrap de fondo:
+  396M qwen2.5-0.5b-instruct-q2_k.gguf, sha256 9ee36184… = pin (PASS en P5 del log de fondo,
+  .work/bootstrap-iter20.log, BOOTSTRAP_OK 2026-12-12T01:14:35Z).

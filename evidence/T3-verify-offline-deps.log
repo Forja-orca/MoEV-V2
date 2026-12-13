@@ -1,0 +1,25 @@
+=== T3 iter-27 — handoff_verify_offline.py con dependencia DECLARADA ===
+Fecha: 2026-12-13
+
+[1] CAMBIO: el script NO degrada el hash si falta blake3 (un fallback a
+    blake2b cambiaría TODOS los digests y rompería la verificación cruzada
+    con el códec Rust — el anchor_id debe ser reproducible bit a bit).
+    Guard al inicio: mensaje con el comando EXACTO + exit 2.
+[2] docs/PYTHON_DEPS.md CREADO: tabla de dependencias por script (blake3 +
+    cryptography para handoff_anchor_example.py y handoff_verify_offline.py;
+    stdlib para scaling_model.py y calculos_moev.py) y por qué no hay fallback.
+[3] ACEPTACIÓN — virtualenv SIN blake3 (cryptography instalada, blake3 NO):
+    /tmp/venv-sin-blake3/bin/python scripts/handoff_verify_offline.py --selftest
+      ERROR: falta la dependencia 'blake3' (módulo pip, NO es hashlib).
+      El verificador NO usa fallback: el anchor_id debe ser reproducible
+      bit a bit con el códec Rust — un hash alternativo cambiaría todos
+      los digests. Instálala con:
+          pip install blake3
+    exit code: 2 ✓ (no ImportError crudo)
+[4] ACEPTACIÓN — entorno CON blake3 (1.0.12):
+    python3 scripts/handoff_verify_offline.py --selftest
+      OFFLINE_VERIFY_PASS (selftest: válido PASS + 3 fraudes rechazados)
+    exit code: 0 ✓
+
+VEREDICTO: T3_OK — el OFFLINE_VERIFY_PASS ya es reproducible por el
+usuario del paquete (dependencia declarada + fallo con contexto).

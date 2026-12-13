@@ -1,0 +1,29 @@
+=== T3 iter-24 — ADR-017 REESCRITA (rangos de escala con v1.5 federada) ===
+Fecha: 2026-12-12
+
+[1] ADR-017 (versión federada) en DECISIONES.md — verificación de contenido:
+  ✓ "REESCRITA" en el título + nota de versión explícita (la clásica del
+    primer prompt de iter-24 no llegó a escribirse; ADR-018 la descarta
+    antes de escribir esta — historial explícito, no silencioso)
+  ✓ v1 (100–1.000 nodos): Tiny Verified, UN cluster — HotStuff plano 4–21
+    réplicas + DHT + ledger replicado + CU local; estado VERIFICADO con la
+    honestidad del número (benchmark de producto, no benchmark a 1.000)
+  ✓ v1.5 (1.000–10.000 nodos como SUMA de islas): federación por handoff;
+    "El número que escala es N_clusters, no N_nodos_por_cluster"; cada
+    cluster sigue siendo v1; estado DISEÑO DOCUMENTADO no implementado (B-7)
+  ✓ v2 (>10.000 nodos, CU global, directorios regionales): fuera de scope
+    de v1.5
+  ✓ Regla de compatibilidad: nodo v1 se une a cluster v1.5 SIN cambiar
+    código (gateway proxy, §12 de HANDOFF_CONTRACT.md)
+  ✓ Regla de honestidad: "v1.5 NO es 'un HotStuff a 10.000' — es 'muchos
+    Tiny Verified que se hablan'"; los por-qués numéricos van a
+    docs/SCALING_LIMITS.md con fórmulas reproducibles
+  ✓ Enlace a HANDOFF_CONTRACT.md y a ADR-018 en Referencias
+
+[2] Referencias cruzadas en este punto del orden (el resto se verifica en T8):
+  grep -c "ADR-017" DECISIONES.md → ≥2 (propia ADR + referencia en ADR-018)
+  grep -c "HANDOFF_CONTRACT.md" DECISIONES.md → ≥2 (ADR-018 + ADR-017)
+
+VEREDICTO: ADR_017_FEDERADA_ESCRITA — tres rangos con un mecanismo por
+rango, compatibilidad v1→v1.5 sin cambio de código, honestidad declarada
+sobre qué está verificado y qué es diseño documentado.
