@@ -5,6 +5,13 @@ Regla: cada afirmación rastrea a un log en `evidence/` con su contexto real
 log y contexto, no existe.** Las entradas se añaden por iteración; las
 anteriores no se reescriben.
 
+> **Nota de lectura** (iter-23 T2): los logs de `evidence/` de iter-1 a
+> iter-17 **preceden** a la regla epistémica estricta (iter-18 en adelante).
+> Se leen exclusivamente con el contexto de su iteración (qué se había
+> verificado entonces, qué mocks había, qué reglas no existían aún). Las
+> afirmaciones públicas posteriores a iter-18 siguen la regla "solo se afirma
+> con log + contexto real".
+
 ---
 
 ## Iteración 18 — 2026-12-11 (reconstrucción determinista + trabajo pendiente)
@@ -172,3 +179,810 @@ anteriores no se reescriben.
 - Desplegar el portal (B-3: un comando tras re-iniciar sesión de Sites) y
   anotar la URL en CANONICAL_BASE + PORTAL_URL.
 - Resolver los FAIL/SKIP que dejen los gates de esta iteración.
+
+## Iteración 20 — 2026-12-12 (empalme de historia, perfiles de hardware, MockQwen4MoE)
+
+### T0 reparación de árbol tras reciclaje #14 + empaquetado inmune a modos
+- Efectos del reciclaje MEDIDOS: 373 ficheros quedaron a modo 755 (diff vs HEAD solo de modo, 0
+  inserciones/borrados), desaparecieron del disco `moev-completo.bundle`, `evidence/r1-continuous.log`
+  y ambos paquetes canónicos, y `~/.cargo` fue borrado. Reparación: bundle + r1 extraídos del paquete
+  iter-18 re-enviado (upload re-verificado: sha256 `1c902f44…`, MATCH con sidecar), paquete iter-18
+  re-copiado del upload, modos restaurados a los de HEAD (71 ficheros). Bundle re-verificado:
+  `git bundle verify` → HEAD `4f11da0`, "The bundle records a complete history".
+- Hallazgo + decisión (D-44): el v4 `b8da7712…` se había construido desde el árbol con los modos 755
+  del reciclaje; normalizado el árbol a 644, el MISMO contenido produce otro hash → la reproducibilidad
+  byte a byte dependía de los modos del worktree, que el sandbox altera en cada reciclaje. Corregido
+  de raíz en la receta: `tar --mode=a-x,u+rwX,go+rX,go-w` (ficheros 644, directorios 755 DENTRO del
+  paquete). PRUEBA A/B/C sobre el mismo contenido: árbol 644 → `d3585b17…`, árbol todo-755 →
+  `d3585b17…`, árbol modos-HEAD → `d3585b17…` (idénticos) → empaquetado inmune a chmod. El paquete
+  iter-19 queda regenerado como **v4.1 `d3585b17…`** (mismo contenido que v4; sidecar y portal
+  actualizados).
+  → evidence/T0-reparacion-arbol-iter20.log
+
+### Trabajo de esta iteración
+- **T1 empalme**: merge `-s ours` de `refs/iter18-restaurada/main` (4f11da0, iter-18 CIERRE) a
+  main — historias relacionadas (base ca1a71d); las 46 líneas de theirs inspectadas una a una y
+  TODAS superadas por iter-19 (API `Model` como struct pre-trait rename, "Pendiente iter-19"
+  viejo del LEDGER, sidecar 87794643 pre-v2); árbol resultante SIN cambios (git diff HEAD^1 HEAD
+  = 0 líneas) y 4f11da0 alcanzable como ancestro de main.
+  → evidence/T1-empalme.log · commits cd18919 (T0) + 9805c05 (merge)
+- **T3 MockQwen4MoE**: dimensiones de Qwen4-35B-A3B (hidden 2048 / 40 capas / 256 expertos /
+  top-8 / moe_intermediate 512); token→experto 8.192 B, experto→coordinador 2.048 B, 9 mensajes/
+  token; serialización 8 KB = 10,6 µs; latencia por token con 8 expertos EN PARALELO (hilos
+  reales): 33,5 / 64,8 / 109,8 ms (1-RTT) y 56,9 / 114,8 / 208,7 ms (2-RTT conservador) a RTT
+  20/50/100 ms; throughput con pipeline de 8 nodos ≈ 230 / 118 / 74,6 tok/s. **ROUTING_VIABLE**
+  (208,7 ms < umbral 500 ms con RTT 100 ms). El repo Qwen/Qwen4-35B-A3B existe en HF (200).
+  → evidence/T3-mock-qwen4-routing.log
+- **T4 Ternary-Bonsai-2-9B Q2_0**: **BONSAI_LOAD_SKIP** — regla del prompt ejecutada ANTES de
+  descargar: df -h 7,9 GB libres (OK) pero free -h 3,9 Gi total (< 6 GB exigidos) → no se
+  descarga, BLOQUEO EXTERNO B-4 con coste/tiempo/responsable. Pin OFICIAL verificado por API HF
+  SIN descargar: repo prism-ml/Ternary-Bonsai-2-9B-gguf (base Qwen3.5-9B), fichero
+  Ternary-Bonsai-2-9B-Q2_0.gguf = 2.556.640.128 B (2,56 GB, cifra del prompt confirmada),
+  sha256 del SHA256SUMS del propio repo `1f884aa5…`. Perfil `standard` preparado en bootstrap.sh
+  con verificación RAM/disco previa. T5 bit a bit con Bonsai: N/A condicionado a B-4.
+  → evidence/T4-bonsai-carga.log · BLOQUEOS_EXTERNOS.md B-4
+- **T7 documentación de operador**: docs/HARDWARE_REQUIREMENTS.md (tabla EXACTA de 3 perfiles con
+  ORIGEN por dato: medido / HF-verificado / referencia externa) + docs/OPERATOR_GUIDE.md
+  REESCRITA (elegir perfil con --dry-run, instalar, verificar integridad, `scripts/moev status`,
+  red multi-proceso moev-proc, aportar/saldo CU, perfil high como referencia externa; la guía
+  iter-14 se conserva comprimida en §8) + scripts/moev (status sin cargo: modelo+sha, pin llama,
+  toolchain, RAM/disco, gates) — bash -n OK y status ejecutado con captura.
+  → evidence/T7-guia-operador.log
+- **T2 re-verificación de T1 iter-19 (estado incierto del prompt → VERIFICADO)**: el test del
+  comité con Qwen2.5-0.5B REAL vía FFI pasó completo: INTEGRATION_OK pasos=6, 2 instancias FFI
+  reales (n_ctx=512, carga 470 ms), prefill chunked 8×8 → 24 receipts firmados, el nodo reproduce
+  24/24 BIT A BIT (4.632 bytes), decode greedy 16 bit a bit, cadenas verificadas en ambas
+  direcciones — BIT_A_BIT_PASS (5,76 s). En el camino se detectó y corrigió una REGRESIÓN: el P3b
+  de bootstrap.sh había perdido el flag PIC de iter-19 (R_X86_64_PC32 al enlazar la cdylib) →
+  restaurado `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` y estáticas reconstruidas.
+  → evidence/T2-qwen-en-comite-iter20.log
+- **T6 bootstrap con tres perfiles**: `--model tiny|standard|high` + `--dry-run` con plan completo
+  y veredictos RAM/disco VIVOS del equipo; el guard se repite EN REAL en P5 justo antes de
+  descargar — probado con `standard`: P0-P4 SKIP por idempotencia y P5 → `FATAL: B-4: RAM 3.9 GB
+  < 6 GB … NO se descarga` con exit real 1 (verificado sin tubería; $CACHE/models sigue sin el
+  bonsai). Pin oficial del bonsai integrado; `high` con PENDIENTE_VERIFICAR (401 anónimo);
+  `--remoto` preserva el perfil y apunta ya al paquete iter-20.
+  → evidence/T6-bootstrap-perfiles.log
+- **T8 paquete canónico v5**: `moev-iter20-canonico-20261212.tar.gz` — mismo árbol de esta
+  iteración (T0-T7 + esta evidencia), empaquetado REPRODUCIBLE con `--mode` (D-44): 450 ficheros
+  (192 evidencias + 258 fuente), bundle git DENTRO, sin `*` en nombres, con docs/MoEV_v1.1.md y
+  calculos_moev.py. comm -23 (fuente, sin regenerables de política: target/, *.gguf, models/,
+  flash-img.bin) = 0; el disco tenía 55 ficheros regenerables de esta sesión que la política
+  excluye (era la primera vez que se empaquetaba tras compilar). sha256 en el sidecar junto al
+  tar y en el portal (el paquete no puede contener su propio hash).
+  → evidence/T8-paquete-v5.log
+
+### Afirmaciones verificadas en esta iteración
+| Afirmación | Log | Contexto real |
+|---|---|---|
+| `main` contiene la historia completa iter-11→18 (4f11da0 ancestro) con el árbol SIN cambios | evidence/T1-empalme.log (diff HEAD^1 HEAD = 0 líneas) | merge -s ours tras inspeccionar las 46 líneas de theirs (todas superadas) |
+| El enrutamiento MoE de Qwen4-35B-A3B es **VIABLE**: 208,7 ms/token con RTT 100 ms (< 500 ms) y ~74,6 tok/s con pipeline de 8 nodos | evidence/T3-mock-qwen4-routing.log (ROUTING_VIABLE, 4/4 tests) | mock con hilos reales + RTT simulado; serialización 8 KB = 10,6 µs |
+| El comité reproduce BIT A BIT un modelo REAL vía FFI: INTEGRATION_OK, 24/24 receipts idénticos (4.632 B) | evidence/T2-qwen-en-comite-iter20.log (BIT_A_BIT_PASS) | Qwen2.5-0.5B Q2_K, 2 instancias, n_ctx=512, threads=1/greedy/seed fija |
+| bootstrap.sh verifica RAM/disco ANTES de descargar: perfil standard → FATAL exit 1 SIN descargar en el sandbox | evidence/T6-bootstrap-perfiles.log ([5], exit_real_standard=1) | guard duplicado en dry-run y P5; regla B-4 del prompt |
+| El empaquetado canónico es inmune al chmod del worktree (reciclaje-proof) | evidence/T0-reparacion-arbol-iter20.log (A==B==C d3585b17) | --mode=a-x,u+rwX,go+rX,go-w; árboles 644/755/mixtos → mismo paquete |
+| El pin del perfil standard es el OFICIAL del repo HF (no inventado) | evidence/T4-bonsai-carga.log ([3]) | SHA256SUMS de prism-ml/Ternary-Bonsai-2-9B-gguf consultado por API: 1f884aa5…, 2.556.640.128 B |
+
+### Pendiente para iteración 20 (continuación)
+- B-3: desplegar el portal (1 comando tras re-login de Sites) y anotar la URL en
+  CANONICAL_BASE + PORTAL_URL (el stage ya lleva iter-19 v4.1 + iter-20 v5).
+- ISS-6: wiring FFI de Ternary-Bonsai (feature `bonsai`) en un nodo ≥6 GB RAM (B-4).
+- T4-A ESP32 (transporte UART) sigue abierto; gates completa (fuzz ASAN) en nodo con más RAM.
+- Fuente GGUF verificable para el pin del perfil high (Qwen4-35B-A3B IQ2_S; los repos -GGUF
+  devuelven 401 anónimamente).
+
+## Iteración 21 — 2026-12-12 (determinismo cross-hardware, mock realista, cierre de bloqueos)
+
+### Trabajo de esta iteración
+- **T1 determinismo cross-hardware**: x86_64 nativo vs aarch64 (musl estático + rust-lld) bajo
+  QEMU user 10.0.13 (dpkg -x, patrón libslirp; sin instalación system-wide) — el MISMO flujo
+  (comité + TinyMoE + 4 receipts firmados) produce receipts IDÉNTICOS byte a byte. El test
+  ENCONTRÓ DOS BUGS REALES de portabilidad antes de pasar: (a) raíces de receipts sobre f32
+  crudo → `serialize_int8` (§11.3/S-34); (b) `ts` de PARED (`Instant::now`) dentro del cuerpo
+  FIRMADO → reloj LÓGICO de tick fijo (§8.1). Además: `mul_add` explícito en la matemática
+  compartida (fma correctly-rounded en toda ISA). Todo documentado como **ADR-014**.
+  Regresión: 40 tests core verdes; FFI/Qwen re-verificado BIT_A_BIT_PASS con hash INVARIANTE
+  `74312d71…` (su dominio canónico `moev-qwen-state-v1` no cambia). La capa FFI/Qwen
+  cross-arch (llama aarch64) queda B-5.
+  → evidence/T1-cross-hardware.log
+- **T2 mock realista**: Zipf(1.15) sobre 256 expertos (p(e1)=0.230, top-8 = 55,6% de
+  activaciones) + colas por nodo (1 llamada/RTT, FIFO) — determinista (SplitMix64).
+  p50=200 ms, p99=400 ms < 500 ms → **ROUTING_VIABLE_REALISTA**; PERO el throughput colapsa
+  74,6 → 6,5 tok/s (nodo caliente: 1,53 llamadas/token serializan) — 16 nodos: p99 300 ms y
+  8,7 tok/s; réplica ESTÁTICA top-16 marginal (6,8). ISS-7: réplica ADAPTIVA. Fuente empírica
+  futura evaluada SIN descargar: DavidAU/Qwen2.5-MOE-2X1.5B (API 200; exige llama
+  instrumentado).
+  → evidence/T2-mock-realista.log
+- **T3 pin del perfil high**: **PIN_PENDING** — el repo del prompt
+  ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF EXISTE y es público (API 200), pero el IQ2_S va en
+  2 partes y SOLO la parte 1 está publicada (parte 2 → 404; sin SHA256SUMS). Parte 1 pineada
+  por metadatos LFS: `d7d93422…` (13,39 GB). Mirrors bartowski/mradermacher → 401 anónimo.
+  Desbloqueos en B-6; `bootstrap.sh --model high` mantiene el guard (no descarga nada sin
+  sha completo; dry-run verificado).
+  → evidence/T3-pin-high.log
+- **T4 B-2 CI remoto**: **B2_BLOCKED** re-verificado (git remote VACÍO, sin gh/docker/tokens);
+  comando de desbloqueo + responsable + fecha en B-2 y en el log. No se reintenta (regla 5).
+  → evidence/T4-b2.log
+- **T5 test de aceptación**: tests/acceptance/real-hardware.sh — **ACCEPTANCE_TINY_PASS**
+  (6/6: bootstrap 16 PASS/SKIP + comité FFI bit a bit 24/24 + 10 tokens ×2 idénticos +
+  status legible) y **ACCEPTANCE_STANDARD_SKIP** vía B-4 (exit 0 — el guard NO es un fallo).
+  Dos bugs del propio script corregidos y documentados. Listo para el primer portátil
+  con ≥6 GB RAM.
+  → evidence/T5-acceptance-sandbox.log
+- **T6 contenido del paquete v5**: **PAQUETE_COMPLETO** — 9/9 requeridos (spec, calculos,
+  bundle, docs hardware/guía, bootstrap, gates, LEDGER, RELEASE_NOTES) + 192 evidencias +
+  sin '*'.
+  → evidence/T6-contenido-paquete.log
+- **T7 B-3**: sin reintentar; BLOQUEOS_EXTERNOS lleva el comando exacto, el criterio de
+  desbloqueo (URL → CANONICAL_BASE + PORTAL_URL → regenerar paquete), responsable y 2 min;
+  el stage (reconstruido y live en iter-20 T9) se sincroniza con v6 en T8 de esta iteración.
+- **T8 paquete canónico v6**: `moev-iter21-canonico-20261212.tar.gz` — árbol iter-21 completo,
+  receta `--mode` (D-44) + exclusiones de política; bundle git DENTRO, sin '*', comm -23
+  vacío sobre fuente sin regenerables. sha256 en el sidecar y en el portal (los conteos
+  exactos de ficheros/evidencias están en evidence/T8-paquete-v6.log — el paquete no puede
+  contener su propio hash).
+
+### Afirmaciones verificadas en esta iteración
+| Afirmación | Log | Contexto real |
+|---|---|---|
+| Los receipts de la capa core son IDÉNTICOS entre x86_64 y aarch64-QEMU (4/4 byte a byte) | evidence/T1-cross-hardware.log (CROSS_HW_PASS) | tras ADR-014: Int8-roots + mul_add explícito + reloj lógico; 2 bugs reales encontrados y corregidos |
+| El enrutamiento con hotspots cabe en latencia (p99 400 ms < 500 ms) pero NO escala en throughput (6,5 vs 74,6 tok/s del mock uniforme) | evidence/T2-mock-realista.log (ROUTING_VIABLE_REALISTA + ISS-7) | Zipf(1.15); 16 nodos mejoran a p99 300 ms / 8,7 tok/s |
+| El IQ2_S del repo público del prompt está INCOMPLETO (solo parte 1 de 2; parte 2 → 404) | evidence/T3-pin-high.log (PIN_PENDING) | parte 1 pineada por LFS `d7d93422…`; mirrors gated → 401 |
+| El workflow ci.yml NUNCA se ejecutó (repo sin remote) y no hay gh/docker/token | evidence/T4-b2.log (B2_BLOCKED) | lo único verificado sigue siendo N1.b local (161 s, exit 0) |
+| Un operador verifica MoEV end-to-end con UN comando (tiny) y el guard B-4 frena standard SIN descargar | evidence/T5-acceptance-sandbox.log (ACCEPTANCE_TINY_PASS 6/6 + ACCEPTANCE_STANDARD_SKIP) | tests/acceptance/real-hardware.sh |
+| El paquete v5 contiene TODO lo necesario | evidence/T6-contenido-paquete.log (PAQUETE_COMPLETO) | 9/9 + 192 evidencias + bundle + sin '*' sobre sha256 8e88b078… |
+
+### Pendiente para iteración 21 (continuación)
+- B-3: deploy del portal tras re-login (1 comando) → URL a CANONICAL_BASE + PORTAL_URL.
+- B-4/ISS-6: `bash tests/acceptance/real-hardware.sh --model standard` en portátil ≥6 GB
+  (test ya preparado) + feature `bonsai` + comité de Ternary-Bonsai.
+- B-5: capa FFI/Qwen cross-arch (cross-gcc aarch64 o máquina arm64 real).
+- B-6: parte 2 del IQ2_S (autor) / token para mirrors gated / conversión propia.
+- ISS-7: réplica ADAPTIVA de expertos + balanceo por cola (bancada:
+  crates/moev-core/tests/mock_qwen4_hotspots.rs, determinista).
+- DavidAU/Qwen2.5-MOE-2X1.5B como fuente empírica de distribución de expertos (requiere
+  llama.cpp instrumentado con dump de gates).
+
+## Iteración 22 — 2026-12-12 (ISS-7 e ISS-6 cerradas EN EL MOTOR; B-5 ejecutado y medido; T4-A desbloqueado en el árbol)
+
+Cierre de esta iteración: la réplica adaptiva de expertos dejó de ser un
+hallazgo del mock y es CÓDIGO DEL MOTOR; el bonsai está cableado al comité
+vía FFI; la capa FFI/Qwen cross-arch se ejecutó por primera vez y su
+divergencia quedó MEDIDA con causa pinpointada (antes era un "no se puede");
+el transporte UART del ESP32 y su puente host están en el árbol con la
+paridad de protocolo verificada; la documentación pública no dice "74,6
+tok/s" sin contexto. Lo no verificable en sandbox sigue declarado con
+comando de desbloqueo exacto (B-2/B-3/B-4/B-6/T4-A).
+
+- **T1 ISS-7 CERRADA (réplica adaptiva EN EL MOTOR)**: `moev-core/src/replica.rs`
+  (`AdaptiveReplicaRouter`: ventana deslizante N=512, umbral 20% de TOKENS
+  que activaron al experto, réplica en segundo nodo/slot, enrutamiento por
+  COLA MENOR con desempate por rotación determinista, rebalance en borde de
+  ventana con histéresis a umbral/2). **THROUGHPUT_IMPROVED**: 6,5 → 8,8
+  tok/s (+34%) con 8 nodos y 8,7 → **12,3 tok/s** (+42%, objetivo ≥10
+  alcanzado) con 16 nodos; baseline reproduce iter-21 exacto (6,5 tok/s,
+  1,53 llam/token); réplica adaptiva > réplica estática de iter-21 (6,8).
+  Hallazgo de diseño **D-46**: el umbral del 20% sobre LLAMADAS es
+  infactible con top_k=8 sin reemplazo (techo 1/top_k=12,5%) — la primera
+  ejecución con esa lectura dio cero réplicas y se documentó la causa;
+  la lectura operativa es sobre TOKENS. Suite core completa en verde
+  (48 tests). ISS-7 → CERRADA en ISSUES.md.
+  → evidence/T1-iss7-replica.log
+- **T2 ISS-6 CERRADA (bonsai cableado al motor)**: `moev-ffi/src/bonsai.rs`
+  (`BonsaiModel`, feature `bonsai=["llama"]`, pin UPSTREAM 7de1119…, Q2_0 —
+  NO PTQ1_0/fork PrismML; dominio canónico propio `moev-bonsai-state-v1`;
+  guard de RAM ≥6 GB con SKIP limpio). Verificado con PROXY
+  (qwen2.5-0.5b cargado A TRAVÉS de BonsaiModel): **BONSAI_FFI_COMPILED** +
+  **BONSAI_FFI_TEST_PASS** (12/12 receipts bit a bit entre 2 instancias) +
+  gate del 9B → **BONSAI_FFI_SKIP (B-4)** con comando de desbloqueo.
+  real-hardware.sh paso 3: el perfil standard ya NO es SKIP intencional —
+  ejecuta el comité de producción (BONSAI_FFI_STANDARD_PASS en ≥6 GB).
+  → evidence/T2-iss6-bonsai.log
+- **T3 B-5 EJECUTADO Y MEDIDO (FFI cross-arch)**: la barrera de iter-21 era
+  falsa — 22 debs (122 MB) + cross-gcc 14.2 + relativización de linker
+  scripts + llama.cpp aarch64 estático (GGML_NATIVE=OFF, CPU_AARCH64=ON,
+  OPENMP=OFF) + cargo --target aarch64-unknown-linux-gnu + qemu-aarch64
+  10.0.13. **BIT_A_BIT_PASS intra-máquina en AMBAS arqs** (INTEGRATION_OK
+  ×2), pero **CROSS_DIGEST difiere** → **FFI_CROSS_FAIL medido**: primer
+  divergente = out_root del receipt 000 (+8) — session/prev/in_root
+  idénticos; out_root = blake3(logits f32) → kernels ggml por-arquitectura
+  (AVX2/FMA vs NEON). Desbloqueos a/b/c documentados (kernels idénticos con
+  -ffp-contract=off; raíces Int8 en el límite FFI; contrato intra-máquina).
+  Receta reproducible: scripts/b5-ffi-cross-recipe.sh (~35 min). El test
+  qwen_en_comite ahora imprime CROSS_DIGEST de los 24 receipts.
+  → evidence/T3-ffi-cross.log
+- **T4 T4-A (ESP32 UART)**: transporte UART del firmware YA implementado
+  (hal_uart, feature default) + puente host NUEVO scripts/t4a-qemu-host.py
+  con paridad verificada en sandbox (dorado blake3 byte-a-byte, framing,
+  codec, coreografía de tramo, attestation recompute, mutación: 6/6) +
+  scripts/patch_flash_rev.py verificado (0x012C→0x0000 sintético). Gate
+  completo **T4A_BLOCKED** con causa exacta (sin toolchain xtensa en el
+  sandbox reciclado — D-41) y desbloqueo de 5 pasos (espup → build →
+  flash-img → patch → QEMU/placa).
+  → evidence/T4-esp32-uart.log
+- **T5 métricas honestas**: RELEASE_NOTES T3-iter20 anota 74,6 = CARGA
+  UNIFORME + rango Zipf + réplica adaptiva del motor (NO dimensionar con
+  74,6); HARDWARE_REQUIREMENTS high actualizado con 8,8/12,3 tok/s
+  verificados y punto de operación recomendado (16 nodos). OPERATOR_GUIDE y
+  MoEV_v1.1 auditados: sin cifras propias de enrutamiento que corregir.
+  → evidence/T5-metricas-honestas.log
+- **T6 fix run-cross-hardware.sh**: `mkdir -p .work` antes de los redirects;
+  verificado ejecutándolo desde la raíz SIN .work/ (mv fuera, grep -c = 0):
+  **CROSS_HW_PASS** (4 receipts idénticos x86_64 == aarch64-QEMU).
+  → evidence/T6-fix-script.log
+- **T7 paquete canónico v7**: `moev-iter22-canonico-20261212.tar.gz` — receta
+  `--mode` (D-44) + exclusiones de política (incluida moev/.work) + bundle
+  regenerado con la historia iter-22. Verificación comm -23/-13 y conteos en
+  evidence/T8-paquete-v7.log (el paquete no puede contener su propio hash).
+- **T8 bloqueos con comando exacto**: B-2 cierre FINAL (Codeberg, ~10 min,
+  B2_BLOCKED_FINAL), B-4 actualizado (gate del bonsai ya cableado; comando
+  real-hardware.sh --model standard), B-5 actualizado (ejecutado y medido,
+  ver T3), B-6 con conversión propia EXACTA (convert_hf_to_gguf.py +
+  llama-quantize IQ2_S + nota GSQ-RCO), T4-A con los 5 comandos.
+  → BLOQUEOS_EXTERNOS.md (secciones iter-22)
+
+### Afirmaciones verificadas en esta iteración
+| Afirmación | Log | Contexto real |
+|---|---|---|
+| La réplica adaptiva es CÓDIGO DEL MOTOR y mejora el throughput medido: 6,5→8,8 (8 nodos) y 8,7→12,3 tok/s (16 nodos, ≥10 alcanzado) | evidence/T1-iss7-replica.log (THROUGHPUT_IMPROVED) | ventana 512, umbral 20% en TOKENS (D-46), cola menor + rotación; baseline reproduce iter-21 |
+| El umbral del 20% sobre LLAMADAS jamás dispara con top_k=8 (techo 12,5%): primera ejecución = 0 réplicas | evidence/T1-iss7-replica.log + DECISIONES.md D-46 | lectura factible = tokens que activaron al experto |
+| La ruta FFI del bonsai compila y pasa bit a bit con proxy; el 9B espera hardware (B-4) con gate ya cableado | evidence/T2-iss6-bonsai.log (BONSAI_FFI_COMPILED + BONSAI_FFI_TEST_PASS + BONSAI_FFI_SKIP) | BonsaiModel + dominio moev-bonsai-state-v1; 12/12 receipts |
+| La capa FFI/Qwen NO es bit-a-bit portable entre arqs HOY: divergencia MEDIDA en out_root (logits ggml) con intra-máquina OK en ambas | evidence/T3-ffi-cross.log (FFI_CROSS_FAIL) | x86_64 bbee3117… vs aarch64 c242ebc4…; receta scripts/b5-ffi-cross-recipe.sh |
+| El lado HOST del puente ESP32-UART respeta byte a byte el protocolo del firmware | evidence/T4-esp32-uart.log (T4A_HOST_PARITY 6/6) | NO es ESP32_8_8_PASS: gate completo T4A_BLOCKED (sin toolchain xtensa) |
+| Ningún doc público dice "74,6 tok/s" sin contexto; el rango con réplica adaptiva es 8,8/12,3 | evidence/T5-metricas-honestas.log (SIN_MENTIRAS) | RELEASE_NOTES + HARDWARE_REQUIREMENTS corregidos; 2 docs sin cifras propias |
+| El script cross-hardware corre desde un árbol sin .work/ | evidence/T6-fix-script.log (CROSS_HW_PASS) | mkdir -p .work añadido |
+
+### Pendiente para iteración 23
+- B-5 (a): rebuild llama.cpp con -ffp-contract=off + sin SIMD en AMBAS arqs y
+  re-ejecutar scripts/b5-ffi-cross-recipe.sh → ¿FFI_CROSS_PASS?
+- B-3: deploy del portal (1 comando tras re-login) + fila iter-22 → v8.
+- B-4/ISS-6: `bash tests/acceptance/real-hardware.sh --model standard` en
+  portátil ≥6 GB → BONSAI_FFI_STANDARD_PASS (el gate ya está cableado).
+- T4-A: espup en nodo con disco (~1 GB) → los 8 pasos con el puente host.
+- B-2: push a Codeberg → primer run de ci.yml (criterio N1.a).
+- DavidAU/Qwen2.5-MOE (fuente empírica de expertos): requiere llama.cpp
+  instrumentado (dump de gates) — mejora futura, NO parte del cierre ISS-7.
+
+## Iteración 23 — 2026-12-12 (B-5(a) ejecutado: FAIL_STILL; ADR-015 cierra la deuda de diseño; todo lo humano preparado a un comando)
+
+- **T1 B-5(a) EJECUTADO — FFI_CROSS_FAIL_STILL**: rebuild del pin 7de1119 en
+  AMBAS arquitecturas con kernels genéricos C (GGML_NATIVE=OFF sin FindSIMD,
+  switches SIMD OFF, GGML_OPENMP=OFF) y -ffp-contract=off -fno-fast-math,
+  mismo gcc 14.2.0-19 host y cross. Los digests SIGUEN difiriendo
+  (x86_64 46f5150a… vs aarch64 66ef6d91…) con BIT_A_BIT_PASS intra-máquina ×2.
+  Divergencia exclusivamente en out_root del receipt 000 (= logits). Micro-test
+  de libm con las mismas flags: bit-idéntico en expf/logf/tanhf/sinf/cosf/
+  sqrtf/powf y en el compuesto rmsnorm-softmax (única divergencia: signo del
+  NaN de logf(-1.5), dominio inválido no llamado por el forward) → libm
+  DESCARTADA como causa. Coste medido del modo determinista: 5,5× en carga
+  x86_64 (35,2 s vs 6,4 s). Causa residual localizada a la capa ggml/llama
+  (rutas #if por-arq, selección de instrucciones, NEON-baseline) — discriminar
+  exige bisect por capa fuera de alcance.
+  → evidence/T1-b5a-kernels-deterministas.log · scripts/b5a-rebuild-determinista.sh
+- **T2 ADR-015 (decisión de diseño que B-5 obliga)**: contrato intra-máquina
+  PRIMARIO (medido verde en ambas arqs), raíces Int8 en el límite FFI como
+  mejora futura CONDICIONADA (~0,7 cruces/sesión declarado — amortigua, no
+  garantiza), kernels deterministas DESCARTADOS (FAIL_STILL + 5,5×).
+  Consecuencia pública: NO se afirma portabilidad bit-a-bit cross-arch de la
+  capa FFI; la capa MOTOR sí (CROSS_HW_PASS iter-21, ADR-014).
+  → evidence/T2-adr-015.log · DECISIONES.md ADR-015 (referenciada en RELEASE_NOTES)
+- **T3 B-2 B2_BLOCKED_FINAL**: red a Codeberg verificada (HTTP 200 + ls-remote);
+  el bloqueo es de IDENTIDAD (registro web). 4 comandos exactos para el
+  usuario + adaptación del workflow (Forgejo acepta ci.yml; Woodpecker exige
+  .woodpecker.yml) + criterio de cierre (primer run exit 0).
+  → evidence/T3-b2-codeberg.log
+- **T4 B3_PREPARADO**: stage live (HTTP 200) con iter-18..22 + fila iter-22;
+  comando de deploy de un solo paso documentado; sin reintento (regla).
+  → evidence/T4-b3-preparado.log
+- **T5 B4_PREPARADO**: flujo --model standard trazado (pin 1f884aa5 en
+  bootstrap, gate BONSAI_FFI_STANDARD_PASS en paso 3, guard de RAM); comando
+  único listo para ≥6 GB RAM. → evidence/T5-b4-preparado.log
+- **T6 T4A_PREPARADO**: los 5 comandos verificados (TOML del firmware OK con
+  uart-transport default, py_compile ×2, patch sintético OK, selftest 6/6,
+  pin qemu-xtensa presente). → evidence/T6-t4a-preparado.log
+- **T7 paquete canónico v8**: moev-iter23-canonico-20261212.tar.gz — receta
+  D-44 + exclusiones + bundle iter-23; verificación en evidence/T8-paquete-v8.log.
+- **T8**: BLOQUEOS_EXTERNOS con tabla iter-23 (B-2/B-3/B-4/B-5/T4-A/B-6 con
+  comandos y responsables). → BLOQUEOS_EXTERNOS.md
+- **D-47**: limpieza del índice git al inicio (4429 pre-staged del snapshot).
+
+### Afirmaciones verificadas en esta iteración
+| Afirmación | Log | Contexto real |
+|---|---|---|
+| Los kernels deterministas (sin SIMD, sin contraición, IEEE-strict) NO cierran la portabilidad FFI: FAIL_STILL con out_root divergiendo | evidence/T1-b5a-kernels-deterministas.log | rebuild completo en ambas arqs, mismo gcc 14.2.0-19; BIT_A_BIT_PASS intra ×2 |
+| libm NO es la causa (micro-test bit-idéntico en las funciones calientes del forward) | evidence/T1-b5a-kernels-deterministas.log §4 | 12 valores × 6 funciones + compuesto, mismas flags en ambas arqs |
+| El modo determinista cuesta ~5,5× en carga (35,2 s vs 6,4 s) | evidence/T1-b5a-kernels-deterministas.log §6 | medida en x86_64; QEMU domina la comparación ARM |
+| La decisión de verificación FFI está ESCRITA: intra-máquina primaria, Int8 condicionada, (a) descartada | evidence/T2-adr-015.log + DECISIONES.md ADR-015 | referenciada desde RELEASE_NOTES iter-23 |
+| B-2 cerrado como BLOCKED_FINAL con comando exacto (bloqueo de identidad) | evidence/T3-b2-codeberg.log | red OK, registro web imposible en sandbox |
+| B-3/B-4/T4-A quedan a UN COMANDO del usuario/operador | evidence/T4-b3-preparado.log, T5-b4-preparado.log, T6-t4a-preparado.log | stage live verificado; bash -n y trazas del flujo; 5 comandos T4A |
+
+### Pendiente para iteración 24 (todo fuera del sandbox)
+- Usuario: Codeberg (B-2, ~10 min) y deploy del portal tras re-login (B-3, ~2 min).
+- Primer operador ≥6 GB RAM: acceptance standard (B-4) → BONSAI_FFI_STANDARD_PASS.
+- Primer operador con espup/placa: los 5 comandos T4-A → ESP32_8_8_PASS.
+- B-6: pendiente de la parte 2 del IQ2_S o conversión propia.
+- Opcional (fuera del cierre): bisect por capa ggml para discriminar la causa
+  residual de ADR-015.
+
+## Iteración 23-b (corregida) — 2026-12-12 (ejecución de la formalización: ADR-016 + modo coordinador + gate de producto)
+
+Continúa la iteración 23 del mismo día. La versión corregida del prompt fija el
+orden T0-T8 y la regla de no preguntar; las tareas ya ejecutadas en la primera
+pasada (B-5(a), B-2, B-3, B-4, T4-A, v8) se re-referencian, y las nuevas
+se ejecutan aquí:
+
+- **T0 ADR-016 (BLOQUEANTE)**: Product Scope — MoEV Tiny Verified producto
+  principal; nodos 2-4 GB = coordinador+verificador SIN forward; inferencia
+  real solo ≥6 GB (B-4); determinismo core fuerte (ADR-014) + FFI decidida
+  (ADR-015); extensiones standard/high documentadas (B-4/B-6); gate de
+  producto ACCEPTANCE_TINY_PASS. Referenciada en RELEASE_NOTES +
+  HARDWARE_REQUIREMENTS + OPERATOR_GUIDE. → evidence/T0-adr-016.log
+- **T1 B-5(a) RESULTADO incorporado**: la receta oficial
+  scripts/b5-ffi-cross-recipe.sh lleva ahora las flags deterministas de
+  ambas arqs; el log T1 documenta la discriminación de causas (cuantización,
+  libm y SIMD descartadas; fuente residual por-arq). → evidence/T1-b5a-kernels.log
+- **T2 Nota epistémica** al inicio del LEDGER (antes de iter-18).
+  → evidence/T2-nota-epistemica.log
+- **T3 Modo coordinador (--role coordinator) — COORDINADOR_OK**: test de
+  aceptación con 4 réplicas HotStuff sobre TCP real (réplica 0 SIN modelo):
+  DHT (admisión PoW + descubrimiento con diversidad ASN), HotStuff completo
+  (commit h=1 4/4 con quórum 3), verificación CRIPTOGRÁFICA de la cadena de
+  4 receipts del nodo con modelo 77 (rechaza cadena corrupta y firma
+  impostora), KV persistido en SessionLog, Ledger del coordinador con
+  Verdict+ConsensusCommit. Bootstrap: --role coordinator salta P3/P3b/P5/P6
+  (sin GGUF ni FFI) y marca .moev-rol; scripts/moev status muestra el rol y
+  sus capacidades. → evidence/T3-modo-coordinador.log · crates/moev-consensus/tests/coordinator_role.rs
+- **T4 ACCEPTANCE_TINY_PASS — gate de producto verificado HOY**: 6 pasos,
+  0 fallos, tras reconstruir el pin borrado por el reciclaje del sandbox
+  (scripts/rebuild-pin.sh) y fijar MOEV_LLAMA_BUILD en el paso 3 del
+  acceptance. Gate documentado en RELEASE_NOTES y OPERATOR_GUIDE.
+  → evidence/T4-acceptance-tiny.log
+- **T5/T6**: B2_BLOCKED_FINAL re-verificado (codeberg HTTP 200 + ls-remote)
+  y los 3 bloques de comandos preparados (stage live, bash -n, 5 comandos
+  T4-A). → evidence/T5-b2-codeberg.log · evidence/T6-comandos-preparados.log
+- **T7 paquete v8 (2ª pasada)**: moev-iter23-canonico-20261212.tar.gz
+  regenerado con T0-T8 de la versión corregida. → evidence/T8-paquete-v8.log
+- **T8 deuda documental**: docs/RECEIPTS_VS_LITERATURE.md — contraste de
+  diseño con zkSNARKs, signed inference receipts, EAR (IETF) y TEE+hashing;
+  qué hace MoEV igual, qué distinto y 4 mejoras asequibles (ancla periódica,
+  frescura ADR-013 anclada al consenso, bit TEE en `flags`, Int8 límite
+  ADR-015). NO bloqueante, sin métricas externas afirmadas.
+- **Reciclaje del sandbox documentado**: /tmp/kv/moev-cache desapareció a
+  mitad de iteración; scripts/rebuild-pin.sh reconstruye P3+P3b desde el
+  source persistente del pin; dos fixes de robustez del acceptance (paso 3 y
+  paso 6).
+
+### Afirmaciones verificadas en la iteración 23-b
+| Afirmación | Log |
+|---|---|
+| ADR-016 Product Scope escrita y referenciada en 3 docs | evidence/T0-adr-016.log |
+| El modo coordinador verifica receipts criptográficamente SIN modelo dentro de un consenso de 4 réplicas (COORDINADOR_OK) y rechaza 2 tamperings | evidence/T3-modo-coordinador.log |
+| El bootstrap ofrece --role coordinator (sin GGUF ni FFI) y scripts/moev status muestra rol+capacidades | evidence/T3-modo-coordinador.log §2-3 |
+| ACCEPTANCE_TINY_PASS (6 pasos, 0 fallos) — gate de producto | evidence/T4-acceptance-tiny.log |
+| B-2 cerrado como BLOCKED_FINAL con comandos exactos (re-verificado hoy) | evidence/T5-b2-codeberg.log |
+| B-3/B-4/T4-A PREPARADOS con comandos verificados | evidence/T6-comandos-preparados.log |
+| Contraste con literatura documentado sin afirmar métricas externas | docs/RECEIPTS_VS_LITERATURE.md |
+
+---
+
+## Iteración 24 — 2026-12-12 (v1.5 = federación por handoff: contrato formal, ADR-017/018, modelo de escala)
+
+Continúa desde el cierre de iter-23-b (v8 4173a333, e4b0a7f). El prompt de
+la iteración sustituye la v1.5 "clásica" (sharding + HotStuff jerárquico)
+por **v1.5 = federación de clusters v1 mediante handoff verificable**; el
+esqueleto del contrato de handoff del turno anterior se acepta como base
+normativa y se formaliza aquí. No se implementa nada nuevo: se documenta,
+se calcula, se decide y se dejan comandos de desbloqueo.
+
+- **T1 HANDOFF_CONTRACT_v1 formal (BLOQUEANTE)**: docs/HANDOFF_CONTRACT.md
+  con las secciones 0–12 del esqueleto + los 4 huecos cerrados: §13 layout
+  binario byte a byte del HandoffAnchor (256 B = 192 B de cuerpo en
+  offsets fijos LE + 64 B de firma Ed25519, la MISMA convención del códec
+  de receipt.rs/ADR-014) con ejemplo VERIFICADO; §14 versionado
+  (opcional+default → v1, obligatorio → v2, rechazo limpio con fallback);
+  §15 directorio de clusters (CLUSTER_REGISTER/CAPACITY_PUBLISH/
+  CLUSTER_DEREGISTER/CLUSTER_DEAD, PoW de cluster 2^16 + lease, NADA de
+  DHT interna); §16 contrato de determinismo por cluster
+  (determinism_contract_hash en el anchor offset 104..136, política de A).
+  Ejemplo binario: scripts/handoff_anchor_example.py — códec ESPEJO de
+  receipt.rs (193 B), cadena de 2 receipts con reglas
+  prev_hash/in_root verificadas sobre los bytes, pin real de producción
+  tiny 9ee36184…, ANCHOR_EXAMPLE_PASS 9/9, firma de B verificada SOLO con
+  la clave pública, determinismo 2 ejecuciones → mismo anchor_id
+  07dfa0c0…. → evidence/T1-handoff-contract.log
+- **T2 ADR-018**: v1.5 = federación por handoff verificable; la v1.5
+  clásica queda DESCARTADA como opción paralela (coste de coordinación en
+  red voluntaria, Sybil 1% = 100 atacantes, exigiría cross-arch bit a bit
+  NO garantizado — ADR-015). El trabajo de ingeniería pasa al contrato de
+  handoff; ledger y CU global → v2. → evidence/T2-adr-018.log
+- **T3 ADR-017 REESCRITA**: rangos v1 (100–1.000, un cluster, verificado)
+  / v1.5 (1.000–10.000 como suma de islas; el número que escala es
+  N_clusters) / v2 (>10.000 o CU global, fuera de scope). Compatibilidad:
+  nodo v1 → cluster v1.5 sin cambiar código (gateway proxy, §12).
+  Honestidad: v1.5 NO es "un HotStuff a 10.000". →
+  evidence/T3-adr-017-federada.log
+- **T4 modelo de escala**: scripts/scaling_model.py (salida determinista
+  verificada ×2) genera la tabla de N ∈ {100, 1000, 10000} por capa (DHT,
+  HotStuff, ledger, CU, modelo, P2P) + columna federada (a 10.000: 10
+  clusters × 1.000; handoff/sesión 7 msgs ≈ 10 KB ≈ 533 ms con RTT inter
+  150 ms; política default: desviar SOLO >80% carga y coste handoff <
+  coste local). Puntos de ruptura R1-R5: consenso plano rompe a N≈13.333
+  (cota OPTIMISTA del modelo; literatura práctica ~150-200 réplicas), CDN
+  a N≈864, sharding de red única a N≈4.521, bootstrap regional por
+  SPOF/disponibilidad. docs/SCALING_LIMITS.md con la salida EXACTA del
+  script insertada (sin transcripción manual). →
+  evidence/T4-scaling-model.log
+- **T5 HANDOFF_SECURITY.md**: 6 ataques con escenario/detección/
+  mitigación/riesgo RESIDUAL declarado (colusión con comité comprometido
+  indistinguible; rebote de identidad sin CU global; muestreo no
+  exhaustivo; liveness del directorio; Sybil de clusters mediocre pero no
+  imposible; pin spoofing por muestreo). → evidence/T5-handoff-security.log
+- **T6 RELEASE_NOTES**: sección iter-24 con "Rangos de escala (reajuste)"
+  (v1 verificado / v1.5 diseño documentado no implementado / v2 fuera de
+  scope). → evidence/T6-rangos.log
+- **T7 BLOQUEOS**: B-7 (v1.5 federada: 2–3 clusters reales, 0 €, 2-3
+  iteraciones, desbloqueo exacto en 3 pasos con el oráculo del anchor) y
+  B-8 (v2: CU global, 10.000+ nodos, fuera de scope) + revisión del
+  estado real de B-1..B-6/T4-A tras iter-23 (ningún cambio real). →
+  evidence/T7-bloqueos.log
+- **T8 paquete v9**: moev-iter24-canonico-20261212.tar.gz (receta D-44
+  --mode + exclusiones; bundle dentro; docs federados dentro; sin `*`;
+  comm -23 con la excepción auto-referencial documentada). →
+  evidence/T8-paquete-v9.log
+
+### Afirmaciones verificadas en la iteración 24
+| Afirmación | Log |
+|---|---|
+| HANDOFF_CONTRACT_v1 formal con 16 secciones (0–12 + huecos 1-4) | evidence/T1-handoff-contract.log |
+| El HandoffAnchor de 256 B decodifica y su firma de B verifica SOLO con la clave pública; 3 alteraciones rechazadas; determinista ×2 (ANCHOR_EXAMPLE_PASS 9/9) | evidence/T1-handoff-contract.log |
+| El códec del ejemplo reutiliza la convención de receipt.rs (reglas de cadena prev_hash/in_root verificadas en los bytes) | evidence/T1-handoff-contract.log |
+| ADR-018: UNA v1.5 (federada), clásica descartada con razones, v2 fuera de scope | evidence/T2-adr-018.log |
+| ADR-017 reescrita: rangos v1/v1.5/v2 + compatibilidad + honestidad | evidence/T3-adr-017-federada.log |
+| Tabla de escala 100/1000/10000 generada por script reproducible (determinista ×2) con fórmulas y puntos de ruptura R1-R5 | evidence/T4-scaling-model.log |
+| A 10.000 el consenso plano NO soporta (ruptura modelo ≈13.333 optimista, literatura ~150-200) → federación, no HotStuff plano | evidence/T4-scaling-model.log |
+| 6 ataques del handoff con mitigación y residual declarado | evidence/T5-handoff-security.log |
+| Rangos v1/v1.5/v2 en RELEASE_NOTES con estado honesto por rango | evidence/T6-rangos.log |
+| B-7 (v1.5, 2-3 clusters reales) y B-8 (v2) con comando exacto y revisión B-1..B-6 sin cambios | evidence/T7-bloqueos.log |
+| Paquete v9 completo con los documentos federados dentro | evidence/T8-paquete-v9.log |
+
+**Lo que la iter-24 NO afirma**: que v1.5 funcione (no implementado — B-7);
+que v2 exista (B-8); que 1.000 o 10.000 nodos se hayan ejecutado (los
+números de escala son MODELO con fórmulas, no benchmark). "Diseñado para
+escalar" no es "escala".
+
+---
+
+## Iteración 25 — 2026-12-12 (auditoría v9, prototipo in-process del handoff, cierre de B-2/B-5(a))
+
+Continúa desde iter-24 (federación documentada). NOTA DE RESTAURACIÓN: el
+sandbox recicló entre iter-24 y iter-25 revirtiendo la historia git a
+8907ea4 (iter-19) con el ÁRBOL INTACTO; la historia se restauró desde el
+bundle (fetch main=f7a727c + reset --hard) y el tar v9 original (ce9c026f…)
+se perdió — su sha queda en el sidecar y la auditoría T0 se ejecutó sobre
+la reconstrucción. Regla del prompt: "diseñado para federar" no es
+"federar"; "documentado" no es "implementado".
+
+- **T-pre restauración**: historia iter-20→24 recuperada del bundle
+  (e08c700→f7a727c completos) + re-commit del log T8-v9 y sidecars 22-24.
+  → commit d04fd87 (mensajería íntegra en el commit)
+- **T0 auditoría del v9**: batería de secretos/caché/tamaño sobre la
+  reconstrucción — sin secretos (8 hits del grep = falsos positivos
+  verificados uno a uno), sin .cargo/registry ni .cargo/git, sin
+  .pem/.key/.env, contenido sin bundle 8,7 MB. **V9_CLEAN_CON_NOTA** (el
+  tar original se perdió; el bundle del árbol quedó en versión iter-23-b
+  por restauración tardía → v10 regenera). → evidence/T0-auditoria-v9.log
+- **T1 prototipo IN-PROCESS del handoff (la tarea más importante)**:
+  crates/moev-core/tests/handoff_in_process.rs — **HANDOFF_PROTOCOL_OK_TINY**:
+  los 7 mensajes del contrato (§3) entre dos clusters aislados + directorio
+  estático, con firma verificada en cada frontera; códec ReceiptAnchor §13
+  en Rust **BIT A BIT con el oráculo Python** (anchor_id 07dfa0c0…);
+  receipts REALES (193 B, comité de 4 etapas de B, TinyMoE 3 rondas, reloj
+  lógico ADR-014); A verifica con verify_chain_with_keys + §9.1-4; settle
+  firmado por A; fraude (cu_used alterado) rechazado SIN settle. Decisión
+  documentada: se siguió el contrato (anchor firmado por B, mensaje 6) donde
+  el prompt decía "anchor firmado por A" — es lo que hace posible el
+  criterio AC. Mitad 1 de B-7 verificada; mitad 2 (Qwen real + TCP +
+  clusters reales) sigue abierta. → evidence/T1-handoff-in-process.log
+- **T2 roles**: bootstrap.sh --role federated --peers (gateway §12 +
+  directorio §15, dry-run con plan P-f, rechazos de argumentos) +
+  scripts/moev status con capacidades honestas + OPERATOR_GUIDE.md con los
+  4 roles (node/coordinator/federated/standard) + .moev-rol y
+  .moev-directorio-peers en .gitignore. → evidence/T2-roles.log
+- **T3 B-2**: 5 intentos concretos HOY (API 200 Forgejo 17.0.0; POST repos
+  → 401 "token is required"; sign-up API → 404 web-only; tea 0.16.0
+  instalado y funcional pero "Error: no token set") → **B2_BLOCKED_FINAL**
+  re-confirmado: bloqueo de IDENTIDAD, no de red ni de herramientas;
+  añadido paso 6b (.forgejo/workflows o Woodpecker) al desbloqueo.
+  → evidence/T3-b2-codeberg.log
+- **T4 B-5(a)**: verificado que SE EJECUTÓ en iter-23 T1 con resultado
+  medido (FFI_CROSS_FAIL_STILL: x86_64 46f5150a… vs aarch64 66ef6d91…,
+  BIT_A_BIT_PASS intra ×2 con Qwen REAL, coste 5,5×) y decisión ADR-015.
+  Estado: RESUELTO_MEDIDO, no re-ejecutado (regla: sin hipótesis nueva no
+  se reintenta). → evidence/T4-b5a-estado.log
+- **T5 paquete v10**: moev-iter25-canonico-20261212.tar.gz (receta D-44 +
+  --exclude='__pycache__' nuevo; bundle regenerado desde la historia
+  restaurada DENTRO; docs federados dentro; sin `*`). →
+  evidence/T5-paquete-v10.log
+
+### Afirmaciones verificadas en la iteración 25
+| Afirmación | Log |
+|---|---|
+| Historia git iter-20→24 restaurada desde el bundle tras reciclaje; v9 original perdido con sha conservado | commit d04fd87 + evidence/T0-auditoria-v9.log |
+| v9 (reconstrucción) sin secretos ni caché de cargo; V9_CLEAN_CON_NOTA | evidence/T0-auditoria-v9.log |
+| HANDOFF_PROTOCOL_OK_TINY: 7 mensajes, anchor bit a bit con el oráculo, receipts reales verificados, settle firmado, fraude rechazado | evidence/T1-handoff-in-process.log |
+| --role federated --peers funcional en dry-run; status muestra rol y capacidades; 4 roles en la guía | evidence/T2-roles.log |
+| B2_BLOCKED_FINAL re-confirmado con 5 intentos concretos (identidad) | evidence/T3-b2-codeberg.log |
+| B-5(a) RESUELTO_MEDIDO (FAIL_STILL medido en iter-23, ADR-015 vigente) | evidence/T4-b5a-estado.log |
+| Paquete v10 autocontenido con los docs de iter-25 y bundle restaurado dentro | evidence/T5-paquete-v10.log |
+
+**Lo que la iter-25 NO afirma**: que el handoff funcione entre máquinas
+(in-process ≠ inter-máquinas — B-7 mitad 2); que Qwen real emita receipts
+de handoff (el prototipo usa TinyMoE); que B-2 esté cerrado (identidad);
+que la federación esté implementada (protocolo verificado, transporte y
+clusters reales no).
+
+---
+
+## Iteración 26 — 2026-12-12/13 (auditoría v10, gates reales, handoff TCP entre procesos, federated funcional, ISS-5)
+
+Continúa desde iter-25 (protocolo verificado in-process). NOTA: el sandbox
+recicló de nuevo entre iteraciones (HEAD revertido a 8907ea4, árbol intacto);
+la historia se restauró desde el bundle DENTRO del v10 subido por el
+operador (sha256 verificado contra sidecar: bit a bit) — commit 869d1df.
+
+- **T0 auditoría v10 (bloqueante)**: el tar subido == sidecar a7927df8…;
+  0 secretos (grep estricto, 0 hits), 0 caché .cargo, 24,99 MB < 30 MB,
+  11/12 docs requeridos + 4 ADRs dentro. Hallazgo no bloqueante:
+  SCALING_SECURITY.md AUSENTE (deuda documental registrada, no fabricada).
+  → **V10_CLEAN** · evidence/T0-auditoria-v10.log
+- **T1 gates reales**: gate 8 ejecuta el flujo REAL
+  (scripts/run-cross-hardware.sh) y gate 10 con glob dinámico + checks de
+  la federación; deuda de clippy PEDANTIC/NURSERY saldada en TODO el
+  workspace (45+ lints en moev-core/ffi/net/consensus acumulados desde
+  iter-18 — sin una sola corrida de gates); gates.sh completo:
+  **GATES_PASS=8/10 SKIP=2 FAILED=0, GATES_EXIT=0** (gate 8 SKIP sin qemu
+  con causa; gate 10 SKIP sin paquete adyacente — PASSA al empaquetar v11,
+  verificado en T8). → evidence/T1-gates.log
+- **T2 verificador offline**: scripts/handoff_verify_offline.py — 3 pasos
+  (cadena de B, anchor con request_digest de PRODUCCIÓN, input commitment);
+  **OFFLINE_VERIFY_PASS** + 3 fraudes rechazados (FAIL_STEP_1/2/3).
+  → evidence/T2-verificador.log
+- **T3 handoff TCP entre DOS PROCESOS (mitad 2 de B-7 en localhost)**:
+  crates/moev-net/src/bin/moev-handoff.rs — directorio estático §15 + cluster
+  ejecutor B (pin 9ee36184…) + gateway A (policy 0.0) como 3 procesos sobre
+  TCP real; los 7 mensajes firmados en cada frontera; bundle MHVB verificado
+  OFFLINE por el verificador Python (cross-lenguaje); anchor_id 702d04c5…
+  idéntico en ledger de A = bundle = verificador; 4 bugs de wire
+  corregidos y documentados. → **HANDOFF_2CLUSTERS_PASS_TINY** ·
+  evidence/T3-handoff-tcp.log · aceptación: bash
+  tests/acceptance/handoff-2clusters.sh
+- **T4 --role federated FUNCIONAL (no stub)**: P-f construye moev-handoff y
+  arranca el directorio como daemon real (pidfile + puerto); scripts/moev
+  status sondea el puerto y muestra directory=listening + comando exacto del
+  gateway por sesión; run completo de bootstrap --role federated --peers:
+  exit 0 con log. → **FED_OK** · evidence/T4-federated.log
+- **T5 ISS-5 CERRADO (10 iteraciones desde iter-15)**:
+  HotStuffState::insert_block_from_peer (quórum del QC justificante,
+  encadenado estricto, idempotente, high_qc avanza) + test de replay del
+  caso mínimo de Q6: bug reproducido → sync → R3 vota → committed_height
+  avanza a la altura que estaba sin QC. → **ISS5_CLOSED** ·
+  evidence/T5-iss5.log · ISSUES.md §ISS-5 actualizado
+- **T6 audit.toml**: fecha de revisión de RUSTSEC-2026-0620 (2027-03-12) +
+  comando; gate 6 falla si curve25519-dalek deja de ser 4.x (simulación
+  v5 verificada; la sección [audit] fue RECHAZADA por cargo audit —
+  recordatorio como comentarios TOML). → evidence/T6-audit.log
+- **T8 paquete v11**: bundle regenerado desde la historia restaurada (con
+  iter-26 dentro) + receta D-44 + --exclude='__pycache__'. →
+  evidence/T8-paquete-v11.log
+
+### Afirmaciones verificadas en la iteración 26
+| Afirmación | Log |
+|---|---|
+| v10 auditado: V10_CLEAN (0 secretos, 0 caché, 24,99 MB; tar subido == sidecar) | evidence/T0-auditoria-v10.log |
+| gates.sh con gate 8 real y gate 10 dinámico: GATES_PASS=8/10 SKIP=2 FAILED=0 | evidence/T1-gates.log |
+| OFFLINE_VERIFY_PASS del verificador de 3 pasos + 3 fraudes rechazados | evidence/T2-verificador.log |
+| HANDOFF_2CLUSTERS_PASS_TINY: 7 mensajes sobre TCP entre 3 procesos reales, bundle verificado offline (cross-lenguaje) | evidence/T3-handoff-tcp.log |
+| FED_OK: bootstrap --role federated ejecutado (exit 0), directory listening, status con comando de gateway | evidence/T4-federated.log |
+| ISS5_CLOSED: replay del caso Q6 con recuperación y committed_height avanzando | evidence/T5-iss5.log |
+| audit.toml con fecha 2027-03-12; gate 6 falla si dalek != 4.x (simulado) | evidence/T6-audit.log |
+| Paquete v11 autocontenido (bundle con iter-26 dentro, comm vacío, sin *) | evidence/T8-paquete-v11.log |
+
+**Lo que la iter-26 NO afirma**: receipts de handoff emitidos por Qwen
+REAL (el tramo usa TinyMoE — rebuild P3 en el proceso B = hardware);
+handoff entre MÁQUINAS FÍSICAS distintas (localhost TCP — el
+HANDOFF_2CLUSTERS_PASS sin _TINY queda con hardware); el transporte del
+block-sync de ISS-5 entre réplicas (entry point verificado, red con B-7);
+B-2 cerrado (identidad del operador — no se reintenta).
+
+---
+
+## Iteración 27 — 2026-12-13 (cierre de iter-26, economía del aporte, 264K)
+
+Restauración: el árbol SOBREVIVIÓ al reciclaje (HEAD 53dac09); solo el
+toolchain se reinstaló. El v11 subido por el operador == sidecar 5c444b1d
+(bit a bit).
+
+- **T0 suite COMPLETA de consensus POST-ISS-5 (bloqueante)**: release y
+  ci-debug, --test-threads=2 — **15 passed / 0 failed EN AMBAS** (lib 0,
+  chaos 6, coordinator_role 1, hotstuff_ledger_red 1, iss5_block_sync 1,
+  pentest_consensus 1, properties 5 proptests ×1000 casos, doctests 0).
+  Nota honesta del camino: mi primer conteo de "21 esperados" era ERRÓNEO
+  (lib tiene 0 unit tests; hotstuff_ledger_red es 1 test de 6 pasos) —
+  corregido en el log con la re-captura definitiva con cabeceras Running.
+  Además el gate 2 de iter-27 cazó 3 lints del código post-ISS-5 que el
+  gate 2 de iter-26 nunca vio (T4-fix). → evidence/T0-consensus-suite.log
+  + T0-consensus-suite-definitivo.log
+- **T1 SCALING_SECURITY.md** (deuda de iter-24): Sybil (números reales del
+  modelo: 2⁴ trivial, 2²⁰ = 0,2/2,1/21,0 s CPU a 100/1.000/10.000),
+  eclipse (réplicas + ASN mínimos DECLARADO), colusión (66/75/90% por daño
+  agregado), DDoS, handoff (los 6 ataques referenciados) + declaración de
+  lo NO resuelto. HALLAZGO: cap por ASN y réplicas del directorio NO
+  estaban en §15 del contrato — añadidos (normativo; el prototipo TCP
+  aún no los aplica). → evidence/T1-scaling-security.log
+- **T2 ciclo de vida federated**: scripts/moev moev-directory
+  start|stop|status y moev-cluster start|stop|status — superficie operativa
+  7 → 9 familias JUSTIFICADA en OPERATOR_EXPERIENCE §5 (7 de nodo intactas
+  + 2 de federación). Aceptación completa: running→stopped→not running,
+  idempotencia, y flujo de sesión COMPLETO con cluster B real
+  (OFFLINE_VERIFY_PASS anchor 409c669d…). HALLAZGO honesto: el peers file
+  de la demo de iter-26 tenía pubkeys=pin (artefacto de prueba, no código
+  enviado) — regenerado con keygen. → evidence/T2-federated-lifecycle.log
+- **T3 dependencia declarada**: handoff_verify_offline.py sin blake3 →
+  mensaje con el comando exacto + exit 2 (NO fallback: el anchor_id debe
+  ser reproducible bit a bit); docs/PYTHON_DEPS.md; virtualenv de
+  aceptación sin blake3 → exit 2, con blake3 → OFFLINE_VERIFY_PASS.
+  → evidence/T3-verify-offline-deps.log
+- **T4 higiene de fuzz/target**: gates.sh con bloque de higiene final —
+  run definitivo **GATES_PASS=9/10 SKIP=1 FAILED=0 GATES_EXIT=0** (gate 3
+  y gate 4 ci-debug PASAN con el código ISS-5; gate 10 PASS contra el v11
+  adyacente) y limpieza VERIFICADA: du antes 293M → después NO EXISTE.
+  RECOVERY.md §4 documenta el coste temporal. → evidence/T4-gates-fuzz-clean.log
+- **T5 264K**: kv_264k() en scaling_model.py (constantes DECLARADAS del
+  operador + aritmética verificada en código) + PREFILL_LIMITS §5 —
+  Bonsai 9B: 8,4/4,2/2,1 GB; Qwen4: 5,3/2,6/1,3 GB; recomendación q8_0 en
+  clase 8-10 GB RAM; sin medición end-to-end (B-9). → evidence/T5-264k.log
+- **T6 economía del aporte**: §7 en DESIGN_CREDIT_LEDGER.md — consumo
+  14,4 CU/h (ambos modelos por definición de CU), conversión 1 h aportada
+  → X h de uso (prefill **80,0 h** · decode 0,60 h · coordinador 2,08 h),
+  declaración explícita (los t/s NO dependen del aporte: modelo, K, RTT),
+  pregunta abierta de equidad (~40×; prefill rinde ~134× más que decode)
+  marcada ADR PENDIENTE. → evidence/T6-economia-aporte.log
+- **T7**: B-7 refinado (TCP localhost verificada, físico→B-9), **B-9
+  NUEVO** (handoff entre máquinas + 264K end-to-end + cap ASN/réplicas del
+  directorio: 0 €, 1-2 iteraciones, comando de partida), B-2/B-3/B-5(a)/B-8
+  sin cambio, ISS-5 verificado cerrado. → evidence/T7-bloqueos.log
+- **T8 paquete v12**: bundle regenerado con iter-27; receta D-44 +
+  exclusiones (__pycache__, fuzz/target); GATE10_PASS explícito contra
+  v12. → evidence/T8-paquete-v12.log
+
+### Afirmaciones verificadas en la iteración 27
+| Afirmación | Log |
+|---|---|
+| Suite consensus completa POST-ISS-5: 15/0 en release y ci-debug | evidence/T0-consensus-suite-definitivo.log |
+| SCALING_SECURITY.md con 5 secciones + números del modelo + límites honestos | evidence/T1-scaling-security.log |
+| moev-directory/moev-cluster start|stop|status funcionales con flujo real | evidence/T2-federated-lifecycle.log |
+| Verificador offline sin blake3 → comando exacto + exit 2; con blake3 → PASS | evidence/T3-verify-offline-deps.log |
+| gates.sh 9/10 (SKIP 1 con causa) + limpieza automática 293M→0 | evidence/T4-gates-fuzz-clean.log |
+| Tabla 264K generada por scaling_model.py + §5 en PREFILL_LIMITS | evidence/T5-264k.log |
+| §7 economía del aporte con aritmética en código y ADR pendiente marcado | evidence/T6-economia-aporte.log |
+| BLOQUEOS con B-9 nuevo y comando de partida | evidence/T7-bloqueos.log |
+| Paquete v12 autocontenido con SCALING_SECURITY.md y §7 dentro | evidence/T8-paquete-v12.log |
+
+**Lo que la iter-27 NO afirma**: handoff entre máquinas físicas ni 264K
+medido end-to-end (B-9: constantes declaradas, no mediciones); el cap por
+ASN implementado en el prototipo TCP (normativo en §15, pendiente de
+código); los CU/h de emisión con receipts reales (cifras declaradas del
+operador; la conversión 1h→Xh es aritmética verificada sobre ellas).
+
+### T9 iter-27 — paquete de revisión en TEXTO (respuesta al operador)
+El arnés del revisor no acepta binarios: se generó el paquete de revisión en
+texto plano desde el v12 extraído (no del árbol vivo) en
+download/review-package/ — MOEV_01_INDEX.md (índice + tree completo con
+sha256 de los 553 ficheros + tree_hash 8f45f49a… + receta de
+reconstrucción), core-10 MOEV_02..10 (no-evidence íntegro + 30 logs
+recientes con regla ≤100L íntegro / >100L 60+20 + inventario de los 250
+logs con sha y 1ª línea), MOEV_09b 14 partes con la evidence ÍNTEGRA
+(5,4 MB) y variante alternativa MOEV_part_01..12_of_12 a ≤245 KB. Los 68
+binarios (bundle 33 MB, corpus de fuzz, 1 log no-UTF8) quedan excluidos
+del texto con su sha256 en el INDEX. VERIFICADO: re-parse byte-exacto de
+todo lo generado — 776 bloques íntegros sha-verificados + 4 truncados (2
+logs únicos >100L × 2 variantes) con sha declarado == original, 0
+mismatches, cobertura completa 485/485 (265 con bloque + 220 por
+inventario + 250 íntegros en 09b). → evidence/T_REVIEW_PACKAGE.log.
+Hallazgos del camino arreglados antes de entregar: parser inicial tragaba
+bloques, los corpus contienen marcadores falsos del propio formato, un log
+con \r sueltos exigía lectura por bytes, y 09b llevaba los recientes
+truncados. El v12 (2d757021…) sigue siendo el artefacto de DESPLIEGUE.
+
+### T9b iter-27 — reubicación del paquete de revisión
+Los 37 .md (INDEX + core-10 + 09b ×14 + tamaño fijo ×12) pasaron a la raíz
+de download/ para descarga directa; en review-package/ solo queda material
+de trabajo. Sin cambios de contenido — verificación de T9 intacta.
+
+### T9c iter-27 — sincronización del repo con v12 (hallazgo de T9b)
+Al commitear la reubicación (T9b) el índice arrastró ficheros que llevaban
+SIN commitear desde iter-26/27: la disciplina de git add con rutas estrechas
+dejó fuera 12 fuentes con las correcciones de clippy (mock_qwen4.rs,
+replica.rs, verify.rs, sim.rs, lib.rs, coordinator_role.rs, bonsai,
+cross_hardware, handoff_in_process, iss7, hotspots, routing), D1-tests.log,
+3 fuzz-smoke y moev-completo.bundle. VERIFICADO contra el tar v12: los 16
+son byte-idénticos (sha256 == sha del v12) — el repo quedó rezagado, no el
+árbol. Este commit sincroniza además gates-2026-12-13.log y 12 entradas del
+corpus de fuzz que están en v12 pero faltaban en git, y los scripts del
+generador del paquete de revisión. upload/ (5 ficheros del operador) y
+review-package/ (material de trabajo) quedan FUERA del repo.
+
+### T9d iter-27 — respuesta a la revisión del grupo 10 (2026-12-13)
+1. TRUNCADO: MOEV_10_TESTS_FIRMWARE.md está ÍNTEGRO en disco (138.473 B,
+   30 bloques, verify OK); lo truncó el transporte del revisor a ~75 KB.
+   Reempaquetado a ≤55 KB por scripts/split_group10.py: MOEV_10a_FIRMWARE_
+   part1..3 (metadata+README / Cargo.lock / src/main.rs COMPLETO con su mod
+   tests), MOEV_10b_TESTS_ACCEPTANCE, MOEV_10c_FUZZ — spans byte-exactos,
+   re-sha-verificados contra v12 (776 OK · 0 mismatch · VEREDICTO OK).
+2. ESP-HAL — la "contradicción" se disuelve con las dos eras: iter-11/17
+   compiló con esp-hal 1.0.0-rc.0 + esp-wifi 0.15.1 exit 0 (ISSUES.md B4,
+   CHANGELOG:198, evidence/nivel2-esp32s3-iter12.log:20); el manifest v12
+   declara esp-hal 1.3 SIN esp-wifi/esp-alloc en el grafo porque la
+   unificación de features con esp-wifi 0.15 falla (exit 101,
+   __esp_wifi_builtin_scheduler: evidence/esp32-check-iter11.log:63-72,
+   esp32-check.log:67-81) y README §8 lo declara NO COMPILADO. Manifests
+   distintos, ambas afirmaciones ciertas. v13: validar el pinning al
+   desbloquear la toolchain (ya estaba en el plan del README §7).
+3. FRAGMENTACIÓN ESP-NOW: el revisor tiene razón — NO está en
+   BLOQUEOS_EXTERNOS.md (grep sin matches; solo README invariante #6 y
+   B-4/B-6 del prompt). Acción v13: incorporarla a BLOQUEOS_EXTERNOS.md
+   junto con la implementación del formato [0xC0DE][idx][cnt][seq].
+4. read_ready() #[instability::unstable], acople esp_app_desc↔
+   esp-bootloader-esp-idf 0.7.0 y -Tlinkall.x del build.rs: deuda ya
+   declarada (README §8); se listan como checks obligatorios del primer
+   cargo check/espflash tras desbloqueo.
+5. benches/ NO existe en el árbol v12 (el índice del grupo 10 declara 30
+   ficheros = firmware 6 + tests/acceptance 2 + fuzz 22); los
+   crates/*/tests (38 bloques) van en los core ya entregados: 02=9,
+   03=3, 04=10, 05=16.
+
+## Iteración 28 — 2026-12-13 (entrega consolidada: un zip, todo en texto)
+
+- **T0 público**: TAR_UPLOAD_BLOCKED — tmpfiles.org sube el tar (upload OK)
+  pero su /dl/ es curl-inverificable (302 → página viewer de 2.873 B, tanto
+  plain como tokenizada; retención 60 min); 0x0.st, catbox.moe y
+  transfer.sh inalcanzables (connect timeout 120-130 s); file.io 301
+  Cloudflare + timeout 90 s; envs.sh 302 sin cuerpo; uguu.se sin DNS
+  (evidence/T0-tar-publico.log con el error exacto de cada uno). Decisión
+  del operador: abandono de la vía pública, entrega local en zip.
+- **T1 archivo único**: MOEV_REVIEW_TODO.md — 8.007.971 B, part 1 of 1, SIN
+  troceado por grupos: INDEX verbatim (tree 553 ficheros con sha256) + 485
+  bloques byte-exactos ordenados por ruta. Origen: los 42 .md de iter-27
+  (dedup por ruta, gana la versión NO truncada; 0 conflictos de sha).
+  Los 42 .md sueltos se ARCHIVAN en review-package/archivo-iter27/
+  (evidence/T1-review-package.log).
+- **T2 reensamblado**: REVIEW_RECONSTRUYE_V12 — comparación directa contra
+  el tar canónico: 485/485 ficheros de texto BYTE A BYTE idénticos al
+  miembro del tar + 68/68 binarios por sha256 contra _meta.json
+  (evidence/T2-reconstruccion.log; scripts/verify_reconstruccion.py).
+- **Entrega**: MOEV_v12_completo.zip (26.775.339 B, 625 miembros, CRC OK)
+  → carpeta con: moev/ (árbol v12 COMPLETO extraído del tar canónico),
+  MOEV_REVIEW_TODO.md, LEEME.txt, _meta.json, sidecar .sha256 y logs
+  evidence-iter28/. El tar.gz y su sidecar siguen en download/ raíz.
+- Estado: v12 intacto (ningún fichero del árbol cambió); iter-28 solo
+  empaquetado y verificación; el zip y el .md único son derivados
+  sha-verificables del tar 2d757021.
+
+## Iteración 29 — 2026-12-13 (rotación fractal: matemática del bucle E→B→A→D→C)
+
+- **T1 modelo ejecutable**: scripts/rotation_model.py (semilla 2718) —
+  5 piezas con teorema detrás y números de entrada MEDIDOS/declarados:
+  [E] admisión P-K (32K: λ_admit 224/h, 128K: 32/h; el criterio de 30 s liga
+  antes que la RAM), [B] 2-elecciones (d=2: carga máx 4 a n=10⁶ vs 9 con
+  d=1), [A] DRR por aporte (cota 2q ∝N-independiente; ciclo jerárquico
+  220 ms vs plano 2,00 s que ROMPE el límite), [D] handoff MBB (BBM pierde
+  10.504 receipts ≈ λ·H teórico; MBB 0 en 200/200), [C] erasure binomial
+  exacta (RS(20,12): 1,67× y 1,7e-03 pérdidas/año vs rep 3 1,1/año).
+  3 bugs encontrados y corregidos EN el desarrollo (índice/carga en [B],
+  KB→GB en [E], gaps-vs-tiempos en [D]) — el log muestra la versión final
+  verificada (evidence/T1-rotacion-model.log).
+- **T2 Rust**: cargo ausente (reciclaje #13; bootstrap P0-P7 lo reconstruye)
+  → ISS-8 ABIERTO con criterio de cierre cuantificado (evidence/T2-sin-cargo.log).
+- **T3 docs**: docs/ROTACION_FRACTAL.md (derivaciones completas + §6 qué NO
+  está hecho), ADR-019 en DECISIONES.md, ISS-8 en ISSUES.md
+  (evidence/T3-docs.log). v12 intacto: todo el trabajo es fichero nuevo
+  encima del paquete canónico.

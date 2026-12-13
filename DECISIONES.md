@@ -536,3 +536,374 @@ nunca floats crudos, entre GPUs distintas) queda como salvaguarda para
 hardware heterogéneo, no necesaria para instancias homogéneas del mismo
 binario. El parámetro `role` se conserva en `canonical_bytes()` para los
 mensajes de error, fuera del hash.
+
+### D-44 — Paquete canónico normalizado por modos (iter-20 T0)
+
+**Contexto:** el reciclaje #14 dejó el worktree con 373 ficheros a modo 755.
+El paquete v4 (`b8da7712…`) se había construido desde ese estado; tras
+restaurar los modos de HEAD (644), el mismo contenido generaba otro sha256
+(`04cca0a3…`) → la reproducibilidad byte a byte dependía de los permisos del
+worktree, que el sandbox altera en cada reciclaje.
+
+**Decisión:** la receta del paquete canónico pasa a incluir
+`tar --mode=a-x,u+rwX,go+rX,go-w` (ficheros 644, directorios 755 DENTRO del
+paquete). Prueba A/B/C en `evidence/T0-reparacion-arbol-iter20.log`: árbol
+644, árbol todo-755 y árbol con modos de HEAD producen el MISMO paquete
+(`d3585b17…`). El v4 queda regenerado como v4.1 `d3585b17…` (mismo contenido;
+sidecar, portal y PACKAGING_POLICY §5 actualizados).
+
+**Consecuencia:** `mismo árbol → mismo sha256` es ahora verdadero con
+independencia del estado chmod del sandbox.
+
+## ADR-014 (iter-21 T1): tres reglas de determinismo PORTABLE entre arquitecturas
+
+**Contexto (T1 cross-hardware, evidence/T1-cross-hardware.log):** el mismo flujo
+core (TinyMoE + comité + 4 receipts firmados) ejecutado en x86_64 nativo y en
+aarch64 bajo QEMU produjo receipts DIFERENTES. El bisect por capas encontró DOS
+causas reales encadenadas:
+1. las raíces de los receipts hashificaban estado f32 CRUDO (no portable:
+   contracción mul+add a FMA según la ISA y orden de acumulación);
+2. el `ts` del cuerpo FIRMADO salía de `Instant::now()` — tiempo de PARED — con
+   lo cual dos ejecuciones honestas del mismo cómputo en máquinas distintas
+   producían receipts distintos (ts=0 vs ts=10 medidos).
+
+**Reglas que se adoptan (aplican a TODO el árbol de receipts, fixture y FFI):**
+1. **Raíces sobre estado Int8** con la escala FIJA declarada (S-34, §11.3):
+   `serialize_int8` — aritmética entera, mismos bytes en toda ISA; el paso de
+   cuantización es la tolerancia declarada del spec para hardware heterogéneo.
+2. **`mul_add` explícito en TODA la matemática compartida** (R-15 evolucionado):
+   el fma explícito es correctly-rounded en toda ISA → bit a bit portable; el
+   backend ya no puede contraer según la arquitectura.
+3. **Solo reloj LÓGICO dentro de cuerpos firmados** (§8.1): SimClock avanza un
+   tick fijo (10 ms) por lectura; el tiempo de pared queda PROHIBIDO en receipts.
+   El `canonical_state()` del modelo real (dominio moev-qwen-state-v1) ya era
+   determinista y no cambia (verificado: BIT_A_BIT_PASS con hash idéntico).
+
+**Coste:** los hashes de receipts del fixture CAMBIAN (deliberado: portabilidad);
+el hash del test FFI/Qwen NO cambia (verificado 74312d71… = iter-20). Sin esta
+decisión, MoEV no puede verificar receipts entre nodos heterogéneos — que es su
+razón de ser.
+Log: evidence/T1-cross-hardware.log (CROSS_HW_PASS x86_64 == aarch64-QEMU).
+
+### D-45 — Limpieza del índice git al inicio de iter-22 (regla operativa)
+
+**Contexto:** al abrir la sesión de iter-22 el índice git contenía 30 ficheros
+pre-staged del snapshot del sandbox: `.kv-cache/*` (llama.cpp precompilado,
+28 MB), `.work/*` (artefactos de iter-20/21, 479 MB) y
+`download/moev/.work/*.out`. Ninguno pertenece al árbol de control de versiones
+(hook D9: >1 MB fuera de git salvo `*.bundle`).
+
+**Decisión:** `git reset HEAD .kv-cache .work download/moev/.work` al inicio de
+la iteración, antes de cualquier commit. El índice queda en 0 ficheros staged;
+los directorios siguen en disco como `untracked` (no se borran: contienen
+artefactos de reconstrucción). La regla operativa se añade al inicio de cada
+iteración: verificar `git diff --cached --name-only` y limpiar si hay ficheros
+pre-staged del snapshot.
+
+**Consecuencia:** ningún commit de iter-22 puede arrastrar binarios ni logs del
+sandbox; el paquete canónico se genera con las exclusiones de política D-44
+(`--mode` + exclusión `.work`), que ya no dependen del estado del índice.
+
+### D-46 — ISS-7: réplica adaptiva EN EL MOTOR y lectura factible del umbral del 20% (iter-22 T1)
+
+**Contexto (evidence/T1-iss7-replica.log):** iter-21 T2 midió el colapso con
+hotspots (74,6 → 6,5 tok/s con Zipf(1.15)) y probó que la réplica ESTÁTICA del
+top-16 aporta marginal (6,8). El prompt de iter-22 pedía la réplica ADAPTIVA
+en el motor real: ventana deslizante de N tokens, umbral del 20% de
+activaciones, réplica en segundo nodo/slot y enrutamiento al menos cargado.
+
+**Hallazgo de diseño — la lectura del umbral en LLAMADAS es infactible:** con
+muestreo top-k SIN reemplazo un experto recibe a lo sumo UNA llamada por
+token, así que su cuota de llamadas de la ventana está acotada por
+`1/top_k = 12,5%` (top_k=8): un umbral del 20% sobre llamadas NUNCA se
+dispararía (primera ejecución verificada: cero réplicas, THROUGHPUT_NO_CHANGE
+con esa causa). La lectura que hace el umbral operativo y fiel a la intención
+("experto caliente") es la participación en TOKENS de la ventana que
+activaron al experto (inclusión): e1 ≈ 0,88 con Zipf(1.15) → dispara; e2 ≈
+0,59 → dispara hasta el presupuesto; los residuales (<20%) no consumen
+presupuesto.
+
+**Decisión:** `moev_core::replica::AdaptiveReplicaRouter` es código del motor
+(ventana N=512, umbral 20% en tokens, réplica en segundo nodo — o segundo
+slot del mismo nodo en sandbox —, enrutamiento por cola menor con desempate
+por ROTACIÓN determinista, rebalance en borde de ventana con retiro por
+histéresis a umbral/2). Sin azar ni tiempo de pared (ADR-014 aplica a todo el
+motor). Resultado verificado: 6,5 → 8,8 tok/s (8 nodos, +34%) y 8,7 → 12,3
+tok/s (16 nodos, +42%, objetivo ≥10 alcanzado). Punto de operación
+recomendado: 16 nodos + réplica adaptiva.
+
+**Coste/consecuencia:** el techo de capacidad en 8 nodos es ρ=1,0 (8
+llamadas/ventana con 8 llamadas/token → 10,0 tok/s máximo teórico): por eso
+el objetivo ≥10 se alcanza con 16 nodos y no con 8 (8,8 < 10) — causa
+medida, no supuesta. La suite core completa queda en verde; el módulo añade
+5 tests unitarios y un banco determinista. ISS-7 se cierra; la extracción de
+la distribución REAL de expertos (llama.cpp instrumentado) queda como mejora
+futura declarada, no como parte del cierre.
+
+### D-47 — limpieza del índice git al inicio de iter-23 (regla operativa recurrente)
+
+**Contexto:** el reciclaje del sandbox re-staged 4429 ficheros del snapshot
+(`.kv-cache/*`, `.work/*`, `upload/*`, `download/moev/.work/*`) en el índice
+del repo raíz. Mismo patrón que D-45 en iter-22.
+
+**Decisión:** `git reset HEAD` total al abrir cada sesión, ANTES de cualquier
+commit (`git diff --cached --name-only` → 0). El índice de trabajo del repo
+moev (download/moev) se mantiene limpio por separado. Ningún commit de
+iter-23 arrastrará binarios del snapshot (hook D9).
+
+## ADR-015 (iter-23 T2): verificación FFI cross-hardware — contrato intra-máquina primario, Int8 en el límite como mejora futura
+
+**Contexto (medido, no especulado):** iter-22 midió FFI_CROSS_FAIL entre
+x86_64 y aarch64 con kernels por-arquitectura (AVX2/FMA vs NEON): divergencia
+en `out_root` de los receipts (= blake3 de los logits f32). iter-23 T1
+ejecutó la hipótesis (a): rebuild del pin 7de1119 en AMBAS arquitecturas con
+kernels genéricos C (`GGML_NATIVE=OFF` sin FindSIMD, switches SIMD OFF,
+`GGML_OPENMP=OFF`) y `-ffp-contract=off -fno-fast-math` con el MISMO gcc
+14.2.0-19 host y cross → **FFI_CROSS_FAIL_STILL**: el digest sigue difiriendo
+(x86_64 `46f5150a…` vs aarch64 `66ef6d91…`), con BIT_A_BIT_PASS intra-máquina
+en ambas. El micro-test de libm (mismas flags en ambas arqs) descartó libm
+como causa: expf/logf/tanhf/sinf/cosf/sqrtf/powf bit-idénticos (única
+divergencia: signo del NaN de `logf(-1.5)`, dominio inválido que el forward
+no llama). La causa residual queda localizada a la capa ggml/llama
+(rutas `#if` por-arq, selección de instrucciones por-target, NEON-baseline en
+aarch64) — discriminarlas exige bisect por capa con instrumentación del pin,
+fuera de alcance de esta iteración. Coste medido del modo determinista:
+~5,5× más lento en carga x86_64 (35,2 s vs 6,4 s) SIN lograr el pase.
+
+**Opciones evaluadas:**
+1. **(a) Kernels deterministas** — MEDIDA en iter-23 T1: INSUFICIENTE
+   (FAIL_STILL) y cara (5,5×). Descartada como vía principal.
+2. **(b) Raíces Int8 en el límite FFI** (ADR-014 regla 1 aplicada a los
+   logits: `out_root` sobre Int8 con escala DECLARADA, no sobre f32) —
+   absorbe divergencias de ULP pero NO es determinismo: P≈6e-7 de cruce de
+   frontera por logit (~0,7 esperados en 1,2M logits) → el mismo modelo en
+   dos arqs divergiría esporádicamente (~1 receipt de cada ~2 sesiones en el
+   peor caso). Mejora FUTURA viable para AMORTIGUAR, no para garantizar.
+3. **(c) Contrato intra-máquina** — lo MEDIDO y verde en ambas arquitecturas
+   (BIT_A_BIT_PASS ×2, iter-22 e iter-23): cada nodo verifica SUS receipts
+   contra SU propia ejecución del mismo GGUF (threads=1, greedy, seed fija —
+   B2). La identidad entre nodos heterogéneos pasa a ser un problema de
+   ATTESTATION (perfil de hardware declarado + muestreo de re-verificación
+   entre nodos del MISMO perfil), no de bit-a-bit universal.
+
+**Decisión:** se adopta **(c) como contrato primario** de la red MoEV hoy:
+- La propiedad verificable que MoEV garantiza es «un nodo reproduce bit a bit
+  la sesión que firma (mismo GGUF, misma máquina, determinismo B2/ADR-014)» —
+  verificado en x86_64 y aarch64.
+- La portabilidad bit-a-bit ENTRE arquitecturas de la capa FFI NO se afirma
+  (FFI_CROSS_FAIL_STILL medido) y queda excluida de las afirmaciones públicas.
+- **(b) queda registrada como mejora futura CONDICIONADA**: si MoEV necesitara
+  verificación entre nodos heterogéneos, el camino es raíces Int8 de logits
+  con escala declarada + límite de tolerancia declarado en el spec (§11.3),
+  aceptando el riesgo de frontera (~0,7 cruces/sesión) y su resolución por
+  muestreo entre nodos del mismo perfil — NO como garantía silenciosa.
+- **(a) queda descartada** salvo que un bisect por capa demuestre que una
+  ÚNICA ruta difiere y puede portarse (el coste 5,5× y la falta de garantía
+  la vuelven mala apuesta de rendimiento).
+
+**Consecuencias para la red MoEV:**
+- HARDWARE_REQUIREMENTS/OPERATOR_GUIDE ya no prometen receipts portables
+  cross-arch en la capa FFI (la capa MOTOR sí: CROSS_HW_PASS de iter-21
+  T1 sobre TinyMoE+comité — ADR-014 cubre el motor propio).
+- El comité de un nodo solo acepta receipts que PUEDE reproducir en local
+  (el flujo iter-19/22 ya funciona así: master y nodo son instancias locales
+  del mismo GGUF).
+- El perfil de hardware entra en la attestation futura (§8.1): receipts
+  anotados con arq+build-flags del nodo, para que el muestreo de
+  re-verificación agrupe por perfil.
+
+**Log de la decisión:** evidence/T2-adr-015.log (esta ADR escrita y
+referenciada desde RELEASE_NOTES.md iter-23).
+
+## ADR-016 (iter-23 T0): Product Scope — MoEV Tiny Verified
+
+**Decisión de producto (formalización aceptada, base de la iteración 23):**
+
+1. **Producto principal**: `MoEV Tiny Verified` — coordinador + verificador +
+   consenso + comité con TinyMoE/Qwen 0.5B. Es lo que se instala, se documenta
+   y se demuestra hoy (perfil `tiny` del bootstrap y del acceptance).
+2. **Nodos 2-4 GB**: ejecutan **coordinador + verificador**, NO ejecutan
+   forward completo. Participan en DHT (descubrimiento), HotStuff (réplica),
+   almacenamiento de KV cache y verificación de receipts (ver ADR-015: la
+   verificación intra-máquina es la garantía; el nodo sin modelo valida
+   criptográficamente las cadenas de receipts que firma un nodo con modelo).
+3. **Inferencia real**: solo en nodos **≥6 GB RAM** (B-4: perfil `standard`
+   con Bonsai 9B Q2_0; el guard de RAM del bootstrap lo hace cumplir).
+4. **Contrato de determinismo**: **core fuerte (ADR-014)** — verificado
+   (CROSS_HW_PASS iter-21 sobre el motor propio). La capa **FFI se decide en
+   B-5(a)**: ejecutado en iter-23 T1 → FFI_CROSS_FAIL_STILL medido → ADR-015
+   (contrato intra-máquina primario; Int8 en el límite como mejora futura
+   condicionada; kernels deterministas descartados).
+5. **Extensión documentada (no verificada, BLOQUEOS abiertos)**: `standard`
+   (Bonsai 9B, B-4 — comando listo) y `high` (Qwen4-35B, B-6 — pin IQ2_S
+   pendiente, PIN_PENDING).
+6. **Nota epistémica**: los logs de evidence/ de iter-1 a iter-17 preceden a
+   la regla estricta (iter-18 en adelante); se leen con el contexto de su
+   iteración (nota de lectura añadida al LEDGER en iter-23 T2).
+7. **Referencias técnicas**: PR #16016 es CUDA — no directamente aplicable.
+   Fast-HotStuff NO está en la ruta crítica (los guardianes son off-path).
+
+**Consecuencias**: el gate de producto es ACCEPTANCE_TINY_PASS (iter-23 T4);
+el modo coordinador es el camino de incorporación para la mayoría de nodos
+(2-4 GB) sin modelo; los perfiles standard/high quedan documentados como
+extensión con sus bloqueos B-4/B-6 explícitos.
+
+**Referencias**: RELEASE_NOTES.md (iter-23), docs/HARDWARE_REQUIREMENTS.md,
+docs/OPERATOR_GUIDE.md. Log: evidence/T0-adr-016.log.
+
+## ADR-018 (iter-24 T2): v1.5 = federación de clusters v1 por handoff verificable
+
+**Decisión**: la v1.5 de MoEV es la **federación de clusters v1 mediante
+handoff verificable**, especificada en `docs/HANDOFF_CONTRACT.md`
+(HANDOFF_CONTRACT_v1, iter-24 T1). La v1.5 "clásica" que el prompt de la
+iteración 24 planteó primero (sharding de ledger + HotStuff jerárquico +
+PoW adaptativo dentro de una red de 10.000 nodos) queda **DESCARTADA como
+opción paralela**: hay UNA sola v1.5, la federada. La clásica se documenta
+aquí como alternativa rechazada, no como camino alternativo.
+
+**Contexto**: MoEV Tiny Verified está dimensionado para 100–1.000 nodos en
+UN cluster (ADR-016). La pregunta «¿y si hay 10.000?» exige elegir entre
+estirar el consenso plano hasta 10.000 réplicas o repartir el problema. La
+v1.5 clásica reparte el LEDGER (sharding por hash de session_id) y el
+CONSENSO (comités locales + consejo), pero es inviable en una red
+VOLUNTARIA:
+1. el coste de coordinación de sharding (rebalanceo, cross-shard, unión/salida
+   constante de nodos voluntarios) cae sobre los MISMOS operadores
+   aficionados que hoy ejecutan nodos de 2–4 GB;
+2. el Sybil a 10.000 nodos requiere admisión económica fuerte (PoW alto o
+   identidad), que la red voluntaria no puede imponer sin romper la
+   apertura (el 1% Sybil a 10.000 = 100 atacantes — docs/SCALING_SECURITY.md);
+3. un HotStuff jerárquico con consejo de 13–21 réplicas vuelve a crear una
+   elite de consenso: exactamente el punto centralizador que el diseño
+   evita, y exige verificación cross-cluster bit a bit que ADR-015 NO
+   garantiza (FFI_CROSS_FAIL_STILL medido).
+
+**El corte**: en vez de escalar el mecanismo interno, se escala el NÚMERO
+de despliegues. El número que crece es **N_clusters, no
+N_nodos_por_cluster**: cada cluster sigue siendo un despliegue v1 completo
+y verificado; entre clusters, el desvío (handoff) mueve SESIONES con
+verificación criptográfica offline (receipts del comité de B + HandoffAnchor
+firmado por B + mensajes firmados por A — §3 y §13 del contrato). Un nodo
+v1 se une a un cluster v1.5 SIN cambiar su código (§12 del contrato).
+
+**Consecuencias**:
+- El trabajo de ingeniería pasa del CONSENSO INTERNO al CONTRATO DE HANDOFF
+  (mensajes, anchor, directorio, prueba de deuda). HotStuff queda a 4–21
+  réplicas por cluster, donde está verificado (iter-19..23).
+- El ledger GLOBAL y el CU GLOBAL quedan en **v2** (federación planetaria,
+  fuera de scope de v1 y de v1.5). En v1.5 la liquidación entre clusters es
+  por anchor + reputación en el directorio (§10-§11 del contrato).
+- Lo implementado de v1 no cambia: receipts (ADR-014), determinismo
+  intra-máquina (ADR-015), paquete canónico (D-44) intactos.
+- Implementación: NO implementado en esta iteración — BLOQUEO B-7 (2–3
+  clusters reales, 2–3 iteraciones, coste 0 €, comandos de desbloqueo en
+  BLOQUEOS_EXTERNOS.md).
+
+**Alternativas descartadas** (con la razón exacta):
+- *Sharding interno a 10.000*: coste de coordinación en red voluntaria +
+  Sybil (arriba, 1-2); además rompería el ledger replicado v1 que hoy está
+  verificado.
+- *HotStuff jerárquico a 10.000*: elite de consenso + exige portabilidad
+  bit a bit cross-arch NO garantizada (ADR-015) para un consejo heterogéneo.
+- *Ledger global a 10.000*: 8.64B receipts/día, 2,2 TB/día (modelo de
+  escala, docs/SCALING_LIMITS.md) — inviable sin sharding; es v2.
+- *CU global a 10.000*: exige ledger global; misma clase de imposibilidad;
+  es v2.
+
+**Relación con ADR-017**: ADR-017 (iter-24 T3, reescrita) apunta a esta
+ADR como la v1.5 VIGENTE y define los rangos v1 / v1.5 / v2 con la regla
+de compatibilidad y la regla de honestidad.
+
+**Referencias**: docs/HANDOFF_CONTRACT.md (la especificación), ADR-017,
+docs/SCALING_LIMITS.md, docs/HANDOFF_SECURITY.md, BLOQUEOS_EXTERNOS.md B-7.
+Log: evidence/T2-adr-018.log.
+
+## ADR-017 (iter-24 T3, REESCRITA): rangos de escala con v1.5 federada por handoff
+
+**Nota de versión**: esta ADR sustituye a la ADR-017 "clásica" que el
+primer prompt de la iter-24 planteó (v1.5 = sharding + HotStuff jerárquico
++ PoW adaptativo en una red plana de 10.000). La clásica NUNCA llegó a
+escribirse en este fichero: ADR-018 (mismo día) la descarta ANTES de
+escribir la ADR, y esta versión nace ya federada. La sustitución se
+documenta aquí para que el historial sea explícito, no silencioso.
+
+**Decisión — tres rangos, un mecanismo por rango:**
+
+| Rango | Qué es | Mecanismo | Estado |
+|---|---|---|---|
+| **v1** (100–1.000 nodos) | MoEV Tiny Verified, UN cluster | consenso HotStuff plano 4–21 réplicas + DHT + ledger replicado + CU local (todo lo verificado en iter-19..23, ADR-016) | VERIFICADO (ACCEPTANCE_TINY_PASS; número de nodos por modelos de escala, no por benchmark a 1.000) |
+| **v1.5** (1.000–10.000 nodos como SUMA de islas) | federación por handoff: N_clusters × cluster v1 | HANDOFF_CONTRACT_v1 (docs/HANDOFF_CONTRACT.md): 7 mensajes + HandoffAnchor + directorio con PoW de cluster (ADR-018) | DISEÑO DOCUMENTADO, no implementado (B-7) |
+| **v2** (>10.000 nodos, o CU global, o ledger global) | federación planetaria: CU global, directorios regionales, colocación | fuera de scope de v1 y v1.5 (ADR-018, alternativas descartadas) | NO diseñado en detalle; solo frontera |
+
+**El número que escala es N_clusters, no N_nodos_por_cluster**: cada
+cluster sigue siendo v1 completo (ADR-016) y conserva sus garantías; la
+federación añade UN contrato entre clusters, no un mecanismo nuevo dentro
+de ellos.
+
+**Regla de compatibilidad**: un nodo v1 puede unirse a un cluster v1.5 sin
+cambiar su código — el cluster v1.5 ES un despliegue v1 con el rol de
+gateway de handoff activado por configuración; el gateway actúa como proxy
+del protocolo de handoff para los nodos hoja (§12 de
+docs/HANDOFF_CONTRACT.md). Recíproco: un cluster v1.5 acepta sesiones de
+otro cluster y las ejecuta como sesiones v1 normales (receipts 193 B,
+ADR-014).
+
+**Regla de honestidad**: v1.5 NO es "un HotStuff a 10.000" — es "muchos
+Tiny Verified que se hablan". Ningún documento del proyecto afirma que un
+comité plano o el ledger replicado soporten 10.000 nodos: los números que
+documentan POR QUÉ no (2,2 TB/día de ledger, latencia de comités grandes,
+Sybil 1% = 100 atacantes) están calculados con fórmulas reproducibles en
+docs/SCALING_LIMITS.md (scripts/scaling_model.py), y cada capa lleva su
+punto de ruptura. Lo no verificado a escala real queda en B-7 (v1.5) y
+B-8 (v2) con coste/tiempo/responsable.
+
+**Consecuencias**:
+- Las decisiones de iter-19..23 (HotStuff plano, DHT simple, ledger
+  replicado, modo coordinador) son CORRECTAS para v1 y NO se tocan.
+- La inversión de ingeniería de v1.5 va al contrato de handoff y al
+  directorio, no al consenso (ADR-018).
+- El salto v1.5 → v2 (CU global) queda bloqueado tras dos fronteras
+  explícitas (B-7/B-8) en lugar de por silencio.
+
+**Referencias**: docs/HANDOFF_CONTRACT.md, ADR-018, docs/SCALING_LIMITS.md
+(números y puntos de ruptura), docs/HANDOFF_SECURITY.md, RELEASE_NOTES.md
+(Rangos de escala), BLOQUEOS_EXTERNOS.md B-7/B-8.
+Log: evidence/T3-adr-017-federada.log.
+
+## ADR-019 (iter-29): rotación fractal de carga — admisión, 2-elecciones, DRR por aporte, handoff MBB, erasure
+
+**Contexto**: el operador pidió eficiencia, justicia, continuidad sin
+ruptura y escalado "casi fractal". Los hallazgos matemáticos y sus números
+están en docs/ROTACION_FRACTAL.md y evidence/T1-rotacion-model.log
+(semilla 2718; ejecutable: scripts/rotation_model.py).
+
+**Decisión (5 piezas, un bucle)**:
+1. **Admisión local** (E): backpressure por Pollaczek–Khinchine con los
+   tiempos MEDIDOS de prefill (32K=11,6 s, 128K=45,4 s): ρ_max = W/(W+E[S])
+   con W=30 s → 224/h (32K) y 32/h (128K) por worker. El exceso λ SE DESVÍA,
+   nunca se encola: el criterio de 30 s liga antes que la RAM (3,3 concurrentes
+   por memoria en 16 GB) — la espera mínima la fija ρ, no el hardware.
+2. **Asignación** (B): power-of-two-choices JERÁRQUICA (federación→región→
+   cluster→nodo, misma regla por nivel): carga máx ∝ ln ln n/ln d + O(1)
+   por nivel, verificada por MC (d=2: máx 4 a n=10⁶). Nunca asignación plana.
+3. **Justicia del desvío** (A): DRR ponderado con Q_i = q·w_i, pesos w del
+   CREDIT_LEDGER §4 (decode 1000 / prefill 800 / almacenamiento 300-400):
+   cota |S_i/w_i − S_j/w_j| ≤ 2q INDEPENDIENTE de N — justicia fractal;
+   turnos de attestation jerárquicos (R+C)·τ, nunca planos (N·τ rompe a
+   N=1000 con el límite de 2 s).
+4. **Continuidad** (D): handoff make-before-break: ventana W = 2 s
+   (≥ H+3·RTT = 1,50 s), dual-serve con dedup (epoch,seq) idempotente y
+   continuidad de seq vía ancla. MC: BBM pierde λ·H ≈ 10.500 receipts por
+   handoff; MBB pierde 0 (200/200). PROPUESTA de edición a HANDOFF_CONTRACT
+   §8 — el contrato vigente NO cambia hasta iteración propia.
+5. **Durabilidad** (C): objetivo RS(20,12) (1,67× de overhead, sobrevive 8
+   caídas, pérdida esperada 1,7e-03/año vs 1,1/año de rep 3 a menor coste).
+   Shards colocados con (B), repair repartido con (A).
+
+**Qué NO decide esta ADR**: la implementación Rust (ISS-8, bloqueada por
+toolchain del sandbox, bootstrap la reconstruye); p de fallo por epoch
+(B-9, supuesto); τ=2 ms del slice (estimación).
+
+**Referencias**: docs/ROTACION_FRACTAL.md (derivaciones y números),
+scripts/rotation_model.py, evidence/T1-rotacion-model.log,
+evidence/T2-sin-cargo.log, ADR-017/018, HANDOFF_CONTRACT.md §3/§8.

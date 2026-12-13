@@ -1,0 +1,10 @@
+=== T3-docs — actualización documental iter-29 ===
+Fecha: 2026-12-13
+- docs/ROTACION_FRACTAL.md NUEVO: derivaciones del bucle E→B→A→D→C con los
+  números de evidence/T1-rotacion-model.log; §6 honesto (Rust ISS-8, p
+  supuesto, τ estimado, contrato sin cambiar).
+- DECISIONES.md: ADR-019 añadida (5 decisiones + qué NO decide).
+- ISSUES.md: ISS-8 ABIERTO (portabilidad Rust, criterio de cierre cuantificado).
+- LEDGER.md: sección Iteración 29. RELEASE_NOTES.md: sección iter-29.
+- v12 sin tocar: el paquete canónico 2d757021 sigue siendo la base; iter-29
+  es trabajo nuevo encima (siguiente empaquetado será v13).

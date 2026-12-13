@@ -1,0 +1,84 @@
+════════════════════════════════════════════════════════════════
+MODELO DE ROTACIÓN FRACTAL MoEV — iter-29 · semilla 2718
+════════════════════════════════════════════════════════════════
+
+────────────────────────────────────────────────────────────────
+[E] Admisión de prefill — Little + Pollaczek–Khinchine con tiempos MEDIDOS
+────────────────────────────────────────────────────────────────
+  servicio medido (docs/PREFILL_BENCHMARKS): [3.2, 11.6, 11.6, 45.4, 45.6] s
+  E[S]=23.5 s · CV² del servicio (medido) = 0.75
+  KV q8 de 32K = 30.3/2 KB/tok × 32768 tok = 0.50 GB por prefill concurrente
+  [32K] E[S]=11.6 s (medido): ρ_max=0.721 → λ_admit=0.0622/s (224/h) · L concurrentes=2.59
+  [128K] E[S]=45.4 s (medido): ρ_max=0.398 → λ_admit=0.0088/s (32/h) · L concurrentes=0.66
+  límite por RAM (caja 16 GB − pesos 9.5 GB): 3.3 prefills 128K concurrentes (1.99 GB KV c/u)
+  → el criterio de 30 s (ρ_max) LIGA ANTES que la RAM: añadir RAM no
+    baja la espera por debajo de W con un solo worker; el exceso λ
+    se DESVÍA (bucle: [B] elige cluster, [A] decide quién, [D] mueve
+    sin pérdida). Esa es la frontera de Shannon del enlace ya citada
+    en PREFILL_LIMITS: 128K a 100 Mbps = minutos, irreducible.
+  créditos coherentes: 1 h de prefill = 80.0 h de uso
+
+────────────────────────────────────────────────────────────────
+[B] Power-of-two-choices — carga máxima al asignar batches
+────────────────────────────────────────────────────────────────
+  n=  10000: d=1: sim 6 / fórm 4.1   d=2: sim 3 / fórm 3.2   d=3: sim 3 / fórm 2.0   
+  n=1000000: d=1: sim 9 / fórm 5.3   d=2: sim 4 / fórm 3.8   d=3: sim 3 / fórm 2.4   
+  (la fórmula d≥2 es +O(1): sim y fórmula deben diferir en ≤ ~2)
+  lectura: con 1 elección la cola máxima CRECE con N (∝ln n/ln ln n);
+  con 2 crece SOLO ln ln n — doble-logarítmico: prácticamente plano
+  a cualquier escala. Coste: 1 proba extra por batch (O(1)).
+  composición fractal 2 niveles (federación→cluster→nodo): cota por nivel ≈ ln ln 1000/ln 2 + O(1) = 2.79+O(1) por NIVEL — los desequilibrios se suman por nivel, no se multiplican: ∝niveles, no ∝tamaño.
+
+────────────────────────────────────────────────────────────────
+[A] DRR ponderado — justicia del desvío entre clusters
+────────────────────────────────────────────────────────────────
+  N=10 clusters · q=50 rec · K=300 rondas · sobrecarga 1.5×
+  reparto observado vs derecho (S_i/w_i normalizado): min 1.0000 · max 1.0000 (1,0000 = perfecto)
+  desviación relativa máxima observada: 0.0000
+  cota de Shreedhar–Varghese (Q_i=q·w_i): ≤ 2q = 100 rec → en fracción: 0.000001
+  → la cota es 2q SEA CUAL SEA N: justicia fractal (misma regla en nodo, cluster, región).
+  ciclo de rotación PLANO (federación N=1000, τ=2 ms): 2.00 s → ROMPE (borde del límite) (límite 2 s)
+  ciclo JERÁRQUICO (R=10 regiones + C=100 clusters): 220 ms → ok
+  ganancia fractal: 9.1× mejor hoy, y con N→∞ el plano crece ∝N mientras el jerárquico ∝log_d(N).
+
+────────────────────────────────────────────────────────────────
+[C] Erasure coding RS(n,k) vs replicación m — pérdida exacta por epoch
+────────────────────────────────────────────────────────────────
+  config      overh. sobr.  pérdida por epoch (y esperada/año)
+  rep 3        3.00×   2  p=0.01: 1.00e-06 (yr 8.8e-03) · p=0.05: 1.25e-04 (yr 1.1e+00) · p=0.1: 1.00e-03 (yr 8.8e+00)
+  RS(9,6)      1.50×   3  p=0.01: 1.21e-06 (yr 1.1e-02) · p=0.05: 6.43e-04 (yr 5.6e+00) · p=0.1: 8.33e-03 (yr 7.3e+01)
+  RS(14,10)    1.40×   4  p=0.01: 1.86e-07 (yr 1.6e-03) · p=0.05: 4.27e-04 (yr 3.7e+00) · p=0.1: 9.23e-03 (yr 8.1e+01)
+  RS(20,12)    1.67×   8  p=0.01: 1.52e-13 (yr 1.3e-09) · p=0.05: 1.98e-07 (yr 1.7e-03) · p=0.1: 5.99e-05 (yr 5.2e-01)
+  RS(30,10)    3.00×  20  p=0.01: 1.31e-35 (yr 1.1e-31) · p=0.05: 4.39e-21 (yr 3.8e-17) · p=0.1: 5.80e-15 (yr 5.1e-11)
+  lectura: con el MISMO presupuesto de disco que rep 3 (3,0×),
+  RS(30,10) sobrevive 20 caídas simultáneas y su pérdida por año es
+  órdenes de magnitud menor. El shards se reparten con [B] (2-elecciones)
+  y se re-atuñan con [A] (justicia del ancho de banda de repair).
+  NOTA: p por epoch 1 h con fallos INDEPENDIENTES — la correlación real
+  (misma sala/ASN) se combate con el cap por ASN ya en el contrato §15.
+
+────────────────────────────────────────────────────────────────
+[D] Handoff sin ruptura — make-before-break con (epoch, seq) idempotente
+────────────────────────────────────────────────────────────────
+  H transferencia = 7 msgs × RTT inter 150 ms + verif ≈ 1.05 s
+  W mínima = H + 3·RTT (3 fases HotStuff) = 1.50 s → se fija W = 2.00 s (= criterio HS_LAT_LIMIT)
+  estabilidad del solape: μ_A+μ_B ≥ λ ⟺ 20,000 ≥ 10,000 ✓ → la cola NO crece durante el solape → 0 pérdidas demostrable
+  continuidad de secuencia: el cluster B solo sirve seq > ancla A_e.seq
+  tras verificar el anchor (blake3) — sin hueco porque [A,B] ya estaban
+  sirviendo; duplicados inocuos por dedup (epoch,seq) idempotente.
+  Monte-Carlo (200 handoffs, λ=10,000 rec/s, buffer 1000):
+    BBM (apagón de 1.05 s): 10,504 receipts perdidas de media (teoría λ·H = 10,506 — coincide: Poisson(λH))
+    MBB (solape 2.00 s, μ_A+μ_B=2λ): máx 0 perdidas en 200 runs → 0 pérdida
+  coste del solape: doble servicio 2.0 s × 1 cluster extra = 20,000.0 rec-slots por handoff — pago único, no recurrente.
+
+────────────────────────────────────────────────────────────────
+CADENA COMPLETA (el bucle fractal)
+────────────────────────────────────────────────────────────────
+  λ_local > λ_admit [E] → exceso → 2-elecciones elige cluster [B] →
+  DRR ponderado da el turno según aporte [A] → handoff MBB lo mueve
+  sin 1 sola receipt perdida [D] → durabilidad RS(n,k) a coste 1,4-1,5× [C].
+  Misma regla en nodo/cluster/región: cotas 2q y ln ln n INDEPENDIENTES
+  del tamaño → ampliable sin límites prácticos del plano de asignación.
+  NOTAS HONESTAS: modelo de fórmulas + MC (B-7/B-8/B-9); p de fallo por
+  epoch es supuesto, no medido; implementación Rust PENDIENTE de
+  toolchain (ISS-8), referencia ejecutable = este fichero.

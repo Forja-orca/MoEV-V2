@@ -108,7 +108,23 @@ comparar CPU del hijo de test (moev_consensus-…), no del padre cargo.
 Sin nuevas incidencias abiertas: las tareas NO_COMPROBADO no son issues de
 código sino límites del sandbox (documentadas con su comando de desbloqueo).
 
-## ISS-5 (ABIERTO en iter-15, descubierto por Q6): recuperación de bloques sin QC tras view-change con broadcast parcial
+## ISS-5 (CERRADO en iter-26 T5 — block-sync en la máquina de estados; transporte del sync con B-7 hardware)
+
+**Estado iter-26**: `HotStuffState::insert_block_from_peer(block, justify)`
+implementado en crates/moev-consensus/src/lib.rs — valida quórum 2f+1 de
+firmas del QC justificante (misma disciplina que on_qc), encadenado
+estricto (justify.block == block.parent ∧ justify.height+1 == block.height),
+existencia del padre e idempotencia; el high_qc avanza si la justificación
+es más alta. Test de REPLAY: crates/moev-consensus/tests/iss5_block_sync.rs
+— reproduce el caso mínimo de Q6 (h2 difundida a 2/4, líder muere), R3
+rechaza h3 (sin progreso), sync → R3 vota h3 → QC(h3) → dos-cadenas
+COMMITTEA h2 (`committed_height` avanza) + negativos (firma falsificada →
+BadSignature, QC sin encadenado → InvalidProposal) + re-inserción
+idempotente. **ISS5_CLOSED** (evidence/T5-iss5.log).
+
+Queda FUERA de la máquina de estados: el TRANSPORTE del sync (qué réplica
+sirve el bloque por moev-net cuando otra lo pide) — viaja con B-7 mitad 2
+entre máquinas reales; el entry point ya existe y está verificado.
 
 **Descubrimiento con caso mínimo (Q6, iter-15)**: si el líder difunde una
 propuesta de altura h a UNA PARTE del comité y muere antes de formar el QC,
@@ -128,3 +144,83 @@ y el consenso queda SIN PROGRESO hasta que exista sincronización de bloques.
 - PROHÍBE afirmar: «el view-change recupera cualquier caída del líder».
 - Desbloqueo: entry point de block-sync en HotStuffState (insertar bloques
   de otras réplicas tras validar QC encadenado) + test de replay.
+
+## ISS-6 (CERRADO en iter-22 T2 — wiring del bonsai EN EL MOTOR; el 9B espera hardware B-4)
+
+- Contexto: T4 iter-20 preparó el perfil `standard` (pin oficial del
+  SHA256SUMS del repo HF: `1f884aa5…`, 2,56 GB) pero el sandbox NO puede
+  cargar el modelo: RAM 3,9 Gi < 6 GB (BLOQUEOS_EXTERNOS.md B-4,
+  evidence/T4-bonsai-carga.log). El modelo no se descargó.
+- **Cerrado en iter-22 T2**: el wiring existe como código del motor —
+  `crates/moev-ffi/src/bonsai.rs` (`BonsaiModel`, feature `bonsai = ["llama"]`):
+  reutiliza la ruta FFI bit a bit de `QwenModel` contra el pin UPSTREAM de
+  llama.cpp `7de1119…` (Q2_0; NO PTQ1_0/fork PrismML), implementa el trait
+  `Model` (interfaz de iter-19), añade dominio canónico propio
+  `moev-bonsai-state-v1` y guard de RAM (`load_with_ram_guard`, ≥6 GB →
+  SKIP limpio B-4, no error).
+- Verificación (evidence/T2-iss6-bonsai.log): **BONSAI_FFI_COMPILED** (la
+  feature compila y enlaza `libllama.a` estática del pin) +
+  **BONSAI_FFI_TEST_PASS** — la ruta se probó con el PROXY
+  `qwen2.5-0.5b-instruct-q2_k.gguf` cargado A TRAVÉS de `BonsaiModel`: 12/12
+  receipts bit a bit entre 2 instancias, estados canónicos idénticos, firmas
+  de etapa verificadas. El gate del modelo de producción
+  (`bonsai_9b_gate_standard`) da **BONSAI_FFI_SKIP** con causa B-4 y el
+  comando de desbloqueo exacto.
+- real-hardware.sh paso 3 ACTUALIZADO (iter-22): el perfil `standard` ya no
+  es SKIP intencional — ejecuta el comité del bonsai vía `BonsaiModel`
+  (BONSAI_FFI_STANDARD_PASS en hardware ≥6 GB) o SKIP B-4 documentado; el
+  perfil `tiny` verifica además la ruta con proxy.
+- PROHÍBE afirmar: «el bonsai-9B pasa el comité». Estado real verificado: la
+  RUTA FFI pasa bit a bit con proxy; los PESOS del bonsai se verifican cuando
+  exista nodo con ≥6 GB RAM (B-4) — el gate ya está cableado para hacerlo.
+
+## ISS-7 (CERRADO en iter-22 T1 — réplica ADAPTIVA implementada EN EL MOTOR; verificado con throughput)
+
+- Medido (evidence/T2-mock-realista.log, simulación determinista): con
+  Zipf(1.15) sobre 256 expertos (p(e1)=0.230, top-8 = 55,6% de activaciones),
+  el nodo caliente recibe 1,53 llamadas/token y su servicio secuencial
+  (1 llamada/RTT) limita el throughput a 6,5 tok/s con 8 nodos — 11,5× peor
+  que el mock uniforme de iter-20 (74,6 tok/s). p99=400 ms < 500 ms →
+  ROUTING_VIABLE_REALISTA: la latencia cabe; el throughput NO escala.
+- Medido también: 16 nodos mejoran (p99 300 ms, 8,7 tok/s, +34%); la réplica
+  ESTÁTICA del top-16 apenas aporta (6,8 tok/s) — el hotspot residual y el
+  coste de mantener réplicas no compensan con Zipf moderado.
+- **Cerrado en iter-22 T1**: la política de réplica ADAPTIVA es ahora código
+  del motor — `crates/moev-core/src/replica.rs` (`AdaptiveReplicaRouter`):
+  ventana deslizante de N=512 tokens, umbral del 20% de los tokens que
+  activaron al experto, réplica en segundo nodo/slot, enrutamiento por COLA
+  MENOR con desempate por rotación determinista (ADR-014: sin azar ni reloj
+  de pared), rebalance en cada borde de ventana con retiro por histéresis
+  (umbral/2). Verificación: evidence/T1-iss7-replica.log —
+  **THROUGHPUT_IMPROVED**: 6,5 → 8,8 tok/s (+34%) con 8 nodos y
+  8,7 → **12,3 tok/s** (+42%, objetivo ≥10 alcanzado) con 16 nodos; el
+  baseline REPRODUCE iter-21 exacto (6,5 tok/s, 1,53 llam/token) y la suite
+  core completa queda en verde (sin regresión).
+- La adaptiva SUPERA a la estática de iter-21 (6,5→6,8 con top-16 fijo) porque
+  el presupuesto de réplica se gasta SOLO en los expertos calientes medidos de
+  la ventana actual, no en un top fijo.
+- Hallazgo de diseño (D-46): el umbral del 20% medido sobre LLAMADAS es
+  INFACTIBLE con top_k=8 sin reemplazo (techo 1/top_k = 12,5%): ninguna
+  réplica se dispararía. La participación se mide en TOKENS de la ventana que
+  activaron al experto — interpretación documentada en DECISIONES.md.
+- Fuente empírica futura (quedó abierta como mejora, NO como ISS-7): extraer
+  la distribución REAL de expertos de un GGUF MoE exige llama.cpp
+  instrumentado (dump de gates por experto); upstream no lo expone. El Zipf
+  sigue siendo el sustituto honesto declarado como supuesto.
+- PROHÍBE afirmar: «74,6 tok/s de enrutamiento» — esa cifra era del mock
+  UNIFORME; con hotspots realistas y réplica adaptiva del motor el rango
+  verificado es 8,8 tok/s (8 nodos) y 12,3 tok/s (16 nodos).
+
+## ISS-8 (ABIERTO iter-29 — bucle de rotación fractal EN EL MOTOR; el modelo y la ADR-019 ya existen)
+- **Qué falta**: portar a moev-core/moev-net (1) WDRR con pesos del
+  CREDIT_LEDGER §4 y cota 2q, (2) asignación jerárquica 2-elecciones,
+  (3) dedup (epoch,seq) idempotente + ventana MBB W=2 s en el handoff
+  (requiere editar HANDOFF_CONTRACT §8 en iteración propia), (4) RS(20,12)
+  para shards de ledger/anclas.
+- **Bloqueo**: cargo ausente en el sandbox (reciclaje; bootstrap P0-P7 lo
+  reconstruye). No es bloqueo de diseño: scripts/rotation_model.py es el
+  oráculo ejecutable (semilla 2718).
+- **Criterio de cierre**: cargo test -p moev-core con (a) WDRR: desviación
+  ≤ 2q en saturación, (b) 2-elecciones: máx ≤ ln ln n/ln d + 3, (c) replay
+  de (epoch,seq) duplicado no muta el ledger, (d) RS(20,12) reconstruye con
+  8 shards borrados.
