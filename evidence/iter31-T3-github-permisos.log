@@ -1,0 +1,29 @@
+=== iter31-T3 — intento de push vía API GitHub: BLOQUEO DE PERMISOS ===
+Fecha: 2026-12-13
+Objetivo: primer commit real en github.com/Forja-orca/MoEV (remoto =
+placeholder 'Initial commit' 213c4f84: LICENSE Apache-2.0 + README 40 B).
+
+DIAGNÓSTICO
+- `git push` desde el shell: imposible — el sandbox no tiene credenciales
+  (sin gh CLI, sin PAT, sin helper): 'could not read Username' (igual que
+  iter-30, evidence/T4-github.log).
+- Vía plugin/API (App autenticado como Forja-orca): la lectura funciona
+  (list_commits, get_file_contents, ls-remote 200) PERO la escritura
+  FALLA al crear el tree:
+    POST /repos/Forja-orca/MoEV/git/trees → 403 Resource not accessible
+    by integration
+  = el App GitHub del agente NO tiene Forja-orca/MoEV en su alcance de
+  repositorios autorizados (o la instalación no cubre repos de la cuenta).
+- Contenido preparado para el primer commit (~305 KB, 10 ficheros): README,
+  LICENSE, Cargo.toml, rust-toolchain.toml, deny.toml, audit.toml,
+  .cargo/audit.toml, gates.sh, .gitignore, ci.yml (CON FIX de YAML:
+  branches: ain] -> [main]). NO se subió nada: 0 bytes escritos en el
+  remoto. NO se reintenta con los mismos parámetros (mandato).
+
+VÍAS DE DESBLOQUEO (documentadas en BLOQUEOS_EXTERNOS.md B-10)
+(a) el operador añade el repo al alcance del App (Settings → Applications);
+(b) push manual: bundle con la historia completa de 60 commits en
+    download/moev-historia-completo.bundle → git clone + git push --force.
+
+VEREDICTO: GITHUB_PUSH_BLOCKED_PERMS — el primer commit NO está subido;
+  el árbol completo y su historia viven en el repo local y en el bundle.

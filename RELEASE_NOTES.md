@@ -493,3 +493,15 @@ benchmark; mock ≠ consenso real).
   de secretos y tamaños antes del push.
 - ISS-8 → IMPLEMENTADO (ISS-8b: ventana MBB W=2 s, pendiente). ADR-019
   estado actualizado en DECISIONES.md.
+
+## iter-31 (2026-12-13) — reconfirmación post-reciclaje; push GitHub pendiente de permisos
+- moev-core **68/68** verde y moev-consensus **9/9** verde (ci-debug, ~35 s)
+  en sandbox reciclado: la rotación fractal (fair.rs WDRR cota 2q,
+  two_choices ln ln n, epoch_seq dedup, erasure RS Cauchy) sigue
+  confirmada dentro del conjunto del motor.
+- Corrección: ci.yml traía YAML corrupto (`branches: ain]`); arreglado.
+- Hallazgo: el EXCEEDED-900s de consensus en iter-30 era contención de CPU;
+  el perfil ci-debug sobra presupuesto en máquina desahogada (25× margen).
+- Push a GitHub bloqueado por permisos del App (403 integration): falta
+  añadir Forja-orca/MoEV al alcance del App o push manual con el bundle.
+  Nada del árbol cambió por ello: el bundle git lleva la historia completa.

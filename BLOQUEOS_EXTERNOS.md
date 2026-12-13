@@ -408,3 +408,16 @@ B-5(a) — RESUELTO_MEDIDO (sin cambio). B-8 — SIN CAMBIO.
 ISS-5 — CERRADO (verificado: ISSUES.md §ISS-5 con cabecera de cierre
   iter-26 T5 + test iss5_block_sync en la suite completa de iter-27 T0 —
   0 failed en release y ci-debug).
+
+
+B-10 (NUEVO iter-31): permiso de ESCRITURA del App GitHub sobre
+  Forja-orca/MoEV — la API devuelve `403 Resource not accessible by
+  integration` al crear trees/commits (el App no tiene el repo en su
+  scope). Lectura anónima y autenticada OK. Desbloqueo (elige uno):
+  (a) Settings → Applications → la integración GitHub del agente →
+      Repository access → añadir Forja-orca/MoEV (los repos de org pueden
+      requerir aprobación del admin);
+  (b) push manual desde cualquier máquina con credenciales propias:
+      git clone download/moev-historia-completa.bundle && git push --force origin main
+  | coste | 0 € · tiempo | 2 min · responsable | operador |
+  NO se reintenta por API con los mismos parámetros (mandato iter-31).

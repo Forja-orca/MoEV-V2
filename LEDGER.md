@@ -1017,3 +1017,41 @@ review-package/ (material de trabajo) quedan FUERA del repo.
   capas de dibujo técnico; 4 intentos, elegido el de anatomía íntegra),
   auditoría de secretos y tamaños antes del push (evidence/T4-github.log).
   ISS-8 → IMPLEMENTADO; ISS-8b (MBB W=2 s) nueva tarea.
+
+## Iteración 31 — 2026-12-13 (reconfirmación post-reciclaje + bloqueo de permisos GitHub)
+- **Contexto**: sandbox reciclado entre sesiones. El mandato vigente exige
+  la rotación fractal "probada, debugueada, verificada y confirmada dentro
+  del conjunto de todo el motor": una reconfirmación en entorno limpio es
+  la parte "confirmada" del ciclo. Toolchain pineada 1.100.1 sobrevivió al
+  reciclaje (~/.rustup), cero reconstrucción necesaria.
+- **T1 moev-core**: cargo test --locked -p moev-core VERDE **68/68**
+  (38 lib + 30 integración; en iter-30 se contaron 48 porque la suite
+  corría parcialmente) — incluidos los 4 criterios de ISS-8:
+  cota WDRR 2q en saturación, máximo ln ln n con 2-elecciones, replay
+  (epoch,seq) idempotente, RS(20,12) reconstruye con 8 pérdidas.
+  evidence/iter31-T1-moevcore-reconfirm.log
+- **T2 moev-consensus**: cargo test --locked --profile ci-debug VERDE
+  **9/9** en ~35 s de reloj (proptest properties 33,3 s). HALLAZGO que
+  corrige la nota de iter-30: el EXCEEDED-900s fue CONTENCIÓN de CPU del
+  sandbox (suite completa a la vez, perfil debug), no coste intrínseco;
+  en máquina desahogada el presupuesto de 900 s sobra por 25×. El diseño
+  del perfil ci-debug queda VALIDADO, no solo tolerado.
+  evidence/iter31-T2-consensus-reconfirm.log
+- **T3 push GitHub — BLOQUEO EXTERNO NUEVO (B-10)**: el App/plugin GitHub
+  del sandbox NO tiene permiso de escritura sobre Forja-orca/MoEV: la
+  creación del tree devuelve `403 Resource not accessible by integration`.
+  Lectura OK (ls-remote 200; remoto = placeholder Initial commit 213c4f84,
+  LICENSE + README 40 B). Mandato: NO se reintenta con los mismos
+  parámetros. Salida operativa: añadir el repo al alcance del App
+  (Settings → Applications → GitHub integration) o push manual desde el
+  bundle git (download/moev-historia-completa.bundle, historia completa
+  de 60 commits). evidence/iter31-T3-github-permisos.log
+- **Fix incluido**: .github/workflows/ci.yml tenía YAML corrupto
+  (`branches: ain]` → `branches: [main]`); el workflow no parseaba —
+  detectado al preparar el push, corregido y validado con parser YAML
+  (commit de fix en la historia local).
+- **Veredicto**: MOTOR CONFIRMADO en entorno limpio — la rotación fractal
+  (ADR-019) sigue probada/debugueada/verificada/confirmada dentro del
+  conjunto (moev-core + moev-consensus verdes sobre el árbol exacto del
+  clone). v12 y el paquete iter-28 (MOEV_REVIEW_TODO.md,
+  REVIEW_RECONSTRUYE_V12) intactos.
