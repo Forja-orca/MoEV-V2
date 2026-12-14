@@ -1,0 +1,104 @@
+# DEBUGGING REAL — 2026-12-14 — causa raíz de los 2 fallos de la suite en hardware del operador
+# ORIGEN: medido en la máquina del operador (Xeon E5-2680 v4 @2.4GHz, 28 hilos, 224 GB,
+# Windows 11 Pro, rustc 1.92.0) tras la reorganización del workspace. Método: debugging
+# sistemático (fase 1-3: reproduce → instrumenta por componente → compara contra referencia).
+# ALCANCE: explica el "primer test en REAL falló" del operador. NO modifica código ni
+# constantes selladas; decisión de arreglo pendiente del operador (§6).
+
+## 0. SÍNTOMA REPRODUCIBLE
+
+`cargo test -p moev-core` (perfil debug, el que corre por defecto) en la máquina del
+operador: **79/81** — 2 fallos, ambos asserts de PRESUPUESTO DE TIMING fail-closed:
+
+1. `dolor2_t_verif_medida_y_guard` (iter33_dolores_cierre.rs): medido 15,1-16,2 ms/op
+   vs cota `T_VERIF_REF_S = 0,01` (10 ms) → "la cota debe cubrir la medida" FALLA.
+2. `coste_serializacion` (mock_qwen4_routing.rs): medido 229-267 µs/op vs presupuesto
+   100 µs → "serializar 8 KB no debería costar >100 µs" FALLA.
+
+`cargo test -p moev-core --release`: **81/81 VERDES** (0 errores). Estable entre
+corridas (no es flakiness: 15,15 / 16,19 / 16,25 ms en distintas corridas).
+
+## 1. INSTRUMENTACIÓN POR COMPONENTE (fase 1, paso 4)
+
+Test de diagnóstico temporal (borrado tras medir; NO forma parte de la suite), misma
+máquina, 2000-5000 muestras, `--test-threads=1`:
+
+| Componente                          | debug (esta máquina) | release (esta máquina) | ratio d/r |
+|-------------------------------------|----------------------|------------------------|-----------|
+| `verify_signature` (ed25519-dalek)  | 13 805,4 µs/op       | 71,9 µs/op             | 192×      |
+| `chain_root` (BLAKE3 pure, 64 rec.) | 1 291,4 µs/op        | 34,6 µs/op             | 37×       |
+| dolor2 compuesta (root + 1 verify)  | 15 147,1 µs/op       | 121,7 µs/op            | 124×      |
+| `encode_le` (8 KB, 2048 f32)        | 229 322 ns/op        | 2 679 ns/op            | 85×       |
+
+Comprobación de aditividad: 1 291 + 13 805 = 15 096 ≈ 15 147 µs (la compuesta es la
+suma de sus componentes; no hay coste oculto).
+
+## 2. CAUSA RAÍZ (establecida, no hipotética)
+
+**No es un bug del motor.** Es un problema de CALIBRACIÓN/portabilidad de los dos
+asserts de presupuesto de timing:
+
+1. **Qué miden los tests.** Ambos tests miden en el perfil con el que se invoca
+   `cargo test` (debug por defecto) y comparan contra constantes calibradas en otro
+   contexto. El propio comentario de dolor2 lo declara: "medido 7,8 ms en perfil
+   DEBUG; el motor real corre en release, 10-50× más rápido".
+2. **Dónde se calibró la cota.** `T_VERIF_REF_S = 0,01` se fijó como "cota ≥ medida
+   con margen" partiendo de la medición DEBUG del sandbox CI (7,8 ms) → margen de solo
+   1,28×. El presupuesto de 100 µs de `encode_le` sigue el mismo patrón.
+3. **Por qué falla aquí.** La máquina del operador (Xeon Broadwell 2016 @2,4 GHz) es
+   ≈2× más lenta que el hardware de GitHub Actions (Xeon Ice Lake 2021+) en aritmética
+   criptica SIN optimizar: 15,1-16,2 ms vs 7,8 ms (ratio 1,94-2,08×, consistente con
+   la diferencia de IPC+reloj en código debug). El 91% del coste de dolor2 lo domina
+   **ed25519-dalek en debug** (13,8 de 15,1 ms): la aritmética de cuerpo de Curve25519
+   sin optimizar es 192× más lenta que en release. BLAKE3 pure solo aporta 8,5%.
+4. **Por qué NO es regresión.** El código es idéntico byte a byte a los paquetes
+   iter-32/33 sellados (verificado con hashes en la reorganización). Los mismos tests
+   pasan en release en esta misma máquina con margen 37-82× (encode_le 2,7 µs vs 100;
+   dolor2 0,122 ms vs 10). El guard fail-closed funcionó COMO DISEÑADO: detectó que la
+   cota no cubre la medida en ESE perfil/hardware.
+
+## 3. PATRÓN (fase 2) — precedente interno ya resuelto
+
+El proyecto ya resolvió exactamente este problema una vez: el perfil **`ci-debug`**
+(opt-level=2, creado en iter-17) existe porque los proptests de moev-consensus eran
+inviables en debug puro ("~10× más rápido que debug puro", cargo.toml raíz). Y la CI
+(`.github/workflows/ci.yml`) ya gatea `cargo test --release --locked` además del debug.
+La referencia funcional (release) pasa completa en esta máquina: 81/81.
+
+## 4. HIPÓTESIS DESCARTADAS (fase 3, verificadas y refutadas)
+
+- "BLAKE3 pure es el cuello de botella" → REFUTADA: solo 8,5% del coste (1,29 de
+  15,1 ms); ed25519 domina con 91%.
+- "Regresión del código integrado" → REFUTADA: hashes idénticos a paquetes sellados;
+  release 81/81 en la misma máquina.
+- "Flakiness / ruido de medición" → REFUTADA: estable entre corridas (±1 ms), 500-2000
+  muestras, subprocesos aislados.
+- "Falta SIMD de BLAKE3" → no es la causa principal (ver arriba); además BLAKE3 puro es
+  decisión deliberada de portabilidad cross-ISA (T1 iter-21, ADR-014) y en release su
+  coste (34,6 µs) es irrelevante frente al presupuesto.
+
+## 5. ALCANCE HONESTO
+
+- Esta medición explica los 2 fallos reproducibles de la suite en la máquina del
+  operador. Si el "primer test en REAL" del operador fue OTRA cosa (p. ej. el script
+  `tests/acceptance/real-hardware.sh`, que es bash/rutas Linux y NO corre nativo en
+  Windows), el diagnóstico sería otro y haría falta su salida original.
+- No se ha medido el hardware real de GitHub Actions desde aquí; la calibración de
+  7,8 ms procede del comentario del propio test (medición del autor en CI).
+
+## 6. OPCIONES DE ARREGLO (decisión del operador — no aplicado)
+
+(a) **Fix mínimo en los 2 tests** (recomendado si se quiere `cargo test` verde en
+    debug): gatear el ASSERT de presupuesto en release (`cfg!(not(debug_assertions))`),
+    imprimiendo la medición en debug como telemetría; los guards independientes del
+    perfil (`T_VERIF_REF_S > 0.0`, margen ×20) siguen SIEMPRE activos. Respeta las
+    constantes selladas y la intención del autor ("el motor real corre en release").
+    Diverge de los ficheros de test sellados (solo lógica de arnés, no constantes).
+(b) **Adoptar `cargo test --release` como gate local** (cero cambios de código): los 2
+    fallos de debug quedan documentados como conocidos/ambientales; la CI ya gatea
+    release.
+(c) Subir cota/presupuesto (0,05 / 500 µs) → ROMPE la calibración sellada y debilita
+    el guard. NO recomendado.
+
+Ninguna opción aplicada todavía: los ficheros de test son de paquetes sellados
+(iter-33 / iter-20) y tocarlos es decisión del operador.
