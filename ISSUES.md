@@ -235,8 +235,20 @@ y el consenso queda SIN PROGRESO hasta que exista sincronización de bloques.
   exige <100 µs por serialización de 8 KB — y solo falla si la suite
   COMPLETA del workspace corre a la vez en la misma máquina; verde en
   máquina desahogada (re-verificado al cierre de iter-30).
-- **Pendiente (ISS-8b)**: ventana MBB W=2 s en el handoff (requiere editar
-  HANDOFF_CONTRACT §8 en iteración propia — no tocado en iter-30).
+- **ISS-8b → IMPLEMENTADO (iter-32)**: ventana MBB W=2,00 s EN EL MOTOR.
+  `rotation/mbb.rs`: `MbbPlan` con validación demostrable (capacidad
+  μ_A+μ_B ≥ λ en el solape; ventana W ≥ W_min = H + 3·RTT; planes
+  insuficientes RECHAZADOS → aplazar) y `MbbHandoff` (simulador del
+  takeover con xorshift64* sin dependencias). Criterios de cierre (a-d)
+  en `tests/rotation_iss8b_mbb.rs`: MBB pierde 0 en 200/200 handoffs
+  Poisson (λ=10.000 rec/s); BBM pierde ≈λ·H en 200/200; solape con dedup
+  idempotente `(epoch, seq)`; pico de cola bajo la cota de Lyapunov.
+- **Pendiente known (iter-32)**: `docs/HANDOFF_CONTRACT.md` §8.1 — la
+  sección que codifica el solape OBLIGATORIO está referenciada por
+  `docs/ROTACION_FRACTAL.md` pero NO viaja en ningún paquete local
+  (bundle git ni zips del operador). Recuperar o reescribir en iteración
+  propia; el código ya implementa la política (§8.1 describiría lo que
+  `MbbPlan::validate()` + `EpochSeqGuard` ya hacen).
 - **Bloqueo resuelto**: rustup + toolchain 1.100.1 reconstruidos vía
   bootstrap P1 (idempotente); moev-ffi compila sin enlazar llama.cpp sin la
   feature `llama` (degradación honesta, sin modelo real NO se afirma nada).

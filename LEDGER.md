@@ -1055,3 +1055,27 @@ review-package/ (material de trabajo) quedan FUERA del repo.
   conjunto (moev-core + moev-consensus verdes sobre el árbol exacto del
   clone). v12 y el paquete iter-28 (MOEV_REVIEW_TODO.md,
   REVIEW_RECONSTRUYE_V12) intactos.
+
+## iter-32 (2026-12-13) — ISS-8b: ventana MBB en el motor (integrado 2026-12-14)
+
+- **Qué es**: cierre de ISS-8b — la ventana make-before-break W = 2,00 s
+  pasa de propuesta (ADR-019) a CÓDIGO EN EL MOTOR. Las piezas
+  (`rotation/mbb.rs`, `rotation/mod.rs` con `pub mod mbb`,
+  `tests/rotation_iss8b_mbb.rs`, `docs/ROTACION_FRACTAL.md` estado
+  iter-32) se generaron en el sandbox y SOLO viajaron como fragmentos de
+  revisión pública (repo Forja-orca/MoEV, `review/v12/engine/`, commit
+  `fd83e2a`); nunca se commitearon a la historia del motor. En la
+  reorganización del workspace (2026-12-14) se integraron byte-a-byte
+  (blobs LF extraídos con `git cat-file`, verificados contra el
+  MANIFEST del paquete).
+- **Evidencia original** (del paquete de revisión v12, evidence/T0-T3):
+  suite `cargo test --locked -p moev-core` **75/75 verdes** (12
+  binarios); criterio (a): MBB pierde 0 en 200/200 handoffs Poisson
+  (λ = 10.000 rec/s), BBM pierde ≈ λ·H ≈ 10.500 en 200/200 (Poisson
+  confirmada); criterio (c): `W_min = H + 3·RTT = 1,50 s ≤ W = 2,00 s`,
+  planes insuficientes RECHAZADOS con error tipado; criterio (d): pico de
+  cola ≤ cota de Lyapunov λ·H·1,1 + 100 en 50/50 trials.
+- **Pendiente known**: `HANDOFF_CONTRACT.md` §8.1 (referenciada por
+  `docs/ROTACION_FRACTAL.md`) no viaja en ningún paquete local —
+  recuperable solo desde el sandbox original o reescribiéndola desde el
+  código ya implementado (`MbbPlan::validate()` + `EpochSeqGuard`).

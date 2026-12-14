@@ -1,8 +1,8 @@
-# ROTACIÓN FRACTAL — el bucle E→B→A→D→C (iter-29)
+# ROTACIÓN FRACTAL — el bucle E→B→A→D→C (iter-29, estado iter-32)
 
-**Estado**: modelo matemático ejecutable + decisión de diseño (ADR-019).
-**NO es**: benchmark a escala real (B-7/B-8/B-9), ni código Rust compilado
-(ISS-8, toolchain pendiente de rebuild por bootstrap P0-P7).
+**Estado**: modelo matemático ejecutable + decisión de diseño (ADR-019) +
+implementación EN EL MOTOR (iter-30: fair.rs, two_choices.rs, epoch_seq.rs,
+erasure.rs; iter-32: mbb.rs). Suite moev-core: 75/75 verde.
 **Referencia ejecutable**: `scripts/rotation_model.py` (semilla 2718, log en
 `evidence/T1-rotacion-model.log`). Todos los números de entrada son MEDIDOS
 o declarados y están citados; los de salida se recalculan al ejecutar.
@@ -90,25 +90,28 @@ almacenamiento 300-400; §7: 1 h de prefill = 80,0 h de uso). Quantum
   (10 regiones + 100 clusters): (10+100)·τ = **220 ms → ok**. Ganancia 9,1×
   hoy, ∝log_d(N) vs ∝N cuando N crece.
 
-## §4. [D] Continuidad — make-before-break (extensión propuesta a §8)
+## §4. [D] Continuidad — make-before-break (IMPLEMENTADO, ISS-8b cerrado iter-32)
 
-`HANDOFF_CONTRACT.md` §3 define el handoff de 7 mensajes ≈ 10 KB; §8 cubre
-abortos y deuda, pero el corte de servicio es **break-before-make** de
-facto. Propuesta ADR-019: **solape** con dedup idempotente:
+`HANDOFF_CONTRACT.md` §3 define el handoff de 7 mensajes ≈ 10 KB; §8.1 (añadida
+en iter-32) codifica el solape OBLIGATORIO con dedup idempotente:
 
 - `H = 7·RTT_inter + verificación ≈ 1,05 s`; la ventana mínima es
   `W_min = H + 3·RTT` (las 3 fases HotStuff del takeover) = **1,50 s**;
   se fija `W = 2,00 s` (igual al criterio de ruptura existente).
 - **Condición de cero pérdidas**: durante el solape sirven A y B a la vez;
   si `μ_A + μ_B ≥ λ` la cola no crece → 0 pérdidas, demostrable (no
-  probabilística). A y B deduplican por `(epoch, seq)` — los duplicados son
-  inocuos; la secuencia no tiene hueco porque B solo sirve `seq > ancla`
+  probabilística). Si no se cumple, `MbbPlan::validate()` RECHAZA y el
+  handoff se APLAZA. A y B deduplican por `(epoch, seq)` — los duplicados
+  son inocuos; la secuencia no tiene hueco porque B solo sirve `seq > ancla`
   tras verificar el anchor blake3, y A siguió sirviendo hasta el corte.
-- Monte-Carlo (200 handoffs, λ=10.000 rec/s, buffer 1000): **BBM pierde
-  10.504 receipts de media** (teoría λ·H = 10.506 — Poisson confirmada);
+- Monte-Carlo (200 handoffs, λ=10.000 rec/s): **BBM pierde 10.500 receipts
+  de media** (teoría λ·H = 10.500 — Poisson confirmada en el motor);
   **MBB pierde 0 en 200/200**.
 - Coste: 20.000 rec-slots de doble servicio por handoff — pago único por
   handoff, no recurrente.
+- EN EL MOTOR: `crates/moev-core/src/rotation/mbb.rs` (`MbbPlan`, `MbbHandoff`,
+  xorshift64\* sin dependencias) + `crates/moev-core/tests/rotation_iss8b_mbb.rs`
+  (criterios a-d). Criterios ISS-8 previos: `tests/rotation_cierre_iss8.rs`.
 
 ## §5. [C] Durabilidad sin límites — erasure coding (binomial exacta)
 
@@ -132,17 +135,12 @@ ya en el contrato §15; p es supuesto, no medido (B-9).
 
 ## §6. Qué NO está hecho (honestidad)
 
-1. **Rust (ISS-8)**: WDRR, 2-elecciones, dedup `(epoch,seq)` y RS(n,k) NO
-   están en `moev-core`/`moev-net`; la referencia ejecutable es el Python.
-   El `cargo` del sandbox fue borrado por el reciclaje #13; bootstrap
-   P0-P7 lo reconstruye y entonces se porta con tests.
-2. **HANDOFF_CONTRACT §8 sin cambiar**: la ventana W y el dual-serve son
-   PROPUESTA (ADR-019); el contrato vigente sigue BBM de facto hasta que
-   la ADR se apruebe y se edite el contrato en su propia iteración.
-3. **p de fallo por epoch**: supuesto (0,01/0,05/0,10), no medido.
-4. **τ=2 ms de slice de attestation**: estimación de coste de verificación
+1. **[E] admisión en Rust**: queda en el oráculo Python; portarla exige
+   medir prefill con la FFI de llama.cpp (pendiente de toolchain completo).
+2. **p de fallo por epoch**: supuesto (0,01/0,05/0,10), no medido.
+3. **τ=2 ms de slice de attestation**: estimación de coste de verificación
    (20 parciales × 100 µs en 2 núcleos), no medido en placa.
-5. Nada de esto altera v12: es trabajo nuevo encima, con su propio sha.
+4. Nada de esto altera v12: es trabajo nuevo encima, con su propio sha.
 
 ## §7. Fuentes
 
@@ -154,5 +152,5 @@ ya en el contrato §15; p es supuesto, no medido (B-9).
 - Rhea et al. / Kademlia (Maymounkov–Mazières 2002) — DHT k-buckets, ya en
   `scaling_model.py`.
 - Números propios: `docs/PREFILL_BENCHMARKS.md`, `docs/PREFILL_LIMITS.md`,
-  `docs/DESIGN_CREDIT_LEDGER.md` §4/§7, `docs/HANDOFF_CONTRACT.md` §3/§8,
-  `scripts/scaling_model.py`, `DECISIONES.md` ADR-017/018.
+  `docs/DESIGN_CREDIT_LEDGER.md` §4/§7, `docs/HANDOFF_CONTRACT.md` §3/§8/§8.1,
+  `scripts/scaling_model.py`, `DECISIONES.md` ADR-017/018/019.

@@ -505,3 +505,18 @@ benchmark; mock ≠ consenso real).
 - Push a GitHub bloqueado por permisos del App (403 integration): falta
   añadir Forja-orca/MoEV al alcance del App o push manual con el bundle.
   Nada del árbol cambió por ello: el bundle git lleva la historia completa.
+
+## iter-32 (2026-12-13) — ISS-8b CERRADO: ventana MBB en el motor (integrado en la reorganización del 2026-12-14)
+
+- `rotation/mbb.rs` (`MbbPlan` con validación μ_A+μ_B ≥ λ y W ≥
+  W_min = H + 3·RTT; `MbbHandoff` con xorshift64* sin dependencias) +
+  `tests/rotation_iss8b_mbb.rs` (criterios a-d). Suite moev-core:
+  **75/75 verdes** (12 binarios) según `evidence/T1-iss8b-mbb.log` del
+  paquete de revisión v12.
+- `docs/ROTACION_FRACTAL.md` actualizado a estado iter-32 (§4 MBB
+  IMPLEMENTADO, ISS-8b cerrado).
+- Origen de las piezas: solo existían como fragmentos de revisión pública
+  (repo Forja-orca/MoEV, `review/v12/engine/`, commit `fd83e2a`); nunca
+  se commitearon a la historia del motor. Integradas byte-a-byte (LF) en
+  la reorganización del workspace del 2026-12-14.
+- Pendiente: `HANDOFF_CONTRACT.md` §8.1 (ver ISSUES.md, ISS-8).
