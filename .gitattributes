@@ -1,0 +1,5 @@
+# Reorganización 2026-12-14: el proyecto se desarrolló en sandbox Linux
+# (LF puro). En Windows, una config de sistema con autocrlf=true contamina
+# el working tree con CRLF al clonar. Esto fuerza LF en la checkout de
+# todos los ficheros de texto; git auto-detecta los binarios y no los toca.
+* text=auto eol=lf
