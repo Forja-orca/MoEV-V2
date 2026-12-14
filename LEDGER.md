@@ -1104,3 +1104,49 @@ review-package/ (material de trabajo) quedan FUERA del repo.
   pendiente −1 exacta y frontera neta en μ_A+μ_B = λ (pico ≈
   ε·λ·(W−H)). D5: dos hilos TCP reales sobre loopback, 250 mensajes +
   replay inyectado por el cable → cero dobles registros.
+
+## Reorganización del workspace (2026-12-14) — verificación local en Windows
+
+- **Contexto**: reorganización profesional del workspace
+  (deduplicación con hashes verificados, archivo histórico en
+  `archive/`, integración de piezas iter-32/33 que solo existían
+  fuera de la historia del motor). Este commit añade la verificación
+  local de la suite integrada en la máquina del operador.
+- **Máquina**: Windows 11 Pro (build 26300), 2× Intel Xeon E5-2680 v4
+  @ 2,40 GHz (Broadwell, 2016; 28 hilos lógicos), 224 GB RAM.
+  Toolchain 1.100.1 (rust-toolchain.toml).
+- **Resultado debug** (`cargo test --locked -p moev-core
+  --no-fail-fast`): **79/81 verdes, 2 fallos** — ambos son tests de
+  PRESUPUESTO DE TIMING en perfil debug, fail-closed en este hardware:
+  * `dolor2_t_verif_medida_y_guard` (iter33_dolores_cierre): la
+    verificación de anchor REAL (BLAKE3 `chain_root` + 1 Ed25519,
+    cadena de 64 receipts, 500 muestras) costó 16,19–16,25 ms/op,
+    por encima de la cota `T_VERIF_REF_S` = 10 ms. El sandbox CI
+    midió 7,87 ms/op; el guard exige cota ≥ medida y aquí no se
+    cumple. Medida estable entre dos corridas (16,25 / 16,19).
+  * `coste_serializacion` (mock_qwen4_routing): serializar 8 KB =
+    267 µs/op > presupuesto de 100 µs.
+  Evidencia: `evidence/reorg-20261214-debug.log` (y
+  `reorg-20261214-debug-failfast.log` de la primera corrida).
+- **Resultado release** (`cargo test --release --locked -p
+  moev-core --no-fail-fast`): **81/81 VERDES**, 0 errores de
+  compilación, 13 binarios. Evidencia:
+  `evidence/reorg-20261214-release.log`.
+- **Conclusión**: la integración iter-32/33 es correcta — el código
+  no cambió respecto a los paquetes sellados (hashes cotejados contra
+  el MANIFEST del zip iter-33 y contra los blobs LF del repo público
+  para las piezas iter-32). Los 2 fallos en debug son presupuestos de
+  rendimiento calibrados en el hardware del sandbox CI, NO
+  regresiones: en RELEASE la suite completa pasa. Hipótesis fuerte
+  para el fallo del "primer test en REAL" del operador: los tests con
+  asserts temporales (dolor2, coste_serializacion, y cualquier otro
+  presupuesto de timing) fallan en hardware más lento o en perfil
+  debug. Candidatos de arreglo (decisión del autor): ejecutar los
+  tests de presupuesto en release, calibrar cotas por hardware, o
+  subir las cotas con margen medido. Detalle en NEXT_STEPS.md del
+  workspace.
+- **Estado del repo**: rama `main`, 4 commits de la reorganización
+  (.gitattributes, iter-32, iter-33, esta verificación). El remote
+  `origin` apunta al bundle histórico local (archive/historial-git/);
+  el remoto GitHub Forja-orca/MoEV NO se ha tocado (sin push, por
+  indicación del operador).
