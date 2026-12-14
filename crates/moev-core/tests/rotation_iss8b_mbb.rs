@@ -16,7 +16,8 @@ use moev_core::rotation::{EpochSeqGuard, MbbError, MbbHandoff, MbbPlan, MBB_WIND
 
 /// Plan SOSTENIBLE para simular (además del solape, B sostiene λ en
 /// régimen: μ_B ≥ λ; el solape añade μ_A). Referencia: λ = 10.000 rec/s,
-/// RTT 150 ms, H = 1,05 s, W_min = 1,50 s, W = 2,00 s.
+/// RTT 150 ms, H = 1,06 s, W_min = 1,51 s, W = 2,00 s (iter-33:
+/// T_VERIF_REF_S = 0,01 s, cota medida; en iter-32 era 0,0 → H = 1,05 s).
 fn plan_sim() -> MbbPlan {
     MbbPlan::referencia(10_000.0, 6_000.0, 10_000.0)
 }
@@ -26,7 +27,7 @@ fn criterio_a_mbb_cero_perdidas_y_bbm_pierde_lambda_h() {
     // (a) 200 handoffs: MBB pierde 0 en 200/200; BBM pierde ≈ λ·H.
     let plan = plan_sim();
     plan.validate().expect("plan de referencia viable");
-    let teoria = plan.in_flight_bound(); // λ·H = 10.500
+    let teoria = plan.in_flight_bound(); // λ·H = 10.600 (iter-33)
     let (mut suma_bbm, mut trials_bbm_perdidas) = (0.0_f64, 0_u32);
     for i in 0..200_u64 {
         let mbb = MbbHandoff::new(plan, 0).simular(2718 + i, false);
@@ -82,7 +83,7 @@ fn criterio_b_secuencia_sin_hueco_y_duplicados_inocuos() {
 
 #[test]
 fn criterio_c_ventana_minima_y_rechazo_de_planes_insuficientes() {
-    // (c) W = 2,00 s ≥ W_min = H + 3·RTT = 1,50 s (plan de referencia).
+    // (c) W = 2,00 s ≥ W_min = H + 3·RTT = 1,51 s (plan de referencia).
     let p = MbbPlan::referencia(10_000.0, 6_000.0, 10_000.0);
     assert_eq!(MBB_WINDOW_S, 2.0);
     assert!(p.window() >= p.w_min(), "la ventana alcanza al takeover");
@@ -111,7 +112,7 @@ fn criterio_d_pico_de_cola_acotado_drift_no_positivo() {
     // (d) con μ_A + μ_B ≥ λ el drift del solape es ≤ 0: el pico de cola
     //     queda acotado por la cota en vuelo λ·H + margen, no crece con W.
     let plan = plan_sim();
-    let cota = plan.in_flight_bound(); // 10.500
+    let cota = plan.in_flight_bound(); // 10.600 (iter-33)
     for i in 0..50_u64 {
         let (_, pico, _) = MbbHandoff::new(plan, 0).simular(9_001 + i, false);
         assert!(

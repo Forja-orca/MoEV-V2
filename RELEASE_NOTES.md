@@ -520,3 +520,23 @@ benchmark; mock ≠ consenso real).
   se commitearon a la historia del motor. Integradas byte-a-byte (LF) en
   la reorganización del workspace del 2026-12-14.
 - Pendiente: `HANDOFF_CONTRACT.md` §8.1 (ver ISSUES.md, ISS-8).
+
+## iter-33 (2026-12-13) — cierre científico de los 5 dolores + Regla del 1% (integrado en la reorganización del 2026-12-14)
+
+- `tests/iter33_dolores_cierre.rs`: D1 ley del buffer (pérdida =
+  (λ·H−C)⁺, pendiente −1 exacta), D1b frontera neta μ_A+μ_B ≥ λ (pico
+  ≈ ε·λ·(W−H)), D2 t_verif MEDIDA (7,87 ms/op, 500 muestras) →
+  `T_VERIF_REF_S` pasa de constante-cero a cota de 10 ms con guard
+  anti-regresión, D3 WDRR ON-OFF heterogéneo (cota 2q en su dominio),
+  D4 cap de shards por dominio de fallo ≤ r, D5 ledger sobre TCP loopback
+  real (dos hilos, framing canónico, replay inyectado por el cable).
+- `mbb.rs` (actualización): `T_VERIF_REF_S` 0,0 → 0,01 (cota medida;
+  H = 1,06 s, W_min = 1,51 s, λ·H = 10.600). Comentarios de
+  `rotation_iss8b_mbb.rs` actualizados (sin cambios de semántica).
+- `scripts/oraculo_iter33.py` + `docs/ITER33_INFORME.md` + evidence
+  (`evidence/T1-oraculo-iter33.log`, `evidence/T2-T3-tests.log`). Suite
+  moev-core: **81/81 verdes** (13 binarios) según el paquete.
+- Origen de las piezas: paquete sellado
+  `moev-iter33-dolores-regla1porciento.zip` (MANIFEST.sha256 copiado a
+  `evidence/iter33-paquete-MANIFEST.sha256`); nunca commiteadas a la
+  historia del motor. Integradas en la reorganización del 2026-12-14.

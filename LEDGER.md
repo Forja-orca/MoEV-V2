@@ -1079,3 +1079,28 @@ review-package/ (material de trabajo) quedan FUERA del repo.
   `docs/ROTACION_FRACTAL.md`) no viaja en ningún paquete local —
   recuperable solo desde el sandbox original o reescribiéndola desde el
   código ya implementado (`MbbPlan::validate()` + `EpochSeqGuard`).
+
+## iter-33 (2026-12-13) — cierre científico de los 5 dolores + Regla del 1% (integrado 2026-12-14)
+
+- **Qué es**: los 5 dolores de la revisión externa dejan de ser
+  afirmaciones y pasan a leyes cuantitativas falsables, cada una con su
+  test verde; la Regla del 1% se investiga de abajo arriba (física,
+  termodinámica, telecom, biología) y cierra con la conclusión jurídica
+  UE: robar el 1% es delito; consentir el 1% es un producto — el ledger
+  de crédito. Informe completo: `docs/ITER33_INFORME.md` (20.011 B).
+- **Piezas integradas** (paquete sellado
+  `moev-iter33-dolores-regla1porciento.zip`, MANIFEST copiado a
+  `evidence/iter33-paquete-MANIFEST.sha256`):
+  `tests/iter33_dolores_cierre.rs` (D1, D1b, D2, D3, D4, D5),
+  `rotation/mbb.rs` actualizado (`T_VERIF_REF_S` 0,0 → 0,01: el dolor 2
+  —constante-cero presentada como medida— se cierra midiendo 7,87 ms/op
+  en BLAKE3+Ed25519 perfil debug, 500 muestras, con guard
+  anti-regresión), `scripts/oraculo_iter33.py`,
+  `evidence/T1-oraculo-iter33.log`, `evidence/T2-T3-tests.log`.
+- **Evidencia original**: suite `cargo test --locked -p moev-core`
+  **81/81 verdes** (13 binarios, 6 nuevos de dolores) —
+  `evidence/T2-T3-tests.log`; oráculo T1 verde —
+  `evidence/T1-oraculo-iter33.log`. D1: pérdida = (λ·H−C)⁺ con
+  pendiente −1 exacta y frontera neta en μ_A+μ_B = λ (pico ≈
+  ε·λ·(W−H)). D5: dos hilos TCP reales sobre loopback, 250 mensajes +
+  replay inyectado por el cable → cero dobles registros.

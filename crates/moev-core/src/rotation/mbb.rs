@@ -6,9 +6,10 @@
 //! Matemática (medida/derivada, no supuesta):
 //! - `H = 7·RTT_inter + t_verif` — duración del apretón de manos de 7
 //!   mensajes (HANDOFF_CONTRACT.md §3) más la verificación del anchor
-//!   BLAKE3. Con RTT_inter = 0,15 s: `H ≈ 1,05 s`.
+//!   BLAKE3. Con RTT_inter = 0,15 s y cota de verificación 10 ms:
+//!   `H ≈ 1,06 s`.
 //! - `W_min = H + 3·RTT_inter` — las 3 fases HotStuff del takeover deben
-//!   caber DENTRO del solape: `W_min ≈ 1,50 s`. Se fija `W = 2,00 s`
+//!   caber DENTRO del solape: `W_min ≈ 1,51 s`. Se fija `W = 2,00 s`
 //!   (igual al criterio de ruptura `HS_LAT_LIMIT_S` ya existente).
 //! - **Condición de cero pérdidas (demostrable, no probabilística)**:
 //!   durante el solape la cola sólo crece si `λ > μ_A + μ_B`; con
@@ -32,8 +33,15 @@ pub const MBB_WINDOW_S: f64 = 2.0;
 /// RTT inter-cluster de referencia (docs/HANDOFF_CONTRACT.md §3, iter-26).
 pub const RTT_INTER_REF_S: f64 = 0.15;
 
-/// Verificación del anchor BLAKE3 (medida en handoff_in_process, iter-26).
-pub const T_VERIF_REF_S: f64 = 0.0;
+/// Cota SUPERIOR de verificación del anchor (BLAKE3 `chain_root` + Ed25519
+/// sobre la cadena de receipts). MEDIDA en iter-33
+/// (`tests/iter33_dolores_cierre.rs::dolor2_t_verif_medida_y_guard`, CI 2
+/// vCPU): 7,8 ms/op en perfil DEBUG (500 muestras); el motor real corre en
+/// release (10-50× más rápido). Se fija 10 ms = cota conservadora que
+/// cubre incluso el perfil debug. Historia: era 0.0 presentada como
+/// "medida" (dolor 2 de la revisión externa) — una cota de tiempo nunca
+/// es cero; el guard de iter-33 impide que vuelva a serlo.
+pub const T_VERIF_REF_S: f64 = 0.01;
 
 /// Por qué un plan de handoff no puede abrirse.
 #[derive(Debug, Clone, PartialEq)]
@@ -286,12 +294,13 @@ mod tests {
     #[test]
     fn plan_referencia_matematica() {
         let p = MbbPlan::referencia(10_000.0, 6_000.0, 6_000.0);
-        assert!((p.h() - 1.05).abs() < 1e-9, "H = 7·RTT = 1,05 s");
-        assert!((p.w_min() - 1.50).abs() < 1e-9, "W_min = H + 3·RTT = 1,50 s");
+        // iter-33: t_verif dejó de ser 0.0 (dolor 2); cota 10 ms → H = 1,06 s
+        assert!((p.h() - 1.06).abs() < 1e-9, "H = 7·RTT + t_verif = 1,06 s");
+        assert!((p.w_min() - 1.51).abs() < 1e-9, "W_min = H + 3·RTT = 1,51 s");
         assert_eq!(p.window(), 2.0, "W fijada = 2,00 s");
         assert!(p.viable() && p.window_sufficient());
         assert!(p.validate().is_ok());
-        assert!((p.in_flight_bound() - 10_500.0).abs() < 1e-9, "λ·H = 10.500");
+        assert!((p.in_flight_bound() - 10_600.0).abs() < 1e-9, "λ·H = 10.600");
         assert!((p.coste_doble_servicio() - 20_000.0).abs() < 1e-9, "λ·W = 20.000 slots");
     }
 
