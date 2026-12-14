@@ -1150,3 +1150,33 @@ review-package/ (material de trabajo) quedan FUERA del repo.
   `origin` apunta al bundle histórico local (archive/historial-git/);
   el remoto GitHub Forja-orca/MoEV NO se ha tocado (sin push, por
   indicación del operador).
+- **Debugging REAL — causa raíz establecida (2026-12-14, post-reorganización)**:
+  el operador confirmó que el "primer test en REAL" son los 2 tests de
+  presupuesto de timing diagnosticados en la entrada anterior
+  (`dolor2_t_verif_medida_y_guard`, `coste_serializacion`). Causa raíz
+  establecida con instrumentación por componente (test de diagnóstico
+  temporal, borrado tras medir; NO forma parte de la suite): en perfil debug,
+  `ed25519-dalek` (aritmética de cuerpo de Curve25519 sin optimizar) domina
+  dolor2 con el **91%** del coste (13,8 de 15,1 ms/op); BLAKE3 `pure` aporta
+  solo 8,5% (1,29 ms); `encode_le` 229 µs en debug (85× más lento que
+  release, 2,68 µs). La cota `T_VERIF_REF_S=0.01` se calibró con la medición
+  debug del sandbox CI (7,8 ms/op) con margen de solo 1,28×; esta máquina
+  (Xeon E5-2680 v4 Broadwell 2016) es ~2× más lenta que el hardware de GitHub
+  Actions (Ice Lake 2021+) en aritmética criptica sin optimizar → 15-18 ms
+  > cota 10 ms. **NO es regresión ni bug del motor**: código idéntico byte a
+  byte a los paquetes sellados iter-32/33; en RELEASE la suite pasa 81/81 en
+  esta misma máquina con margen 37-82×. El guard fail-closed funcionó como
+  diseñó (detectó que la cota no cubre la medida en ese perfil/hardware).
+  Hipótesis refutadas con medición: BLAKE3 como cuello de botella, regresión,
+  flakiness. Evidencia: `evidence/debug-real-20261214.log` (commit `a78eb9e`).
+- **Fix aplicado (decisión del operador, opción (a))**: el ASSERT de
+  presupuesto de dolor2 y coste_serializacion se gatea en
+  `cfg!(not(debug_assertions))` — se verifica en **release** (el perfil en que
+  corre el motor); en debug se imprime la medición como telemetría. Los guards
+  independientes del perfil (`T_VERIF_REF_S > 0.0`, margen ×20 de la ventana,
+  `buf.len()==8192`) siguen **siempre activos**. Las constantes selladas
+  (`T_VERIF_REF_S=0.01`, λ·H=10600) **no se tocaron** (solo arnés de test).
+  Verificado en la máquina del operador: `cargo test -p moev-core` debug 81/81
+  + release 81/81, EXIT 0; telemetría confirmada (debug imprime, release
+  verifica). Commit `01ec301`. Detalle y opciones de arreglo en NEXT_STEPS.md
+  §1-§2 del workspace.
