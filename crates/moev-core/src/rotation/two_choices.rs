@@ -24,15 +24,19 @@ pub struct XorShift64 {
 impl XorShift64 {
     /// Crea el PRNG; semilla 0 se sustituye por una constante no degenerada.
     #[must_use]
-    pub fn new(seed: u64) -> Self {
+    pub const fn new(seed: u64) -> Self {
         Self {
-            state: if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed },
+            state: if seed == 0 {
+                0x9E37_79B9_7F4A_7C15
+            } else {
+                seed
+            },
         }
     }
 
     /// Siguiente palabra de 64 bits.
     #[must_use]
-    pub fn next_u64(&mut self) -> u64 {
+    pub const fn next_u64(&mut self) -> u64 {
         let mut x = self.state;
         x ^= x >> 12;
         x ^= x << 25;
@@ -44,7 +48,9 @@ impl XorShift64 {
     /// Uniforme en `[0, n)` (sesgo de módulo despreciable para n ≥ 10⁶;
     /// documentado: el planificador no es criptográfico).
     #[must_use]
-    pub fn below(&mut self, n: usize) -> usize {
+    // El residuo next_u64() % n es < n, que cabe en usize: el cast no trunca.
+    #[allow(clippy::cast_possible_truncation)]
+    pub const fn below(&mut self, n: usize) -> usize {
         if n == 0 {
             return 0;
         }
@@ -68,7 +74,9 @@ impl TwoChoices {
     /// [`CoreError::Rotation`] si `bins` es 0 o `d` es 0.
     pub fn new(bins: usize, d: u32, seed: u64) -> Result<Self, CoreError> {
         if bins == 0 {
-            return Err(CoreError::Rotation("bins 0: mínimo 1 unidad de carga".into()));
+            return Err(CoreError::Rotation(
+                "bins 0: mínimo 1 unidad de carga".into(),
+            ));
         }
         if d == 0 {
             return Err(CoreError::Rotation("d 0: al menos 1 elección".into()));
@@ -111,13 +119,13 @@ impl TwoChoices {
 
     /// Número de bins.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.loads.len()
     }
 
     /// Si no hay bins.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.loads.is_empty()
     }
 }

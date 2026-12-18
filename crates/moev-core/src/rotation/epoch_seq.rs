@@ -11,7 +11,7 @@
 //! Reglas: `seq ≥ 1` (0 reservado a "sin secuencia"); un `(epoch, seq)`
 //! visto nunca se acepta dos veces; por epoch la secuencia es monótona
 //! (`seq > last`); los huecos los cubre el re-sync por ancla
-//! (HANDOFF_CONTRACT.md §3/§5), no este plano.
+//! (`HANDOFF_CONTRACT.md` §3/§5), no este plano.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -96,7 +96,10 @@ mod tests {
     #[test]
     fn orden_monotono_y_huecos() {
         let mut g = EpochSeqGuard::new();
-        assert!(g.apply(1, 5), "primer seq del epoch (hueco inicial permitido)");
+        assert!(
+            g.apply(1, 5),
+            "primer seq del epoch (hueco inicial permitido)"
+        );
         assert!(!g.apply(1, 3), "out-of-order se rechaza");
         assert!(g.apply(1, 6));
         assert!(!g.apply(1, 5), "duplicado exacto");

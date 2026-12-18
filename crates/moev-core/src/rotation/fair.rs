@@ -34,10 +34,14 @@ impl Wdrr {
     /// [`CoreError::Rotation`] si `weights` está vacío o `quantum` es 0.
     pub fn new(weights: Vec<u32>, quantum: u32) -> Result<Self, CoreError> {
         if weights.is_empty() {
-            return Err(CoreError::Rotation("weights vacío: mínimo 1 cluster".into()));
+            return Err(CoreError::Rotation(
+                "weights vacío: mínimo 1 cluster".into(),
+            ));
         }
         if quantum == 0 {
-            return Err(CoreError::Rotation("quantum 0: la cota 2q exige q ≥ 1".into()));
+            return Err(CoreError::Rotation(
+                "quantum 0: la cota 2q exige q ≥ 1".into(),
+            ));
         }
         Ok(Self {
             deficits: vec![0; weights.len()],

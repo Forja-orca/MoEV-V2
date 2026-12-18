@@ -32,10 +32,11 @@ pub mod receipt;
 /// Ventana deslizante + umbral 20% + enrutamiento por cola menor: el
 /// código del motor, con reglas documentadas en el propio módulo.
 pub mod replica;
-/// Rotación fractal de carga (ADR-019, iter-30): justicia DRR por aporte,
-/// asignación 2-elecciones, dedup `(epoch, seq)` del handoff MBB y erasure
-/// RS(n,k) Cauchy sobre GF(256). Criterios de cierre ISS-8 en
-/// `tests/rotation_cierre_iss8.rs`.
+/// Rotación fractal de carga (ADR-019, iter-30).
+///
+/// Justicia DRR por aporte, asignación 2-elecciones, dedup `(epoch, seq)`
+/// del handoff MBB y erasure RS(n,k) Cauchy sobre GF(256). Criterios de
+/// cierre ISS-8 en `tests/rotation_cierre_iss8.rs`.
 pub mod rotation;
 /// Reloj simulado (§8.1): tiempo LÓGICO determinista.
 ///

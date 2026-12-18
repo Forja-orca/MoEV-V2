@@ -26,6 +26,8 @@ struct GfTables {
     log: [u8; 256],
 }
 
+// GF(2^8): v e i quedan < 256, el cast a u8 no trunca.
+#[allow(clippy::cast_possible_truncation)]
 fn tables() -> &'static GfTables {
     static T: OnceLock<GfTables> = OnceLock::new();
     T.get_or_init(|| {
@@ -111,6 +113,7 @@ impl ErasureCode {
     }
 
     /// Fila `idx` de la generadora sistemática `[I | Cauchy]` (k coeficientes).
+    #[allow(clippy::cast_possible_truncation)] // x_i, y_j < 256 en RS(20,12)
     fn generator_row(&self, idx: usize) -> Vec<u8> {
         let k = self.k;
         let mut row = vec![0u8; k];
@@ -142,7 +145,9 @@ impl ErasureCode {
         }
         let len = data[0].len();
         if len == 0 || data.iter().any(|d| d.len() != len) {
-            return Err(CoreError::Rotation("encode: shards de longitud desigual o vacíos".into()));
+            return Err(CoreError::Rotation(
+                "encode: shards de longitud desigual o vacíos".into(),
+            ));
         }
         let mut parity = vec![vec![0u8; len]; self.r];
         for (j, dj) in data.iter().enumerate() {
@@ -179,16 +184,22 @@ impl ErasureCode {
         let mut seen = vec![false; n];
         for (idx, _) in available {
             if *idx >= n {
-                return Err(CoreError::Rotation(format!("reconstruct: índice {idx} ≥ n={n}")));
+                return Err(CoreError::Rotation(format!(
+                    "reconstruct: índice {idx} ≥ n={n}"
+                )));
             }
             if seen[*idx] {
-                return Err(CoreError::Rotation(format!("reconstruct: índice {idx} duplicado")));
+                return Err(CoreError::Rotation(format!(
+                    "reconstruct: índice {idx} duplicado"
+                )));
             }
             seen[*idx] = true;
         }
         let len = available[0].1.len();
         if len == 0 || available.iter().any(|(_, s)| s.len() != len) {
-            return Err(CoreError::Rotation("reconstruct: shards de longitud desigual o vacíos".into()));
+            return Err(CoreError::Rotation(
+                "reconstruct: shards de longitud desigual o vacíos".into(),
+            ));
         }
         let mut rows: Vec<(Vec<u8>, Vec<u8>)> = available
             .iter()
@@ -197,10 +208,12 @@ impl ErasureCode {
         for col in 0..self.k {
             let pivot = (col..self.k)
                 .find(|&p| rows[p].0[col] != 0)
-                .ok_or_else(|| CoreError::Rotation("reconstruct: submatriz singular (bug de campo)".into()))?;
+                .ok_or_else(|| {
+                    CoreError::Rotation("reconstruct: submatriz singular (bug de campo)".into())
+                })?;
             rows.swap(pivot, col);
             let inv_c = gf_inv(rows[col].0[col]);
-            for c in rows[col].0.iter_mut() {
+            for c in &mut rows[col].0 {
                 *c = gf_mul(*c, inv_c);
             }
             rows[col].1 = gf_mul_slice(inv_c, &rows[col].1);
@@ -279,13 +292,16 @@ mod tests {
             if idxs.len() != 4 {
                 continue;
             }
-            let avail: Vec<(usize, Vec<u8>)> = idxs.iter().map(|i| (*i, shards[*i].clone())).collect();
+            let avail: Vec<(usize, Vec<u8>)> =
+                idxs.iter().map(|i| (*i, shards[*i].clone())).collect();
             let rec = code.reconstruct(&avail).expect("reconstruct");
             assert_eq!(rec, data, "subset {idxs:?} falla");
         }
     }
 
     #[test]
+    // El índice del shuffle es < len <= 20; el cast a usize no trunca.
+    #[allow(clippy::cast_possible_truncation)]
     fn rs_20_12_sobrevive_8_perdidas() {
         // objetivo ADR-019: RS(20,12) con 8 shards borrados
         let code = ErasureCode::new(12, 8).expect("código válido");
@@ -334,10 +350,17 @@ mod tests {
         let parity = code.encode(&data).expect("encode");
         let mut shards: Vec<Vec<u8>> = data.iter().chain(parity.iter()).cloned().collect();
         shards[2].truncate(8);
-        let avail: Vec<(usize, Vec<u8>)> =
-            (0..4).map(|i| (i, shards[i].clone())).collect();
-        assert!(code.reconstruct(&avail).is_err(), "longitud desigual en rec");
-        let dup: Vec<(usize, Vec<u8>)> = vec![(0, shards[0].clone()), (0, shards[0].clone()), (1, shards[1].clone()), (2, shards[2].clone())];
+        let avail: Vec<(usize, Vec<u8>)> = (0..4).map(|i| (i, shards[i].clone())).collect();
+        assert!(
+            code.reconstruct(&avail).is_err(),
+            "longitud desigual en rec"
+        );
+        let dup: Vec<(usize, Vec<u8>)> = vec![
+            (0, shards[0].clone()),
+            (0, shards[0].clone()),
+            (1, shards[1].clone()),
+            (2, shards[2].clone()),
+        ];
         assert!(code.reconstruct(&dup).is_err(), "índice duplicado");
     }
 }
