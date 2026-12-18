@@ -44,10 +44,10 @@ re-medición limpia está EN CURSO, no se re-afirma); P3 runbooks 4/4
 
 - **T4-A (QEMU Xtensa Espressif)**: build REINTENTADO en iter-16 tras corregir
   la causa exacta del fallo meson previo (submódulo berkeley-testfloat-3 sin
-  inicializar → fetch fallido); estado al cierre en ITERACION-16-ESTADO.md.
+  inicializar → fetch fallido); estado al cierre en historial/ITERACION-16-ESTADO.md.
 - **Operación continua 24 h (R1)**: R-27 (sandbox reciclable); driver lanzado
   con nohup setsid y verificado por ps al cierre — las horas NO se afirman.
-- **Release script ×2 (R3)**: estado al cierre en ITERACION-16-ESTADO.md.
+- **Release script ×2 (R3)**: estado al cierre en historial/ITERACION-16-ESTADO.md.
 
 ## Identidad y firma
 

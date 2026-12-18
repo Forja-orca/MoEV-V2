@@ -35,7 +35,7 @@ y de motor (v1.0.0-rc en F6).
   regression_utc <1s, check_all.sh, Makefile, job supply-chain con cargo
   audit + deny.toml; 5 errores clippy reales corregidos) y reconciliación de
   evidencia (D10: ESTADO-13/15/16 reword, ISOLATION landlock NO VERIFICADO).
-- **ITERACION-15.5-ESTADO.md**: inventario D1-D10/P1-P15 cerrado con
+- **docs/historial/ITERACION-15.5-ESTADO.md**: inventario D1-D10/P1-P15 cerrado con
   evidencia; interpretaciones documentadas (gate 0.2 sobre mensajes
   históricos; test --release en check_all por proptest en debug).
 - **D-33**: Debian trixie qemu-user-static = symlinks colgantes → pin del
@@ -78,13 +78,13 @@ y de motor (v1.0.0-rc en F6).
   (Q7, scripts/rss_gate.sh con PASS esperado + FAIL simulado por límite
   artificial).
 - **Docs**: ENTORNO iter-15, D-29/D-30/D-31, R-27, ISS-5, S-58,
-  PARALELISMO.md, ITERACION-15-ESTADO.md, docs/RELEASE_NOTES.md (solo lo
+  PARALELISMO.md, docs/historial/ITERACION-15-ESTADO.md, docs/RELEASE_NOTES.md (solo lo
   verificado).
 - **NO completado en 0.3.2 (declarado, sin afirmar)**: Q1 re-medición limpia
   32K q8_0 (interrumpida por reciclaje; parcial en q1-32k-limpio-parcial.log
   con RSS pico parcial 902 MB), Q7 ejecución del gate, T4-A build, R1 24 h,
   R3 doble ejecución — scripts y desbloqueos exactos en
-  ITERACION-15-ESTADO.md.
+  docs/historial/ITERACION-15-ESTADO.md.
 
 ## [0.3.1] — iter-14: cierre de bloqueantes y release candidate — 2026-12-09
 
