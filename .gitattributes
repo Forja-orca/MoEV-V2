@@ -3,3 +3,8 @@
 # el working tree con CRLF al clonar. Esto fuerza LF en la checkout de
 # todos los ficheros de texto; git auto-detecta los binarios y no los toca.
 * text=auto eol=lf
+
+# Espejos de evidencia publicados byte-exactos (verificados por blob-sha256 en
+# los commits de empuje): no normalizar fines de linea, conservar bytes crudos.
+*.b64 -text
+*.gz  -text

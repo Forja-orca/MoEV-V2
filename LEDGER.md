@@ -1228,11 +1228,12 @@ review-package/ (material de trabajo) quedan FUERA del repo.
   `cargo fmt --all --check` → EXIT 0. `cargo test --locked -p moev-core`:
   82/82 en debug y 82/82 en `--release` (el assert de cota de D2, que solo
   corre en release, pasa).
-- **Suite completa del workspace**: en ejecución al escribir esta línea; lo
-  domina `moev-consensus` en perfil debug (sus proptests acumulaban >75 min
-  de CPU en esta máquina — de ahí el `--profile ci-debug` con `timeout 900`
-  del job de consenso). Hasta ese punto, 0 fallos (t6/t6b ignorados por
-  diseño).
+- **Suite completa del workspace: CERRADA EN VERDE (2026-12-18)**:
+  `cargo test --locked --workspace` → EXIT 0, todos los bloques
+  `test result: ok`, 0 fallos (t6/t6b ignorados por diseño). Lo dominó
+  `moev-consensus` en debug: `prop_safety_contiguous_commits` tardó
+  10.321,66 s (≈2,9 h) en esta máquina — el `--profile ci-debug` con
+  `timeout 900` del job de consenso es lo que lo hace viable en CI.
 - **Sellos movidos por la pasada de lints**, obligada para que el repo pase su
   propia CI y sin cambio de comportamiento (mbb.rs y D1b siguen en verde):
   `mbb.rs` 9d2e1fd1… →
@@ -1244,6 +1245,35 @@ review-package/ (material de trabajo) quedan FUERA del repo.
   un bloque `const`: se comprueba al compilar, no en runtime, y es el remedio
   que el propio lint proponía). `mod.rs` conserva
   `de43d624aa1955dc5f1e5982cfa1db1440397c5d140b8e5f3aea02bbaaf2bca1`.
+- **Acta de publicación (2026-12-18, empuje a Forja-orca/MoEV)**:
+  - El repo público usa **formato de objetos SHA-256** (shas de 64 hex) y el
+    repo de trabajo de este workspace es SHA-1: git rechaza mezclar
+    algoritmos, así que los 64 commits del histórico local **no se pueden
+    volcar** en el público. El histórico íntegro queda en
+    `archive/historial-git/moev-historia-completa.bundle` y no se sube (lo
+    excluye `.gitignore`: 23 MB de entregable pesado).
+  - Sync del árbol: `moev/` público tenía 61 ficheros; pasa a 591 = los 589
+    del repo local + los 2 espejos de evidencia que solo existían en público,
+    conservados **byte-exactos** (blobs `78178420…` y `6b5d522d…`,
+    verificados contra el HEAD previo).
+  - Divergencia real hallada: 46 ficheros públicos estaban en **CRLF** pese a
+    `* text=auto eol=lf` (contaminación de `autocrlf=true` en Windows, justo
+    lo que ese `.gitattributes` declara). Su contenido es idéntico: verificado
+    comparando con fines de línea normalizados. Solo hubo 4 diferencias
+    reales, y en las cuatro manda el árbol local: `.gitignore` (el público
+    estaba truncado y con una línea duplicada), `CHANGELOG.md` y `README.md`
+    (público = versión previa al move a `docs/historial/` y al README
+    bilingüe) y `mbb.rs` (público = versión previa a la frontera iter-35).
+  - Se añade `moev/.gitattributes` (en el público faltaba) con la excepción
+    `*.b64`/`*.gz -text` para que la normalización no rompa los sellos de los
+    espejos de evidencia.
+  - Los 9 `ITERACION-*-ESTADO.md` de la raíz de `moev/` pasan a
+    `docs/historial/` (git los reconoce como renombramientos).
+  - **Hueco de CI conocido y no resuelto**: la raíz del repo público no tiene
+    `.github`, así que los 13 jobs de `moev/.github/workflows/ci.yml` **no se
+    ejecutan nunca** en GitHub. Se añade un job raíz delgado (fmt --check,
+    clippy pedantic+nursery, test y test --release sobre `moev/`) **sin tocar**
+    ese ci.yml; activar la matriz completa exige decidir el layout del repo.
 - **Entrega pública**: paquete aditivo `iter35/` en Forja-orca/MoEV
   (engine + test + informe + evidencia + MANIFEST); `review/v12` sellado
   intacto.
