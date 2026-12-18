@@ -80,10 +80,20 @@ This project states explicitly what is verified and what is not.
 
 - moev-core: 82 tests green in both debug and release (verified locally this
   cycle).
-- Receipt canonicity between x86_64 and aarch64 (Q5, under qemu in CI).
-- CI (`.github/workflows/ci.yml`): x86_64, aarch64, Windows MSVC and MinGW,
-  Android arm64/armv7, Miri, fuzzing, 2 GB RSS gate, and supply chain
-  (`cargo audit`).
+- Receipt canonicity between x86_64 and aarch64 (Q5), verified locally under
+  QEMU — **not** by CI.
+- Gates run on the operator's machine (2026-12-18): `cargo fmt --all --check`,
+  strict `clippy` (`pedantic` + `nursery`, `-D warnings`) on all targets,
+  `cargo test --locked` and `cargo test --release --locked` for the whole
+  workspace — all exit 0, 0 failures.
+
+**CI is defined but has never run.** `.github/workflows/ci.yml` here describes
+13 jobs (x86_64, aarch64, Windows MSVC and MinGW, Android arm64/armv7, Miri,
+fuzzing, 2 GB RSS, supply chain), but GitHub only executes workflows that live in
+`.github/workflows/` at the **repository root**, and the publishing repository
+was created in Git's SHA-256 object format, which Actions cannot check out
+(actions/checkout#1843). Treat those jobs as a plan, not as evidence, until a run
+is public. `cargo audit` has not been run either (the tool is not installed).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a
