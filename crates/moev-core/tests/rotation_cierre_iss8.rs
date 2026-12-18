@@ -1,6 +1,6 @@
 //! Criterios de cierre de ISS-8 (abierto en iter-29, implementado en
 //! iter-30): los CUATRO checks cuantificados, sobre el MOTOR y no sobre el
-//! modelo Python. Referencias: docs/ROTACION_FRACTAL.md (derivaciones),
+//! modelo Python. Referencias: `docs/ROTACION_FRACTAL.md` (derivaciones),
 //! DECISIONES.md ADR-019 (decisión), evidence/T2-sin-cargo.log (el bloqueo
 //! de toolchain que motivó este fichero).
 //!
@@ -35,7 +35,7 @@ fn pesos_rol() -> Vec<u32> {
 }
 
 /// PRNG determinista (xorshift64\*), sin dependencias.
-fn lcg(state: &mut u64) -> u64 {
+const fn lcg(state: &mut u64) -> u64 {
     *state ^= *state >> 12;
     *state ^= *state << 25;
     *state ^= *state >> 27;
@@ -49,7 +49,8 @@ fn lcg(state: &mut u64) -> u64 {
 fn criterio_a_wdrr_cota_2q_en_saturacion() {
     let pesos = pesos_rol();
     let q: u64 = 50;
-    let mut w = Wdrr::new(pesos.clone(), q as u32).expect("pesos válidos");
+    let quantum = u32::try_from(q).expect("quantum de referencia: cabe en u32");
+    let mut w = Wdrr::new(pesos.clone(), quantum).expect("pesos válidos");
     let n = pesos.len();
     let inflow = |i: usize| (3 * q * u64::from(pesos[i])) / 2; // 1,5×: saturado
     let mut queues: Vec<u64> = (0..n).map(inflow).collect();
@@ -99,7 +100,11 @@ fn criterio_b_two_choices_maximo_ln_ln_n() {
     for _ in 0..n {
         d2.assign();
     }
-    assert!(d2.max_load() <= 6, "d=2: carga máx {} > ln ln n/ln 2 + 3", d2.max_load());
+    assert!(
+        d2.max_load() <= 6,
+        "d=2: carga máx {} > ln ln n/ln 2 + 3",
+        d2.max_load()
+    );
     let mut d1 = TwoChoices::new(n, 1, 2718).expect("bins válidos");
     for _ in 0..n {
         d1.assign();
@@ -131,7 +136,10 @@ fn criterio_c_replay_duplicado_no_muta_ledger() {
     }
     assert_eq!(log.records().len(), 100, "100 receipts nuevos");
     for seq in 1..=100u64 {
-        assert!(!guard.apply(5, seq), "replay de seq {seq} debe ser duplicado");
+        assert!(
+            !guard.apply(5, seq),
+            "replay de seq {seq} debe ser duplicado"
+        );
     }
     assert_eq!(log.records().len(), 100, "el replay NO muta el ledger");
     let reabierto = SessionLog::open(&path).expect("open");
@@ -162,7 +170,7 @@ fn criterio_d_rs_20_12_reconstruye_con_8_perdidas() {
     for _ in 0..25 {
         let mut idxs: Vec<usize> = (0..20).collect();
         for i in (1..idxs.len()).rev() {
-            let j = (lcg(&mut st) % (i as u64 + 1)) as usize;
+            let j = usize::try_from(lcg(&mut st) % (i as u64 + 1)).expect("indice < len");
             idxs.swap(i, j);
         }
         idxs.truncate(12);

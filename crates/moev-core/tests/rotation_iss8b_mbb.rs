@@ -1,6 +1,6 @@
 //! Criterios de cierre de ISS-8b (iter-32): la ventana make-before-break
-//! W = 2,00 s DENTRO del motor. Referencias: docs/ROTACION_FRACTAL.md §4,
-//! docs/HANDOFF_CONTRACT.md §8.1 (nueva), DECISIONES.md ADR-019.
+//! W = 2,00 s DENTRO del motor. Referencias: `docs/ROTACION_FRACTAL.md` §4,
+//! `docs/HANDOFF_CONTRACT.md` §8.1 (nueva), DECISIONES.md ADR-019.
 //!
 //! (a) Cero pérdidas MBB: 200 handoffs con llegadas Poisson → 0 perdidas en
 //!     200/200; el mismo caudal con BBM pierde ≈ λ·H (Poisson confirmada).
@@ -15,13 +15,16 @@
 use moev_core::rotation::{EpochSeqGuard, MbbError, MbbHandoff, MbbPlan, MBB_WINDOW_S};
 
 /// Plan SOSTENIBLE para simular (además del solape, B sostiene λ en
-/// régimen: μ_B ≥ λ; el solape añade μ_A). Referencia: λ = 10.000 rec/s,
-/// RTT 150 ms, H = 1,06 s, W_min = 1,51 s, W = 2,00 s (iter-33:
-/// T_VERIF_REF_S = 0,01 s, cota medida; en iter-32 era 0,0 → H = 1,05 s).
-fn plan_sim() -> MbbPlan {
+/// régimen: `μ_B` ≥ λ; el solape añade `μ_A`). Referencia: λ = 10.000 rec/s,
+/// RTT 150 ms, H = 1,06 s, `W_min` = 1,51 s, W = 2,00 s (iter-33:
+/// `T_VERIF_REF_S` = 0,01 s, cota medida; en iter-32 era 0,0 → H = 1,05 s).
+const fn plan_sim() -> MbbPlan {
     MbbPlan::referencia(10_000.0, 6_000.0, 10_000.0)
 }
 
+// `suma_bbm` acumula 200 conteos pequenos (< 2^17) en f64: la conversion
+// u64 -> f64 es exacta en ese rango y el lint no puede verlo.
+#[allow(clippy::cast_precision_loss)]
 #[test]
 fn criterio_a_mbb_cero_perdidas_y_bbm_pierde_lambda_h() {
     // (a) 200 handoffs: MBB pierde 0 en 200/200; BBM pierde ≈ λ·H.
@@ -76,7 +79,10 @@ fn criterio_b_secuencia_sin_hueco_y_duplicados_inocuos() {
     assert_eq!(g.last_seq(9), Some(ancla + n));
     assert_eq!(g.seen_count() as u64, aceptados, "1 entrada por receipt");
     // cambio de epoch (siguiente handoff): secuencia propia desde 1.
-    assert!(g.apply(10, 1), "nuevo epoch continúa desde su propia secuencia");
+    assert!(
+        g.apply(10, 1),
+        "nuevo epoch continúa desde su propia secuencia"
+    );
     let plan = MbbHandoff::new(plan_sim(), ancla);
     assert_eq!(plan.ancla(), ancla);
 }
@@ -103,10 +109,19 @@ fn criterio_c_ventana_minima_y_rechazo_de_planes_insuficientes() {
     let corto = MbbPlan::referencia(10_000.0, 3_000.0, 3_000.0);
     assert_eq!(
         corto.validate(),
-        Err(MbbError::CapacidadInsuficiente { lambda: 10_000.0, mu_a: 3_000.0, mu_b: 3_000.0 })
+        Err(MbbError::CapacidadInsuficiente {
+            lambda: 10_000.0,
+            mu_a: 3_000.0,
+            mu_b: 3_000.0
+        })
     );
 }
 
+// La cota es un umbral f64 (~1,17e4, con margen del 10% + 100 registros)
+// contrastado contra un conteo u64: el cast pisa la fraccion de una cota
+// holgada, no un dato; no existe try_from para f64, asi que el cast va
+// deliberado y acotado.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 #[test]
 fn criterio_d_pico_de_cola_acotado_drift_no_positivo() {
     // (d) con μ_A + μ_B ≥ λ el drift del solape es ≤ 0: el pico de cola
