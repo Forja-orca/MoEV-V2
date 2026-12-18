@@ -72,3 +72,21 @@ hashes y en los ficheros sellados:
 - `review/v12/moev-iter27-canonico-20261213.tar.gz.sha256` **no es verificable
   en el repo**: el `.tar.gz` canónico que sella es un entregable pesado de 23 MB
   excluido deliberadamente por `.gitignore`. Vive en `archive/` del workspace.
+
+### Qué listas de hashes son comprobables y cuáles son punteros
+
+Auditadas las 8 listas `.sha256`/`MANIFEST` del árbol:
+
+| Fichero | Naturaleza | Estado en V2 |
+|---|---|---|
+| `iter35/iter35-paquete-MANIFEST-V2.sha256` | manifiesto comprobable (rutas desde la raíz) | **10/10 OK** |
+| `iter35/iter35-paquete-MANIFEST.sha256` | manifiesto histórico de la época del paquete | 8/10 OK; `README.md` y `RELEASE_NOTES.md` de raíz obsoletos |
+| `iter33-entrega/MANIFEST.sha256` | manifiesto comprobable (rutas del paquete) | **7/7 OK** desde `iter33-entrega/` |
+| `moev/evidence/iter33-paquete-MANIFEST.sha256` | copia-evidencia del anterior | no comprobable desde `moev/` (sus rutas viven en `iter33-entrega/`) |
+| `evidence/review-v12-MANIFEST.sha256` | **puntero declarado**: la copia íntegra (553 entradas) no se publica | no comprobable por diseño |
+| `iter35/evidence/iter35-sha256.txt` | anclas de integridad anotadas (`(pre-fix)`) | no es formato `sha256sum -c` |
+| `review/v12/moev-iter27-canonico-20261213.tar.gz.sha256` | sello del paquete pesado | fuera de repo a propósito |
+| `moev/pins/COSIGN_SHA256.txt` | ancla de pin de utilidad | referencia, no manifest |
+
+Comprobación ejecutada con `sha256sum` de Git for Windows sobre el árbol
+publicado en V2, no sobre una copia local.
