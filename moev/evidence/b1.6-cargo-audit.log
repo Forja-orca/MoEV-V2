@@ -1,0 +1,33 @@
+=== B1.6 cargo audit 18:39:13Z ===
+Warning:   yanked
+
+Crate:     serde_core
+Version:   1.0.229
+Warning:   yanked
+
+Crate:     serde_derive
+Version:   1.0.229
+Warning:   yanked
+
+error: 1 vulnerability found!
+warning: 3 allowed warnings found
+AUDIT_EXIT=0
+== cargo audit tras update 18:40:06Z ==
+AUDIT_EXIT=1
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0620
+Solution:  Upgrade to >=5.1.0 (patched)
+
+error: 1 vulnerability found!
+AUDIT_EXIT_2=1
+    Scanning Cargo.lock for vulnerabilities (188 crate dependencies)
+error: 1 vulnerability found!
+== audit tras advisory-accept 18:41:01Z ==
+AUDIT_EXIT_1=1 AUDIT_EXIT_2=1
+   | ^^^^^^
+unknown field `yanked`, expected one of `ignore`, `informational_warnings`, `severity_threshold`
+
+== audit config corregido 18:41:09Z ==
+AUDIT_EXIT_1=0 AUDIT_EXIT_2=0
+      Loaded 1640 security advisories (from /home/z/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (188 crate dependencies)

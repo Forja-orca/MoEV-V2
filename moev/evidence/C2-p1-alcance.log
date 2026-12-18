@@ -1,0 +1,18 @@
+=== C2: alcance real del P1 INTEGRATION_OK 8/8 (iter-18) ===
+Fuente: crates/moev-relay/tests/pipeline_integracion.rs (426 líneas) + evidence/integracion-iter14.log
+
+| Paso | Clasificación | Detalle (del código fuente, no del log) |
+|---|---|---|
+| 1 descubrimiento_tcp | REAL (mismo host) | TCP loopback real contra relay; NO multi-máquina |
+| 2 pool_admision_pow | REAL | PoW con nonces reales (11/13) |
+| 3 prefill_chunked | PROTOCOLO real / MODELO juguete | chunks=8, attestation e2e, receipts firmados; el modelo es ModelConfig::tiny() = TinyMoE 4 capas d=8, NO modelo real |
+| 4 decode_especulativo | MECÁNICA real / MODELO juguete | draft Some(6), alfa/beta reales, 8 rondas — sobre TinyMoE |
+| 5 receipts_anchor | REAL | ed25519 + blake3 + MerkleTree + ChainAnchor |
+| 6 liquidacion_cu | REAL (contable) | liquidada DESDE la cadena firmada; sin pasarela externa |
+| 7 robot_observe_only | REAL | MAPE-K observe-only sobre métricas medidas (acciones=0) |
+| 8 caos_fallo/view-change | PARCIAL | fallo de firma real (2/3), recuperación por RE-FORMACIÓN de comité local k=2 con receipt firmado; NO usa moev-consensus (sin import de la crate) → HotStuff sigue sin conectar |
+
+Imports reales del test: moev_agent{Ledger,MapeKAgent,testcfg}, moev_core{anchor,LocalCommittee,merkle,model,platform::sim::SimClock}. SimClock=reloj simulado.
+Cualificación exacta: INTEGRATION_OK 8/8 = pipeline LOCAL real en protocolo y cripto, con modelo de juguete (TinyMoE), red loopback mismo host, reloj simulado y SIN la máquina de estados HotStuff conectada.
+ISSUE ABIERTO (→ iter-19 T2): conectar moev-consensus (HotStuff view-change) al pipeline y al Ledger.
+C2_ALCANCE_OK documento; consenso NO conectado en el 8/8 (issue abierto)

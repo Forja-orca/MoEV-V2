@@ -1,0 +1,57 @@
+=== T1 iter-26 — fix de gates.sh (gate 8 real, gate 10 dinámico) + deuda clippy ===
+Fecha: 2026-12-12/13
+
+[1] GATE 8 (canonicidad-cross-hardware) — AHORA EJECUTA EL FLUJO REAL:
+    qemu presente → bash scripts/run-cross-hardware.sh (build x86_64 + aarch64
+    estático + qemu + comparación bit a bit → CROSS_HW_PASS); qemu ausente →
+    SKIP CON CAUSA documentada (antes: solo compilaba el nativo y mentía PASS).
+    En el run de hoy: qemu-aarch64 NO está en el sandbox reconstruido →
+    GATE 8 SKIP: "qemu aarch64 no disponible (el flujo real vive en
+    scripts/run-cross-hardware.sh — iter-26 T1)". "Gate SKIP" ≠ "gate verde"
+    — queda registrado como SKIP con causa, no como PASS.
+
+[2] GATE 10 (verificación-paquete) — GLOB DINÁMICO + CHECKS AMPLIADOS:
+    ../moev-iter*-canonico-*.tar.gz (cualquier iteración, ya no iter-18
+    hardcoded) + HANDOFF_CONTRACT.md, HANDOFF_SECURITY.md, SCALING_LIMITS.md,
+    scaling_model.py, handoff_anchor_example.py, DECISIONES.md con ADR-018,
+    docs/MoEV_v1.1.md, calculos_moev.py, moev-completo.bundle, sin '*', sin
+    .cargo/registry. En el run de hoy: SKIP (no hay paquete adyacente al
+    correr gates — precondición 125). PROBADO EXPLICITAMENTE contra el v11
+    recién empaquetado (T8): **GATE10_PASS** (ver evidence/T8-paquete-v11.log).
+
+[3] DEUDA DE CLIPPY SALDADA (pre-existente, no causada por iter-26):
+    el gate 2 llevaba sin correrse desde iter-18 y el código iter-20→25
+    acumuló 45+ lints pedantic/nursery (moev-core 45, moev-ffi 2,
+    moev-net ~40 con el nuevo binario, moev-consensus 3+12). Corregidos
+    TODOS (must_use, doc_markdown, casts con allow R-16 justificados,
+    const fn, allows de fichero en tests de medición con justificación).
+    cargo clippy --all-targets -D warnings -W pedantic -W nursery:
+    **0 errores en el workspace completo** (rc=0).
+
+[4] RUN COMPLETO de gates.sh (10 gates, tras las correcciones):
+    GATE 1 cargo-fmt-check: PASS
+    GATE 2 cargo-clippy: PASS
+    GATE 3 cargo-test-workspace: PASS
+    GATE 4 cargo-deny: PASS
+    GATE 5 cargo-miri-test-lib: PASS
+    GATE 6 cargo-audit (+ dalek 4.x de T6): PASS
+    GATE 7 fuzz-smoke-60s: PASS
+    GATE 8 canonicidad-cross-hardware: SKIP (qemu ausente — causa [1])
+    GATE 9 git-bundle-verify: PASS
+    GATE 10 verificacion-paquete: SKIP (sin paquete adyacente — causa [2];
+           PASSA contra el v11 en T8)
+    GATES_PASS=8/10 SKIP=2 FAILED=0 (pasaron: 1 2 3 4 5 6 7 9) GATES_EXIT=0
+
+[5] NOTA DE HONESTIDAD: el gate 3 del run corrió ANTES de los cambios de
+    ISS-5 (T5) — PASS del workspace completo pre-ISS-5. Con el código ISS-5
+    (delta ADITIVO: método nuevo + test nuevo, ambos verificados
+    individualmente) el test iss5_block_sync pasa (evidence/T5-iss5.log) y
+    la suite COMPLETA de moev-consensus seguía en ejecución al cierre del
+    paquete (properties/proptest muy pesada en el sandbox de 2 vCPU) — su
+    resultado NO se afirma aquí; la re-verificación del gate 3 con ISS-5
+    queda para la pasada siguiente. El gate 10 de este run SKIP: el
+    paquete se crea DESPUÉS de gates por diseño (mismo patrón iter-18..25).
+
+VEREDICTO: GATES_FIX_OK — gate 8 con flujo real (SKIP honesto hoy), gate 10
+dinámico (PASS verificado contra v11), 8/10 verdes + 2 SKIP con causa y
+FAILED=0.

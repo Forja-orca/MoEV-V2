@@ -1,0 +1,17 @@
+=== T2-reconstruccion — recomposición independiente desde las 4 partes ===
+ITERACIÓN 28 · procedimiento: (1) leer MOEV_REVIEW_part_01..04_of_04.md;
+(2) QUITAR la primera línea (cabecera 'part N of M, …') de cada parte;
+(3) concatenar los cuerpos EN ORDEN 1→4; (4) sha256 sobre el resultado.
+
+MOEV_REVIEW_part_01_of_04.md: cabecera 'part 1 of 4, bytes [0..2001993], files [.cache/cluster-gateway.log..crates/moev-relay/Cargo.toml]' · cuerpo 2,001,993 B
+MOEV_REVIEW_part_02_of_04.md: cabecera 'part 2 of 4, bytes [2001993..4003986], files [crates/moev-relay/Cargo.toml..evidence/kv-ext-runs/rss_16384_q80.txt]' · cuerpo 2,001,993 B
+MOEV_REVIEW_part_03_of_04.md: cabecera 'part 3 of 4, bytes [4003986..6005978], files [evidence/kv-ext-runs/rss_16384_q80.txt..evidence/kv-ext-runs/run_32768_q80.stderr]' · cuerpo 2,001,992 B
+MOEV_REVIEW_part_04_of_04.md: cabecera 'part 4 of 4, bytes [6005978..8007971], files [evidence/kv-ext-runs/run_32768_q80.stderr..updater/moev-update-daemon.sh]' · cuerpo 2,001,993 B
+
+recomposición total: 8,007,971 B
+sha256 recomposición: 6ce432028f02ecb9bc4f822460a6b11aa4b110cff46934baf935abe8ad301549
+sha256 esperado (paquete original): 6ce432028f02ecb9bc4f822460a6b11aa4b110cff46934baf935abe8ad301549
+cabeceras en orden y rangos contiguos: SÍ
+
+VEREDICTO: REVIEW_RECONSTRUYE_V12 — las 4 partes reconstruyen el
+paquete de revisión BYTE-EXACTO (sha256 y tamaño idénticos).

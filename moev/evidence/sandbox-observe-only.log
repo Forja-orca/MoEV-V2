@@ -1,0 +1,17 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+   Compiling moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent)
+    Finished `release` profile [optimized] target(s) in 11.69s
+     Running `target/release/examples/c1_sandbox_demo`
+SANDBOX_ATTEMPT declarar_accion=ShellExec -> REJECTED (Undeclared(ShellExec))
+SANDBOX_ATTEMPT declarar_escritura=binary_dir -> REJECTED (TOML parse error at line 7, column 11
+  |
+7 | writes = ["binary_dir"]
+  |           ^^^^^^^^^^^^
+unknown variant `binary_dir`, expected one of `cache_dir`, `data_dir`, `ledger`, `committee_state`, `operator_profile`
+)
+SANDBOX_ATTEMPT escritura_sin_allowlist=committee_state -> REJECTED (WriteDenied(committee_state))
+SANDBOX_ATTEMPT scope_de_binarios -> INEXISTENTE (enum cerrado: cache_dir,data_dir,ledger,committee_state,operator_profile)
+SANDBOX_ATTEMPT variante_shell_o_socket -> INEXISTENTE (enum cerrado de 7: ClearCache,OpenDiagnosticTicket,RestartSubsystem,EvictPeer,RevertUpdate,ChangeProfile,QuarantineNode)
+OBSERVE_ONLY snapshots_evaluados=5 decisiones_registradas=5 acciones_ejecutadas=0
+SANDBOX_RESULT todas_las_prohibiciones_mantenidas=true exit=0
+SANDBOX_DEMO_EXIT=0

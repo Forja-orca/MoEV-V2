@@ -1,0 +1,38 @@
+=== T2: dolores→leyes (6 tests, --nocapture) — ejecución FINAL iter-33 ===
+D1 C=  1000: pérdida media    9536.2 ≈ (λH−C)⁺ = 9500
+D1b ε=0.02: pico 238 ≈ ε·λ·(W−H) = 190 (sin pérdida)
+D1 C=  2000: pérdida media    8536.2 ≈ (λH−C)⁺ = 8500
+D1b ε=0.05: pico 490 ≈ ε·λ·(W−H) = 475 (sin pérdida)
+D1 C=  5000: pérdida media    5536.2 ≈ (λH−C)⁺ = 5500
+D1b ε=0.12: pico 1000 (teoría 1140) → pérdidas 3377
+test dolor1b_mbb_pico_cola_lineal_en_deficit ... ok
+D1 contraste: MBB 24 trials → 0 pérdidas (BBM B=0 → ~λH=10500)
+test dolor1_bbm_ley_del_buffer ... ok
+D3 pares en dominio (backlog sostenido): 1 → 0 violaciones; peor desv. fuera de dominio: 136.00×cota (par 0, 8) — ahí el teorema NO aplica
+D3 ventana completa: cota apilada 2q·rondas = 35000 respetada por todos los pares
+test dolor3_wdrr_on_off_heterogeneo ... ok
+D4 invariante medido: cap/dominio ≤ r=8 ⟹ caída de 1 dominio se absorbe (5,5,5,5 y 8,4,4,4 OK); cap=9 → pérdida de datos. Regla de colocación: c ≤ r
+test dolor4_rs_cap_por_dominio_cota_r ... ok
+D5 LOOPBACK: 200 frames (100 nuevos + 100 replay), ledger 100/100 en disco, hash compartido 0xb95b5467b0b22341, RTT round-trip del canal 1146 µs
+test dolor5_ledger_loopback_dos_endpoints ... ok
+D2 verificación de anchor REAL (chain_root blake3 + 1 ed25519, cadena 64 receipts): 7.7027 ms/op — hardware CI 2 vCPU, 500 muestras
+D2 guard OK: cota 0.01 s ≤ margen W−W_min/20 = 0.0245 s
+test dolor2_t_verif_medida_y_guard ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.55s
+
+=== T3: suite completa moev-core (13 binarios, FINAL) ===
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.74s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.51s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.82s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.76s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.34s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.34s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+total verdes: 6+41+4+4+4+3+2+13+1+1+1+1+0 = 81 tests, 0 fallos

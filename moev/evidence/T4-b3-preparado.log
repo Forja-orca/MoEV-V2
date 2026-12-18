@@ -1,0 +1,20 @@
+=== T4 iter-23 — B-3: deploy de UN SOLO COMANDO preparado ===
+Fecha: 2026-12-12T03:21:20Z
+
+--- Estado del stage (verificado HOY) ---
+* dist/downloads: iter-18, iter-19, iter-20, iter-21, iter-22 (5 paquetes + 5 sidecars, sha sin *)
+  v7 49dcbcc1…copiado y servido (verificado HTTP 200 en iter-22, check de hoy → live 200)
+* index.html: fila iter-22 con hash 49dcbcc1… y enlace al sidecar
+* node skills/site-deploy/scripts/zcode-site.mjs check portal/.zcode-site/stage →
+  {"status":"live","httpStatus":200} (03:21Z)
+
+--- El comando EXACTO que falta ejecutar (B-3, NO se reintenta en sandbox) ---
+  node skills/site-deploy/scripts/zcode-site.mjs deploy portal/.zcode-site/stage
+
+--- Criterio de cierre ---
+  el deploy emite JSON por fase y termina {"status":"live",...} del sitio PÚBLICO →
+  anotar la URL pública en bootstrap.sh (CANONICAL_BASE/PORTAL_URL) y cerrar B-3 en BLOQUEOS_EXTERNOS.md.
+
+VEREDICTO: B3_PREPARADO — todo el andamiaje está servido y verificado en local; el único paso
+restante es la autenticación del usuario (re-login de Sites) + 1 comando. Responsable: usuario.
+Nota: NO se reintentó el deploy desde el sandbox (regla iter-21/23: credenciales rechazadas ×3).

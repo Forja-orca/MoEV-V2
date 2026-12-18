@@ -1,0 +1,23 @@
+=== T2 iter-23 — ADR-015 escrita y referenciada ===
+Fecha: 2026-12-12T03:36:41Z
+
+[1] ADR-015 en DECISIONES.md — verificación de contenido mínimo:
+5
+  ✓ sección presente: Opciones evaluadas
+  ✓ sección presente: se adopta
+  ✓ sección presente: Consecuencias para la red MoEV
+  ✓ sección presente: mejora futura CONDICIONADA
+
+[2] Referencia desde RELEASE_NOTES.md:
+225:- **ADR-015 (iter-23)**: verificación FFI cross-hardware — contrato intra-máquina
+228:  medido (iter-23 T1) con coste 5,5×. Ver DECISIONES.md ADR-015 y
+
+[3] Estado que sustenta la decisión:
+  · iter-22: FFI_CROSS_FAIL con kernels por-arq (out_root/logits)
+  · iter-23 T1: FFI_CROSS_FAIL_STILL con kernels genéricos C sin SIMD ni contraición
+    (x86_64 46f5150a… vs aarch64 66ef6d91…; BIT_A_BIT_PASS ×2)
+  · micro-test libm: bit-idéntico en las funciones calientes (descarta libm)
+  · coste del modo determinista: 5,5× en carga x86_64 (35,2 s vs 6,4 s)
+
+VEREDICTO: ADR_015_ESCRITA — decisión (c) intra-máquina primaria + (b) Int8 condicionada +
+(a) descartada; RELEASE_NOTES referencia la ADR; ISSUES/BLOQUEOS heredan el contrato.

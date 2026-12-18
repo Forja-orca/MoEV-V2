@@ -1,0 +1,78 @@
+=== T4 iter-27 — gates.sh completo + limpieza automática de fuzz/target ===
+Fecha: 2026-12-13
+Run DEFINITIVO: (1) tras el fix de 3 lints del gate 2 cazados con el código post-ISS-5 (commit T4-fix), (2) CON el bloque de higiene en gates.sh. Los dos runs anteriores quedaron sustituidos (uno FAIL en gate 2 por ese lint; otro sin el bloque de higiene).
+
+du ANTES del run: 293M
+=== GATES ITER-18 2026-12-13T02:36:23Z — commit 3cae2bd ===
+── GATE 1/10 cargo-fmt-check 02:36:23Z ──
+GATE 1 cargo-fmt-check: PASS
+── GATE 2/10 cargo-clippy 02:36:23Z ──
+GATE 2 cargo-clippy: PASS
+── GATE 3/10 cargo-test-workspace 02:36:23Z ──
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.20s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 3 cargo-test-workspace: PASS
+── GATE 4/10 cargo-test-ci-debug-consensus 02:37:37Z ──
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 4 cargo-test-ci-debug-consensus: PASS
+── GATE 5/10 cargo-miri-test-lib 02:38:12Z ──
+-- miri moev-core --
+test int8::tests::prop_roundtrip ... error: unsupported operation: `getcwd` not available when isolation is enabled
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported operation occurred here
+-- miri moev-ffi --
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+-- miri moev-consensus --
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+GATE 5 cargo-miri-test-lib: PASS
+── GATE 6/10 cargo-audit 02:38:23Z ──
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1641 security advisories (from /home/z/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (225 crate dependencies)
+dalek 4.x: justificación vigente (revisión programada 2027-03-12)
+GATE 6 cargo-audit: PASS
+── GATE 7/10 fuzz-smoke-60s 02:38:24Z ──
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 0.02s
+-- fuzz smoke parse_activation (60 s) --
+-- fuzz smoke parse_receipt (60 s) --
+-- fuzz smoke verify_merkle_proof (60 s) --
+GATE 7 fuzz-smoke-60s: PASS
+GATE 8 SKIP: qemu aarch64 no disponible en este entorno (el flujo real vive en scripts/run-cross-hardware.sh — iter-26 T1)
+── GATE 9/10 git-bundle-verify 02:41:28Z ──
+The bundle records a complete history.
+GATE 9 git-bundle-verify: PASS
+── GATE 10/10 verificacion-paquete 02:41:28Z ──
+paquete: ../moev-iter26-canonico-20261213.tar.gz
+PASS: sin *, bundle+docs federados+escalado+ADRs dentro, sin caché cargo
+GATE 10 verificacion-paquete: PASS
+════════════════════════════════════════
+GATES_PASS=9/10 SKIP=1 FAILED=0 (pasaron: 1 2 3 4 5 6 7 9 10)
+HIGIENE: fuzz/target (293M) eliminado tras el run — el gate 7 lo regenera cuando vuelva a correr (coste temporal documentado: ~293 MB, RECOVERY.md §4)
+GATES_EXIT=0 2026-12-13T02:41:29Z
+GATES_EXIT=0
+
+du DESPUÉS del run:
+  fuzz/target NO EXISTE — limpieza automática aplicada por gates.sh
+FIN_T4

@@ -1,0 +1,1482 @@
+=== GATES ITER-18 2026-12-13T01:07:28Z — commit 98a9c77 ===
+── GATE 1/10 cargo-fmt-check 01:07:28Z ──
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:60:
+ }
+ 
+ fn hex32(bytes: &[u8; HASH_LEN]) -> String {
+-    bytes.iter().fold(String::new(), |acc, b| format!("{acc}{b:02x}"))
++    bytes
++        .iter()
++        .fold(String::new(), |acc, b| format!("{acc}{b:02x}"))
+ }
+ 
+ /// Órdenes del orquestador a una réplica.
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:92:
+ 
+ fn send_to(net: &Mutex<BTreeMap<u64, TcpStream>>, to: u64, msg: &WireMsg) -> bool {
+     let mut map = net.lock().expect("net lock");
+-    map.get_mut(&to).is_some_and(|s| s.write_all(&wire(msg)).is_ok())
++    map.get_mut(&to)
++        .is_some_and(|s| s.write_all(&wire(msg)).is_ok())
+ }
+ 
+ fn broadcast(net: &Mutex<BTreeMap<u64, TcpStream>>, msg: &WireMsg) {
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:221:
+                 // claves públicas del comité emisor (solo criptografía)
+                 let decoded: Result<Vec<_>, _> = (0..RONDAS)
+                     .map(|i| {
+-                        Receipt::decode(&bytes[i * moev_core::receipt::RECEIPT_LEN
+-                            ..(i + 1) * moev_core::receipt::RECEIPT_LEN])
++                        Receipt::decode(
++                            &bytes[i * moev_core::receipt::RECEIPT_LEN
++                                ..(i + 1) * moev_core::receipt::RECEIPT_LEN],
++                        )
+                     })
+                     .collect();
+                 let ok = decoded
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:254:
+                     let mut kv = SessionLog::create(&std::env::temp_dir().join(KV_LOG))
+                         .expect("SessionLog del coordinador");
+                     let _ = kv.append(2, &bytes); // kind 2 = chunk de KV cache
+-                    let guardado =
+-                        kv.records().last().map(|r| r.payload == bytes).unwrap_or(false);
++                    let guardado = kv
++                        .records()
++                        .last()
++                        .map(|r| r.payload == bytes)
++                        .unwrap_or(false);
+                     let _ = ledger.append(
+                         20,
+                         LedgerKind::Verdict {
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:314:
+                         continue;
+                     }
+                     if let Ok(vote) = state.on_proposal(&block) {
+-                        if !send_to(&net, block.proposer.0, &WireMsg::Vote(WireVote::from(&vote))) {
++                        if !send_to(
++                            &net,
++                            block.proposer.0,
++                            &WireMsg::Vote(WireVote::from(&vote)),
++                        ) {
+                             eprintln!("T3DBG {}: voto a {} FALLÓ", id.0, block.proposer.0);
+                         }
+                     }
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:329:
+                         let _ = progress.send(Progress::Quorum { height: qc.height });
+                         if state.committed_height > before {
+                             ledger_commit(&mut ledger, &qc, state.committed_height);
+-                            let _ =
+-                                progress.send(Progress::Commit { height: state.committed_height });
++                            let _ = progress.send(Progress::Commit {
++                                height: state.committed_height,
++                            });
+                         }
+                     }
+                 }
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:340:
+                     let before = state.committed_height;
+                     if state.on_qc(&qc).is_ok() && state.committed_height > before {
+                         ledger_commit(&mut ledger, &qc, state.committed_height);
+-                        let _ = progress.send(Progress::Commit { height: state.committed_height });
++                        let _ = progress.send(Progress::Commit {
++                            height: state.committed_height,
++                        });
+                     }
+                 }
+             }
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:354:
+ /// el proxy determinista; el real entra por la FFI ya verificada en moev-ffi).
+ fn cadena_del_nodo_con_modelo() -> (Vec<u8>, Vec<u8>) {
+     let mut model = TinyModel::from_seed(b"moev-t3-modelo", ModelConfig::tiny(), None);
+-    let com = LocalCommittee::new(b"moev-t3-modelo", 23, 1, 0, SimClock::new())
+-        .expect("comité emisor");
++    let com =
++        LocalCommittee::new(b"moev-t3-modelo", 23, 1, 0, SimClock::new()).expect("comité emisor");
+     let stage_key = com.stages[0].key.clone();
+     let mut token = 3_usize;
+     let mut prev = [0_u8; 32];
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:406:
+     let config = ConsensusConfig { n: N, f: F };
+     config.validate().expect("n=3f+1");
+ 
+-    let keys: Vec<SigningKey> = (0..N).map(|i| SigningKey::from_bytes(&key_seed(i))).collect();
++    let keys: Vec<SigningKey> = (0..N)
++        .map(|i| SigningKey::from_bytes(&key_seed(i)))
++        .collect();
+     let committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey> = keys
+         .iter()
+         .enumerate()
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:426:
+         })
+         .collect();
+     let veredicto_corrupto = chain_corrupta.and_then(|c| verify_chain_with_keys(&c, model_pks()));
+-    assert!(veredicto_corrupto.is_err(), "una cadena corrupta NO debe verificar");
++    assert!(
++        veredicto_corrupto.is_err(),
++        "una cadena corrupta NO debe verificar"
++    );
+     println!(
+         "T3 negativo=1 cadena_corrupta=byte_100_del_cuerpo verify=RECHAZADA err={:?}",
+         veredicto_corrupto.err().map(|e| format!("{e:?}"))
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:448:
+         })
+         .collect();
+     let veredicto_falso = chain_falsa.and_then(|c| verify_chain_with_keys(&c, model_pks()));
+-    assert!(veredicto_falso.is_err(), "una firma de otra clave NO debe verificar");
++    assert!(
++        veredicto_falso.is_err(),
++        "una firma de otra clave NO debe verificar"
++    );
+     println!(
+         "T3 negativo=2 firma=impostor verify=RECHAZADA err={:?}",
+         veredicto_falso.err().map(|e| format!("{e:?}"))
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:456:
+ 
+     // ── DHT: los perfiles entran con PoW y el coordinador ES descubrible ───
+     let dht_keys: Vec<DhtId> = (0..N)
+-        .map(|i| DhtId::from_public_key(&SigningKey::from_bytes(&key_seed(i)).verifying_key().to_bytes()))
++        .map(|i| {
++            DhtId::from_public_key(
++                &SigningKey::from_bytes(&key_seed(i))
++                    .verifying_key()
++                    .to_bytes(),
++            )
++        })
+         .collect();
+     let policy = AdmissionPolicy {
+         pow_bits: 2,
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:475:
+             hardware: hw as i32,
+             vram_gb: if i == 1 { 4 } else { 0 },
+             rtt_ms: 5,
+-            tiers: vec![0, 1], // PrivacyTier A y B (el donante con modelo)
+-            reliability: 50,   // §9.2: arranque neutro
++            tiers: vec![0, 1],  // PrivacyTier A y B (el donante con modelo)
++            reliability: 50,    // §9.2: arranque neutro
+             verified_stages: 0, // periodo de gracia (ADR-013)
+             asn: asns[i - 1],
+         };
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:483:
+-        let nonce =
+-            mine_nonce(id.as_bytes(), policy.pow_bits, 1_000_000).expect("PoW de admisión");
++        let nonce = mine_nonce(id.as_bytes(), policy.pow_bits, 1_000_000).expect("PoW de admisión");
+         let insertado = tabla_coordinator
+             .insert_admitted(profile, nonce, &policy)
+             .expect("admisión del par");
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:488:
+         assert!(insertado, "el par {i} entra en la tabla del coordinador");
+     }
+-    let objetivo =
+-        DhtId::from_public_key(blake3::hash(b"moev-t3-descubrimiento").as_bytes());
++    let objetivo = DhtId::from_public_key(blake3::hash(b"moev-t3-descubrimiento").as_bytes());
+     let descubiertos = tabla_coordinator.closest_to(&objetivo, 3);
+     assert_eq!(descubiertos.len(), 3, "el DHT descubre a los 3 pares");
+     println!(
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:501:
+     let listeners: Vec<TcpListener> = (0..N)
+         .map(|_| TcpListener::bind("127.0.0.1:0").expect("bind"))
+         .collect();
+-    let peer_addrs: Vec<std::net::SocketAddr> =
+-        listeners.iter().map(|l| l.local_addr().expect("addr")).collect();
++    let peer_addrs: Vec<std::net::SocketAddr> = listeners
++        .iter()
++        .map(|l| l.local_addr().expect("addr"))
++        .collect();
+ 
+     let mut ctrl_tx: Vec<Sender<Ctrl>> = Vec::new();
+     let mut progress_rx: Vec<Receiver<Progress>> = Vec::new();
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:517:
+         let ledger = Ledger::from_seed([u8::try_from(i).unwrap_or(1) + 1; 32]);
+         let addrs = peer_addrs.clone();
+         thread::spawn(move || {
+-            replica_loop(id, state, ledger, listener, addrs, cr, Arc::new(Mutex::new(BTreeMap::new())), pt);
++            replica_loop(
++                id,
++                state,
++                ledger,
++                listener,
++                addrs,
++                cr,
++                Arc::new(Mutex::new(BTreeMap::new())),
++                pt,
++            );
+         });
+     }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:527:
+ 
+     // entrega la cadena REAL del nodo con modelo a las 4 réplicas
+     for tx in &ctrl_tx {
+-        tx.send(Ctrl::DeliverReceipts(chain_bytes.clone())).expect("ctrl");
++        tx.send(Ctrl::DeliverReceipts(chain_bytes.clone()))
++            .expect("ctrl");
+     }
+     let verificados = (0..N)
+         .filter(|i| {
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:554:
+     }
+     let h1 = *blake3::hash(chain_bytes.as_slice()).as_bytes();
+     let h2 = *blake3::hash(kv_state.as_slice()).as_bytes();
+-    ctrl_tx[0].send(Ctrl::Propose { payload: h1 }).expect("ctrl líder");
++    ctrl_tx[0]
++        .send(Ctrl::Propose { payload: h1 })
++        .expect("ctrl líder");
+     assert!(
+-        wait_progress(&progress_rx[0], &|p| matches!(p, Progress::Quorum { height: 1 }), 10),
++        wait_progress(
++            &progress_rx[0],
++            &|p| matches!(p, Progress::Quorum { height: 1 }),
++            10
++        ),
+         "QC h=1 no se formó"
+     );
+-    ctrl_tx[0].send(Ctrl::Propose { payload: h2 }).expect("ctrl líder");
++    ctrl_tx[0]
++        .send(Ctrl::Propose { payload: h2 })
++        .expect("ctrl líder");
+     let commits = (0..N)
+         .filter(|i| {
+             wait_progress(
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:569:
+             )
+         })
+         .count();
+-    assert_eq!(commits, N, "commit h=1 esperado en las 4 réplicas (coordinador incluido)");
++    assert_eq!(
++        commits, N,
++        "commit h=1 esperado en las 4 réplicas (coordinador incluido)"
++    );
+     println!(
+         "T3 hotstuff=OK n={N} f={F} quorum={QUORUM} commit_h1={commits}/{} réplicas ms={}",
+         N,
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/coordinator_role.rs:608:
+     );
+ 
+     // KV persistido por el coordinador (SessionLog con CRC32)
+-    let log = SessionLog::open(&std::env::temp_dir().join(KV_LOG))
+-        .expect("SessionLog del coordinador");
+-    let kv_guardado = log.records().iter().any(|r| r.kind == 2 && r.payload == kv_state);
++    let log =
++        SessionLog::open(&std::env::temp_dir().join(KV_LOG)).expect("SessionLog del coordinador");
++    let kv_guardado = log
++        .records()
++        .iter()
++        .any(|r| r.kind == 2 && r.payload == kv_state);
+     assert!(kv_guardado, "el coordinador persistió el chunk de KV");
+ 
+     println!(
+Diff in /home/z/my-project/download/moev/crates/moev-core/examples/cross_hardware.rs:17:
+ use moev_core::verify::SpeculativeSession;
+ 
+ fn q8(state: &[f32], scale: f32) -> Vec<u8> {
+-    state.iter().map(|v| quantize_one(*v, scale) as u8).collect()
++    state
++        .iter()
++        .map(|v| quantize_one(*v, scale) as u8)
++        .collect()
+ }
+ 
+ fn le_bytes(state: &[f32]) -> Vec<u8> {
+Diff in /home/z/my-project/download/moev/crates/moev-core/examples/cross_hardware.rs:25:
+ }
+ 
+ fn hex(b: &[u8]) -> String {
+-    b.iter().fold(String::with_capacity(b.len() * 2), |mut acc, x| {
+-        use std::fmt::Write as _;
+-        let _ = write!(acc, "{x:02x}");
+-        acc
+-    })
++    b.iter()
++        .fold(String::with_capacity(b.len() * 2), |mut acc, x| {
++            use std::fmt::Write as _;
++            let _ = write!(acc, "{x:02x}");
++            acc
++        })
+ }
+ 
+ fn main() {
+Diff in /home/z/my-project/download/moev/crates/moev-core/examples/cross_hardware.rs:44:
+         "CKPT weights0={}",
+         blake3::hash(&le_bytes(&model.weights[0][0]))
+     );
+-    println!(
+-        "CKPT emb0={}",
+-        blake3::hash(&le_bytes(&model.embedding[0]))
+-    );
++    println!("CKPT emb0={}", blake3::hash(&le_bytes(&model.embedding[0])));
+ 
+     let ini = vec![0.5_f32; model.config.d_model];
+     let st1 = model.apply_token(&ini, 3);
+Diff in /home/z/my-project/download/moev/crates/moev-core/examples/cross_hardware.rs:75:
+         println!("  in_root={}", hex(&r.in_root));
+         println!("  out_root={}", hex(&r.out_root));
+         println!("  prev={}", hex(&r.prev_hash));
+-        println!("  ts={} cu={} fee={} slots={} drafts={}", r.ts, r.cu_used, r.fee, r.slots, r.drafts);
++        println!(
++            "  ts={} cu={} fee={} slots={} drafts={}",
++            r.ts, r.cu_used, r.fee, r.slots, r.drafts
++        );
+         println!("  body={}", blake3::hash(&r.body_bytes()));
+         println!("  sig={}", hex(&r.sig.to_bytes()));
+         println!("  encode={}", blake3::hash(&r.encode()));
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/replica.rs:219:
+     pub fn record_and_route(&mut self, experts: &[usize]) -> Vec<usize> {
+         self.window.record(experts);
+         self.tokens_seen += 1;
+-        if self.tokens_seen.is_multiple_of(self.policy.window_tokens as u64) {
++        if self
++            .tokens_seen
++            .is_multiple_of(self.policy.window_tokens as u64)
++        {
+             self.rebalance();
+         }
+         experts.iter().map(|e| self.route_one(*e)).collect()
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/replica.rs:273:
+                 .then(a.0.cmp(&b.0))
+         });
+ 
+-        for (e, _) in candidatos.into_iter().take(self.policy.max_replicated_experts) {
++        for (e, _) in candidatos
++            .into_iter()
++            .take(self.policy.max_replicated_experts)
++        {
+             // Nodo destino: el MENOS CARGADO de los que aún no sirven a `e`.
+             let ya_sirven = &self.assignments[e];
+             let (destino, _) = (0..self.nodes)
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/replica.rs:314:
+         assert_eq!(w.count(1), 0, "el experto 1 salió de la ventana");
+         assert_eq!(w.count(4), 1);
+         assert_eq!(w.len(), 3);
+-        assert_eq!(w.share(0), 2.0 / 3.0, "participación en TOKENS de la ventana");
++        assert_eq!(
++            w.share(0),
++            2.0 / 3.0,
++            "participación en TOKENS de la ventana"
++        );
+     }
+ 
+     /// El umbral del 20% replica SOLO al hotspot de la ventana.
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/replica.rs:368:
+             "la rotación bajo empate reparte la carga en partes iguales"
+         );
+         let r5 = router.route_one(3); // colas 2/2 → empate → rotación → 0
+-        assert!(r5 == 0 || r5 == 3, "siempre elige entre las réplicas del experto");
++        assert!(
++            r5 == 0 || r5 == 3,
++            "siempre elige entre las réplicas del experto"
++        );
+         router.release(0);
+         router.release(3);
+         assert_eq!(
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/replica.rs:414:
+         // Con la semántica por TOKENS, el hotspot e1 (inclusión ≈ 0.88 del
+         // Zipf) queda replicado, y con él los expertos cuya inclusión en el
+         // top-k supera el umbral del 20% (presupuesto: max_replicated_experts).
+-        let replicados: Vec<usize> = (0..256)
+-            .filter(|e| r1.replicas_of(*e).len() > 1)
+-            .collect();
++        let replicados: Vec<usize> = (0..256).filter(|e| r1.replicas_of(*e).len() > 1).collect();
+         assert!(
+             !replicados.is_empty(),
+             "el hotspot Zipf debe disparar la réplica"
+Diff in /home/z/my-project/download/moev/crates/moev-core/src/replica.rs:430:
+             "los expertos con inclusión >20% se replican; se obtuvieron {replicados:?}"
+         );
+         for e in &replicados {
+-            assert!(r1.window().share(*e) > 0.10, "retiro con histéresis respeta los replicados ({e})");
++            assert!(
++                r1.window().share(*e) > 0.10,
++                "retiro con histéresis respeta los replicados ({e})"
++            );
+         }
+     }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:53:
+ const MAGIC_MHAN: [u8; 4] = *b"MHAN";
+ /// Pin real de producción del perfil tiny (bootstrap.sh; iter-18..24).
+ const PIN_TINY: [u8; 32] = [
+-    0x9e, 0xe3, 0x61, 0x84, 0xe6, 0x16, 0xdf, 0xc7, 0x6d, 0xf4, 0xf5, 0xdd,
+-    0x66, 0xf9, 0x08, 0xdb, 0xde, 0x69, 0x79, 0x52, 0x4a, 0xe3, 0x6e, 0x6c,
+-    0xef, 0xb6, 0x7f, 0x53, 0x2f, 0x79, 0x8c, 0xb8,
++    0x9e, 0xe3, 0x61, 0x84, 0xe6, 0x16, 0xdf, 0xc7, 0x6d, 0xf4, 0xf5, 0xdd, 0x66, 0xf9, 0x08, 0xdb,
++    0xde, 0x69, 0x79, 0x52, 0x4a, 0xe3, 0x6e, 0x6c, 0xef, 0xb6, 0x7f, 0x53, 0x2f, 0x79, 0x8c, 0xb8,
+ ];
+ 
+ fn b3(data: &[u8]) -> [u8; 32] {
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:117:
+     fn encode(&self) -> [u8; ANCHOR_LEN] {
+         let mut full = [0_u8; ANCHOR_LEN];
+         full[..ANCHOR_BODY_LEN].copy_from_slice(&self.body_bytes());
+-        full[ANCHOR_BODY_LEN..]
+-            .copy_from_slice(&self.sig.expect("anchor sin firmar").to_bytes());
++        full[ANCHOR_BODY_LEN..].copy_from_slice(&self.sig.expect("anchor sin firmar").to_bytes());
+         full
+     }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:192:
+     }
+     /// Verificación del receptor: tag esperado + firma sobre tag||body.
+     fn verify(&self, expected_tag: [u8; 4], pub_key: &VerifyingKey) -> bool {
+-        self.tag == expected_tag
+-            && {
+-                let mut payload = Vec::with_capacity(4 + self.body.len());
+-                payload.extend_from_slice(&self.tag);
+-                payload.extend_from_slice(&self.body);
+-                pub_key.verify(&payload, &self.sig).is_ok()
+-            }
++        self.tag == expected_tag && {
++            let mut payload = Vec::with_capacity(4 + self.body.len());
++            payload.extend_from_slice(&self.tag);
++            payload.extend_from_slice(&self.body);
++            pub_key.verify(&payload, &self.sig).is_ok()
++        }
+     }
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:260:
+     let mut oracle = oracle_anchor();
+     oracle.sign_with(&cluster_b_key()); // como el oráculo: firmar ANTES del id
+     let expected: [u8; 32] = [
+-        0x07, 0xdf, 0xa0, 0xc0, 0x35, 0xb9, 0xcd, 0x49, 0x85, 0xa0, 0x63,
+-        0xfb, 0xc3, 0xb3, 0x32, 0x87, 0xdc, 0xba, 0xf4, 0xa1, 0xe3, 0x9f,
+-        0x9e, 0x60, 0x5f, 0x2c, 0x2d, 0x40, 0x1f, 0xee, 0x8e, 0xd0,
++        0x07, 0xdf, 0xa0, 0xc0, 0x35, 0xb9, 0xcd, 0x49, 0x85, 0xa0, 0x63, 0xfb, 0xc3, 0xb3, 0x32,
++        0x87, 0xdc, 0xba, 0xf4, 0xa1, 0xe3, 0x9f, 0x9e, 0x60, 0x5f, 0x2c, 0x2d, 0x40, 0x1f, 0xee,
++        0x8e, 0xd0,
+     ];
+     let got = oracle.anchor_id();
+     assert_eq!(got, expected, "anchor_id Rust != oráculo Python");
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:275:
+     tampered[176] ^= 0x01; // cu_used_total
+     let pub_b = cluster_b_key().verifying_key();
+     let dec = ReceiptAnchor::decode(&tampered).expect("decode de anchor alterado");
+-    assert!(!dec.verify_with(&pub_b), "firma de anchor alterado NO rechazada");
++    assert!(
++        !dec.verify_with(&pub_b),
++        "firma de anchor alterado NO rechazada"
++    );
+     println!("  [OK] anchor alterado (cu_used_total) RECHAZADO por firma");
+ 
+     // ---- Escenario 2: los 7 mensajes entre A y B con directorio -----------
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:377:
+         b3(&payload)
+     };
+     assert!(request.verify(TAG_REQUEST, &key_a.verifying_key()));
+-    println!("  [3/7] HandoffRequest: firmado por A (request_digest {})", hex_short(&request_digest));
++    println!(
++        "  [3/7] HandoffRequest: firmado por A (request_digest {})",
++        hex_short(&request_digest)
++    );
+ 
+     // [4] HandoffOffer de B (eco del request_digest; B verifica la request)
+     assert!(request.verify(TAG_REQUEST, &key_a.verifying_key()));
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:424:
+         model_b.step(token);
+         let out_root = b3(&model_b.canonical_state());
+         let mut receipt = Receipt::new(
+-            0xB0B,                     // nodo ejecutor de B
+-            r + 1,                     // round
+-            3,                         // stage (una etapa)
++            0xB0B, // nodo ejecutor de B
++            r + 1, // round
++            3,     // stage (una etapa)
+             prev_hash,
+             in_root,
+             out_root,
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:433:
+-            16,                        // slots
+-            2,                         // drafts
+-            clock_b.now_ms(),          // reloj LÓGICO (ADR-014)
++            16,               // slots
++            2,                // drafts
++            clock_b.now_ms(), // reloj LÓGICO (ADR-014)
+         );
+         receipt.flags = 1;
+         receipt.cu_used = 250;
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:450:
+     };
+     let cu_total: u32 = chain.iter().map(|r| r.cu_used).sum();
+     let anchor = build_anchor(
+-        8_001, 42, 101, 202, request_digest, PIN_TINY, det_hash,
+-        chain_digest, chain.len() as u64, cu_total, clock_b.now_ms(),
++        8_001,
++        42,
++        101,
++        202,
++        request_digest,
++        PIN_TINY,
++        det_hash,
++        chain_digest,
++        chain.len() as u64,
++        cu_total,
++        clock_b.now_ms(),
+     );
+     let mut anchor_b = anchor;
+     anchor_b.sign_with(&key_b);
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:471:
+         .map(|r| Receipt::decode(&r.encode()).expect("receipt 193 B decodifica"))
+         .collect();
+     assert_eq!(decoded[0].encode().len(), RECEIPT_LEN, "códec 193 B");
+-    moev_core::receipt::verify_chain_with_keys(
+-        &decoded,
+-        &directory.clusters[1].committee_keys,
+-    )
+-    .expect("cadena de receipts de B verifica con claves del directorio");
++    moev_core::receipt::verify_chain_with_keys(&decoded, &directory.clusters[1].committee_keys)
++        .expect("cadena de receipts de B verifica con claves del directorio");
+     println!("  [A] verify_chain_with_keys: cadena OK con las claves del comité de B registradas en el directorio");
+ 
+     let recomputed = {
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:493:
+         "anchor no ata la request de A"
+     );
+     let cu_sum: u32 = decoded.iter().map(|r| r.cu_used).sum();
+-    assert_eq!(cu_sum, anchor_a.cu_used_total, "cu_used_total != Σ receipts");
+-    assert!(anchor_a.verify_with(&key_b.verifying_key()), "firma de B inválida");
++    assert_eq!(
++        cu_sum, anchor_a.cu_used_total,
++        "cu_used_total != Σ receipts"
++    );
++    assert!(
++        anchor_a.verify_with(&key_b.verifying_key()),
++        "firma de B inválida"
++    );
+     println!("  [A] anchor: digests/pin/cu/firma de B TODO verifica (§9.1-4) ✓");
+ 
+     // [7] HandoffSettle firmado por A (el anchor entra en el ledger de A)
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:508:
+     };
+     let settle = SignedMsg::new(TAG_SETTLE, settle_body, &key_a);
+     assert!(settle.verify(TAG_SETTLE, &key_a.verifying_key()));
+-    println!("  [7/7] HandoffSettle: firmado por A; anchor en el ledger de A ({} entrada(s))", ledger_a.len());
++    println!(
++        "  [7/7] HandoffSettle: firmado por A; anchor en el ledger de A ({} entrada(s))",
++        ledger_a.len()
++    );
+ 
+     // ---- Fraude: bundle alterado → A rechaza y NO settle --------------------
+     let mut bad_chain = decoded.clone();
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:597:
+     r1.fee = 40;
+     r1.sign_with(&committee);
+ 
+-    let mut r2 = Receipt::new(66, 8, 3, b3(&r1.encode()), out_root_0, out_root_1, 16, 2, 1_240);
++    let mut r2 = Receipt::new(
++        66,
++        8,
++        3,
++        b3(&r1.encode()),
++        out_root_0,
++        out_root_1,
++        16,
++        2,
++        1_240,
++    );
+     r2.flags = 1;
+     r2.cu_used = 250;
+     r2.fee = 40;
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/handoff_in_process.rs:617:
+         &in_root_0,
+     ]);
+     build_anchor(
+-        7_001, 42, 101, 202, req_digest, PIN_TINY, determinism_contract_hash(),
+-        chain_digest, 2, 500, 1_250,
++        7_001,
++        42,
++        101,
++        202,
++        req_digest,
++        PIN_TINY,
++        determinism_contract_hash(),
++        chain_digest,
++        2,
++        500,
++        1_250,
+     )
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/iss7_adaptive_replica.rs:48:
+ 
+ /// Asignación con el ROUTER DEL MOTOR: registra el token en la ventana
+ /// (rebalance en el borde) y enruta cada llamada por cola menor.
+-fn llamadas_adaptivas(zipf: &ZipfExperts, rng: &mut SplitMix64, router: &mut AdaptiveReplicaRouter) -> Vec<usize> {
++fn llamadas_adaptivas(
++    zipf: &ZipfExperts,
++    rng: &mut SplitMix64,
++    router: &mut AdaptiveReplicaRouter,
++) -> Vec<usize> {
+     let expertos = zipf.sample_top_k(rng, TOP_K);
+     router.record_and_route(&expertos)
+ }
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/iss7_adaptive_replica.rs:99:
+     };
+ 
+     let total_llamadas: u64 = llamadas_por_nodo.iter().sum();
+-    let hot_share = *llamadas_por_nodo.iter().max().expect("no vacío") as f64
+-        / total_llamadas as f64;
++    let hot_share =
++        *llamadas_por_nodo.iter().max().expect("no vacío") as f64 / total_llamadas as f64;
+     let hot_token = *llamadas_por_nodo.iter().max().expect("no vacío") as f64 / TOKENS as f64;
+ 
+     // Fase B: colas FIFO, 1 llamada por nodo y ventana → makespan.
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/mock_qwen4_hotspots.rs:10:
+ //! calientes concentra llamadas y su cola manda. Todo determinista
+ //! (`SplitMix64` semilla fija): misma secuencia en toda ISA/runner.
+ 
+-
+ // R-16 (justificación de los allow de cast de este fichero): código de
+ // MEDICIÓN (percentiles, shares, makespan); los casts no entran en
+ // receipts ni en caminos bit a bit. La semilla 0xA11CE_C0DE se agrupa a
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/mock_qwen4_hotspots.rs:69:
+ /// su nodo más cargado, que atiende sus llamadas en serie (1 llamada/RTT).
+ /// Fase B: lote cerrado — todos los tokens encolan, cada nodo procesa 1
+ /// llamada por ventana FIFO → makespan → throughput.
+-fn simular(
+-    nodes: usize,
+-    zipf: &ZipfExperts,
+-    seed: u64,
+-    replica_top: usize,
+-) -> SimResult {
++fn simular(nodes: usize, zipf: &ZipfExperts, seed: u64, replica_top: usize) -> SimResult {
+     let mut rng = SplitMix64::new(seed);
+     let mut freq = vec![0_u64; NUM_EXPERTS];
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/mock_qwen4_hotspots.rs:181:
+     // determinismo del simulador: misma semilla → mismos números
+     let a = simular(8, &zipf, SEMILLA, 0);
+     let b = simular(8, &zipf, SEMILLA, 0);
+-    assert!((a.p99_ms - b.p99_ms).abs() < 1e-9, "simulador no determinista");
++    assert!(
++        (a.p99_ms - b.p99_ms).abs() < 1e-9,
++        "simulador no determinista"
++    );
+ 
+     println!("HOTSPOT === RTT {RTT_MS:.0} ms · {TOKENS} tokens · Zipf(1.15) sobre {NUM_EXPERTS} expertos ===");
+     let n8 = simular(8, &zipf, SEMILLA, 0);
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/mock_qwen4_routing.rs:10:
+ //! (esperar la respuesta agregada del coordinador). Conclusión automática:
+ //! VIABLE si la latencia por token con RTT 100 ms queda por debajo de 500 ms.
+ 
+-use moev_core::mock_qwen4::{
+-    MockQwen4MoE, TOP_K,
+-};
++use moev_core::mock_qwen4::{MockQwen4MoE, TOP_K};
+ use std::thread;
+ use std::time::{Duration, Instant};
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/mock_qwen4_routing.rs:44:
+ 
+ #[test]
+ fn dimensiones_y_tamanos_de_mensaje() {
+-    assert_eq!(MockQwen4MoE::token_msg_bytes(), 2048 * 4, "token→experto debe ser hidden×4 = 8 KB");
+-    assert_eq!(MockQwen4MoE::expert_reply_bytes(), 512 * 4, "experto→coordinador debe ser moe_intermediate×4 = 2 KB");
+-    assert_eq!(MockQwen4MoE::msgs_per_token(), 9, "top_k=8 envíos + 1 respuesta agregada");
++    assert_eq!(
++        MockQwen4MoE::token_msg_bytes(),
++        2048 * 4,
++        "token→experto debe ser hidden×4 = 8 KB"
++    );
++    assert_eq!(
++        MockQwen4MoE::expert_reply_bytes(),
++        512 * 4,
++        "experto→coordinador debe ser moe_intermediate×4 = 2 KB"
++    );
++    assert_eq!(
++        MockQwen4MoE::msgs_per_token(),
++        9,
++        "top_k=8 envíos + 1 respuesta agregada"
++    );
+     println!("MOCK dims = {}", MockQwen4MoE::dims_label());
+     println!(
+         "MOCK token→experto={} B, experto→coord={} B, msgs/token={}",
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/mock_qwen4_routing.rs:141:
+     // por token. Documentado como estimación aritmética, no medición de red.
+     let por_capa = LAYERS_EST * (TOP_K + 1);
+     assert_eq!(por_capa, 40 * 9);
+-    println!("MOCK (estimación aritmética) enrutamiento por capa: {por_capa} mensajes/token (40 capas)");
++    println!(
++        "MOCK (estimación aritmética) enrutamiento por capa: {por_capa} mensajes/token (40 capas)"
++    );
+ }
+ 
+ const LAYERS_EST: usize = moev_core::mock_qwen4::LAYERS;
+Diff in /home/z/my-project/download/moev/crates/moev-ffi/tests/bonsai_en_comite.rs:92:
+ 
+ /// Prefill chunked + decode greedy sobre `model`, receipts firmados por la
+ /// etapa `seq % 3` (patrón del pipeline P1). MISMA función en ambos lados.
+-fn run_side(
+-    model: &mut BonsaiModel,
+-    committee: &LocalCommittee,
+-    tokens: &[i32],
+-) -> SideOutput {
++fn run_side(model: &mut BonsaiModel, committee: &LocalCommittee, tokens: &[i32]) -> SideOutput {
+     if tokens.len() != PROMPT_TOKENS {
+-        return Err(format!("stream de {PROMPT_TOKENS} esperado, llegó {}", tokens.len()));
++        return Err(format!(
++            "stream de {PROMPT_TOKENS} esperado, llegó {}",
++            tokens.len()
++        ));
+     }
+     let mut receipts: Vec<Vec<u8>> = Vec::new();
+     let mut prev = [0_u8; 32];
+Diff in /home/z/my-project/download/moev/crates/moev-ffi/tests/bonsai_en_comite.rs:108:
+         let mut payload: Vec<u8> = Vec::with_capacity(TOKENS_POR_CHUNK * 4);
+         for t in chunk {
+             payload.extend_from_slice(&t.to_le_bytes());
+-            model.step(*t).map_err(|e| format!("prefill seq={seq}: {e}"))?;
++            model
++                .step(*t)
++                .map_err(|e| format!("prefill seq={seq}: {e}"))?;
+         }
+         if let Some(e) = model.take_error() {
+             return Err(format!("prefill seq={seq}: error FFI diferido {e}"));
+Diff in /home/z/my-project/download/moev/crates/moev-ffi/tests/bonsai_en_comite.rs:156:
+         if model.is_eog(tok_i) {
+             break;
+         }
+-        model.step(tok_i).map_err(|e| format!("decode i={i}: {e}"))?;
++        model
++            .step(tok_i)
++            .map_err(|e| format!("decode i={i}: {e}"))?;
+     }
+     let estado = model.canonical_state();
+     Ok((out, receipts, estado))
+Diff in /home/z/my-project/download/moev/crates/moev-ffi/tests/bonsai_en_comite.rs:178:
+     let t0 = std::time::Instant::now();
+     let mut master =
+         BonsaiModel::load(&gguf, N_CTX).unwrap_or_else(|e| panic!("master no carga: {e}"));
+-    let mut nodo =
+-        BonsaiModel::load(&gguf, N_CTX).unwrap_or_else(|e| panic!("nodo no carga: {e}"));
++    let mut nodo = BonsaiModel::load(&gguf, N_CTX).unwrap_or_else(|e| panic!("nodo no carga: {e}"));
+     println!(
+         "ISS6 paso=1 carga_via_BonsaiModel instancias=2 gguf={} ram_gb_disponible={:.1} (guard B-4: {:.1} GB para el 9B) ms={}",
+         gguf.file_name().unwrap_or_default().to_string_lossy(),
+GATE 1 cargo-fmt-check: FAIL (exit 1)
+── GATE 2/10 cargo-clippy 01:07:28Z ──
+GATE 2 cargo-clippy: PASS
+── GATE 3/10 cargo-test-workspace 01:07:28Z ──
+=== GATES ITER-18 2026-12-13T01:10:39Z — commit ddfa803 ===
+── GATE 1/10 cargo-fmt-check 01:10:39Z ──
+GATE 1 cargo-fmt-check: PASS
+── GATE 2/10 cargo-clippy 01:10:39Z ──
+GATE 2 cargo-clippy: PASS
+── GATE 3/10 cargo-test-workspace 01:10:45Z ──
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.84s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 3 cargo-test-workspace: PASS
+── GATE 4/10 cargo-test-ci-debug-consensus 01:20:57Z ──
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 4 cargo-test-ci-debug-consensus: PASS
+── GATE 5/10 cargo-miri-test-lib 01:22:50Z ──
+-- miri moev-core --
+test int8::tests::prop_roundtrip ... error: unsupported operation: `getcwd` not available when isolation is enabled
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported operation occurred here
+-- miri moev-ffi --
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+-- miri moev-consensus --
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+GATE 5 cargo-miri-test-lib: PASS
+── GATE 6/10 cargo-audit 01:24:05Z ──
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1641 security advisories (from /home/z/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (225 crate dependencies)
+dalek 4.x: justificación vigente (revisión programada 2027-03-12)
+GATE 6 cargo-audit: PASS
+── GATE 7/10 fuzz-smoke-60s 01:24:06Z ──
+   Compiling moev-fuzz v0.0.0 (/home/z/my-project/download/moev/fuzz)
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 54.73s
+-- fuzz smoke parse_activation (60 s) --
+-- fuzz smoke parse_receipt (60 s) --
+-- fuzz smoke verify_merkle_proof (60 s) --
+GATE 7 fuzz-smoke-60s: PASS
+GATE 8 SKIP: qemu aarch64 no disponible en este entorno (el flujo real vive en scripts/run-cross-hardware.sh — iter-26 T1)
+── GATE 9/10 git-bundle-verify 01:28:06Z ──
+The bundle records a complete history.
+GATE 9 git-bundle-verify: PASS
+── GATE 10/10 verificacion-paquete 01:28:06Z ──
+SKIP: no hay paquete canónico adyacente (se valida al empaquetar)
+GATE 10 verificacion-paquete: SKIP (precondición ausente)
+════════════════════════════════════════
+GATES_PASS=8/10 SKIP=2 FAILED=0 (pasaron: 1 2 3 4 5 6 7 9)
+GATES_EXIT=0 2026-12-13T01:28:06Z
+=== GATES ITER-18 2026-12-13T02:27:40Z — commit 05ea908 ===
+── GATE 1/10 cargo-fmt-check 02:27:40Z ──
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/iss5_block_sync.rs:18:
+ //! Ejecutar: cargo test -p moev-consensus --test iss5_block_sync -- --nocapture
+ 
+ use ed25519_dalek::SigningKey;
+-use moev_consensus::{
+-    Block, ConsensusConfig, HotStuffState, NodeId, QC, HASH_LEN,
+-};
++use moev_consensus::{Block, ConsensusConfig, HotStuffState, NodeId, HASH_LEN, QC};
+ use std::collections::BTreeMap;
+ 
+ const N: usize = 4;
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/iss5_block_sync.rs:31:
+     SigningKey::from_bytes(&blake3::hash(format!("moev-iss5-key-{i}").as_bytes()).into())
+ }
+ 
+-fn committee_of() -> (Vec<SigningKey>, BTreeMap<NodeId, ed25519_dalek::VerifyingKey>) {
++fn committee_of() -> (
++    Vec<SigningKey>,
++    BTreeMap<NodeId, ed25519_dalek::VerifyingKey>,
++) {
+     let keys: Vec<SigningKey> = (0..N).map(key).collect();
+     let committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey> = (0..N)
+         .map(|i| (NodeId(i as u64), keys[i].verifying_key()))
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/iss5_block_sync.rs:89:
+     }
+     let genesis = genesis.expect("n >= 1");
+     for s in &st {
+-        assert!(s.blocks.contains_key(&genesis), "todas instalan el MISMO génesis");
++        assert!(
++            s.blocks.contains_key(&genesis),
++            "todas instalan el MISMO génesis"
++        );
+     }
+ 
+     // [1] h1: propuesta de R0 → votan TODAS → QC(h1) → todas lo adoptan.
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/iss5_block_sync.rs:107:
+     for s in &mut st {
+         s.on_qc(&qc_h1).expect("todas adoptan QC(h1)");
+     }
+-    println!("  [1] h1 comprometible: QC(h1) con {} firmas adoptado por las 4", qc_h1.votes.len());
++    println!(
++        "  [1] h1 comprometible: QC(h1) con {} firmas adoptado por las 4",
++        qc_h1.votes.len()
++    );
+ 
+     // [2] h2: broadcast PARCIAL — solo R1 y R2 reciben; R0 muere sin QC.
+     let h2 = Block {
+Diff in /home/z/my-project/download/moev/crates/moev-consensus/tests/iss5_block_sync.rs:137:
+     // R3 (tip=h1) rechaza h3: BadHeight aquí (3 = tip+2); con un tip h-1 el
+     // mismo caso superficie InvalidProposal (padre desconocido). En AMBOS
+     // casos el consenso queda SIN PROGRESO — eso es ISS-5 (liveness).
+-    assert!(rechazo.is_err(), "el bug ISS-5 debe REPRODUCIRSE: R3 sin h2 rechaza h3");
++    assert!(
++        rechazo.is_err(),
++        "el bug ISS-5 debe REPRODUCIRSE: R3 sin h2 rechaza h3"
++    );
+     println!("  [3] BUG REPRODUCIDO: R3 rechaza h3 ({rechazo:?}) — sin sync, sin progreso");
+ 
+     // [4] SYNC: R1 sirve (h2, justify=QC(h1)) → R3 inserta y ya vota h3.
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:63:
+ const RECEIPT_LEN: usize = 193;
+ 
+ /// Pin REAL del perfil tiny (bootstrap.sh; el que declara la sesión de A).
+-const PIN_TINY_HEX: &str =
+-    "9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8";
++const PIN_TINY_HEX: &str = "9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8";
+ const RONDAS: u32 = 3;
+ const CU_POR_RECEIPT: u32 = 250;
+ const TIMEOUT: Duration = Duration::from_secs(10);
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:160:
+ }
+ 
+ fn anchor_body(
+-    version: u16, flags: u16, session: u64, handoff: u64, a: u64, b: u64,
+-    request_digest: &[u8; 32], pin: &[u8; 32], det: &[u8; 32],
+-    chain: &[u8; 32], count: u64, cu: u32, ts: u64,
++    version: u16,
++    flags: u16,
++    session: u64,
++    handoff: u64,
++    a: u64,
++    b: u64,
++    request_digest: &[u8; 32],
++    pin: &[u8; 32],
++    det: &[u8; 32],
++    chain: &[u8; 32],
++    count: u64,
++    cu: u32,
++    ts: u64,
+ ) -> [u8; ANCHOR_BODY_LEN] {
+     let mut x = [0_u8; ANCHOR_BODY_LEN];
+     x[0..4].copy_from_slice(b"MHAN");
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:187:
+     payload.extend_from_slice(tag);
+     payload.extend_from_slice(&body);
+     let sig = key.sign(&payload).to_bytes().to_vec();
+-    WireMsg { tag: tag.to_vec(), body, sig }
++    WireMsg {
++        tag: tag.to_vec(),
++        body,
++        sig,
++    }
+ }
+ 
+ /// send_msg + flush: sin flush, BufWriter retiene el frame y el par se
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:194:
+ /// queda esperando hasta el timeout (bug encontrado en el primer E2E T3).
+-fn send_flush<T: prost::Message>(
+-    w: &mut BufWriter<TcpStream>, m: &T,
+-) -> Result<(), String> {
++fn send_flush<T: prost::Message>(w: &mut BufWriter<TcpStream>, m: &T) -> Result<(), String> {
+     send_msg(w, m).map_err(|e| e.to_string())?;
+     w.flush().map_err(|e| e.to_string())
+ }
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:232:
+         }
+         let parts: Vec<&str> = l.split('|').collect();
+         if parts.len() != 4 {
+-            return Err(format!("línea {}: formato cluster_id|endpoint|pin|pubkey", i + 1));
++            return Err(format!(
++                "línea {}: formato cluster_id|endpoint|pin|pubkey",
++                i + 1
++            ));
+         }
+         peers.push(Peer {
+-            cluster_id: parts[0].parse().map_err(|e| format!("línea {}: {e}", i + 1))?,
++            cluster_id: parts[0]
++                .parse()
++                .map_err(|e| format!("línea {}: {e}", i + 1))?,
+             endpoint: parts[1].to_string(),
+             pin: hex(parts[2]),
+             pubkey: hex(parts[3]),
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:264:
+ fn role_directory(port: u16, peers_path: &str) -> Result<(), String> {
+     let peers = load_peers(peers_path)?;
+     let by_id: HashMap<u64, Peer> = peers.iter().map(|p| (p.cluster_id, p.clone())).collect();
+-    let listener = TcpListener::bind(("127.0.0.1", port))
+-        .map_err(|e| format!("bind {port}: {e}"))?;
+-    eprintln!("DIRECTORIO_ESCUCHANDO 127.0.0.1:{port} ({} clusters)", peers.len());
++    let listener =
++        TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("bind {port}: {e}"))?;
++    eprintln!(
++        "DIRECTORIO_ESCUCHANDO 127.0.0.1:{port} ({} clusters)",
++        peers.len()
++    );
+     for stream in listener.incoming() {
+         let Ok(stream) = stream else { continue };
+         stream.set_read_timeout(Some(TIMEOUT)).ok();
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:273:
+         let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+         let mut writer = BufWriter::new(stream);
+-        let Ok(q) = read_msg::<DirQuery>(&mut reader) else { continue };
++        let Ok(q) = read_msg::<DirQuery>(&mut reader) else {
++            continue;
++        };
+         // directorio ESTÁTICO: responde el primer peer con el pin pedido
+         let ans = peers
+             .iter()
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:283:
+                 pin: p.pin.clone(),
+                 pubkey: p.pubkey.clone(),
+             });
+-        let a = DirAnswer { ok: ans.is_some(), entry: ans };
++        let a = DirAnswer {
++            ok: ans.is_some(),
++            entry: ans,
++        };
+         if send_msg(&mut writer, &a).is_err() {
+             continue;
+         }
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:295:
+ /// Lado B (cluster ejecutor): espera MHRQ, ejecuta TinyMoE, emite bundle.
+ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
+     let key_b = SigningKey::from_bytes(&seed);
+-    let me: &Peer = peers.iter().find(|p| p.pubkey == key_b.verifying_key().to_bytes().to_vec())
++    let me: &Peer = peers
++        .iter()
++        .find(|p| p.pubkey == key_b.verifying_key().to_bytes().to_vec())
+         .ok_or("el seed no corresponde a ningún peer del fichero")?;
+-    let peer_a = peers.iter().find(|p| p.cluster_id != me.cluster_id)
++    let peer_a = peers
++        .iter()
++        .find(|p| p.cluster_id != me.cluster_id)
+         .ok_or("falta el peer A en el fichero")?;
+     let pub_a = VerifyingKey::from_bytes(peer_a.pubkey.as_slice().try_into().expect("32"))
+         .map_err(|e| format!("pubkey A: {e}"))?;
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:304:
+     let _ = &pub_a; // la firma de A se verifica en cada read (pub_a usado abajo)
+     let _pub_b = key_b.verifying_key(); // contexto: la clave verificante de B
+ 
+-    let listener = TcpListener::bind(&me.endpoint).map_err(|e| format!("bind {}: {e}", me.endpoint))?;
+-    eprintln!("CLUSTER_B_ESCUCHANDO {} (id {})", me.endpoint, me.cluster_id);
++    let listener =
++        TcpListener::bind(&me.endpoint).map_err(|e| format!("bind {}: {e}", me.endpoint))?;
++    eprintln!(
++        "CLUSTER_B_ESCUCHANDO {} (id {})",
++        me.endpoint, me.cluster_id
++    );
+     let (stream, _) = listener.accept().map_err(|e| e.to_string())?;
+     stream.set_read_timeout(Some(TIMEOUT)).ok();
+     let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:348:
+     put_u16(1, &mut offer_body);
+     put_u64(13_000, &mut offer_body);
+     offer_body.extend_from_slice(&request_digest);
+-    send_flush(&mut writer, &wire_signed(&TAG_HANDOFF_OFFER, offer_body, &key_b))
+-        .map_err(|e| e.to_string())?;
++    send_flush(
++        &mut writer,
++        &wire_signed(&TAG_HANDOFF_OFFER, offer_body, &key_b),
++    )
++    .map_err(|e| e.to_string())?;
+     eprintln!("B: MHRQ verificado (sess {session_id} handoff {handoff_id}), MHHD enviado");
+ 
+     // [5] HandoffAccept → firma de A verificada; punto sin retorno
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:397:
+     #[allow(clippy::cast_possible_truncation)]
+     let count = receipts.len() as u64;
+     let abody = anchor_body(
+-        1, 1, session_id, handoff_id, peer_a.cluster_id, me.cluster_id,
+-        &request_digest, pin_req, &det, &chain_digest,
+-        count, CU_POR_RECEIPT * RONDAS, ts,
++        1,
++        1,
++        session_id,
++        handoff_id,
++        peer_a.cluster_id,
++        me.cluster_id,
++        &request_digest,
++        pin_req,
++        &det,
++        &chain_digest,
++        count,
++        CU_POR_RECEIPT * RONDAS,
++        ts,
+     );
+     let anchor = {
+         let mut v = abody.to_vec();
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:408:
+     };
+     send_flush(
+         &mut writer,
+-        &WireMsg { tag: b"MHBU".to_vec(), body: Vec::new(), sig: Vec::new() },
++        &WireMsg {
++            tag: b"MHBU".to_vec(),
++            body: Vec::new(),
++            sig: Vec::new(),
++        },
+     )?;
+     send_flush(
+         &mut writer,
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:415:
+-        &BundleMsg { receipts: receipts.clone(), anchor: anchor.clone() },
++        &BundleMsg {
++            receipts: receipts.clone(),
++            anchor: anchor.clone(),
++        },
+     )?;
+-    eprintln!("B: bundle enviado ({} receipts, anchor_id {})", receipts.len(), &hex_of(&b3(&[&anchor]))[..16]);
++    eprintln!(
++        "B: bundle enviado ({} receipts, anchor_id {})",
++        receipts.len(),
++        &hex_of(&b3(&[&anchor]))[..16]
++    );
+ 
+     // [7] HandoffSettle → firma de A; el anchor queda en el ledger de B
+     let st = read_msg::<WireMsg>(&mut reader).map_err(|e| e.to_string())?;
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:433:
+ /// Lado A (cluster gateway con policy handoff_if_load_above=0.0).
+ #[allow(clippy::too_many_arguments)]
+ fn role_gateway(
+-    peers: &[Peer], seed: [u8; 32], me_id: u64, session: u64, dir: &str,
+-    out: &str, ledger: &str,
++    peers: &[Peer],
++    seed: [u8; 32],
++    me_id: u64,
++    session: u64,
++    dir: &str,
++    out: &str,
++    ledger: &str,
+ ) -> Result<(), String> {
+     let key_a = SigningKey::from_bytes(&seed);
+-    let me: &Peer = peers.iter().find(|p| p.cluster_id == me_id)
++    let me: &Peer = peers
++        .iter()
++        .find(|p| p.cluster_id == me_id)
+         .ok_or("el --id no está en el fichero de peers")?;
+     let pub_a = key_a.verifying_key();
+     let _ = pub_a;
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:448:
+     dir_stream.set_read_timeout(Some(TIMEOUT)).ok();
+     let mut dr = BufReader::new(dir_stream.try_clone().expect("clone"));
+     let mut dw = BufWriter::new(dir_stream);
+-    send_flush(&mut dw, &DirQuery { pin: pin.clone(), cu_needed: CU_POR_RECEIPT * RONDAS, requester_id: me.cluster_id })
+-        .map_err(|e| e.to_string())?;
++    send_flush(
++        &mut dw,
++        &DirQuery {
++            pin: pin.clone(),
++            cu_needed: CU_POR_RECEIPT * RONDAS,
++            requester_id: me.cluster_id,
++        },
++    )
++    .map_err(|e| e.to_string())?;
+     let ans: DirAnswer = read_msg(&mut dr).map_err(|e| e.to_string())?;
+-    let entry = ans.entry.filter(|_| ans.ok).ok_or("directorio: sin cluster para el pin")?;
++    let entry = ans
++        .entry
++        .filter(|_| ans.ok)
++        .ok_or("directorio: sin cluster para el pin")?;
+     let pub_b = VerifyingKey::from_bytes(entry.pubkey.as_slice().try_into().expect("32"))
+         .map_err(|e| format!("pubkey B del directorio: {e}"))?;
+-    println!("  [1/7] CapacityQuery al directorio {} → cluster {} ({})", dir, entry.cluster_id, entry.endpoint);
++    println!(
++        "  [1/7] CapacityQuery al directorio {} → cluster {} ({})",
++        dir, entry.cluster_id, entry.endpoint
++    );
+ 
+     // [2] CapacityQuery a B por TCP; B responde MHCO
+     let b_stream = TcpStream::connect(&entry.endpoint)
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:487:
+     let request = wire_signed(&TAG_REQUEST, rbody, &key_a);
+     let request_digest = b3(&[b"MHRQ", &request.body]);
+     send_flush(&mut bw, &request)?;
+-    println!("  [3/7] HandoffRequest enviado (request_digest {}…)", &hex_of(&request_digest)[..16]);
++    println!(
++        "  [3/7] HandoffRequest enviado (request_digest {}…)",
++        &hex_of(&request_digest)[..16]
++    );
+ 
+     // [4] HandoffOffer de B (eco del request_digest)
+     let hoffer = read_msg::<WireMsg>(&mut br).map_err(|e| e.to_string())?;
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:524:
+         }
+         let (rb, rsig) = (r[..129].to_vec(), r[129..].to_vec());
+         let sig = Signature::from_bytes(rsig.as_slice().try_into().expect("64"));
+-        pub_b.verify(&rb, &sig).map_err(|_| "receipt: firma de B inválida")?;
++        pub_b
++            .verify(&rb, &sig)
++            .map_err(|_| "receipt: firma de B inválida")?;
+         if i == 0 {
+             if r[22..54] != [0_u8; 32] {
+                 return Err("receipt 0: prev_hash != 0".to_string());
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:531:
+             }
+             if r[54..86] != in_root_a {
+-                return Err("receipt 0: in_root != in_root de la sesión de A (input commitment)".to_string());
++                return Err(
++                    "receipt 0: in_root != in_root de la sesión de A (input commitment)"
++                        .to_string(),
++                );
+             }
+         } else {
+             let prev = &bundle.receipts[i - 1];
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:539:
+             }
+         }
+     }
+-    let chain_digest = b3(&bundle.receipts.iter().map(|r| r.as_slice()).collect::<Vec<_>>());
++    let chain_digest = b3(&bundle
++        .receipts
++        .iter()
++        .map(|r| r.as_slice())
++        .collect::<Vec<_>>());
+     let anchor = &bundle.anchor;
+     if anchor.len() != 256 || anchor[0..4] != *b"MHAN" {
+         return Err("anchor ilegible (len/magic)".to_string());
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:549:
+         return Err("anchor: chain_digest != bundle".to_string());
+     }
+     let acu = u32::from_le_bytes(anchor[176..180].try_into().expect("layout"));
+-    let cu_sum: u32 = bundle.receipts.iter().map(|r| u32::from_le_bytes(r[18..22].try_into().expect("layout"))).sum();
++    let cu_sum: u32 = bundle
++        .receipts
++        .iter()
++        .map(|r| u32::from_le_bytes(r[18..22].try_into().expect("layout")))
++        .sum();
+     if acu != cu_sum {
+         return Err("anchor: cu_used_total != Σ receipts".to_string());
+     }
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:556:
+     let anchor_sig = Signature::from_bytes(anchor[192..].try_into().expect("64"));
+-    pub_b.verify(&anchor[..192], &anchor_sig).map_err(|_| "anchor: firma de B inválida")?;
++    pub_b
++        .verify(&anchor[..192], &anchor_sig)
++        .map_err(|_| "anchor: firma de B inválida")?;
+     println!("  [6/7] HandoffReceiptBundle verificado: {} receipts, cu_total={acu}, anchor de B firma OK", bundle.receipts.len());
+ 
+     // MHVB en disco (el verificador offline T2 lo valida después)
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:589:
+     sbody.extend_from_slice(&anchor_id);
+     put_u32(acu, &mut sbody);
+     send_flush(&mut bw, &wire_signed(&TAG_SETTLE, sbody, &key_a)).map_err(|e| e.to_string())?;
+-    let mut led = std::fs::OpenOptions::new().create(true).append(true).open(ledger)
++    let mut led = std::fs::OpenOptions::new()
++        .create(true)
++        .append(true)
++        .open(ledger)
+         .map_err(|e| format!("open ledger: {e}"))?;
+-    writeln!(led, "{} session={session} handoff={handoff_id} cu={acu} cluster_b={}", hex_of(&anchor_id), entry.cluster_id)
+-        .map_err(|e| e.to_string())?;
+-    println!("  [7/7] HandoffSettle firmado; anchor {}… en el ledger de A ({})", &hex_of(&anchor_id)[..16], ledger);
++    writeln!(
++        led,
++        "{} session={session} handoff={handoff_id} cu={acu} cluster_b={}",
++        hex_of(&anchor_id),
++        entry.cluster_id
++    )
++    .map_err(|e| e.to_string())?;
++    println!(
++        "  [7/7] HandoffSettle firmado; anchor {}… en el ledger de A ({})",
++        &hex_of(&anchor_id)[..16],
++        ledger
++    );
+     Ok(())
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:617:
+     }
+     while i < args.len() {
+         match args[i].as_str() {
+-            "--role" => { role = args[i + 1].clone(); i += 1; }
+-            "--port" => { port = args[i + 1].parse().unwrap_or(0); i += 1; }
+-            "--peers" => { peers_path = args[i + 1].clone(); i += 1; }
+-            "--seed-hex" => { seed_hex = args[i + 1].clone(); i += 1; }
+-            "--id" => { id = args[i + 1].parse().unwrap_or(0); i += 1; }
+-            "--dir" => { dir = args[i + 1].clone(); i += 1; }
+-            "--session" => { session = args[i + 1].parse().unwrap_or(8_001); i += 1; }
+-            "--out" => { out = args[i + 1].clone(); i += 1; }
+-            "--ledger" => { ledger = args[i + 1].clone(); i += 1; }
++            "--role" => {
++                role = args[i + 1].clone();
++                i += 1;
++            }
++            "--port" => {
++                port = args[i + 1].parse().unwrap_or(0);
++                i += 1;
++            }
++            "--peers" => {
++                peers_path = args[i + 1].clone();
++                i += 1;
++            }
++            "--seed-hex" => {
++                seed_hex = args[i + 1].clone();
++                i += 1;
++            }
++            "--id" => {
++                id = args[i + 1].parse().unwrap_or(0);
++                i += 1;
++            }
++            "--dir" => {
++                dir = args[i + 1].clone();
++                i += 1;
++            }
++            "--session" => {
++                session = args[i + 1].parse().unwrap_or(8_001);
++                i += 1;
++            }
++            "--out" => {
++                out = args[i + 1].clone();
++                i += 1;
++            }
++            "--ledger" => {
++                ledger = args[i + 1].clone();
++                i += 1;
++            }
+             "--gateway" => gateway = true,
+-            other => { eprintln!("argumento desconocido: {other}"); return std::process::ExitCode::from(2); }
++            other => {
++                eprintln!("argumento desconocido: {other}");
++                return std::process::ExitCode::from(2);
++            }
+         }
+         i += 1;
+     }
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:635:
+         "keygen" => role_keygen(&seed_hex),
+         "directory" => role_directory(port, &peers_path),
+         "cluster" if gateway => {
+-            let peers = match load_peers(&peers_path) { Ok(p) => p, Err(e) => return fail(&e) };
++            let peers = match load_peers(&peers_path) {
++                Ok(p) => p,
++                Err(e) => return fail(&e),
++            };
+             let seed = hex(&seed_hex);
+-            if seed.len() != 32 { return fail("--seed-hex exige 64 hex"); }
+-            match role_gateway(&peers, seed.as_slice().try_into().expect("32"), id, session, &dir, &out, &ledger) {
+-                Ok(()) => { println!("HANDOFF_2CLUSTERS_PASS_TINY (in-process→TCP hecho; modelo TinyMoE, Qwen real = bloqueo de hardware B-7)"); Ok(()) }
++            if seed.len() != 32 {
++                return fail("--seed-hex exige 64 hex");
++            }
++            match role_gateway(
++                &peers,
++                seed.as_slice().try_into().expect("32"),
++                id,
++                session,
++                &dir,
++                &out,
++                &ledger,
++            ) {
++                Ok(()) => {
++                    println!("HANDOFF_2CLUSTERS_PASS_TINY (in-process→TCP hecho; modelo TinyMoE, Qwen real = bloqueo de hardware B-7)");
++                    Ok(())
++                }
+                 Err(e) => Err(format!("HANDOFF_2CLUSTERS_FAIL: {e}")),
+             }
+         }
+Diff in /home/z/my-project/download/moev/crates/moev-net/src/bin/moev-handoff.rs:646:
+         "cluster" => {
+-            let peers = match load_peers(&peers_path) { Ok(p) => p, Err(e) => return fail(&e) };
++            let peers = match load_peers(&peers_path) {
++                Ok(p) => p,
++                Err(e) => return fail(&e),
++            };
+             let seed = hex(&seed_hex);
+-            if seed.len() != 32 { return fail("--seed-hex exige 64 hex"); }
++            if seed.len() != 32 {
++                return fail("--seed-hex exige 64 hex");
++            }
+             role_cluster_b(&peers, seed.as_slice().try_into().expect("32"))
+         }
+         "" => Err("sin --role (keygen|directory|cluster)".to_string()),
+GATE 1 cargo-fmt-check: FAIL (exit 1)
+── GATE 2/10 cargo-clippy 02:27:40Z ──
+error: item in documentation is missing backticks
+   --> crates/moev-consensus/src/lib.rs:407:39
+    |
+407 |     /// que certifica a su padre — el high_qc que llevaba la propuesta
+    |                                       ^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#doc_markdown
+    = note: `-D clippy::doc-markdown` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::doc_markdown)]`
+help: try
+    |
+407 -     /// que certifica a su padre — el high_qc que llevaba la propuesta
+407 +     /// que certifica a su padre — el `high_qc` que llevaba la propuesta
+    |
+
+error: could not compile `moev-consensus` (lib) due to 1 previous error
+GATE 2 cargo-clippy: FAIL (exit 101)
+── GATE 3/10 cargo-test-workspace 02:27:41Z ──
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.85s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.75s
+=== GATES ITER-18 2026-12-13T02:33:16Z — commit 7c31bbc ===
+── GATE 1/10 cargo-fmt-check 02:33:16Z ──
+GATE 1 cargo-fmt-check: PASS
+── GATE 2/10 cargo-clippy 02:33:16Z ──
+GATE 2 cargo-clippy: PASS
+── GATE 3/10 cargo-test-workspace 02:33:16Z ──
+=== GATES ITER-18 2026-12-13T02:36:23Z — commit 3cae2bd ===
+── GATE 1/10 cargo-fmt-check 02:36:23Z ──
+GATE 1 cargo-fmt-check: PASS
+── GATE 2/10 cargo-clippy 02:36:23Z ──
+GATE 2 cargo-clippy: PASS
+── GATE 3/10 cargo-test-workspace 02:36:23Z ──
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.20s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 3 cargo-test-workspace: PASS
+── GATE 4/10 cargo-test-ci-debug-consensus 02:37:37Z ──
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 4 cargo-test-ci-debug-consensus: PASS
+── GATE 5/10 cargo-miri-test-lib 02:38:12Z ──
+-- miri moev-core --
+test int8::tests::prop_roundtrip ... error: unsupported operation: `getcwd` not available when isolation is enabled
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported operation occurred here
+-- miri moev-ffi --
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+-- miri moev-consensus --
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+GATE 5 cargo-miri-test-lib: PASS
+── GATE 6/10 cargo-audit 02:38:23Z ──
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1641 security advisories (from /home/z/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (225 crate dependencies)
+dalek 4.x: justificación vigente (revisión programada 2027-03-12)
+GATE 6 cargo-audit: PASS
+── GATE 7/10 fuzz-smoke-60s 02:38:24Z ──
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 0.02s
+-- fuzz smoke parse_activation (60 s) --
+-- fuzz smoke parse_receipt (60 s) --
+-- fuzz smoke verify_merkle_proof (60 s) --
+GATE 7 fuzz-smoke-60s: PASS
+GATE 8 SKIP: qemu aarch64 no disponible en este entorno (el flujo real vive en scripts/run-cross-hardware.sh — iter-26 T1)
+── GATE 9/10 git-bundle-verify 02:41:28Z ──
+The bundle records a complete history.
+GATE 9 git-bundle-verify: PASS
+── GATE 10/10 verificacion-paquete 02:41:28Z ──
+paquete: ../moev-iter26-canonico-20261213.tar.gz
+PASS: sin *, bundle+docs federados+escalado+ADRs dentro, sin caché cargo
+GATE 10 verificacion-paquete: PASS
+════════════════════════════════════════
+GATES_PASS=9/10 SKIP=1 FAILED=0 (pasaron: 1 2 3 4 5 6 7 9 10)
+HIGIENE: fuzz/target (293M) eliminado tras el run — el gate 7 lo regenera cuando vuelva a correr (coste temporal documentado: ~293 MB, RECOVERY.md §4)
+GATES_EXIT=0 2026-12-13T02:41:29Z

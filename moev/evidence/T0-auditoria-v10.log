@@ -1,0 +1,50 @@
+=== T0 iter-26 — auditoría del paquete v10 (BLOQUEANTE) ===
+Fecha: 2026-12-12
+Objeto auditado: /home/z/my-project/upload/moev-iter25-canonico-20261212.tar.gz
+  sha256 = a7927df881728055e639d076bcb4bba96fa24dea5bb218882aaffd994755ab06
+  == sidecar publicado en iter-25 → BIT A BIT idéntico al canónico publicado.
+  (El v10 es el canónico actual tras la pérdida del v9 original en el
+  reciclaje documentado en T0-auditoria-v9.log; NUNCA se había auditado.)
+
+[1] du -sh por directorio de primer nivel (extraído en /tmp/v10-audit/):
+  5.6M evidence/ · 1.8M crates/ · 336K fuzz/ · 288K docs/ · 136K firmware/
+  104K scripts/ · 20K tests/ · 20K pins/ · 20K installer/ · 16K updater/
+  12K config/ (+ .cargo/ y .github/ ocultos, pequeños)
+
+[2] ficheros de secreto/caché:
+  find .cargo/registry, .cargo/git, credentials.toml, credentials*,
+  *.pem, *.key, *.env → 0 RESULTADOS.
+  Único config.toml: firmware/esp32-relay/.cargo/config.toml (target
+  xtensa + linker crosstool-NG — revisado en iter-25 T0: sin auth, sin
+  [registries], sin mirror con token).
+
+[3] grep de patrones de secreto EXCLUYENDO evidence/ y docs/
+    (patrón ESTRICTO con longitudes: ghp_[A-Za-z0-9]{20,}|,
+    hf_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|password=):
+  → 0 HITS (el grep laxo de iter-25 tenía 8 hits, todos falsos positivos
+  verificados: "disk-full", "token→experto", "convert_hf_to_gguf.py";
+  el estricto los descarta por construcción).
+
+[4] documentos requeridos DENTRO del tar (tar -tzf + grep exacto):
+  ✓ docs/HANDOFF_CONTRACT.md      ✓ docs/HANDOFF_SECURITY.md
+  ✓ docs/SCALING_LIMITS.md        ✗ docs/SCALING_SECURITY.md — AUSENTE
+  ✓ scripts/scaling_model.py      ✓ scripts/handoff_anchor_example.py
+  ✓ docs/RECEIPTS_VS_LITERATURE.md ✓ docs/PREFILL_LIMITS.md
+  ✓ docs/PORTABILITY_MATRIX.md    ✓ docs/UPDATE_DESIGN.md
+  ✓ docs/RUNBOOKS.md              ✓ rust-toolchain.toml
+  ADRs en DECISIONES.md: ADR-015 ✓ · ADR-016 ✓ · ADR-017 ✓ · ADR-018 ✓
+  HALLAZGO: SCALING_SECURITY.md no existe en el árbol NI en ningún paquete
+  anterior (verificado: el contenido de seguridad de escalado vive en
+  SCALING_LIMITS.md §R1-R5 y HANDOFF_SECURITY.md). No es secreto ni caché;
+  se registra como deuda de DOCUMENTACIÓN (nombre que el revisor esperaba),
+  no como V10_DIRTY.
+
+[5] tamaños: tar 24.988.237 B (24,99 MB) < 30 MB ✓
+  contenido sin bundle: 8,8 MB · bundle: 23 MB (historia completa iter-11→25,
+  verificada con git bundle verify al restaurar desde este mismo tar).
+
+VEREDICTO: V10_CLEAN
+  - sin secretos ✓ · sin .cargo/registry/ ✓ · 24,99 MB < 30 MB ✓
+  - hallazgo no bloqueante: SCALING_SECURITY.md AUSENTE (deuda documental;
+  el verificador del prompt lo esperaba — se registra, no se fabrica).
+  - El v10 queda CONFIRMADO como canónico auditado. No se publica v10.1.

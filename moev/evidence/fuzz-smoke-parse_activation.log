@@ -1,0 +1,23 @@
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 0.02s
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 0.02s
+     Running `fuzz/target/x86_64-unknown-linux-gnu/release/parse_activation -artifact_prefix=/home/z/my-project/download/moev/fuzz/artifacts/parse_activation/ -max_total_time=60 /home/z/my-project/download/moev/fuzz/corpus/parse_activation`
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1524772774
+INFO: Loaded 1 modules   (532 inline 8-bit counters): 532 [0x5624be3ecb70, 0x5624be3ecd84), 
+INFO: Loaded 1 PC tables (532 PCs): 532 [0x5624be3ecd88,0x5624be3eeec8), 
+INFO:       55 files found in /home/z/my-project/download/moev/fuzz/corpus/parse_activation
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 55 min: 1b max: 1072b total: 8502b rss: 33Mb
+#56	INITED cov: 97 ft: 268 corp: 39/5661b exec/s: 0 rss: 37Mb
+#67925	REDUCE cov: 97 ft: 268 corp: 39/5657b lim: 1742 exec/s: 0 rss: 85Mb L: 12/1072 MS: 4 ShuffleBytes-CopyPart-ChangeBit-EraseBytes-
+#262144	pulse  cov: 97 ft: 268 corp: 39/5657b lim: 3669 exec/s: 131072 rss: 211Mb
+#524288	pulse  cov: 97 ft: 268 corp: 39/5657b lim: 4096 exec/s: 131072 rss: 380Mb
+#735239	REDUCE cov: 97 ft: 268 corp: 39/5655b lim: 4096 exec/s: 147047 rss: 429Mb L: 98/1072 MS: 4 InsertByte-ChangeBit-EraseBytes-ChangeBit-
+#749678	REDUCE cov: 97 ft: 268 corp: 39/5654b lim: 4096 exec/s: 149935 rss: 429Mb L: 97/1072 MS: 4 ChangeBit-ShuffleBytes-CrossOver-EraseBytes-
+#783420	REDUCE cov: 97 ft: 268 corp: 39/5653b lim: 4096 exec/s: 130570 rss: 429Mb L: 96/1072 MS: 1 EraseBytes-
+#1048576	pulse  cov: 97 ft: 268 corp: 39/5653b lim: 4096 exec/s: 131072 rss: 431Mb
+#2097152	pulse  cov: 97 ft: 268 corp: 39/5653b lim: 4096 exec/s: 139810 rss: 433Mb
+#3108976	REDUCE cov: 97 ft: 268 corp: 39/5645b lim: 4096 exec/s: 141317 rss: 434Mb L: 88/1072 MS: 4 EraseBytes-ChangeBit-ShuffleBytes-ChangeBinInt-
+#4194304	pulse  cov: 97 ft: 268 corp: 39/5645b lim: 4096 exec/s: 139810 rss: 437Mb
+#8335307	DONE   cov: 97 ft: 268 corp: 39/5645b lim: 4096 exec/s: 136644 rss: 437Mb
+Done 8335307 runs in 61 second(s)

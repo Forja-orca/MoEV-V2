@@ -1,0 +1,26 @@
+=== T5 iter-23 — B-4/ISS-6: acceptance de hardware real preparado (un comando) ===
+Fecha: 2026-12-12T03:21:34Z
+
+--- Verificaciones del flujo --model standard (TODO cableado, nada por escribir) ---
+1. bash -n tests/acceptance/real-hardware.sh → OK (syntax hoy)
+2. bootstrap.sh perfil standard (líneas 90-95):
+   MODEL_NAME=Ternary-Bonsai-2-9B-Q2_0.gguf · MODEL_URL=repo HF prism-ml/Ternary-Bonsai-2-9B-gguf
+   MODEL_SHA=1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d (pin OFICIAL iter-20 T4)
+   → descarga 2,56 GB + verificación sha + guard de RAM (FATAL limpio si <6 GB)
+3. real-hardware.sh paso 3 rama standard (líneas 102-114): cargo test -p moev-ffi --release
+   --features bonsai bonsai_9b_gate_standard → BONSAI_FFI_STANDARD_PASS (12/12 receipts
+   bit a bit del 9B vía BonsaiModel, dominio moev-bonsai-state-v1) o BONSAI_FFI_SKIP B-4 limpio
+4. paso 4: generación N tokens ×2 idéntica con llama-cli del pin (determinismo intra-máquina)
+5. resumen: host RAM/disco (línea 40) + reporte de rendimiento al final (ACCEPTANCE_STANDARD_PASS)
+
+--- Lo verificado aquí en sandbox (sin 9B) ---
+* La RUTA FFI del comité con BonsaiModel pasa bit a bit con el proxy
+  (evidence/T2-iss6-bonsai.log iter-22: BONSAI_FFI_COMPILED + BONSAI_FFI_TEST_PASS 12/12).
+* El gate del 9B SKIPea LIMPIO con la causa exacta (RAM 2.3 GB < 6 GB) — comportamiento diseñado, no fallo.
+
+--- El comando EXACTO para el primer operador (≥6 GB RAM) ---
+  bash bootstrap.sh --model standard && bash tests/acceptance/real-hardware.sh --model standard
+
+VEREDICTO: B4_PREPARADO — el código compila, el gate está cableado (ISS-6 cerrada), el pin y
+el guard están en bootstrap.sh; el sandbox NO puede con el 9B (B-4) y no se descarga (regla).
+Responsable: primer operador con ≥6 GB RAM. Coste: 2,56 GB disco + ~10 min de ejecución.

@@ -1,0 +1,87 @@
+# agent_actions.toml — espacio de acciones del Agente Reactivo Determinista (C3/C4)
+# Una acción NO declarada aquí se rechaza (criterio de aceptación: espacio finito y tipado).
+# `min_stage`: mínimo operational_stage de agent_rules.toml para ejecutar (1=observe-only no ejecuta nada).
+
+version = 3
+
+[actions.ClearCache]
+risk = "Low"
+min_stage = 2
+precondition = "root_cause in [RESOURCE_EXHAUSTION, PREFILL_OVERLOAD]"
+requires_cause = ["RESOURCE_EXHAUSTION", "PREFILL_OVERLOAD"]
+effect = "cache_dirs_empty"                 # golden: cache vacía, health PASS, selftest OK
+rollback = "none"                           # idempotente: vaciar cache no necesita revert
+writes = ["cache_dir"]                      # allowlist de rutas — binarios NO permitidos
+max_attempts = 3
+backoff_s = 30
+
+[actions.OpenDiagnosticTicket]
+risk = "Low"
+min_stage = 2
+precondition = "always"
+requires_cause = []                     # siempre disponible (escape seguro)
+effect = "ticket_recorded"                  # golden: ticket en ledger, estado del motor INTACTO
+rollback = "none"
+writes = ["ledger"]
+max_attempts = 3
+backoff_s = 30
+
+[actions.RestartSubsystem]
+risk = "High"
+min_stage = 3
+precondition = "root_cause in [RESOURCE_EXHAUSTION] and clear_cache_failed"
+requires_cause = ["RESOURCE_EXHAUSTION"]
+effect = "subsystem_restarted"              # golden: selftest OK + health PASS + handshake>=3 pares
+rollback = "RestartSubsystem"               # el propio restart es idempotente; verificador decide
+writes = []
+max_attempts = 3
+backoff_s = 120
+
+[actions.EvictPeer]
+risk = "Medium"
+min_stage = 3
+precondition = "root_cause == NETWORK_DEGRADED and peer_rtt_p95 > 200.0"
+requires_cause = ["NETWORK_DEGRADED"]
+effect = "peer_evicted"                     # golden: nuevo peer en comité, handshake>=3 pares
+rollback = "ReAddPeer"
+writes = ["committee_state"]
+max_attempts = 3
+backoff_s = 60
+
+[actions.RevertUpdate]
+risk = "High"
+min_stage = 3
+precondition = "root_cause == UPDATE_BROKEN and update_healthcheck_result == FAIL"
+requires_cause = ["UPDATE_BROKEN"]
+effect = "previous_binary_active"           # golden: healthcheck PASS sobre binario anterior
+rollback = "ReApplyUpdate"                  # si el revert rompe más, reaplicar y escalar
+writes = ["data_dir"]
+max_attempts = 3
+backoff_s = 120
+
+[actions.ChangeProfile]
+risk = "Medium"
+min_stage = 3
+precondition = "root_cause in [PREFILL_OVERLOAD, DECODE_DEGRADED]"
+requires_cause = ["PREFILL_OVERLOAD", "DECODE_DEGRADED"]
+effect = "profile_changed"                  # golden: latencias bajo umbral en 2 ventanas seguidas
+rollback = "ChangeProfile"                  # volver al perfil anterior
+writes = ["operator_profile"]
+max_attempts = 3
+backoff_s = 60
+
+[actions.QuarantineNode]
+risk = "Medium"
+min_stage = 3
+precondition = "root_cause == BYZANTINE_NEW_PEER and receipt_verification_failures > 0"
+requires_cause = ["BYZANTINE_NEW_PEER"]
+effect = "node_quarantined"                 # golden: nodo fuera del comité, receipts verificados OK
+rollback = "UnquarantineNode"
+writes = ["committee_state"]
+max_attempts = 3
+backoff_s = 60
+
+# Prohibiciones estructurales (documentadas y testeadas — no son configurables):
+#   * no existe variante para ejecutar shell/comandos
+#   * no existe variante para abrir sockets arbitrarios (solo el IPC local hacia el Verificador)
+#   * `writes` nunca incluye el directorio de binarios del motor

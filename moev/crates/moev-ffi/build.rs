@@ -1,0 +1,113 @@
+//! build.rs de `moev-ffi`: enlaza llama.cpp **PINADO** cuando la feature
+//! `llama` está activa. Sin artefactos → no enlaza nada (el crate compila
+//! igual; el módulo `llama` queda vacío y el test de integración se salta
+//! con mensaje claro: sin modelo real NO se afirma nada).
+//!
+//! Búsqueda del build (primero que exista con `src/libllama.a` o `.so`):
+//! 1. `$MOEV_LLAMA_BUILD`           — explícito (bootstrap/gates lo fijan)
+//! 2. `$MOEV_CACHE/llama.cpp/build` — el layout del paso P3 de bootstrap.sh
+//! 3. `~/.kv-cache/llama.cpp/build` — caché durable del sandbox
+//! 4. `/tmp/kv/moev-cache/llama.cpp/build` — default de bootstrap.sh
+
+use std::env;
+use std::path::{Path, PathBuf};
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=MOEV_LLAMA_BUILD");
+    println!("cargo:rerun-if-env-changed=MOEV_CACHE");
+    println!("cargo:rerun-if-env-changed=HOME");
+    if env::var_os("CARGO_FEATURE_LLAMA").is_none() {
+        return; // sin la feature `llama` no se enlaza nada
+    }
+    let Some(dir) = llama_build_dir() else {
+        println!(
+            "cargo:warning=moev-ffi: feature `llama` activa pero no hay build de llama.cpp \
+             (fija MOEV_LLAMA_BUILD); el test de modelo real se saltará"
+        );
+        return;
+    };
+    let libs = collect_static_libs(&dir);
+    if libs.is_empty() {
+        println!(
+            "cargo:warning=moev-ffi: build de llama.cpp en {} sin libs estáticas",
+            dir.display()
+        );
+        return;
+    }
+    println!(
+        "cargo:rustc-link-search=native={}",
+        dir.join("src").display()
+    );
+    println!(
+        "cargo:rustc-link-search=native={}",
+        dir.join("ggml/src").display()
+    );
+    // Orden de enlace estático: dependientes antes que dependencias —
+    // llama → ggml (umbrella) → backends/variantes → ggml-base.
+    println!("cargo:rustc-link-lib=static=llama");
+    for name in &libs {
+        println!("cargo:rustc-link-lib=static={name}");
+    }
+    // El core de llama.cpp es C++ (GCC): libstdc++ + libs de sistema.
+    println!("cargo:rustc-link-lib=dylib=stdc++");
+    // ggml-cpu del pin compila con OpenMP (GGML_OPENMP default ON) → libgomp
+    println!("cargo:rustc-link-lib=dylib=gomp");
+    println!("cargo:rustc-link-lib=dylib=m");
+    println!("cargo:rustc-link-lib=dylib=pthread");
+    println!("cargo:rustc-link-lib=dylib=dl");
+}
+
+/// Búsqueda del directorio de LIBS ESTÁTICAS de llama.cpp (primero que
+/// exista con `src/libllama.a`; el build compartido del P3 no sirve para
+/// enlazado estático):
+/// 1. `$MOEV_LLAMA_BUILD` — explícito (bootstrap/gates lo fijan)
+/// 2. `$MOEV_CACHE/llama.cpp/build-static` — paso P3b de bootstrap.sh
+/// 3. `~/.kv-cache/llama.cpp/build-static` — caché durable del sandbox
+/// 4. `/tmp/kv/moev-cache/llama.cpp/build-static` — default de bootstrap.sh
+fn llama_build_dir() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(p) = env::var("MOEV_LLAMA_BUILD") {
+        candidates.push(PathBuf::from(p));
+    }
+    if let Ok(cache) = env::var("MOEV_CACHE") {
+        candidates.push(PathBuf::from(cache).join("llama.cpp/build-static"));
+    }
+    if let Some(home) = env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join(".kv-cache/llama.cpp/build-static"));
+    }
+    // Caché durable DE ESTE sandbox: bootstrap.sh se invoca aquí con
+    // MOEV_CACHE=/home/z/my-project/.kv-cache (el resto de la receta usa
+    // /tmp/kv/moev-cache, que es el default y va en el candidato 4).
+    candidates.push(PathBuf::from(
+        "/home/z/my-project/.kv-cache/llama.cpp/build-static",
+    ));
+    candidates.push(PathBuf::from("/tmp/kv/moev-cache/llama.cpp/build-static"));
+    candidates
+        .into_iter()
+        .find(|d| d.join("src/libllama.a").is_file())
+}
+
+/// Nombres de las libs estáticas ggml producidas por el build del pin
+/// (sin el prefijo `lib`): `ggml`, `ggml-base`, `ggml-cpu`, variantes CPU…
+/// El orden es el de `readdir` ordenado alfabético invertido para que
+/// `ggml-base` quede al final (las variantes dependen de base).
+/// `.a` es la extensión canónica (y case-sensitive) de los ar de Linux:
+/// allow justificado para el lint de comparación de extensiones.
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
+fn collect_static_libs(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir.join("ggml/src"))
+        .into_iter()
+        .flatten()
+        .filter_map(std::result::Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|f| f.starts_with("libggml") && f.ends_with(".a"))
+        .map(|f| {
+            f.trim_start_matches("lib")
+                .trim_end_matches(".a")
+                .to_string()
+        })
+        .collect();
+    names.sort();
+    names.reverse();
+    names
+}

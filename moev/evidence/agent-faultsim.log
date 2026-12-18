@@ -1,0 +1,15 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running tests/fault_sim.rs (target/debug/build/moev-agent/ea610ae26cf2aa59/out/fault_sim-ea610ae26cf2aa59)
+
+running 6 tests
+test escenario_par_bizantino_y_red_degradada ... ok
+test escenario_actualizacion_rota_revierte_en_menos_de_30s ... ok
+test escenario_reparacion_fallida_se_revierte_y_escalado_con_breaker ... ok
+test escenario_subsistema_caido_requiere_recurso_y_stage3 ... ok
+test golden_state_reconstruye_verificador_externo ... ok
+test stage1_observe_only_registra_sin_ejecutar ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+FAULTSIM_EXIT=0

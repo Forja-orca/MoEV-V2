@@ -1,0 +1,47 @@
+=== N5.1b árbol completo 19:34:35Z ===
+curve25519-dalek v4.1.3
+├── curve25519-dalek feature "alloc"
+│   └── ed25519-dalek feature "alloc"
+│       └── ed25519-dalek feature "std"
+│           ├── moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent)
+│           │   └── moev-agent feature "default" (command-line)
+│           │       [dev-dependencies]
+│           │       └── moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay)
+│           │           └── moev-relay feature "default" (command-line)
+│           ├── moev-consensus v0.1.0 (/home/z/my-project/download/moev/crates/moev-consensus)
+│           │   └── moev-consensus feature "default" (command-line)
+│           ├── moev-core v0.1.0 (/home/z/my-project/download/moev/crates/moev-core)
+│           │   └── moev-core feature "default" (command-line)
+│           │       ├── moev-ffi v0.1.0 (/home/z/my-project/download/moev/crates/moev-ffi)
+│           │       │   └── moev-ffi feature "default" (command-line)
+│           │       │       └── moev-node v0.1.0 (/home/z/my-project/download/moev/crates/moev-node)
+│           │       │           └── moev-node feature "default" (command-line)
+│           │       ├── moev-node v0.1.0 (/home/z/my-project/download/moev/crates/moev-node) (*)
+│           │       └── moev-prefill v0.1.0 (/home/z/my-project/download/moev/crates/moev-prefill)
+│           │           └── moev-prefill feature "default" (command-line)
+│           │       [dev-dependencies]
+│           │       └── moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay) (*)
+│           └── moev-dht v0.1.0 (/home/z/my-project/download/moev/crates/moev-dht)
+│               └── moev-dht feature "default" (command-line)
+│                   [dev-dependencies]
+│                   └── moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay) (*)
+│           [dev-dependencies]
+│           ├── moev-dht v0.1.0 (/home/z/my-project/download/moev/crates/moev-dht) (*)
+│           └── moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay) (*)
+├── curve25519-dalek feature "digest"
+│   └── ed25519-dalek v2.2.0
+│       ├── ed25519-dalek feature "alloc" (*)
+│       ├── ed25519-dalek feature "fast"
+│       │   ├── moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent) (*)
+│       │   ├── moev-consensus v0.1.0 (/home/z/my-project/download/moev/crates/moev-consensus) (*)
+│       │   ├── moev-core v0.1.0 (/home/z/my-project/download/moev/crates/moev-core) (*)
+│       │   └── moev-dht v0.1.0 (/home/z/my-project/download/moev/crates/moev-dht) (*)
+│       │   [dev-dependencies]
+│       │   ├── moev-dht v0.1.0 (/home/z/my-project/download/moev/crates/moev-dht) (*)
+│       │   └── moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay) (*)
+│       ├── ed25519-dalek feature "std" (*)
+│       └── ed25519-dalek feature "zeroize"
+│           └── ed25519-dalek feature "alloc" (*)
+└── curve25519-dalek feature "precomputed-tables"
+    └── ed25519-dalek feature "fast" (*)
+=== N5.2 objdump (requiere libmoev_ffi.so release — se genera en N1/next) ===

@@ -1,0 +1,29 @@
+=== T0-tar-publico — subida del tar canónico a servicio público (iter-28, RONDA 2) ===
+Fecha: 2026-12-13
+Contexto: el operador RESTAURÓ el tar original en upload/ y el sha256 coincide byte-exacto con el sidecar y _meta.json (2d7570216add593ed7d2c66c77c1f0665bee47ebfe97b888f1bc7aab400bc8e1, 25,143,904 B).
+RONDA 1 (sesión previa): TAR_UPLOAD_BLOCKED — tmpfiles 200 pero /dl/ 302→HTML
+  con retención 60 min; 0x0.st/file.io/transfer.sh/catbox/envs/uguu inalcanzables.
+
+RONDA 2 (cadena prescrita, verificación sha round-trip):
+1. tmpfiles.org — HTTP 200 · url https://tmpfiles.org/wbAQSJwuSns6/moev-iter27-canonico-202612131.tar.gz · dl https://tmpfiles.org/dl/wbAQSJwuSns6/moev-iter27-canonico-202612131.tar.gz
+   ❌ sha MISMATCH remoto 8a63b65186124fb8… (http=200), tamaño 2,876
+2. 0x0.st       — —
+   ❌ curl: (28) Failed to connect to 0x0.st port 443 after 129329 ms: Could not connect to server
+3. file.io      — —
+   ❌ curl error: curl: (28) Operation timed out after 300002 milliseconds with 167 bytes received
+4. transfer.sh  — —
+   ❌ curl: (28) Failed to connect to transfer.sh port 443 after 130017 ms: Could not connect to server
+
+VEREDICTO: TAR_UPLOAD_BLOCKED (ronda 2) — errores exactos listados arriba.
+Canal durable ADOPTADO: esta carpeta review/v12 en github.com/Forja-orca/MoEV
+(primer commit real del proyecto: a5d770b — B-10 resuelto).
+
+RESOLUCIÓN (misma sesión, ronda 3): el canal durable quedó ABIERTO — el 403
+"Resource not accessible by integration" de iter-31 desapareció tras ampliar
+el operador el alcance del GitHub App. La carpeta UNA es ahora
+github.com/Forja-orca/MoEV/tree/main/review/v12 — commits: a5d770b (README),
+76b7159 (sidecar + evidencias T0-T3 + T1-iss8b), 4c6ce70 (ROTACION_FRACTAL),
+más el commit de cierre (engine mbb.rs + tests + README final + este log).
+El tar binario (25,143,904 B, sha 2d757021…) viaja por el ZIP del operador
+(MOEV_v12_completo.zip, 048999ab…): la API de Git transporta TEXTO, no
+binarios de 25 MB; su integridad queda sellada por sidecar + T2.

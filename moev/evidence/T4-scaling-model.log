@@ -1,0 +1,97 @@
+=== T4 iter-24 — scaling_model.py ejecutado + SCALING_LIMITS.md escrito ===
+Fecha: 2026-12-12
+
+[1] REPRODUCIBILIDAD (dos pasadas del script comparadas):
+  DETERMINISTA: dos ejecuciones → salida idéntica byte a byte (exit 0)
+
+[2] TABLA GENERADA (salida íntegra de scripts/scaling_model.py):
+
+=== MODELO DE ESCALA MoEV — N ∈ {100, 1000, 10000} (iter-24 T4) ===
+Parámetros: k=20 · RTT intra 50 ms / inter 150 ms · entrada DHT 64 B ·
+  receipts 10/s/nodo × 256 B · CU 100 tx/día/nodo ·
+  release 2.5 GB/nodo en 24 h · NAT 60% ·
+  PoW nodo 2^4 · PoW cluster 2^16 · referencia alta 2^20 ·
+  clusters v1.5 de 1000 · handoff 7 msgs ≈ 10 KB ·
+  NOTA: modelo con fórmulas, NO benchmark a escala real (B-7/B-8).
+
+────────────────────────────────────────────────────────────────
+N = 100 nodos
+────────────────────────────────────────────────────────────────
+[DHT] buckets=7 (log2(N) techo) · entradas/nodo=140 (k·log2N) · mantenimiento=1792 B/s/nodo · convergencia≈2.8 s (log2(N)·4 rondas·RTT+1,5 s)
+      bootstrap central: satura por storm de reconexión (10% en 10 min) a N≈198.000 → el límite OPERATIVO primero es SPOF/geo, no CPU: a 10.000 → bootstrap regional (disponibilidad), no saturación.
+[HotStuff] comité por cluster 3f+1..3f+3 con f∈(1, 2) → 4–7 réplicas · latencia de vista≈150 ms (3×RTT + verificación serializada)
+      PLANO a N validadores (v1.5 clásica): ruptura por latencia a N≈13.333 (líder verifica 3N parciales a 100 µs, 2 núcleos) — límite OPTIMISTA del modelo; la literatura práctica (HotStuff 2019, Tendermint/Cosmos ~150-175 validadores) rompe ANTES → 10.000 exige federación, no consenso plano (ADR-018).
+[Ledger] receipts/día=86.400.000 · 22.1 GB/día · 8.1 TB/año · por nodo REPLICADO (v1): 8.073 GB/año · retención 30 días: 664 GB/nodo
+      rupturas: sharding NO con la regla >1 TB/día — la retención limitada hace el papel (30 días: 664 GB/nodo) · pruning SÍ (>100 GB/año/nodo replicado)
+[CU] cuentas=100 · tx/día=10.000
+      Sybil 1% con PoW 2^4: 1 identidades = 0.0 s CPU (0.00 €) — TRIVIAL: PoW es límite de tasa, no garantía; defensa real = PoW + cap por ASN + reputación.
+      con PoW 2^20: 0.2 s CPU por el MISMO 1% (tasa de minteo 4.8 ident/s/núcleo) — encarece el minteo masivo; clusters Sybil aparte: PoW 2^16 por cluster en el directorio.
+[Modelo] release total=250 GB (24 h) → 23 Mbps sostenidos → CDN: NO (origen único)
+[P2P] todos-con-todos: 99 conex/nodo (4.950 totales) vs pool: 20 conex/nodo · relays NAT≈1 (60% NAT, 1 por 100) · keepalive agregado=0.1 Mbps
+[FEDERADA v1.5] clusters=1 → v1 PURA (una isla ≤1.000): el handoff no opera intra-rango; se activa al superar 1.000 nodos (ADR-017/018)
+      política: desviar SOLO con carga local >80% y coste handoff < coste local (HANDOFF_CONTRACT §11)
+
+────────────────────────────────────────────────────────────────
+N = 1000 nodos
+────────────────────────────────────────────────────────────────
+[DHT] buckets=10 (log2(N) techo) · entradas/nodo=200 (k·log2N) · mantenimiento=2560 B/s/nodo · convergencia≈3.5 s (log2(N)·4 rondas·RTT+1,5 s)
+      bootstrap central: satura por storm de reconexión (10% en 10 min) a N≈198.000 → el límite OPERATIVO primero es SPOF/geo, no CPU: a 10.000 → bootstrap regional (disponibilidad), no saturación.
+[HotStuff] comité por cluster 3f+1..3f+3 con f∈(2, 4) → 7–13 réplicas · latencia de vista≈151 ms (3×RTT + verificación serializada)
+      PLANO a N validadores (v1.5 clásica): ruptura por latencia a N≈13.333 (líder verifica 3N parciales a 100 µs, 2 núcleos) — límite OPTIMISTA del modelo; la literatura práctica (HotStuff 2019, Tendermint/Cosmos ~150-175 validadores) rompe ANTES → 10.000 exige federación, no consenso plano (ADR-018).
+[Ledger] receipts/día=864.000.000 · 221.2 GB/día · 80.7 TB/año · por nodo REPLICADO (v1): 80.732 GB/año · retención 30 días: 6.636 GB/nodo
+      rupturas: sharding NO con la regla >1 TB/día — la retención limitada hace el papel (30 días: 6.636 GB/nodo) · pruning SÍ (>100 GB/año/nodo replicado)
+[CU] cuentas=1000 · tx/día=100.000
+      Sybil 1% con PoW 2^4: 10 identidades = 0.0 s CPU (0.00 €) — TRIVIAL: PoW es límite de tasa, no garantía; defensa real = PoW + cap por ASN + reputación.
+      con PoW 2^20: 2.1 s CPU por el MISMO 1% (tasa de minteo 4.8 ident/s/núcleo) — encarece el minteo masivo; clusters Sybil aparte: PoW 2^16 por cluster en el directorio.
+[Modelo] release total=2500 GB (24 h) → 231 Mbps sostenidos → CDN: OBLIGATORIO + delta updates
+[P2P] todos-con-todos: 999 conex/nodo (499.500 totales) vs pool: 20 conex/nodo · relays NAT≈6 (60% NAT, 1 por 100) · keepalive agregado=1.0 Mbps
+[FEDERADA v1.5] clusters=1 → v1 PURA (una isla ≤1.000): el handoff no opera intra-rango; se activa al superar 1.000 nodos (ADR-017/018)
+      política: desviar SOLO con carga local >80% y coste handoff < coste local (HANDOFF_CONTRACT §11)
+
+────────────────────────────────────────────────────────────────
+N = 10000 nodos
+────────────────────────────────────────────────────────────────
+[DHT] buckets=14 (log2(N) techo) · entradas/nodo=280 (k·log2N) · mantenimiento=3584 B/s/nodo · convergencia≈4.2 s (log2(N)·4 rondas·RTT+1,5 s)
+      bootstrap central: satura por storm de reconexión (10% en 10 min) a N≈198.000 → el límite OPERATIVO primero es SPOF/geo, no CPU: a 10.000 → bootstrap regional (disponibilidad), no saturación.
+[HotStuff] comité por cluster 3f+1..3f+3 con f∈(4, 6) → 13–21 réplicas · latencia de vista≈151 ms (3×RTT + verificación serializada)
+      PLANO a N validadores (v1.5 clásica): ruptura por latencia a N≈13.333 (líder verifica 3N parciales a 100 µs, 2 núcleos) — límite OPTIMISTA del modelo; la literatura práctica (HotStuff 2019, Tendermint/Cosmos ~150-175 validadores) rompe ANTES → 10.000 exige federación, no consenso plano (ADR-018).
+[Ledger] receipts/día=8.640.000.000 · 2211.8 GB/día · 807.3 TB/año · por nodo REPLICADO (v1): 807.322 GB/año · retención 30 días: 66.355 GB/nodo
+      rupturas: sharding SÍ (>1 TB/día) · pruning SÍ (>100 GB/año/nodo replicado)
+[CU] cuentas=10000 · tx/día=1.000.000
+      Sybil 1% con PoW 2^4: 100 identidades = 0.0 s CPU (0.00 €) — TRIVIAL: PoW es límite de tasa, no garantía; defensa real = PoW + cap por ASN + reputación.
+      con PoW 2^20: 21.0 s CPU por el MISMO 1% (tasa de minteo 4.8 ident/s/núcleo) — encarece el minteo masivo; clusters Sybil aparte: PoW 2^16 por cluster en el directorio.
+[Modelo] release total=25000 GB (24 h) → 2315 Mbps sostenidos → CDN: OBLIGATORIO + delta updates
+[P2P] todos-con-todos: 9999 conex/nodo (49.995.000 totales) vs pool: 20 conex/nodo · relays NAT≈60 (60% NAT, 1 por 100) · keepalive agregado=10.2 Mbps
+[FEDERADA v1.5] clusters=10 × 1000 (ADR-018) · handoff/sesión: 7 msgs ≈ 10 KB, overhead≈533 ms (3,5×RTT inter + wire)
+      sesiones/día=1.000.000 · desviadas (1%, política >80% carga)=10000 · anchors ≈250 KB/día/cluster en el ledger de A
+      política: desviar SOLO con carga local >80% y coste handoff < coste local (HANDOFF_CONTRACT §11)
+
+=== PUNTOS DE RUPTURA (del modelo, con fórmula) ===
+R1 consenso plano: latencia de vista >2 s a N≈13.333 (3·N·100 µs/2 núcleos); NIC del líder (1 Gbps, 1 vista/s) a N≈3.472.222. Literatura práctica rompe antes (~150-200 réplicas) → federación obligada a 10.000 (ADR-018).
+R2 bootstrap central: storm del 10% en 10 min satura (33 handshakes/s) a N≈198.000; ANTES de eso manda el SPOF → bootstrap regional por disponibilidad (contrato §15).
+R3 ledger: sharding por la regla >1 TB/día entra a N≈4.521 nodos de red ÚNICA (10×256×86400 = 0.221 GB/día/nodo) — por eso v1 se cierra a 1.000 y v1.5 FEDERA en clusters de 1000 (cada cluster queda a 221 GB/día, sin sharding); el ledger global de v2 sí lo necesita. Pruning SIEMPRE: el ledger replicado pone el total de red en cada nodo (81 GB/año por nodo ya a N=100) → retención limitada en v1, cabe por la regla >100 GB/año/nodo.
+R4 CDN regional: 200 Mbps sostenidos en un origen a N≈864 (con ventana de 24 h y release de 2.5 GB) → a 1.000 ya es borderline (231 Mbps), a 10.000 obligatorio (2315 Mbps) + delta updates.
+R5 handoff: NO se desvía si overhead (525 ms + 10 KB) ≥ coste local, o si carga local ≤80% (default, HANDOFF_CONTRACT §11; configurable por operador).
+
+FUENTES/CONVENCIÓN: Kademlia (Maymounkov-Mazières 2002, k-buckets);
+HotStuff (Yin et al., CCS 2019: O(N) con agregación BLS, 3 fases);
+Tendermint/Cosmos Hub: ~150-175 validadores activos (parámetro de
+gobernanza, ha crecido) — referencia práctica de comité plano;
+receipt 256 B = presupuesto conservador del prompt (el receipt v1
+real son 193 B, receipt.rs); 2,5 GB/nodo/release = presupuesto del
+prompt iter-24 (pin tiny real 9ee36184…: GGUF Q2_K + runtime).
+
+[3] DOCUMENTO: docs/SCALING_LIMITS.md con la tabla EXACTA insertada desde
+    /tmp/t4-scaling-run.txt (sin transcripción manual) + análisis por escala
+    (100/1000/10000) + puntos de ruptura R1-R5 + referencias a
+    HANDOFF_CONTRACT.md (desvío §3/§11/§13/§15), ADR-017, ADR-018,
+    HANDOFF_SECURITY.md y B-7/B-8.
+
+[4] HONESTIDAD: modelo con fórmulas, NO benchmark a escala real; los umbrales
+    a N real quedan en B-7/B-8. Las asunciones están en la cabecera del
+    script con su fuente (RTT 50/150 ms, receipts 10/s × 256 B, 100 tx/día,
+    release 2,5 GB/24 h, NAT 60%, blake3 5M h/s, clusters de 1.000).
+
+VEREDICTO: T4_OK — script reproducible (salida determinista) + tabla 100/1000/10000
+con fórmulas, fuente y consecuencia por capa + columna federada (10 clusters × 1.000,
+handoff 7 msgs ≈10 KB ≈533 ms, política >80%) + SCALING_LIMITS.md con la tabla exacta.

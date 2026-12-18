@@ -1,0 +1,49 @@
+# T0 iter-20 — reparación de árbol tras reciclaje #14 + empaquetado inmune a modos — 2026-12-12T00:55Z
+# ORIGEN: medido. Todos los comandos ejecutados en /home/z/my-project; sin afirmaciones sin salida.
+
+[1] EFECTOS DEL RECICLAJE (medidos)
+- git diff --cached --stat → "71 files changed, 0 insertions(+), 0 deletions(-)"; ejemplo:
+    diff --git a/download/moev/LEDGER.md b/download/moev/LEDGER.md
+    old mode 100644 / new mode 100755
+  → los 71 ficheros TRACKED diferían de HEAD SOLO en modo (644→755). Corregido:
+    git diff --cached --name-only -z | xargs -0 chmod 644 && xargs -0 git add --
+- El tar regenerado SIN --mode desde el árbol pre-reparación mostraba:
+    373 -rwxr-xr-x / 66 -rw-r--r-- / 55 drwxr-xr-x  → el árbol estaba mayoritariamente a 755.
+- Borrados del disco por el reciclaje (no trackeados o ignorados, invisibles a git):
+    download/moev/moev-completo.bundle (2.8M) · download/moev/evidence/r1-continuous.log (21K)
+    download/moev-iter19-canonico-20261211.tar.gz (v4) · download/moev-iter18-canonico-20261211.tar.gz
+    ~/.cargo (toolchain — la reconstruye bootstrap.sh P0-P7)
+- RAM/disco: free -h → 3.9 Gi total, 3.2 Gi available; df -h → 7.9 G libres (base para B-4).
+
+[2] RESTAURACIÓN DESDE EL UPLOAD VERIFICADO
+- upload/moev-iter18-canonico-20261211.tar.gz.sha256 (subido por el operador):
+    1c902f44cb699cfca6fff3d98ee018d9b760611fa1f240e640683f9e17067083  moev-iter18-canonico-20261211.tar.gz
+- sha256sum upload/moev-iter18-canonico-20261211.tar.gz → 1c902f44… MATCH EXACTO ✓ (3ª verificación
+  independiente del mismo artefacto: iter-19 T6b, iter-20 arranque, iter-20 reparación).
+- tar -xzf upload/… -C .work/iter20-repair moev/moev-completo.bundle moev/evidence/r1-continuous.log
+  → copiados a download/moev/ y download/moev/evidence/.
+- cp upload/moev-iter18-canonico-20261211.tar.gz download/ → sha256 1c902f44… ✓
+- git bundle verify download/moev/moev-completo.bundle (desde download/moev):
+    4f11da06983578c7455e0743f0b97b0e21f2b208 HEAD
+    The bundle records a complete history.          ✓
+
+[3] HALLAZGO: reproducibilidad dependía de los modos del worktree
+- Regenerado el paquete iter-19 con la receta v4 (sin --mode) desde el árbol YA reparado a 644:
+    sha256 = 04cca0a39d580285fab3f705a2db595cbb7475e29b192dec09548b6e57b9ed77
+  ≠ v4 registrado b8da7712624da54e5c5c6e837143f9cee7b38f48aed5d6ca359d59aec1c3a9db
+  → mismo contenido, distinto hash: el v4 original se construyó con los modos 755 del reciclaje.
+
+[4] DECISIÓN D-44 + PRUEBA A/B/C (--mode=a-x,u+rwX,go+rX,go-w: ficheros 644, dirs 755 dentro del tar)
+- build A (árbol 644):        d3585b17959622f7c2ede3a35bbeb4c1c2a4a76b32da492359bd0f3ccae42eb9
+- build B (árbol TODO 755):   d3585b17959622f7c2ede3a35bbeb4c1c2a4a76b32da492359bd0f3ccae42eb9
+- build C (modos de HEAD):    d3585b17959622f7c2ede3a35bbeb4c1c2a4a76b32da492359bd0f3ccae42eb9
+  A==B==C → MODE_PROOF_OK: el empaquetado es inmune al estado chmod del sandbox.
+- El paquete iter-19 queda como v4.1 d3585b17… (mismo contenido que v4, modos normalizados).
+  Sidecar y portal actualizados. Ficheros: 494, evidence/: 185, bundle dentro, sin '*' (verificado
+  con tar -tzf + grep -F '*').
+
+[5] ESTADO POST-REPARACIÓN
+- git status: limpio salvo bundle staged (git add -f; *.bundle ignorado por .gitignore pero
+  allowlist del hook D9 exige versionarlo) y .kv-cache/ untracked (cache de bootstrap).
+- r1-continuous.log se mantiene FUERA de git (línea explícita de .gitignore del proyecto); vive en
+  disco y dentro de los paquetes canónicos (el tar no respeta .gitignore).

@@ -1,0 +1,17 @@
+=== T6 iter-25 — LEDGER.md y RELEASE_NOTES.md actualizados ===
+Fecha: 2026-12-12
+
+[1] LEDGER.md — sección 'Iteración 25' añadida tras iter-24 (grep):
+654:## Iteración 25 — 2026-12-12 (auditoría v9, prototipo in-process del handoff, cierre de B-2/B-5(a))
+  afirmaciones↔logs en la tabla: 12
+  límite de lo NO afirmado presente: 1
+
+[2] RELEASE_NOTES.md — sección iter-25 con los 3 estados exigidos:
+  v1.5 federada: 1 línea(s) 'protocolo verificado IN-PROCESS... NO ejecutado entre máquinas reales (B-7 mitad 2)'
+  B-2: 3 mención(es) B2_BLOCKED_FINAL
+  B-5(a): 2 mención(es) RESUELTO_MEDIDO
+  B-7: 1 línea(s) mitad 1 VERIFICADA / mitad 2 PENDIENTE
+
+[3] Cada afirmación de la iteración con log: T0/T1/T2/T3/T4/T5 → evidence/T*.log ( 5 ficheros objetivo presentes)
+
+VEREDICTO: T6_OK — docs actualizados con el estado real y honesto.

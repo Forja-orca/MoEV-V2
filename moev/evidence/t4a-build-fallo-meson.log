@@ -1,0 +1,352 @@
+=== T4-A configure+build 2026-12-10T15:26:42Z ===
+--- dependencias de compilación ---
+/usr/bin/pkg-config
+pkg-config: glib-2.0 OK (2.84.4)
+pkg-config: pixman-1 OK (0.44.0)
+pkg-config: zlib OK (1.3.1)
+/home/z/.venv/bin/ninja
+/home/z/.venv/bin/meson
+093b0c3 ci: run ESP qtests and add win64 MinGW cross-build in GitLab CI
+--- configure --target-list=xtensa-softmmu ---
+Using './build' as the directory for build output
+python determined to be '/home/z/.venv/bin/python3'
+python version: Python 3.12.16
+mkvenv: Creating isolated virtual environment (with packages from '/home/z/.venv/lib/python3.12/site-packages') at 'pyvenv'
+mkvenv: checking for <Requirement('meson>=1.5.0')>
+mkvenv: checking for <Requirement('pycotap>=1.1.0')>
+mkvenv: installing pycotap==1.3.1
+Initialized empty Git repository in /home/z/my-project/t4a-espressif-qemu/subprojects/dtc/.git/
+From https://gitlab.com/qemu-project/dtc
+ * branch            b6910bec11614980a21e46fbccc35934b671bd81 -> FETCH_HEAD
+HEAD is now at b6910be Bump version to v1.6.1
+The Meson build system
+Version: 1.12.1
+Source dir: /home/z/my-project/t4a-espressif-qemu
+Build dir: /home/z/my-project/t4a-espressif-qemu/build
+Build type: native build
+Project name: qemu
+Project version: 9.2.2
+C compiler for the host machine: cc -m64 (gcc 14.2.0 "cc (Debian 14.2.0-19) 14.2.0")
+C linker for the host machine: cc -m64 ld.bfd 2.44
+Host machine cpu family: x86_64
+Host machine cpu: x86_64
+Program scripts/symlink-install-tree.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/symlink-install-tree.py)
+Program sh found: YES (/usr/bin/sh)
+Program python3 found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12)
+Compiler for language rust skipped: feature rust disabled
+Program iasl found: NO
+Compiler for C supports link arguments -Wl,-z,relro: YES 
+Compiler for C supports link arguments -Wl,-z,now: YES 
+Checking if "-fzero-call-used-regs=used-gpr" compiles: YES 
+Compiler for C supports arguments -ftrivial-auto-var-init=zero: YES 
+Compiler for C supports arguments -fzero-call-used-regs=used-gpr: YES 
+Compiler for C supports arguments -Wempty-body: YES 
+Compiler for C supports arguments -Wendif-labels: YES 
+Compiler for C supports arguments -Wexpansion-to-defined: YES 
+Compiler for C supports arguments -Wformat-security: YES 
+Compiler for C supports arguments -Wformat-y2k: YES 
+Compiler for C supports arguments -Wignored-qualifiers: YES 
+Compiler for C supports arguments -Wimplicit-fallthrough=2: YES 
+Compiler for C supports arguments -Winit-self: YES 
+Compiler for C supports arguments -Wmissing-format-attribute: YES 
+Compiler for C supports arguments -Wmissing-prototypes: YES 
+Compiler for C supports arguments -Wnested-externs: YES 
+Compiler for C supports arguments -Wold-style-declaration: YES 
+Compiler for C supports arguments -Wold-style-definition: YES 
+Compiler for C supports arguments -Wredundant-decls: YES 
+Compiler for C supports arguments -Wshadow=local: YES 
+Compiler for C supports arguments -Wstrict-prototypes: YES 
+Compiler for C supports arguments -Wtype-limits: YES 
+Compiler for C supports arguments -Wundef: YES 
+Compiler for C supports arguments -Wvla: YES 
+Compiler for C supports arguments -Wwrite-strings: YES 
+Compiler for C supports arguments -Wno-gnu-variable-sized-type-not-at-end: NO 
+Compiler for C supports arguments -Wno-initializer-overrides: NO 
+Compiler for C supports arguments -Wno-missing-include-dirs: YES 
+Compiler for C supports arguments -Wno-psabi: YES 
+Compiler for C supports arguments -Wno-shift-negative-value: YES 
+Compiler for C supports arguments -Wno-string-plus-int: NO 
+Compiler for C supports arguments -Wno-tautological-type-limit-compare: NO 
+Compiler for C supports arguments -Wno-typedef-redefinition: NO 
+Program cgcc found: NO
+Library m found: YES
+Run-time dependency threads found: YES
+Library util found: YES
+Run-time dependency appleframeworks found: NO  (tried framework)
+Found pkg-config: YES (/usr/bin/pkg-config) 1.8.1
+Run-time dependency xencontrol found: NO  (tried pkg-config)
+Library xenstore found: NO
+Library xenctrl found: NO
+Library xendevicemodel found: NO
+Library xenforeignmemory found: NO
+Library xengnttab found: NO
+Library xenevtchn found: NO
+Library xentoolcore found: NO
+Run-time dependency glib-2.0 found: YES 2.84.4
+Run-time dependency gmodule-no-export-2.0 found: YES 2.84.4
+Run-time dependency gio-2.0 found: YES 2.84.4
+Program gdbus-codegen found: YES (/usr/bin/gdbus-codegen)
+Run-time dependency gio-unix-2.0 found: YES 2.84.4
+Program scripts/xml-preprocess.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/xml-preprocess.py)
+Run-time dependency pixman-1 found: YES 0.44.0
+Run-time dependency zlib found: YES 1.3.1
+Has header "libaio.h" : NO 
+Run-time dependency liburing found: NO  (tried pkg-config)
+Run-time dependency libnfs found: NO  (tried pkg-config)
+Run-time dependency appleframeworks found: NO  (tried framework)
+Run-time dependency appleframeworks found: NO  (tried framework)
+Run-time dependency libseccomp found: NO  (tried pkg-config)
+Has header "cap-ng.h" : NO 
+Run-time dependency xkbcommon found: NO  (tried pkg-config)
+Run-time dependency slirp found: NO  (tried pkg-config)
+Has header "libvdeplug.h" : NO 
+Run-time dependency libpulse found: NO  (tried pkg-config)
+Run-time dependency alsa found: NO  (tried pkg-config)
+Run-time dependency jack found: NO  (tried pkg-config)
+Run-time dependency libpipewire-0.3 found: NO  (tried pkg-config)
+Run-time dependency sndio found: NO  (tried pkg-config)
+Run-time dependency spice-protocol found: NO  (tried pkg-config)
+Run-time dependency spice-server found: NO  (tried pkg-config)
+Library rt found: YES
+Run-time dependency libiscsi found: NO  (tried pkg-config)
+Run-time dependency libzstd found: YES 1.5.7
+Run-time dependency qpl found: NO  (tried pkg-config)
+Run-time dependency libwd found: NO  (tried pkg-config)
+Run-time dependency libwd_comp found: NO  (tried pkg-config)
+Run-time dependency qatzip found: NO  (tried pkg-config)
+Run-time dependency virglrenderer found: NO  (tried pkg-config)
+Run-time dependency rutabaga_gfx_ffi found: NO  (tried pkg-config)
+Run-time dependency blkio found: NO  (tried pkg-config)
+Run-time dependency libcurl found: YES 8.14.1
+Run-time dependency libudev found: NO  (tried pkg-config)
+Library mpathpersist found: NO
+Run-time dependency ncursesw found: NO  (tried pkg-config)
+Has header "curses.h" : NO 
+Message: Trying with /usr/include/ncursesw
+Has header "curses.h" : NO 
+Has header "brlapi.h" : NO 
+sdl2-config found: NO
+Found CMake: /home/z/.venv/bin/cmake (4.5.1)
+Run-time dependency sdl2 found: NO  (tried pkg-config, config-tool and cmake)
+Library rados found: NO
+Has header "rbd/librbd.h" : NO 
+Run-time dependency glusterfs-api found: NO  (tried pkg-config)
+Run-time dependency libssh found: NO  (tried pkg-config)
+Has header "bzlib.h" : YES 
+Library bz2 found: YES
+Has header "lzfse.h" : NO 
+Has header "sys/soundcard.h" : YES 
+Run-time dependency epoxy found: NO  (tried pkg-config)
+Has header "epoxy/egl.h" with dependency epoxy: NO 
+Run-time dependency libcbor found: NO  (tried pkg-config and cmake)
+Run-time dependency gnutls found: YES 3.8.9
+Run-time dependency capstone found: NO  (tried pkg-config)
+Run-time dependency gmp found: YES 6.3.0
+Run-time dependency gtk+-3.0 found: NO  (tried pkg-config)
+Run-time dependency libpng found: YES 1.6.48
+Run-time dependency libjpeg found: YES 2.1.5
+Has header "sasl/sasl.h" : NO 
+Has header "security/pam_appl.h" : NO 
+Has header "snappy-c.h" : NO 
+Has header "lzo/lzo1x.h" : NO 
+Has header "numa.h" : NO 
+Library fdt found: NO
+
+Executing subproject dtc for machine: host 
+
+dtc| Project name: dtc
+dtc| Project version: 1.6.0
+dtc| C compiler for the host machine: cc -m64 (gcc 14.2.0 "cc (Debian 14.2.0-19) 14.2.0")
+dtc| C linker for the host machine: cc -m64 ld.bfd 2.44
+dtc| Compiler for C supports arguments -Wpointer-arith: YES
+dtc| Compiler for C supports arguments -Wcast-qual: YES
+dtc| Compiler for C supports arguments -Wnested-externs: YES (cached)
+dtc| Compiler for C supports arguments -Wstrict-prototypes: YES (cached)
+dtc| Compiler for C supports arguments -Wmissing-prototypes: YES (cached)
+dtc| Compiler for C supports arguments -Wredundant-decls: YES (cached)
+dtc| Compiler for C supports arguments -Wshadow: YES
+dtc| Dependency yaml-0.1 for host machine skipped: feature yaml disabled
+dtc| Run-time dependency valgrind found: NO  (tried pkg-config)
+dtc| Program python found: NO (disabled by: python )
+dtc| Program swig skipped: feature python disabled
+dtc| Found git repository at /home/z/my-project/t4a-espressif-qemu/subprojects/dtc
+dtc| Compiler for C supports link arguments -Wl,--version-script=/home/z/my-project/t4a-espressif-qemu/subprojects/dtc/libfdt/version.lds: YES
+dtc| Found pkg-config: YES (/usr/bin/pkg-config) 1.8.1
+dtc| Build targets in project: 2
+dtc| Subproject dtc finished.
+
+Has header "rdma/rdma_cma.h" : NO 
+Library ibverbs found: NO
+Run-time dependency libcacard found: NO  (tried pkg-config)
+Run-time dependency u2f-emu found: NO  (tried pkg-config)
+Run-time dependency canokey-qemu found: NO  (tried pkg-config)
+Initialized empty Git repository in /home/z/my-project/t4a-espressif-qemu/subprojects/keycodemapdb/.git/
+From https://gitlab.com/qemu-project/keycodemapdb
+ * branch            f5772a62ec52591ff6870b7e8ef32482371f22c6 -> FETCH_HEAD
+HEAD is now at f5772a6 Add Qemu qcode support for F13 to F24
+Run-time dependency libusbredirparser-0.5 found: NO  (tried pkg-config)
+Run-time dependency libusb-1.0 found: NO  (tried pkg-config)
+Run-time dependency libpmem found: NO  (tried pkg-config)
+Run-time dependency libdaxctl found: NO  (tried pkg-config)
+Run-time dependency libtasn1 found: YES 4.20.0
+Run-time dependency libkeyutils found: NO  (tried pkg-config)
+Checking for function "gettid" : YES 
+Run-time dependency libselinux found: YES 3.8.1
+Checking for function "malloc_trim" : YES 
+Header "sys/stat.h" has symbol "STATX_BASIC_STATS" : YES 
+Header "sys/stat.h" has symbol "STATX_MNT_ID" : YES 
+Run-time dependency fuse3 found: NO  (tried pkg-config)
+Run-time dependency libbpf found: NO  (tried pkg-config)
+Run-time dependency libdw found: NO  (tried pkg-config)
+Header "linux/fs.h" has symbol "FIFREEZE" : YES 
+Header "linux/fs.h" has symbol "FITRIM" : YES 
+Has header "sys/epoll.h" : YES 
+Has header "linux/magic.h" : YES 
+Has header "valgrind/valgrind.h" : NO 
+Has header "linux/btrfs.h" : YES 
+Has header "libdrm/drm.h" : NO 
+Has header "linux/openat2.h" : YES 
+Has header "pty.h" : YES 
+Has header "sys/disk.h" : NO 
+Has header "sys/ioccom.h" : NO 
+Has header "sys/kcov.h" : NO 
+Checking for function "close_range" : YES 
+Checking for function "accept4" : YES 
+Checking for function "clock_adjtime" : YES 
+Checking for function "dup3" : YES 
+Checking for function "fallocate" : YES 
+Checking for function "posix_fallocate" : YES 
+Checking for function "getcpu" : YES 
+Checking for function "sched_getcpu" : NO 
+Checking for function "posix_memalign" : YES 
+Checking for function "_aligned_malloc" : NO 
+Checking for function "valloc" : YES 
+Checking for function "memalign" : YES 
+Checking for function "ppoll" : YES 
+Checking for function "preadv" : YES 
+Checking for function "pthread_fchdir_np" : NO 
+Checking for function "sendfile" : YES 
+Checking for function "setns" : YES 
+Checking for function "unshare" : YES 
+Checking for function "syncfs" : YES 
+Checking for function "sync_file_range" : YES 
+Checking for function "timerfd_create" : YES 
+Checking for function "copy_file_range" : YES 
+Checking for function "getifaddrs" : YES 
+Checking for function "openpty" with dependency -lutil: YES 
+Checking for function "strchrnul" : YES 
+Checking for function "system" : YES 
+Header "sys/inotify.h" has symbol "inotify_init" : YES 
+Header "sys/inotify.h" has symbol "inotify_init1" : YES 
+Header "linux/blkzoned.h" has symbol "BLKOPENZONE" : YES 
+Header "sys/epoll.h" has symbol "epoll_create1" : YES 
+Header "linux/falloc.h" has symbol "FALLOC_FL_PUNCH_HOLE" : YES 
+Header "linux/falloc.h" has symbol "FALLOC_FL_KEEP_SIZE" : YES 
+Header "linux/falloc.h" has symbol "FALLOC_FL_ZERO_RANGE" : YES 
+Has header "linux/fiemap.h" : YES 
+Header "linux/fs.h" has symbol "FS_IOC_FIEMAP" : YES 
+Checking for function "getrandom" : YES 
+Header "sys/random.h" has symbol "GRND_NONBLOCK" : YES 
+Header "sys/prctl.h" has symbol "PR_SET_TIMERSLACK" : YES 
+Header "linux/rtnetlink.h" has symbol "IFLA_PROTO_DOWN" : YES 
+Header "sys/sysmacros.h" has symbol "makedev" : YES 
+Header "getopt.h" has symbol "optreset" : NO 
+Header "netinet/in.h" has symbol "IPPROTO_MPTCP" : YES 
+Checking whether type "struct sigevent" has member "sigev_notify_thread_id" : NO 
+Checking whether type "struct stat" has member "st_atim" : YES 
+Checking whether type "struct blk_zone" has member "capacity" : YES 
+Checking for type "struct iovec" : YES 
+Checking for type "struct utmpx" : YES 
+Checking for type "struct mmsghdr" : YES 
+Header "asm/hwprobe.h" has symbol "RISCV_HWPROBE_EXT_ZBA" : NO 
+Header "linux/vm_sockets.h" has symbol "AF_VSOCK" : YES 
+Program scripts/minikconf.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/minikconf.py)
+Configuring xtensa-softmmu-config-target.h using configuration
+Configuring xtensa-softmmu-config-devices.mak with command
+Reading depfile: /home/z/my-project/t4a-espressif-qemu/build/meson-private/xtensa-softmmu-config-devices.mak.d
+Configuring xtensa-softmmu-config-devices.h using configuration
+Program scripts/make-config-poison.sh found: YES (/home/z/my-project/t4a-espressif-qemu/scripts/make-config-poison.sh)
+
+Executing subproject libvhost-user for machine: host 
+
+libvhost-user| Project name: libvhost-user
+libvhost-user| Project version: undefined
+libvhost-user| C compiler for the host machine: cc -m64 (gcc 14.2.0 "cc (Debian 14.2.0-19) 14.2.0")
+libvhost-user| C linker for the host machine: cc -m64 ld.bfd 2.44
+libvhost-user| Compiler for C supports arguments -Wsign-compare: YES
+libvhost-user| Compiler for C supports arguments -Wdeclaration-after-statement: YES
+libvhost-user| Compiler for C supports arguments -Wstrict-aliasing: YES
+libvhost-user| Dependency threads for host machine found: YES unknown (cached)
+libvhost-user| Dependency glib-2.0 for host machine found: YES 2.84.4 (overridden)
+libvhost-user| Build targets in project: 6
+libvhost-user| Subproject libvhost-user finished.
+
+
+Executing subproject libvduse for machine: host 
+
+libvduse| Project name: libvduse
+libvduse| Project version: undefined
+libvduse| C compiler for the host machine: cc -m64 (gcc 14.2.0 "cc (Debian 14.2.0-19) 14.2.0")
+libvduse| C linker for the host machine: cc -m64 ld.bfd 2.44
+libvduse| Compiler for C supports arguments -Wsign-compare: YES (cached)
+libvduse| Compiler for C supports arguments -Wdeclaration-after-statement: YES (cached)
+libvduse| Compiler for C supports arguments -Wstrict-aliasing: YES (cached)
+libvduse| Build targets in project: 7
+libvduse| Subproject libvduse finished.
+
+Configuring config-host.h using configuration
+Program scripts/hxtool found: YES (/home/z/my-project/t4a-espressif-qemu/scripts/hxtool)
+Program scripts/shaderinclude.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/shaderinclude.py)
+Program scripts/qapi-gen.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/qapi-gen.py)
+Program scripts/qemu-version.sh found: YES (/home/z/my-project/t4a-espressif-qemu/scripts/qemu-version.sh)
+
+Executing subproject keycodemapdb for machine: host 
+
+keycodemapdb| Project name: keycodemapdb
+keycodemapdb| Project version: undefined
+keycodemapdb| Program tools/keymap-gen found: YES (/home/z/my-project/t4a-espressif-qemu/subprojects/keycodemapdb/tools/keymap-gen)
+keycodemapdb| Build targets in project: 274
+keycodemapdb| Subproject keycodemapdb finished.
+
+Program scripts/decodetree.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/decodetree.py)
+Program ../scripts/modules/module_block.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/block/../scripts/modules/module_block.py)
+Program ../scripts/block-coroutine-wrapper.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/block/../scripts/block-coroutine-wrapper.py)
+Configuring qemu-plugin.symbols with command
+Program scripts/modinfo-collect.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/modinfo-collect.py)
+Program scripts/modinfo-generate.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/modinfo-generate.py)
+Program nm found: YES
+Program scripts/undefsym.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/undefsym.py)
+Program scripts/feature_to_c.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/feature_to_c.py)
+Program scripts/rust/rust_root_crate.sh found: YES (/home/z/my-project/t4a-espressif-qemu/scripts/rust/rust_root_crate.sh)
+Program dtc found: NO
+Program qemu-keymap found: NO
+Program /home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/sphinx-build skipped: feature docs disabled
+Program bash found: YES 5.2.37 5.2.37 (/usr/bin/bash)
+Initialized empty Git repository in /home/z/my-project/t4a-espressif-qemu/subprojects/berkeley-softfloat-3/.git/
+From https://gitlab.com/qemu-project/berkeley-softfloat-3
+ * branch            b64af41c3276f97f0e181920400ee056b9c88037 -> FETCH_HEAD
+HEAD is now at b64af41 Fix typo in function 'softfloat_propagateNaNF128M' for RISC-V.
+Initialized empty Git repository in /home/z/my-project/t4a-espressif-qemu/subprojects/berkeley-testfloat-3/.git/
+fatal: unable to access 'https://gitlab.com/qemu-project/berkeley-testfloat-3.git/': The requested URL returned error: 403
+Program /home/z/my-project/t4a-espressif-qemu/scripts/decodetree.py found: YES (/home/z/my-project/t4a-espressif-qemu/build/pyvenv/bin/python3.12 /home/z/my-project/t4a-espressif-qemu/scripts/decodetree.py)
+
+Executing subproject berkeley-softfloat-3 for machine: host 
+
+berkeley-softfloat-3| Project name: berkeley-softfloat-3
+berkeley-softfloat-3| Project version: undefined
+berkeley-softfloat-3| C compiler for the host machine: cc -m64 (gcc 14.2.0 "cc (Debian 14.2.0-19) 14.2.0")
+berkeley-softfloat-3| C linker for the host machine: cc -m64 ld.bfd 2.44
+berkeley-softfloat-3| Configuring platform.h using configuration
+berkeley-softfloat-3| Build targets in project: 392
+berkeley-softfloat-3| Subproject berkeley-softfloat-3 finished.
+
+ERROR: Subproject berkeley-testfloat-3 is buildable: NO
+
+../tests/fp/meson.build:42:20: ERROR: Git command failed: ['/usr/bin/git', 'fetch', '--depth', '1', 'origin', 'e7af9751d9f9fd3b47911f51a5cfd08af256a9ab']
+
+A full log can be found at /home/z/my-project/t4a-espressif-qemu/build/meson-logs/meson-log.txt
+
+ERROR: meson setup failed
+
+configure exit=1
+T4-A: configure FALLÓ (error verbatim arriba)

@@ -1,0 +1,16 @@
+=== N6.b prebuilt espressif 2026-12-10T19:33:27Z ===
+release: esp-develop-9.2.2-20261109 (última de github.com/espressif/qemu)
+asset: qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+sha256 calculado=fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+sha256 oficial (checksum.sha256 de la release)=#
+fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+verificación: MISMATCH
+VERIFICACIÓN CORREGIDA: el checksum.sha256 contiene líneas para riscv32 (afa59465) y xtensa (fbc3bffa) — ambos 'x86_64-linux-gnu'; el bug del grep tomó la línea equivocada DOS veces (comentario #, luego riscv32).
+SHA256 OFICIAL XTENSA = fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+SHA256 DESCARGA       = fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+RESULTADO: MATCH (re-descarga limpia, mismo hash, size 16006136 bytes exactos)
+=== N6.b máquinas xtensa del fork espressif 19:35:41Z ===
+esp32                Espressif ESP32 machine
+esp32s3              Espressif ESP32S3 machine
+RESULTADO: emulador OPERATIVO con machines esp32/esp8266 (fork espressif completo)
+pendiente T4-A firmware (iter-18): rustup esp-rs fork (target xtensa-esp32-none-elf) + esp-hal 1.0.0-rc.0 + esp-wifi 0.15.1 → qemu -M esp32

@@ -1,0 +1,37 @@
+=== T6 iter-27 — economía del aporte (pregunta del operador) ===
+Fecha: 2026-12-13
+
+[1] ARITMÉTICA EJECUTADA EN CÓDIGO (salida íntegra, nada a mano):
+── Consumo de USE del cliente (CU/hora) según ledger §1:
+  MoE-8B (10 tok/s): 36,000 tok/h × w_modelo(8B)=0.4 → 14.4 CU/h
+  MoE-20B (4 tok/s): 14,400 tok/h × w_modelo(20B)=1.0 → 14.4 CU/h
+  → referencia de consumo: 14.4 CU/h (idéntica en ambos por definición de CU)
+
+── 1 hora APORTADA = X horas DE USO (CU_emitido / CU_consumido):
+  prefill Ternary-Bonsai-2-9B: 1152.0 CU/h → 80.00 h de uso por hora aportada
+  decode Ternary-Bonsai-2-9B: 8.6 CU/h → 0.60 h de uso por hora aportada
+  coordinador (DHT+HotStuff+auditoría): 30.0 CU/h → 2.08 h de uso por hora aportada
+
+── Ratios de la pregunta abierta del ADR:
+  prefill/decode (Bonsai): 134× más CU por hora
+  prefill/usodecod 8B: 80× — el prefill rinde ~130× más que el decode equivalente
+  acceso hardware 16GB vs 2GB: el de 16GB aporta prefill (80h de uso/h); el de 2GB coordina (2.1h/h) → ratio de acceso 38×
+
+[2] docs/DESIGN_CREDIT_LEDGER.md §7 añadido: 7.1 consumo (14,4 CU/h en
+    ambos modelos por definición de CU), 7.2 emisión por rol con la
+    conversión 1h→Xh (prefill 80,0 h · decode 0,60 h · coordinador 2,08 h),
+    7.3 declaración explícita (los t/s NO dependen del aporte: modelo, K
+    y RTT — el aporte compra CUANTIDAD, no VELOCIDAD), 7.4 pregunta
+    abierta para ADR (equidad ~40×: prefill rinde ~134× más que decode;
+    16GB aporta prefill, 2GB coordina — opciones a/b/c SIN DECISIÓN).
+
+[3] NOTA HONESTA: las cifras de emisión (1.152/8,6/30 CU/h) son las
+    declaradas en la pregunta del operador (iter-27) — la tabla w_modelo
+    del ledger no define aún el 9B y la medición real con receipts queda
+    para el ADR que §7.4 abre. Los RATIOS y las conversiones 1h→Xh SÍ son
+    aritmética ejecutada en código sobre esas entradas declaradas.
+
+[4] REFERENCIA desde RELEASE_NOTES.md: añadida en la sección iter-27 (T7).
+
+VEREDICTO: T6_OK — §7 del ledger con la economía completa y la pregunta
+de política abierta y marcada como pendiente.

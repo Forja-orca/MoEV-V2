@@ -1,0 +1,211 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded arrayvec v0.7.9
+  Downloaded borsh v1.9.0
+  Downloaded borsh-derive v1.9.0
+  Downloaded cc v1.13.0
+  Downloaded core_detect v1.0.0
+  Downloaded find-msvc-tools v0.1.17
+  Downloaded getrandom v0.4.4
+  Downloaded memchr v2.8.4
+  Downloaded proptest v1.12.0
+  Downloaded rand_xorshift v0.5.0
+  Downloaded serde v1.0.230
+  Downloaded serde_derive v1.0.230
+  Downloaded serde_core v1.0.230
+  Downloaded zeroize v1.9.2
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling stable_deref_trait v1.2.1
+   Compiling cfg-if v1.0.5
+   Compiling version_check v0.9.5
+   Compiling litemap v0.8.3
+   Compiling typenum v1.20.1
+   Compiling utf_types v1.0.0
+   Compiling writeable v0.6.4
+   Compiling rustversion v1.0.23
+   Compiling icu_normalizer_data v2.4.0
+   Compiling rand_core v0.10.1
+   Compiling icu_properties_data v2.4.0
+   Compiling getrandom v0.4.4
+   Compiling semver v1.0.28
+   Compiling shlex v2.0.1
+   Compiling smallvec v1.16.6
+   Compiling find-msvc-tools v0.1.17
+   Compiling serde_core v1.0.230
+   Compiling autocfg v1.5.1
+   Compiling windows-link v0.2.1
+   Compiling cpufeatures v0.3.1
+   Compiling cpufeatures v0.2.17
+   Compiling zmij v1.0.23
+   Compiling once_cell v1.21.4
+   Compiling crc32fast v1.5.6
+   Compiling subtle v2.6.1
+   Compiling percent-encoding v2.3.2
+   Compiling fastrand v2.5.0
+   Compiling serde v1.0.230
+   Compiling zeroize v1.9.2
+   Compiling adler2 v2.0.1
+   Compiling simd-adler32 v0.3.10
+   Compiling serde_json v1.0.157
+   Compiling signature v2.2.0
+   Compiling arrayvec v0.7.9
+   Compiling itoa v1.0.19
+   Compiling fnv v1.0.7
+   Compiling wait-timeout v0.2.1
+   Compiling bit-vec v0.10.2
+   Compiling memchr v2.8.4
+   Compiling quick-error v1.2.3
+   Compiling core_detect v1.0.0
+   Compiling unarray v0.1.4
+   Compiling log v0.4.35
+   Compiling bitflags v2.13.2
+   Compiling base64 v0.22.1
+   Compiling regex-syntax v0.8.12
+   Compiling windows-sys v0.61.2
+   Compiling rand_xorshift v0.5.0
+   Compiling chacha20 v0.10.2
+   Compiling form_urlencoded v1.2.3
+   Compiling utf8_iter v1.1.0
+   Compiling rustc_version v0.4.1
+   Compiling ed25519 v2.2.3
+   Compiling bit-set v0.11.1
+   Compiling miniz_oxide v0.9.1
+   Compiling generic-array v0.14.7
+   Compiling cc v1.13.0
+   Compiling num-traits v0.2.19
+   Compiling curve25519-dalek v4.1.3
+   Compiling blake3 v1.8.9
+   Compiling tempfile v3.27.0
+   Compiling rand v0.10.4
+   Compiling flate2 v1.1.11
+   Compiling rusty-fork v0.3.1
+   Compiling constant_time_eq v0.6.2
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling proptest v1.12.0
+   Compiling sha2 v0.10.9
+   Compiling synstructure v0.14.0
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling ed25519-dalek v2.2.0
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling moev-core v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\_staging_moev\crates\moev-core)
+   Compiling icu_provider v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling url v2.5.9
+   Compiling ureq v2.12.1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 45s
+     Running unittests src\lib.rs (target\debug\build\moev-core/9ae911361b345fef\out\moev_core-9ae911361b345fef.exe)
+
+running 41 tests
+test credit::tests::cu_conversion_exacta_seccion_8_1 ... ok
+test credit::tests::ewma_sube_lento_baja_rapido ... ok
+test int8::tests::escala_invalida_rechazada ... ok
+test int8::tests::argmax_estable_primer_maximo ... ok
+test mock_qwen4::tests::dimensiones_y_rng_deterministas ... ok
+test int8::tests::roundtrip_con_escala_declarada ... ok
+test receipt::tests::decode_longitud_incorrecta ... ok
+test merkle::tests::vacio_rechazado ... ok
+test mock_qwen4::tests::zipf_sin_reemplazo ... ok
+test replica::tests::release_libera_cola ... ok
+test rotation::epoch_seq::tests::orden_monotono_y_huecos ... ok
+test rotation::epoch_seq::tests::epochs_independientes ... ok
+test rotation::epoch_seq::tests::replay_no_muta_estado ... ok
+test receipt::tests::layout_y_roundtrip ... ok
+test replica::tests::ventana_deslizante_cuenta_exacta ... ok
+test int8::tests::saturacion_a_127 ... ok
+test replica::tests::ruta_al_nodo_menos_cargado ... ok
+test credit::tests::score_y_seleccion_determinista_anti_riqueza ... ok
+test merkle::tests::hoja_grande_rechazada_en_verificacion ... ok
+test rotation::erasure::tests::errores_de_uso ... ok
+test rotation::erasure::tests::campo_gf28_completo ... ok
+test rotation::fair::tests::rechaza_pesos_vacios_y_quantum_cero ... ok
+test rotation::fair::tests::cap_y_transitorio_desde_activacion ... ok
+test rotation::mbb::tests::plan_rechaza_capacidad_y_ventana_insuficientes ... ok
+test rotation::mbb::tests::plan_referencia_matematica ... ok
+test rotation::fair::tests::saturacion_reparto_exacto_y_cota_2q ... ok
+test rotation::mbb::tests::xorshift_determinista ... ok
+test rotation::erasure::tests::rs_6_4_mds_exhaustivo ... ok
+test rotation::two_choices::tests::rechaza_bins_cero_y_d_cero ... ok
+test replica::tests::umbral_20pct_replica_solo_al_hotspot ... ok
+test rotation::two_choices::tests::jerarquico_2_niveles_domina_al_plano ... ok
+test merkle::tests::inclusion_exclusion_y_promocion ... ok
+test storage::tests::crc_y_truncado ... ok
+test storage::tests::create_append_open_roundtrip ... ok
+test replica::tests::rebalance_determinista ... ok
+test rotation::erasure::tests::rs_20_12_sobrevive_8_perdidas ... ok
+test credit::tests::credit_entry_firma_y_contra_inflado ... ok
+test receipt::tests::firma_y_cadena ... ok
+test int8::tests::prop_roundtrip ... ok
+test merkle::tests::prop_proofs ... ok
+test rotation::two_choices::tests::d2_maxima_doble_logaritmica_y_contraste_d1 ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+
+     Running tests\chaos_iter11.rs (target\debug\build\moev-core/219dbf796390a742\out\chaos_iter11-219dbf796390a742.exe)
+
+running 3 tests
+test chaos_anchor_root_mismatch ... ok
+test chaos_receipt_replay_cross_session ... ok
+test chaos_receipt_sig_malleability ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests\handoff_in_process.rs (target\debug\build\moev-core/63e9ee9e1da1e5bd\out\handoff_in_process-63e9ee9e1da1e5bd.exe)
+
+running 1 test
+test handoff_in_process_7_mensajes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests\iss7_adaptive_replica.rs (target\debug\build\moev-core/8b007808903de5d9\out\iss7_adaptive_replica-8b007808903de5d9.exe)
+
+running 1 test
+test throughput_baseline_vs_replica_adaptiva ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.93s
+
+     Running tests\iter33_dolores_cierre.rs (target\debug\build\moev-core/722f57005647a0e6\out\iter33_dolores_cierre-722f57005647a0e6.exe)
+
+running 6 tests
+test dolor3_wdrr_on_off_heterogeneo ... ok
+test dolor4_rs_cap_por_dominio_cota_r ... ok
+test dolor1b_mbb_pico_cola_lineal_en_deficit ... ok
+test dolor5_ledger_loopback_dos_endpoints ... ok
+test dolor1_bbm_ley_del_buffer ... ok
+test dolor2_t_verif_medida_y_guard ... FAILED
+
+failures:
+
+---- dolor2_t_verif_medida_y_guard stdout ----
+D2 verificación de anchor REAL (chain_root blake3 + 1 ed25519, cadena 64 receipts): 16.2486 ms/op — hardware CI 2 vCPU, 500 muestras
+
+thread 'dolor2_t_verif_medida_y_guard' (70068) panicked at crates\moev-core\tests\iter33_dolores_cierre.rs:236:5:
+la cota T_VERIF_REF_S (0.01) debe cubrir la medida (0.016249)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    dolor2_t_verif_medida_y_guard
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.22s
+
+error: test failed, to rerun pass `-p moev-core --test iter33_dolores_cierre`

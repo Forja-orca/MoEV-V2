@@ -1,0 +1,40 @@
+=== T5 iter-24 — HANDOFF_SECURITY.md escrito (6 ataques + mitigaciones) ===
+Fecha: 2026-12-12
+
+[1] ESTRUCTURA (docs/HANDOFF_SECURITY.md) — verificación de contenido:
+  Ataque 1 Colusión A+B (trabajo fantasma)          ✓ detección por piezas cruzadas
+                                                      (request en ledger de A + bundle de B
+                                                      en directorio; si no coinciden → fraude)
+  Ataque 2 A bizantino que no paga                  ✓ prueba de deuda §8: offer+accept+bundle
+                                                      +anchor al directorio; AC verifica offline;
+                                                      reputación + escalado a v2 (CU global)
+  Ataque 3 B bizantino que no entrega               ✓ abortado SIN deuda (sin bundle no hay pago);
+                                                      CLUSTER_DEAD con testigos; caída a local
+  Ataque 4 Directorio bizantino (clusters falsos)   ✓ directorio replicado + auditoría +
+                                                      PoW de cluster; el directorio NO firma trabajo
+  Ataque 5 Sybil de clusters (10 × 1.000 falsos)    ✓ coste vs nodo Sybil (PoW 2^16 POR REGISTRO
+                                                      con lease vs PoW 2^4 de nodo) + cap por ASN +
+                                                      reputación solo por resultados verificados
+  Ataque 6 Model pin spoofing                       ✓ pin en los 7 mensajes + anchor offset
+                                                      72..104 + re-verificación por muestreo del
+                                                      perfil (ADR-015)
+
+[2] HONESTIDAD — riesgo residual declarado POR ATAQUE (sin adornos):
+  1: colusión con comité comprometido = indistinguible (límite heredado de v1)
+  2: sin CU global, rebote de identidad posible (mitigación real en v2/B-8)
+  3: coste de latencia hasta t_execute (mitigado con ejecución local en paralelo)
+  4: mayoría de espejos collusa puede negar servicio (liveness, no integridad)
+  5: Sybil económicamente mediocre pero no imposible (continuidad = coste real)
+  6: muestreo no exhaustivo (esperanza de detección = tasa de muestreo)
+
+[3] Referencias cruzadas (conteos reales de líneas con grep -c):
+  - docs/HANDOFF_CONTRACT.md referenciado ✓ (1 línea, cabecera del doc;
+    el resto del doc cita secciones §x del contrato por su número)
+  - ADR-015 (re-verificación intra-máquina) ✓ (3 líneas) · B-8 (CU global v2) ✓ (1 línea)
+  - scripts/scaling_model.py para los números de coste Sybil ✓
+  - Referenciado desde HANDOFF_CONTRACT.md §17 y SCALING_LIMITS.md §4 (T8 verifica)
+
+VEREDICTO: T5_OK — 6 ataques con escenario/detección/mitigación/residual;
+no bloqueante, deuda documental cerrada para v1.5. Sin afirmaciones de
+seguridad no verificadas: cada "declarado" es un límite conocido, no un
+"resuelto".

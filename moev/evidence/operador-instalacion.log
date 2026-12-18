@@ -1,0 +1,9 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+moev-install: arquitectura=x86_64 destino=/usr/local/bin
+sha256sum: 'standard input': no properly formatted checksum lines found
+moev-install: AVISO sin suma de verificación (canal local de desarrollo)
+moev-install: identidad Ed25519 generada en /home/z/.local/share/moev/identity (permisos 0600)
+moev-install: OK — ejecuta 'moev selftest' para verificar el núcleo
+INFO  selftest: iniciando verificación completa del núcleo
+SELFTEST OK | k=1 rondas=10 tokens=40 α=1.000 b=4.00 receipts=10 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3
+INFO  selftest: 11 bytes de roundtrip FFI verificados

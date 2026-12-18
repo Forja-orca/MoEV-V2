@@ -1,0 +1,22 @@
+=== T6 iter-24 — RELEASE_NOTES.md con 'Rangos de escala (reajuste)' ===
+Fecha: 2026-12-12
+
+[1] Sección añadida al final (orden cronológico): '## iter-24 (2026-12-12) — v1.5 = federación por handoff' con subsección '### Rangos de escala (reajuste)' (línea 313).
+
+[2] Contenido verificado (grep -c, líneas):
+  - 'HANDOFF_CONTRACT' → 4
+  - 'ADR-018' → 3
+  - 'ADR-017' → 2
+  - 'B-7' → 4 · 'B-8' → 3
+  - tabla de 3 rangos (v1/v1.5/v2) con estado por rango ✓
+  - v1: 'verificado en iter-19 a iter-22/23. Producto estable. Tiny Verified.' ✓
+  - v1.5: 'HANDOFF_CONTRACT.md + ADR-018. No implementado.' ✓
+  - v2: 'fuera de scope de v1. B-8.' ✓
+  - regla de compatibilidad (nodo v1 sin cambiar código, §12) ✓
+
+[3] Los resúmenes T1-T5/T7 de la iteración quedan en RELEASE_NOTES con sus
+    logs evidence/T*.log referenciados (el patrón de iter-18..23).
+
+VEREDICTO: T6_OK — sección 'Rangos de escala (reajuste)' escrita con los tres
+rangos, sus mecanismos y su estado honesto (verificado / diseño documentado /
+fuera de scope).

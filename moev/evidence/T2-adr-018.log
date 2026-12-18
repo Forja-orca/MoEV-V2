@@ -1,0 +1,25 @@
+=== T2 iter-24 — ADR-018 escrita y referenciada ===
+Fecha: 2026-12-12
+
+[1] ADR-018 en DECISIONES.md — verificación de contenido (grep -c):
+  ✓ "federación de clusters v1 por handoff verificable"  (decisión)
+  ✓ "DESCARTADA" (v1.5 clásica como alternativa, no opción paralela)
+  ✓ "N_clusters, no" (el número que escala)
+  ✓ "HandoffAnchor" (contrato de handoff como el trabajo de ingeniería)
+  ✓ "v2" (ledger global y CU global quedan en v2)
+  ✓ 4 alternativas descartadas: sharding interno / HotStuff jerárquico /
+    ledger global / CU global — cada una con su razón
+  ✓ "ADR-017" (relación: ADR-017 reescrita apunta aquí como v1.5 vigente)
+  ✓ "B-7" (implementación no ejecutada: bloqueo externo documentado)
+  ✓ ADR-015 (razón técnica: cross-arch bit a bit NO garantizado)
+  ✓ ADR-014 / D-44 (regla de migración: receipts y paquete intactos)
+
+[2] Referencias desde otros documentos (se verifican aquí las que ya
+    existen en este punto del orden estricto; RELEASE_NOTES se referencia
+    en T6 y SCALING_LIMITS en T4 — ambos greps también en T8):
+  - docs/HANDOFF_CONTRACT.md §17 referencia ADR-018 ✓
+    (grep -c "ADR-018" docs/HANDOFF_CONTRACT.md → 3)
+
+VEREDICTO: ADR_018_ESCRITA — decisión corta y ejecutable: UNA v1.5 (la
+federada), alternativa clásica documentada como descartada, ingeniería
+re-dirigida al contrato de handoff, v2 fuera de scope, implementación = B-7.

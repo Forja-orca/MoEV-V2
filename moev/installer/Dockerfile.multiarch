@@ -1,0 +1,20 @@
+# Dockerfile.multiarch — contenedor OCI multiarquitectura (RF1/RF6).
+#linux/amd64, linux/arm64, linux/arm/v7 — build por digest, imagen mínima.
+# El binario se construye desde el repo (buildx) o se recibe del CI.
+# Construcción:
+#   docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 \
+#     -f installer/Dockerfile.multiarch -t ghcr.io/moev/node:latest --push .
+FROM alpine:3.20 AS runtime
+ARG TARGETARCH
+ARG TARGETVARIANT
+# el binario estático musl es self-contained: no hay dependencias dinámicas
+COPY target/*/release/moev /usr/local/bin/moev
+RUN chmod 0755 /usr/local/bin/moev || true
+# identidad y datos en volúmenes separados (nunca tocados por updates)
+VOLUME ["/data/identity", "/data/ledger"]
+ENV MOEV_DATA=/data
+EXPOSE 7741/udp 7741/tcp
+HEALTHCHECK --interval=60s --timeout=90s \
+  CMD /usr/local/bin/moev selftest --data-dir /tmp/hc --k 1 || exit 1
+ENTRYPOINT ["/usr/local/bin/moev"]
+CMD ["node", "--data-dir", "/data"]

@@ -1,0 +1,33 @@
+=== T6 iter-26 — audit.toml con fecha de revisión + gate 6 vigila dalek ===
+Fecha: 2026-12-12
+
+[1] .cargo/audit.toml — recordatorio añadido como COMENTARIOS TOML:
+    (una sección [audit] fue RECHAZADA por cargo audit — 'unknown field' —
+     error capturado en el primer intento y corregido: solo comentarios)
+# --- Recordatorio operativo (iter-26 T6) — SOLO comentarios (cargo audit
+# --- rechaza secciones desconocidas: error verificado en evidence/T6).
+# Revisar RUSTSEC-2026-0620 el 2027-03-12 (o antes si ed25519-dalek publica
+# 2.x con curve25519 >=5.1): cargo tree -i curve25519-dalek
+# Si la versión del árbol deja de ser 4.x → la justificación EXPIRA y el
+# gate 6 de gates.sh FALLA con el recordatorio (simulación v5 verificada).
+
+[2] cargo tree -i curve25519-dalek (estado del árbol):
+curve25519-dalek v4.1.3
+└── ed25519-dalek v2.2.0
+    ├── moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent)
+    │   [dev-dependencies]
+    │   ├── moev-consensus v0.1.0 (/home/z/my-project/download/moev/crates/moev-consensus)
+
+[3] check del gate 6 (debe pasar con 4.x):
+  OK: dalek 4.x — justificación vigente (revisión 2027-03-12)
+
+[4] check NEGATIVO del gate 6 (simulación v5 → debe fallar):
+  OK: con v5 el grep NO casa → el gate 6 fallaría con 'justificación expirada'
+
+[5] cargo audit --deny warnings (gate 6, parte 1):
+      Loaded 1641 security advisories (from /home/z/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (225 crate dependencies)
+  exit=0 (0 = sin advisories sin justificar; el ignore de RUSTSEC-2026-0620 queda documentado con fecha)
+
+VEREDICTO: T6_OK — audit.toml con fecha 2027-03-12 y comando (como comentarios, por el rechazo verificado de secciones); gate 6 falla si dalek deja de ser 4.x (simulación v5 verificada); cargo audit exit 0.

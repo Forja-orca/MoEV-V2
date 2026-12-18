@@ -1,0 +1,20 @@
+=== T2-reconstruccion — MOEV_REVIEW_TODO.md vs tar canónico v12 ===
+Fecha: 2026-12-13
+tar: moev-iter27-canonico-20261213.tar.gz · sha256 2d7570216add593ed7d2c66c77c1f0665bee47ebfe97b888f1bc7aab400bc8e1
+miembros del tar: 553 · bloques en el .md: 485
+
+[1] TEXTO (igualdad BYTE A BYTE bloque .md == miembro del tar):
+  byte-idénticos: 485/485 · difieren/faltan: 0
+
+[2] BINARIOS (sha256 del miembro del tar == sha256 de _meta.json):
+  binarios verificados: 68/68 · difieren/faltan: 0
+
+VEREDICTO: REVIEW_RECONSTRUYE_V12 — el .md único reconstruye
+  el v12 completo (485 texto byte-a-byte + 68 binarios por sha).
+
+[3] CADENA DE PARTES (plan B, iter-28 ronda 2):
+  4 partes por bytes → quitar línea 1 de cada una → concatenar en orden
+  → 8.007.971 B, sha256 IDÉNTICO al MOEV_REVIEW_TODO.md canónico
+  → (los bloques del .md ya verificados arriba contra el tar v12).
+  Cadena completa: tar 2d757021… == .md único == recomposición de las 4 partes.
+  VEREDICTO PARTE: REVIEW_RECONSTRUYE_V12_VIA_PARTES ✓

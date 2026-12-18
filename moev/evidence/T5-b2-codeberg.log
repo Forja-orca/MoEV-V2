@@ -1,0 +1,23 @@
+=== T5 iter-23 — B-2 Codeberg: B2_BLOCKED_FINAL (cierre con comando exacto) ===
+Fecha: 2026-12-12T03:59:48Z
+
+--- Estado (ya verificado en esta iteración, turno T3 de iter-23) ---
+Red OK: curl https://codeberg.org/ → HTTP 200 · git ls-remote https://codeberg.org/forgejo/forgejo.git HEAD → fd3f0d9b…
+Bloqueo de IDENTIDAD: crear cuenta/repo exige registro web (email+captcha) — no ejecutable en sandbox.
+Detalles completos: evidence/T3-b2-codeberg.log (iter-23); comando y criterio:
+
+--- Comandos EXACTOS para el usuario ---
+  1) crear cuenta en https://codeberg.org (gratis, sin tarjeta)
+  2) crear repo VACÍO 'moev' (sin README/licencia)
+  3) cd /home/z/my-project/download/moev && git remote add origin https://codeberg.org/<USUARIO>/moev.git && git push -u origin main
+  4) habilitar Actions (Forgejo acepta .github/workflows/ci.yml sin cambios; Woodpecker requiere .woodpecker.yml — adaptación mecánica)
+
+Criterio de cierre: URL del primer run con exit 0 del paso consensus ci-debug.
+Verificación de hoy (referencia):
+  codeberg.org → HTTP 200
+  ls-remote: fd3f0d9b593db18feabd9988c8fad06cd8f964ad	HEAD
+  ls-remote: 633b9601f6b5bf6d8bf348eaa29499147ece57f0	refs
+  ls-remote: 741191a498f56cafcb267baa52eb2610032d0359	refs
+  ls-remote: 3eb178db497d255509cdc442664f674afaf51939	refs
+
+VEREDICTO: B2_BLOCKED_FINAL — la única acción restante es del usuario (~10 min).

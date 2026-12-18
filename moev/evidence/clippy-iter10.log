@@ -1,0 +1,16 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+    Checking moev-core v0.1.0 (/home/z/my-project/download/moev/crates/moev-core)
+    Checking moev-relay v0.1.0 (/home/z/my-project/download/moev/crates/moev-relay)
+    Checking moev-consensus v0.1.0 (/home/z/my-project/download/moev/crates/moev-consensus)
+warning: unused dependency `serde_json`
+ --> crates/moev-relay/Cargo.toml:9:1
+  |
+9 | serde_json.workspace = true
+  | ^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `serde_json`
+help: to still use for development builds, move to `dev-dependencies`
+warning: `moev-relay` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.53s
+CLIPPY_EXIT=0

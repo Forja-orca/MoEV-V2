@@ -1,0 +1,52 @@
+=== T0 iter-27 — suite COMPLETA de moev-consensus POST-ISS-5 (bloqueante) ===
+Fecha: 2026-12-13 (re-captura sin truncar: la primera pasada cortó una línea con tail)
+Objeto: la modificación de HotStuffState de iter-26 T5 (insert_block_from_peer + on_timeout restaurado). El gate 3 de iter-26 pasó PRE-ISS-5.
+
+[A] cargo test -p moev-consensus --release -- --test-threads=2
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.66s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test prop_config_validation ... ok
+test prop_checkpoints ... ok
+test prop_rejections ... ok
+test prop_view_change_preserves_prefix ... ok
+test prop_safety_contiguous_commits ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.72s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  TOTAL_A=15 passed, 8 binarios
+
+[B] cargo test -p moev-consensus --profile=ci-debug -- --test-threads=2
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.66s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test prop_config_validation ... ok
+test prop_checkpoints ... ok
+test prop_rejections ... ok
+test prop_view_change_preserves_prefix ... ok
+test prop_safety_contiguous_commits ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 34.19s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+FIN_T0
+
+[RESOLUCIÓN] La re-captura DEFINITIVA (evidence/T0-consensus-suite-definitivo.log,
+con cabeceras "Running") cierra el mapa completo — mi nota de "21 esperados"
+era un ERROR DE CONTEO mío: lib tiene 0 unit tests (los 6 eran de chaos) y
+hotstuff_ledger_red es UN test con 6 pasos (no 5). Mapa real:
+  lib 0 · chaos_consensus 6 · coordinator_role 1 · hotstuff_ledger_red 1 ·
+  iss5_block_sync 1 (EL TEST NUEVO POST-ISS-5) · pentest_consensus 1 ·
+  properties 5 (proptests ×1000 casos, 31,3 s / 33,2 s) · doctests 0
+  = 15 tests, 0 failed, en release Y en ci-debug.
+
+VEREDICTO T0: **SUITE COMPLETA VERDE POST-ISS-5** — release: 15/0,
+ci-debug: 15/0 (ambos "test result: ok", 0 failed; log íntegro en
+T0-consensus-suite-definitivo.log). El v11 recupera la condición de
+release candidate con su PROPIO cambio verificado. Con el añadido de que
+el gate 2 de iter-27 cazó 3 lints del código post-ISS-5 (commit T4-fix)
+que el gate 2 de iter-26 no llegó a ver.

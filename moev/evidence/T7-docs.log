@@ -1,0 +1,12 @@
+=== T7 iter-26 — BLOQUEOS_EXTERNOS.md e ISSUES.md actualizados ===
+Fecha: 2026-12-12/13
+[1] ISSUES.md §ISS-5 → CERRADO (iter-26 T5): grep -c → 1 cabecera actualizada con implementación, test y alcance (transporte con B-7 hardware).
+[2] BLOQUEOS_EXTERNOS.md sección iter-26:
+    B-7 mitad 2 VERIFICADA EN LOCALHOST: 1 mención(es); hardware restante documentado (Qwen real + máquinas).
+    --role federated YA NO ES STUB: 1.
+    ISS-5 CERRADO: 1.
+    B-2 SIN CAMBIO (no se reintenta, 7 pasos): 1.
+    B-3 deploy: comando en la sección iter-25 vigente (0 referencias).
+    B-8 sin cambio: 1.
+[3] LEDGER.md iter-26 con 8 afirmaciones↔logs y límite de lo NO afirmado; RELEASE_NOTES.md con la tabla de estado v1.5/B-2/B-5(a)/B-7/ISS-5/B-8.
+VEREDICTO: T7_OK — docs con el estado real de iter-26.

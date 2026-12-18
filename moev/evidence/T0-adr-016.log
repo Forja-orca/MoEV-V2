@@ -1,0 +1,19 @@
+=== T0 iter-23 — ADR-016 Product Scope escrita y referenciada ===
+Fecha: 2026-12-12T03:46:49Z
+
+[1] ADR-016 en DECISIONES.md — verificación de contenido:
+  ✓ MoEV Tiny Verified
+  ✓ coordinador + verificador
+  ✓ ≥6 GB
+  ✓ ADR-014
+  ✓ B-5(a)
+  ✓ PIN_PENDING
+  ✓ PR #16016
+  ✓ Fast-HotStuff
+
+[2] Referencias (grep -c ADR-016):
+  RELEASE_NOTES.md: 2
+  HARDWARE_REQUIREMENTS.md: 1
+  OPERATOR_GUIDE.md: 1
+
+VEREDICTO: ADR_016_ESCRITA — 3 referencias en su lugar (RELEASE_NOTES + HARDWARE_REQUIREMENTS + OPERATOR_GUIDE).

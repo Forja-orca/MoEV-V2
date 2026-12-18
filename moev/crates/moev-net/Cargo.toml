@@ -1,0 +1,43 @@
+[package]
+name = "moev-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Transporte de MoEV: protobuf de control y perfiles de nodo"
+
+[features]
+default = []
+# Transporte QUIC real con quinn + tokio (se activa en CI y en la integración F2)
+quic = ["dep:quinn", "dep:tokio"]
+
+[dependencies]
+prost = "0.13"
+quinn = { version = "0.11", optional = true }
+tokio = { version = "1", optional = true, features = ["net", "rt", "time"] }
+# T3 (iter-19): el pipeline multi-proceso REAL — 4 procesos (cliente,
+# prefill, comité, relay) hablando protobuf por TCP. El binario `moev-proc`
+# ejecuta un rol por proceso.
+moev-core = { path = "../moev-core" }
+moev-relay = { path = "../moev-relay" }
+blake3.workspace = true
+# T3 iter-26: el handoff firma mensajes y anchor con la clave de cluster
+# (ed25519-dalek, mismas primitivas que moev-core receipt.rs).
+ed25519-dalek.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "moev-proc"
+path = "src/bin/moev-proc.rs"
+
+# T3 iter-26 (B-7 mitad 2, localhost): handoff de sesión entre DOS PROCESOS
+# reales sobre TCP — directorio estático + cluster gateway (A) + cluster
+# ejecutor (B). Los cuerpos firmados son los layout canónicos del contrato;
+# el sobre es protobuf de control (frame.rs).
+[[bin]]
+name = "moev-handoff"
+path = "src/bin/moev-handoff.rs"

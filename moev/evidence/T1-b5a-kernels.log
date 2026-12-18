@@ -1,0 +1,34 @@
+=== T1 iter-23 — B-5(a) ejecutado: kernels deterministas → FFI_CROSS_FAIL_STILL (causa documentada) ===
+Fecha: 2026-12-12T03:47:19Z
+
+--- Ejecución (NO simulada: rebuild completo en ambas arqs) ---
+Receta ejecutada: scripts/b5a-rebuild-determinista.sh (pin 7de1119, GGML_NATIVE=OFF sin FindSIMD, switches SIMD OFF, GGML_CPU_AARCH64=OFF, GGML_OPENMP=OFF, CFLAGS/CXXFLAGS=-ffp-contract=off -fno-fast-math, gcc 14.2.0-19 host y cross).
+Logs crudos: .work/b5-cross/{cmake-x86-det,build-x86-det,cmake-a64-det,build-a64-det,cargo-a64-det,x86-det-run,a64-det-run}.log
+
+CROSS_DIGEST receipts=24 bytes=4632 digest=46f5150a7c8c6c8de6bc22e93a33b97ce29b465c0d5ae52a29564438a153e2b3
+CROSS_DIGEST receipts=24 bytes=4632 digest=66ef6d91e93c421e4b70ee57d5741356d4be6dcfc0a3f41370aad8b5f840d774
+x86_64 = 46f5150a7c8c6c8de6bc22e93a33b97ce29b465c0d5ae52a29564438a153e2b3
+aarch64 = 66ef6d91e93c421e4b70ee57d5741356d4be6dcfc0a3f41370aad8b5f840d774
+
+--- Causa (discriminación empírica de candidatas) ---
+1. cuantización: DESCARTADA como única fuente — la divergencia está en los logits f32
+   del forward (out_root del receipt 000), ANTES de cualquier cuantización de salida;
+   el prefill y el estado canónico por chunk del proxy son idénticos (in_root ✓).
+2. libm: DESCARTADA por micro-test con las mismas flags en ambas arqs (12 valores ×
+   expf/logf/tanhf/sinf/cosf/sqrtf/powf + compuesto rmsnorm-softmax: bits idénticos
+   salvo el signo del NaN de logf(-1.5), dominio inválido no llamado por el forward).
+3. orden de reducciones por SIMD/FMA: DESCARTADO por construcción (kernels genéricos C,
+   sin intrínsecos, -ffp-contract=off — el orden de acumulación del fuente es el mismo).
+4. FUENTE RESIDUAL (no discriminada al byte): rutas #if por-arquitectura del propio
+   ggml/llama (p.ej. fp16↔fp32 tabla x86 vs fcvt ARM) y decisiones de código-máquina
+   por-target del compilador; NEON es ISA-baseline en aarch64 (auto-vectorización sin
+   -march). Discriminar exige bisect por capa con instrumentación del pin — registrado
+   como siguiente experimento, fuera del cierre iter-23.
+
+--- ADR-015 actualizada con el resultado ---
+658:en `out_root` de los receipts (= blake3 de los logits f32). iter-23 T1
+674:1. **(a) Kernels deterministas** — MEDIDA en iter-23 T1: INSUFICIENTE
+
+VEREDICTO: FFI_CROSS_FAIL_STILL — la hipótesis (a) de kernels deterministas NO alcanza la
+portabilidad bit-a-bit FFI; decisión de diseño en ADR-015 (intra-máquina primaria, Int8
+condicionada, (a) descartada por FAIL_STILL + coste 5,5× medido).

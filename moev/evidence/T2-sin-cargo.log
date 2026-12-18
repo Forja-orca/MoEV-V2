@@ -1,0 +1,14 @@
+=== T2-sin-cargo — portabilidad del modelo de rotación a Rust (iter-29) ===
+Fecha: 2026-12-13
+- `cargo --version` → command not found: el reciclaje del sandbox borró la
+  toolchain (patrón conocido, reciclaje #13; bootstrap.sh P0-P7 la
+  reconstruye).
+- El bucle E→B→A→D→C queda como MODELO EJECUTABLE en Python
+  (scripts/rotation_model.py, semilla 2718, log T1-rotacion-model.log) y
+  como DECISIÓN en ADR-019. La portabilidad a moev-core/moev-net (WDRR,
+  dedup (epoch,seq), RS(n,k)) se registra como ISS-8 ABIERTO — bloqueada
+  por toolchain, no por diseño.
+- Criterio de cierre de ISS-8: cargo test -p moev-core con (a) WDRR:
+  desviación ≤ 2q en saturación, (b) 2-elecciones: máx ≤ ln ln n/ln d + 3,
+  (c) dedup: replay de (epoch,seq) duplicado no muta el ledger, (d) RS(20,12):
+  reconstrucción con 8 shards borrados. El Python es el oráculo.

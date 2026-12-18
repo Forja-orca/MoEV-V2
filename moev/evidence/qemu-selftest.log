@@ -1,0 +1,29 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
++ export 'RUSTFLAGS=-C target-feature=+crt-static -C linker=rust-lld'
++ RUSTFLAGS='-C target-feature=+crt-static -C linker=rust-lld'
++ nice -n 19 cargo build --release --target aarch64-unknown-linux-musl -p moev-node
++ tail -1
+    Finished `release` profile [optimized] target(s) in 16m 32s
++ echo BUILD_AARCH64_EXIT=0
+BUILD_AARCH64_EXIT=0
++ tail -1
++ nice -n 19 cargo build --release --target armv7-unknown-linux-musleabihf -p moev-node
+    Finished `release` profile [optimized] target(s) in 11m 10s
++ echo BUILD_ARMV7_EXIT=0
+BUILD_ARMV7_EXIT=0
++ unset RUSTFLAGS
++ tail -2
++ /tmp/qemu-extract/qemu-aarch64-static /tmp/tqemu/aarch64-unknown-linux-musl/release/moev selftest --data-dir /tmp/moev-arm64 --k 4
+SELFTEST OK | k=4 rondas=10 tokens=40 α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3
+INFO  selftest: 11 bytes de roundtrip FFI verificados
++ echo SELFTEST_AARCH64_EXIT=0
+SELFTEST_AARCH64_EXIT=0
++ /tmp/qemu-extract/qemu-arm-static /tmp/tqemu/armv7-unknown-linux-musleabihf/release/moev selftest --data-dir /tmp/moev-armv7 --k 4
++ tail -2
+SELFTEST OK | k=4 rondas=10 tokens=40 α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3
+INFO  selftest: 11 bytes de roundtrip FFI verificados
++ echo SELFTEST_ARMV7_EXIT=0
+SELFTEST_ARMV7_EXIT=0
++ echo '=== T3 QEMU COMPLETE ==='
+=== T3 QEMU COMPLETE ===
+T3_EXIT=0

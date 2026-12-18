@@ -1,0 +1,17 @@
+=== T4: test de RECOVERY.md simulado 2026-12-11T01:15:11Z ===
+-- paso 1: replicar repo (como tras reciclaje con .git intacto) --
+HEAD clonado: ca1a71d
+-- paso 2: git reset --hard a commit anterior (7be394e, CIERRE-2 iter-17) --
+HEAD is now at 7be394e moev iter-17 CIERRE: todos los gates con log — N2.a run fresco 600.02s (120/120, 0 FP, UTC válidas) + ESTADO-17 + CHANGELOG 0.3.5 + D-37/38/39 + B-2 + SUPUESTOS/PARALELISMO; R1 vivo 28m54s (51+ sesiones OK, recogida iter-18)
+HEAD tras reset: 7be394e
+-- paso 3: git fsck + status limpio --
+dangling tree 9860355616fa8e365de918be68e814242a3d664d
+dangling commit ab429e398918b8f1c85b00601546b00bb70a83a0
+status tras reset: 0 ficheros modificados (esperado 0)
+-- paso 4: log accesible desde el commit viejo --
+7be394e moev iter-17 CIERRE: todos los gates con log — N2.a run fresco 600.02s (120/120, 0 FP, UTC válidas) + ESTADO-17 + CHANGELOG 0.3.5 + D-37/38/39 + B-2 + SUPUESTOS/PARALELISMO; R1 vivo 28m54s (51+ sesiones OK, recogida iter-18)
+d3e3065 moev iter-17 N4/N5/N1 cerrados: bundle 51/51 complete history (n4-bundle-verify.log) + RUSTSEC-2026-0620 verificacion EMPIRICA (cargo tree 0 avx/simd + objdump 0 zmm en 60479 instrucciones — n5-cargo-tree-features.log + n5-objdump.log) + consensus ci-debug exit 0 en 161s 2CPU (n1-cidebug-consensus.log)
+-- paso 5: retorno al HEAD real --
+HEAD is now at ca1a71d moev iter-17 CIERRE-3: sha256 del zip como fichero
+HEAD restaurado: ca1a71d
+RESULT: procedimiento de git recovery VERIFICADO (reset --hard + fsck + status limpio + rollback seguro)

@@ -1,0 +1,34 @@
+[package]
+name = "moev-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FFI de MoEV"
+
+[lib]
+name = "moev_ffi"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+moev-core = { path = "../moev-core" }
+# blake3 para los bytes canónicos del estado FFI (moev-qwen-state-v1)
+blake3.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", optional = true }
+
+[features]
+default = []
+jni = ["dep:jni"]
+# Bindings a llama.cpp pineado (iter-19 T1): el build.rs enlaza contra el
+# build del pin (MOEV_LLAMA_BUILD / $MOEV_CACHE/llama.cpp/build). Sin build
+# en disco el crate compila y el test de integración se salta.
+llama = []
+# Wiring del modelo de producción Ternary-Bonsai-2-9B-Q2_0 (ISS-6, iter-22
+# T2): implica `llama` (mismo pin upstream — NO PTQ1_0/fork PrismML) y añade
+# `BonsaiModel` con dominio canónico propio y guard de RAM (B-4, ≥6 GB).
+bonsai = ["llama"]
+
+[lints.rust]
+# El único crate con unsafe permitido (mandato §4 del prompt de Fase 1)
+unsafe_code = "allow"

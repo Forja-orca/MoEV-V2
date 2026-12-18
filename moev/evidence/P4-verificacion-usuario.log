@@ -1,0 +1,26 @@
+=== P4 FINAL: verificación de usuario sobre el paquete canónico definitivo 2026-12-11T02:25:15Z ===
+EXTRACCIÓN OK
+-- conteos --
+evidence/: 124 ficheros (esperado ≥ 100)
+docs/: 18 ficheros (esperado ≥ 10)
+crates/: 9 entradas (esperado 9)
+RELEASE_NOTES.md: �� snapshot canónico iter-18 (2026-12-1…
+-- clone test del bundle incluido --
+hint: Using 'master' as the name for the initial branch. This default branch name
+hint: is subject to change. To configure the initial branch name to use in all
+hint: of your new repositories, which will suppress this warning, call:
+hint:
+hint: 	git config --global init.defaultBranch <name>
+hint:
+hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+hint: 'development'. The just-created branch can be renamed via this command:
+hint:
+hint: 	git branch -m <name>
+34dabb9 moev iter-18 T2: firmware esp-hal COMPLETO para xtensa-esp32-none-elf — UART radio (framing 0x7E), panic handler, esp_app_desc, build-std core+alloc + crosstool gcc 16.2 dynconfig; flash-img.bin regenerable (no trackeado); T5 audit exit 0 (188 deps, 0 advisories) + dry-run 4 updates documentados; T2 pipeline 8/8 PENDIENTE (registro honesto en ESTADO-18)
+372f34c moev iter-18 P1-P6 + docs: inventario 380 ficheros (P1), PACKAGING_POLICY.md con exclusiones justificadas (P2), verificación cruzada comm 1/380 con 0 críticos perdidos (P3), verificación de usuario sobre paquete extraído con clone HEAD 34dabb9 (P4), RELEASE_NOTES.md con solo afirmaciones con log, tabla de tamaños (P6), CHANGELOG 0.3.6, D-40 (lockfile congelado), D-41 (toolchain xtensa sin espup), ESTADO-18 con T2 honesto (compila+bootea, pipeline interrumpido), SUPUESTOS, PARALELISMO
+-- bundle verify desde el repo clonado (comando corregido del doc) --
+The bundle records a complete history.
+The bundle uses this hash algorithm: sha1
+-- sha256 --
+42a778e4df0791f290cb604c7cc79a8ae814ee9f2c91ca07e89bbeaec0684809  moev-iter18-canonico-20261211-0215.tar.gz
+42a778e4df0791f290cb604c7cc79a8ae814ee9f2c91ca07e89bbeaec0684809  /home/z/my-project/download/moev-iter18-canonico-20261211-0215.tar.gz

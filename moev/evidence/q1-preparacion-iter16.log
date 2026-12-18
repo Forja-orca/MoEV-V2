@@ -1,0 +1,7 @@
+=== Q1 iter-16 — preparación verificada 2026-12-10T14:11:23Z ===
+llama.cpp commit: 7de1119 (2026-12-10)
+llama-cli --version: 
+modelo: 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8  /tmp/kv/model/qwen2.5-0.5b-instruct-q2_k.gguf
+cualificador: reciclaje #6 borró /tmp/kv; el build de iter-14/15 usó HEAD de esa fecha (hash no logueado) — esta re-medición usa HEAD 7de1119; el prompt es EXACTAMENTE el mismo (prompt32768.txt de evidence/, sha256 abajo)
+4afa6e48bea993d4a722c7b3881f83c8d31c99c9ac32a5da65c423f8af44cf66  evidence/kv-ext-runs/prompt32768.txt
+carga_previa: ninguna — Q1 es el ÚNICO proceso pesado del sandbox desde ahora

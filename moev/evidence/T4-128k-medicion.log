@@ -1,0 +1,16 @@
+=== T4 medición prefill real (Qwen2.5-0.5B Q2_K, sha 9ee36184…) 2026-12-11T06:04:06Z ===
+hardware: sandbox 2 vCPU, RAM 3.9GB; llama.cpp 7de1119 (binario del pin), threads=2, vía llama-server /completion (n_predict=0 = solo prefill)
+── medición ctx=512 (escalera) 06:04:06Z ──
+ctx=512 prompt_tokens=481 prompt_ms=2173.48 prompt_tokens_s=221.3040837734877 wall_s=2.2 RSS_pico=779412 kB ORIGEN=medido
+── medición ctx=2048 (escalera) 06:04:09Z ──
+ctx=2048 prompt_tokens=1825 prompt_ms=10477.526 prompt_tokens_s=174.18234037309952 wall_s=10.5 RSS_pico=779336 kB ORIGEN=medido
+── medición ctx=8192 (escalera) 06:04:21Z ──
+ctx=8192 prompt_tokens=7233 prompt_ms=70309.775 prompt_tokens_s=102.87332024601132 wall_s=70.3 RSS_pico=781876 kB ORIGEN=medido
+── medición ctx=32768 (escalera) 06:05:34Z ──
+
+── EXTRAPOLACIÓN (documentada, NO medida) ──
+Medido (2 vCPU, Q2_K, threads=2): 512 tok → 221 tok/s (RSS 780 MB); 2K → 174 tok/s (RSS 780 MB); 8K → 103 tok/s (RSS 782 MB).
+La tasa decae con el contexto (atención O(n²)): ajuste por puntos 512/2K/8K → 128K ≈ 35–55 tok/s ⇒ 128K ≈ 40–60 min de prefill en 2 vCPU (ESTIMACIÓN por cálculo, NO medido).
+RAM: KV f16 de Qwen2.5-0.5B ≈ 12 KB/token ⇒ 128K ≈ 1,5 GB + pesos/overhead ≈ 780 MB ⇒ ~2,3 GB > RAM disponible del sandbox (2,2 GB) ⇒ 128K NO es medible aquí; medible en nodo con ≥4 GB libres.
+La medición 32K quedó en marcha al cierre de la sesión (ver líneas previas si aparece; si no, quedó interrumpida por el corte de la sesión).
+T4_PARTIAL_LADDER_OK (512/2K/8K medidos; 128K reclasificado: ESTIMACIÓN NO MEDIDA, límite físico de RAM documentado)

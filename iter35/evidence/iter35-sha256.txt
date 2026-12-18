@@ -1,0 +1,11 @@
+# iter35-sha256.txt — anclas de integridad iter-35
+# Base pre-fix (staging iter-33, verificado bit a bit antes de tocar):
+c2fc9ee4b4544a5421ea2e868a977065d40b17efcf36bd65347b146da5a4c08a  iter33_dolores_cierre.rs (pre-fix)
+c535668378124ee1268e40468d88dad582a95482fd1905458a8b25e27e732906  mbb.rs (pre-fix)
+f8414da1ac180e18ab0d86cb2f627f837befa89fe09a8f8bf9a685d78fa0c2f7  rotation_mod.rs (pre-fix)
+# Entregables post-fix (iter-35):
+35fda4814fc5c5e8fbf34e20a870a280da4681af6c60c8a28f7a61589e7bfbc3  iter33_dolores_cierre.rs (iter-35)
+9d2e1fd1df1bae5071ef57e0d8b85bba5cce2e7d108ec6858320a2436ee52f67  mbb.rs (iter-35)
+de43d624aa1955dc5f1e5982cfa1db1440397c5d140b8e5f3aea02bbaaf2bca1  rotation_mod.rs (iter-35)
+# Evidencia del harness de verificación:
+65f81a9806a1915505e95e1b3e158b0c5300411bd8a968714b26fd05589d84d2  evidence/iter35-harness-cargo-test.log

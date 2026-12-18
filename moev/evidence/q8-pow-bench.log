@@ -1,0 +1,25 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+Q8_POW node_id_len=36 pow_bits=4 (2^4 hashes esperados por identidad) trials=20
+Q8_POW sanity nonce=26 leading_zero_bits=4 exige=4 cumple=true
+Q8_POW trial=1/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=2/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=3/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=4/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=5/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=6/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=7/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=8/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=9/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=10/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=11/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=12/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=13/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=14/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=15/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=16/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=17/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=18/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=19/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW trial=20/20 nonce=26 tiempo_us=2 tiempo_ms=0
+Q8_POW throughput_hashes_por_segundo=12108736 sink=200237
+Q8_POW_RESUMEN tiempo_medio_por_identidad_us=2 tiempo_medio_ms=0 tiempo_medio_s=0 umbral_mandato_s=5 decision=MANTENER_2^4(<=5s)

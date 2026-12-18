@@ -1,0 +1,17 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running tests/real_clock.rs (target/release/build/moev-agent/e601a28c01997f2f/out/real_clock-e601a28c01997f2f)
+
+running 1 test
+T6B_10MIN progreso iter=0/120 elapsed_s=0 eventos=1 acciones=0 fp=0
+test t6b_real_10min_utc_fix has been running for over 60 seconds
+T6B_10MIN progreso iter=24/120 elapsed_s=120 eventos=25 acciones=0 fp=0
+T6B_10MIN progreso iter=48/120 elapsed_s=240 eventos=49 acciones=0 fp=0
+T6B_10MIN progreso iter=72/120 elapsed_s=360 eventos=73 acciones=0 fp=0
+T6B_10MIN progreso iter=96/120 elapsed_s=480 eventos=97 acciones=0 fp=0
+T6B_10MIN_OK acciones_ejecutadas=0 falsos_positivos=0 eventos_procesados=120 elapsed_s=600 inicio_utc=2026-12-10T02:05:11Z fin_utc=2026-12-10T02:15:11Z ritmo=5s/iter_real stage=1(observe-only) motor=real fix=Q2_civil_d_sin_reescala
+test t6b_real_10min_utc_fix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 600.02s
+
+t6b exit=0

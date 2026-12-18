@@ -1,0 +1,22 @@
+=== T2 (iter-19) — HotStuff CONECTADO a la red y al Ledger ===
+fecha: 2026-12-11T05:42:06Z
+commit: 52af383
+comando: cargo test -p moev-consensus --release --test hotstuff_ledger_red -- --nocapture (8/8 runs consecutivos exit 0)
+hardware: sandbox x86_64, 2 vCPU; 4 réplicas HotStuff (n=4, f=1, quórum 2f+1=3) sobre TCP loopback REAL, cada una con su HotStuffState y su Ledger firmado
+
+T2 paso=1 red_listo replicas=4 tcp=loopback_real topologia=malla_6_conexiones handshake=Hello quorum=3 ms=0
+T2 paso=2 propuesta_h1 votos=4 qc_firmas=4 hotstuff=on_proposal+on_vote reales ms=51
+T2 paso=3 commit_h1 replicas=4 regla=dos_cadenas ledger=ConsensusCommit qc_signers=3 (2f+1) ms=101
+T2 paso=4 caos victim=LIDER_0 inyeccion=Kill sockets_cerrados=true muerte_confirmada=true ms=151
+T2 paso=5 view_change deteccion=idle_timeout firmas=3 (2f+1) hotstuff=on_timeout+apply_view_change firma_verificada=true ledger=ViewChange ms=1604
+T2 paso=6 reanudacion nuevo_lider=1 qc_firmas=3 (2f+1 exacto) commit_h2=true high_qc_arrastado=true ms=1605
+T2 paso=7 ledger_verificado replicas=3 entradas=3/réplica cadena=hash_encadenado+firma_ed25519 firmas_qc=4→3 ms=1655
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.66s
+
+T2_EXIT=0 (0 = T2_HOTSTUFF_CONECTADO_OK)
+NOTAS de diseño (3 huecos cerrados y 2 lecciones de concurrencia):
+(a) apply_view_change AHORA verifica la firma del view-change y el firmante viaja en el mensaje (antes la firma existía y nadie la verificaba);
+(b) sign_new_view: el líder electo firma su NewView para la vista EN FORMACIÓN sin re-avanzarla (primer run: livelock — el idle se reseteaba con broadcasts ajenos y el comité rotaba de líder sin cerrar jamás el quórum);
+(c) instant-join: los seguidores se suman a la vista en curso AL INSTANTE al recibirla (segunda lección: el que despierta tarde abría la vista siguiente en vez de sumarse — cascada de rotación; 8/8 runs tras el arreglo);
+(d) el QC se forma al QUÓRUM 2f+1 (3 firmas) — pre-caos incluye al líder 0, post-caos EXACTAMENTE los supervivientes [1,2,3];
+(e) LedgerKind ampliado con ConsensusCommit y ViewChange (moev-agent); wire.rs JSON-line; on_qc para el broadcast del QC.

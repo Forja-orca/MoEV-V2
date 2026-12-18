@@ -1,0 +1,21 @@
+=== T1 (iter-19) — Qwen2.5-0.5B real EN el comité vía FFI llama.cpp pineado ===
+fecha: 2026-12-11T05:03:06Z
+commit: 68fa000
+modelo: Qwen2.5-0.5B-Instruct Q2_K (sha256 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8, bootstrap P5)
+llama.cpp: commit pineado 7de1119facdc7d8184594929e9182774beaf16c4 (libs estáticas PIC en build-static, enlazadas por moev-ffi/build.rs)
+comando: cargo test -p moev-ffi --release --features llama --test qwen_en_comite -- --nocapture
+hardware: sandbox x86_64, 2 vCPU, RAM 3.9GB; dos instancias FFI in-process (master+nodo)
+
+--- salida del test (filtrada del ruido de grafos de llama.cpp; log completo en la ejecución) ---
+T1 paso=1 carga_real instancias=2 gguf=qwen2.5-0.5b-instruct-q2_k.gguf n_ctx=512 n_vocab=151936/151936 carga_ms=602
+T1 paso=2 tokenizacion_bit_a_bit prompt_tokens=36 stream=64 idéntico=true
+T1 paso=3 prefill_chunked chunks=8 tokens=64 receipts=24 firma_comité=true ms=6686
+T1 paso=4 nodo_reproduce receipts_bit_a_bit=24 idénticos=true bytes_totales=4632
+T1 paso=5 decode_greedy tokens=16 eos=false bit_a_bit=true
+T1 paso=6 cadenas_verificadas estructura=OK firmas_etapa=OK lados=2 receipt_ref=74312d7177656e2d0000000000000800000000000000000000000000000000000000000000000000000000000000000000000000000026910303be73894589da512191f124cc308108cd80de4b71098deeb115c22fffdcc6e7093bbd6eb56f781630435123d95887ada66f2262ab8f5a947252a02ec10000000000000000000000ed076bb5e713beb8304bdfdbca285e561e83142ede8a930463419756f71511eb33b49aa2c42fd49d73614744e6400c36669ee0b2b9ffd9004c22794e7434cc0a ms_total=6688
+INTEGRATION_OK qwen=real pasos=6 cargas=2 tokenizacion=OK prefill=OK nodo_reproduce=OK decode_greedy=OK cadenas=OK BIT_A_BIT_PASS receipt_master=74312d7177656e2d080000000200010000000000000080d0b82d5fb62dda3a8326f06e35840745952b997489cf187b2b43f860867a0a660feb321a1010a12dbb8d39f17dacffcc9fcfd0bd230b6a586c35f4197084a8a9b4c75121b015333f938bf662409f31e1f805df7f8a2810542e83da525b9a86000000000000000000000019bf24dc99eee3bc72e9f55013eebd446894ec1051002be2fc4277610f553b4ebb27314e6fe1ca7f70cfb1a13661578270ebb0aa4d24e2f85003a13851e88e05 ms_total=6688
+test qwen_real_bit_a_bit_en_comite ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.84s
+
+T1_EXIT=0 (0 = INTEGRATION_OK + BIT_A_BIT_PASS)
+NOTA: receipts canónicos con ts=0 (B2: el reloj no entra entre nodos); firma ed25519 determinista de la etapa; BIT_A_BIT comparó encode() COMPLETO de 24 receipts (8 prefill + 16 decode) = 4632 bytes idénticos entre instancias independientes.

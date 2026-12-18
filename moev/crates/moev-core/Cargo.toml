@@ -1,0 +1,25 @@
+[package]
+name = "moev-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Nucleo portable de MoEV"
+
+[features]
+# Modelo REAL (llama.cpp/llama-server + GGUF) — solo para el test de
+# integración tests/real_model.rs. El test se SALTA con mensaje claro si los
+# artefactos (binario llama-server, GGUF) no están; corre con:
+#   cargo test -p moev-core --release --features real-model --test real_model
+real-model = []
+
+[dependencies]
+blake3.workspace = true
+ed25519-dalek.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+# Cliente HTTP sync mínimo para hablar con llama-server en el test real-model.
+ureq = { version = "2", default-features = false, features = ["json", "gzip"] }
+
+[lints.rust]
+unsafe_code = "forbid"

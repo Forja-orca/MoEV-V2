@@ -1,0 +1,7 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+=== SUITE 1000 CASOS REGRESIÓN (post cambios iter-10) ===
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+RELEASE1000_EXIT=0
+=== SELFTEST HOST x86 (root debe seguir eb66a86c) ===
+SELFTEST OK | k=4 rondas=10 tokens=40 α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3
+SELFTEST_HOST_EXIT=0

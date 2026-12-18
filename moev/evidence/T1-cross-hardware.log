@@ -1,0 +1,71 @@
+# T1 iter-21 — determinismo cross-hardware (x86_64 nativo vs aarch64 QEMU) — 2026-12-12T02:05Z
+# ORIGEN: medido. SIN verificación real no se afirma: este test ENCONTRÓ DOS BUGS REALES de
+# portabilidad antes de pasar. Resultado final: CROSS_HW_PASS (capa moev-core) con cadena causal.
+
+[0] ENTORNO DE LA PRUEBA
+- x86_64: binario nativo (toolchain pineada 1.100.1, release).
+- aarch64: target aarch64-unknown-linux-musl + RUSTFLAGS crt-static + linker rust-lld
+  → binario ELF ARM ESTÁTICO (sin sysroot) ejecutado con qemu-aarch64 10.0.13
+  (obtenido con `apt-get download qemu-user` + dpkg -x — patrón libslirp del proyecto,
+  SIN instalación system-wide). Toolchain musl self-contained: NO hace falta cross-gcc
+  para la capa core (blake3 compila su ruta pura-Rust/NEON sin cc del target).
+- Flujo idéntico en ambas ISAs (examples/cross_hardware.rs): semilla fija → TinyModel
+  canónico → comité local (2 nodos) → sesión especulativa run_until(8) → 4 receipts
+  firmados ed25519 → hashes blake3 de checkpoints y receipts.
+- Orquestador: scripts/run-cross-hardware.sh (build ×2 + ejecución ×2 + diff).
+
+[1] INTENTO 1 — CROSS_HW_FAIL (raíces sobre f32 crudo)
+RECEIPT 000 x86_64 = 1485e107…51016   aarch64 = ced61b01…2a3d8   (divergen desde el 1º)
+Causa: in_root/out_root hashificaban serialize(&state) en f32 LE crudo (verify.rs).
+
+[2] FIX 1 — raíces sobre estado Int8 (§11.3/S-34): serialize_int8 con la escala FIJA
+declarada del modelo. Sigue FAIL → BISECCIÓN por capas (checkpoints):
+  weights0 / emb0 (RNG blake3) … idénticos
+  apply_token … idéntico          layer0 … idéntico
+  logits_raw / argmax=1 … idénticos
+  ROUND accepted=4 proposed=4 (×2) … idénticos
+→ el CÓMPUTO diverge en f32 (bits internos) pero la cuantización lo absorbe; el hash
+de receipts seguía divergiendo por OTRA capa.
+
+[3] FIX 2 — mul_add EXPLÍCITO en toda la matemática compartida (R-15 → ADR-014):
+layer_forward (dot), forward_logits (unembedding) y apply_token (s·0.75+e era
+contractible a FMA según la ISA). El fma explícito es correctly-rounded en TODA ISA
+(fmadd en aarch64; fmaf IEEE en x86_64 sin FMA3) → cómputo bit a bit portable.
+Con esto los checkpoints de cómputo quedaron idénticos y los receipts de x86_64
+no cambiaron (la cuantización absorbe ULP): seguía fallando el receipt.
+
+[4] FIX 3 (bisect a nivel de CAMPO): in_root/out_root/prev_hash/cu_used/fee/slots/
+drafts — IDÉNTICOS entre ISAs; **ts=0 (x86_64) vs ts=10 (aarch64)**.
+Causa raíz real: SimClock medía `Instant::now().elapsed()` — TIEMPO DE PARED — dentro
+del cuerpo FIRMADO del receipt (bug contra §8.1, que exige reloj simulado): dos
+ejecuciones honestas del mismo cómputo producen receipts distintos por la velocidad
+de la máquina. CORRECCIÓN: SimClock = reloj LÓGICO de tick fijo (10 ms por lectura,
+Cell<u64>) — la secuencia depende solo del orden de lecturas.
+
+[5] RESULTADO FINAL — CROSS_HW_PASS
+diff(salidas) = SOLO la línea de etiqueta ARQ=x86_64/ARQ=aarch64:
+  CKPT weights0/emb0/apply_token/layer0/logits_raw/argmax → idénticos
+  ROUND accepted=4 proposed=4 ×2 → idénticos
+  RECEIPT 000..003 (in_root, out_root, prev_hash, ts, cu, fee, slots, drafts,
+  body, sig, encode) → IDÉNTICOS byte a byte entre x86_64 nativo y aarch64-QEMU
+Nuevos hashes canónicos del fixture (encode, con Int8-roots + reloj lógico):
+  000: 6c324507a995b1a54aa02bf41326ffb9978c9c4c557336fcfb7d103edee92ccb
+  (los hashes de receipts ANTERIORES quedan como registro histórico intra-máquina;
+   el cambio de hash es el precio DELIBERADO de la portabilidad — ADR-014)
+
+[6] SIN REGRESIONES
+- cargo test -p moev-core --release → 18+3+4+1+13+1 = 40 tests, 0 FAILED.
+- Re-verificación FFI/Qwen (T2 iter-20): INTEGRATION_OK + BIT_A_BIT_PASS con el MISMO
+  receipt_master 74312d71… de iter-20 (la vía FFI usa dominio canónico propio
+  moev-qwen-state-v1 y NO pasaba por SimClock/serialize del fixture — sin cambios).
+
+[7] ALCANCE HONESTO (no sobreafirmar)
+- CROSS_HW_PASS cubre la CAPA CORE: fixture Int8 + cadena de receipts firmados +
+  blake3 (rutas SIMD distintas por ISA) + ed25519 + serialización canónica.
+- La capa FFI/Qwen cross-arch (mismo GGUF en x86_64 y aarch64 con llama.cpp) exige
+  cross-compilar llama.cpp para aarch64 + sysroot glibc → BLOQUEO EXTERNO B-5
+  (sin cross-gcc aarch64 en el sandbox). Script preparado para hardware real.
+  IMPORTANTE: el bug del reloj de pared afectaba TAMBIÉN a la capa FFI (mismo
+  patrón de receipt); corregido de raíz en el código compartido.
+
+[8] DECISIONES: ADR-014 (tres reglas de determinismo portable). BLOQUEOS: B-5.

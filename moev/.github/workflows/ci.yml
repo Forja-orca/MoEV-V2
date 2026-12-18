@@ -1,0 +1,315 @@
+# CI de MoEV — REGLA CERO (mandato de cierre de Fase 1)
+# 8 jobs: x86_64, aarch64, Windows MSVC, Windows MinGW, Android aarch64,
+# Android armv7, Miri y fuzzing.
+#
+# Validación local equivalente (sin docker/act en el sandbox, verificado
+# 2026-12-08): los comandos de los jobs linux-x86_64, miri y fuzz son
+# EXACTAMENTE los ejecutados y verdes en el sandbox (ver
+# evidence/ESTADO-FASE1.md §1). Los jobs windows/android usan las mismas
+# invocaciones de cargo con los toolchains de los runners correspondientes.
+
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45   # B1.1: >= 600 s garantizados para consensus en debug
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: moev-consensus en perfil ci-debug con timeout 900 s (B1.1/N1.b)
+        run: |
+          timeout 900 cargo test --locked --profile ci-debug -p moev-consensus || {
+            echo "EXCEEDED-900s: consensus en ci-debug excede el presupuesto — registrar en ESTADO"; exit 42; }
+      - name: build + test + clippy + fmt (gates REGLA CERO)
+        run: |
+          cargo build --locked
+          cargo test --locked
+          cargo test --release --locked
+          cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+          cargo fmt --all --check
+      - name: selftest ejecutado (no solo compilado)
+        run: |
+          cargo run --release --locked --bin moev -- selftest --data-dir /tmp/moev-x86 --k 4 | tee selftest-x86_64.txt
+          grep -q "SELFTEST OK" selftest-x86_64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64-logs
+          path: selftest-x86_64.txt
+
+  linux-aarch64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - name: binario estático aarch64
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked --target aarch64-unknown-linux-musl -p moev-node
+      - name: selftest bajo qemu-aarch64
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-aarch64-static target/aarch64-unknown-linux-musl/release/moev \
+            selftest --data-dir /tmp/moev-arm64 --k 4 | tee selftest-aarch64-qemu.txt
+          grep -q "SELFTEST OK" selftest-aarch64-qemu.txt
+      # Q5 (iter-15): canonicidad de receipts — el mismo input debe producir
+      # el mismo hash en x86_64 y aarch64. Se compila el ejemplo nativo y
+      # bajo qemu y se compara byte a byte (Q5_RECEIPT_FINAL).
+      - name: Q5 canonicidad receipts x86_64 vs aarch64 (qemu)
+        run: |
+          cargo build --release --locked -p moev-agent --example receipt_canonical | tee q5-build-x86.txt
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked -p moev-agent --example receipt_canonical \
+            --target aarch64-unknown-linux-musl
+          X86=$(target/release/examples/receipt_canonical | grep '^Q5_RECEIPT_FINAL=' )
+          ARM64=$(qemu-aarch64-static target/aarch64-unknown-linux-musl/release/examples/receipt_canonical | grep '^Q5_RECEIPT_FINAL=')
+          echo "x86_64: $X86" | tee q5-canonicidad.txt
+          echo "aarch64: $ARM64" | tee -a q5-canonicidad.txt
+          [ "$X86" = "$ARM64" ] && [ -n "$X86" ] || { echo "Q5 FAIL: hashes divergentes entre hardware"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64-logs
+          path: |
+            selftest-aarch64-qemu.txt
+            q5-canonicidad.txt
+
+  windows-msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: build + test + clippy + fmt
+        run: |
+          cargo build --locked
+          cargo test --locked
+          cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+          cargo fmt --all --check
+      - name: selftest ejecutado en Windows MSVC
+        shell: pwsh
+        run: |
+          cargo run --release --locked --bin moev -- selftest --data-dir C:/tmp/moev-win-msvc --k 4 | Tee-Object -FilePath selftest-win-msvc.txt
+          Select-String -Path selftest-win-msvc.txt -Pattern "SELFTEST OK" -Quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-msvc-logs
+          path: selftest-win-msvc.txt
+
+  windows-gnu:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: build + selftest en MinGW
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo build --locked --target x86_64-pc-windows-gnu -p moev-node
+          cargo test --locked --target x86_64-pc-windows-gnu -p moev-core
+          ./target/x86_64-pc-windows-gnu/debug/moev.exe selftest --data-dir C:/tmp/moev-win-gnu --k 4 | Tee-Object -FilePath selftest-win-gnu.txt
+          Select-String -Path selftest-win-gnu.txt -Pattern "SELFTEST OK" -Quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-gnu-logs
+          path: selftest-win-gnu.txt
+
+  android-aarch64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r26d
+      - name: build + cargo check Android arm64
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          cargo install cargo-ndk --locked
+          cargo ndk -t arm64-v8a build --release --locked -p moev-node
+          cargo check --locked --target aarch64-linux-android
+      - name: selftest Android (x86_64 runner vía QEMU con binario NDK)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-aarch64-static target/aarch64-linux-android/release/moev \
+            selftest --data-dir /tmp/moev-android64 --k 4 | tee selftest-android-aarch64.txt
+          grep -q "SELFTEST OK" selftest-android-aarch64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-aarch64-logs
+          path: selftest-android-aarch64.txt
+
+  android-armv7:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-linux-androideabi
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r26d
+      - name: build + selftest Android armv7
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          cargo install cargo-ndk --locked
+          cargo ndk -t armeabi-v7a build --release --locked -p moev-node
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-arm-static target/armv7-linux-androideabi/release/moev \
+            selftest --data-dir /tmp/moev-androidv7 --k 4 | tee selftest-android-armv7.txt
+          grep -q "SELFTEST OK" selftest-android-armv7.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-armv7-logs
+          path: selftest-android-armv7.txt
+
+  miri:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - name: "cargo miri test — alcance declarado (core --lib, ffi, consensus --lib)"
+        run: |
+          cargo +nightly miri test --locked -p moev-core --lib
+          cargo +nightly miri test --locked -p moev-ffi
+          cargo +nightly miri test --locked -p moev-consensus --lib
+          cargo +nightly miri test --locked -p moev-node --lib
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: cargo fuzz 10^6 iteraciones por objetivo (librería, no harness)
+        run: |
+          cargo install cargo-fuzz --locked
+          cd fuzz
+          cargo +nightly fuzz run parse_activation -- -runs=1000000 -max_len=4096
+          cargo +nightly fuzz run parse_receipt -- -runs=1000000 -max_len=4096
+          cargo +nightly fuzz run verify_merkle_proof -- -runs=1000000 -max_len=4096
+
+  # ── capa de operador (iter-5): instalación RF1 + ARMv7 + Android ─────
+  linux-armv7:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-musleabihf
+      - name: binario estático armv7
+        run: |
+          rustup target add armv7-unknown-linux-musleabihf
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked --target armv7-unknown-linux-musleabihf -p moev-node
+      - name: selftest bajo qemu-arm
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-arm-static target/armv7-unknown-linux-musleabihf/release/moev \
+            selftest --data-dir /tmp/moev-armv7 --k 4 | tee selftest-armv7-qemu.txt
+          grep -q "SELFTEST OK" selftest-armv7-qemu.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-armv7-logs
+          path: selftest-armv7-qemu.txt
+
+  operator-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: instalador POSIX en un comando (RF1, criterio <5 min)
+        run: |
+          cargo build --locked --release -p moev-node
+          mkdir -p /tmp/moev-channel/dl
+          cp target/release/moev /tmp/moev-channel/dl/moev-x86_64
+          MOEV_CHANNEL=file:///tmp/moev-channel sh installer/install.sh | tee install-log.txt
+          moev selftest --data-dir /tmp/moev-instalado --k 4 | tee selftest-instalado.txt
+          grep -q "SELFTEST OK" selftest-instalado.txt
+          test -f "$HOME/.local/share/moev/identity/seed" || test -f /home/runner/.local/share/moev/identity/seed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operator-install-logs
+          path: |
+            install-log.txt
+            selftest-instalado.txt
+
+  android-cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - name: binarios Android + selftest bajo QEMU (Tier B sin TEE)
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked --target aarch64-linux-android -p moev-node
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          qemu-aarch64-static target/aarch64-linux-android/release/moev \
+            selftest --data-dir /tmp/moev-android64 --k 2 | tee selftest-android64.txt
+          grep -q "SELFTEST OK" selftest-android64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-cross-logs
+          path: selftest-android64.txt
+
+  # Q7 (iter-15): gate de RSS 2 GB bajo la carga del 32K q8_0 (Qwen2.5-0.5B).
+  # Descarga el modelo, construye llama.cpp, ejecuta el 32K con muestreo
+  # /proc de VmHWM (scripts/kvext_run.sh) y aplica scripts/rss_gate.sh:
+  # exit 0 si el pico ≤ 2048 MB; el job FALLA si el binario supera 2 GB.
+  rss-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: llama.cpp + modelo + run 32K q8_0 + gate RSS
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq cmake build-essential
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/kv/llama.cpp
+          cmake -B /tmp/kv/llama.cpp/build -S /tmp/kv/llama.cpp -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/kv/llama.cpp/build --config Release -j2
+          mkdir -p /tmp/kv/model
+          curl -L --fail -o /tmp/kv/model/qwen2.5-0.5b-instruct-q2_k.gguf \
+            https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf
+          cp evidence/kv-ext-runs/prompt32768.txt /tmp/kv/prompt32768.txt
+          mkdir -p /tmp/kv/runs
+          bash scripts/kvext_run.sh 32768_q80_ci 32768 /tmp/kv/prompt32768.txt -ctk q8_0 -ctv q8_0 \
+            | tee rss-gate-run.txt
+          bash scripts/rss_gate.sh 2048 rss-gate-run.txt | tee -a rss-gate-run.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rss-gate-logs
+          path: rss-gate-run.txt
+
+  # FASE 0.4 (iter-15.5): cadena de suministro + workspace completo (P9/D5).
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: cargo audit (RustSec) con deny.toml de licencias
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+      - name: cargo test --locked --all (workspace completo; t6/t6b ignorados)
+        run: cargo test --locked --all

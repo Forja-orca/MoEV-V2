@@ -1,0 +1,71 @@
+════════════════════════════════════════════════════════════════════
+ORÁCULO iter-33 · dolores + Regla del 1% · semilla 2718 (donde aplica)
+════════════════════════════════════════════════════════════════════
+
+────────────────────────────────────────────────────────────────────
+[A-v2] WDRR heterogéneo ON-OFF — cota 2q en su dominio (teorema SV)
+────────────────────────────────────────────────────────────────────
+  10 clusters · pesos credit::Rol · 4000 rondas · p_on 0,15–1,0 (2 always-on)
+  pares en DOMINIO (backlog completo): 1 · violaciones: 0
+  fuera del dominio la desviación alcanza 1538.75×cota (ahí el teorema NO aplica — honestidad del modelo)
+  lectura: la cota 2q se mantiene en su dominio bajo heterogeneidad real; el caso fácil anterior (todos 1,5×) no ejercía el transitorio ni el cap 2Q tras apagones.
+
+────────────────────────────────────────────────────────────────────
+[C-v2] Common-mode por dominios — la regla de colocación cap ≤ r
+────────────────────────────────────────────────────────────────────
+  RS(20,12) · D=4 dominios · q_d=0.0001/epoch (S-P1) · cap ≤ r=8
+  colocación [5,5,5,5]: pérdida/epoch 5.999e-08 → anual 5.26e-04
+  colocación [10,4,3,3]: pérdida/epoch 1.000e-04 → anual 8.76e-01
+  mejora por la regla cap≤r: ×1667
+  lectura: con [10,4,3,3], caer el dominio grande (q_d/epoch) pierde
+  el objeto (10 > r=8): 0.88 pérdidas/año. Con [5,5,5,5] hace
+  falta que caigan ≥2 dominios a la vez: q_d² — la correlación se
+  convierte en invariante de colocación, no en supuesto de independencia.
+
+────────────────────────────────────────────────────────────────────
+[D-v2] Ganancia jerárquica: N/(R+C) — independiente del τ supuesto
+────────────────────────────────────────────────────────────────────
+  ciclo plano = τ·N · ciclo jerárquico = τ·(R+C) → razón = N/(R+C) = 9.09
+  τ se CANCELA: aunque el '2 ms por parcial' sea un supuesto (S-T1),
+  la ganancia estructural es 9.1× para cualquier τ. En absoluto:
+    τ=1 ms → plano 1.00 s vs jerárquico 110 ms
+    τ=2 ms → plano 2.00 s vs jerárquico 220 ms
+    τ=5 ms → plano 5.00 s vs jerárquico 550 ms
+  el supuesto solo afecta el valor absoluto (¿2 s o 5 s?), no la
+  conclusión de diseño ni el cruce: plano ∝N, jerárquico ∝log N.
+
+────────────────────────────────────────────────────────────────────
+[1%] Regla del 1% — micronodos en chips siempre encendidos
+────────────────────────────────────────────────────────────────────
+  P_extra por micronodo al 1%: sleep 5 mW + duty 8 mW + despertares 2 mW ≈ 15 mW
+  sobre un dispositivo de 3 W: 0.50% · ΔT ≈ 0.0 K (R_th≈40 K/W) — térmicamente invisible
+  coste al dueño: 0.131 kWh/año ≈ 0.03 €/año (0,25 €/kWh) — por DEBAJO del ruido de la factura
+
+  piso de Landauer a 300 K: kT·ln2 = 2.87e-21 J/op (17.9 meV)
+  1% de 10 GOPS = 1.0e+08 op/s → potencia termodinámica 2.9e-13 W vs electrónica CMOS 1.0e-04 W
+  la electrónica está ~3.5e+08× sobre el piso: el límite
+  NO es la termodinámica (física de partículas lo permite de sobra);
+  el coste real es conmutación CMOS + despertares, ya contado arriba.
+
+  ¿cuánto vale la flota? (1% de 10 GOPS por dispositivo, S-P4)
+    N=    1e+06 dispositivos → 1.0e+14 op/s ≈ 0.1 equivalentes-H100 (10^15 op/s)
+    N=    1e+07 dispositivos → 1.0e+15 op/s ≈ 1.0 equivalentes-H100 (10^15 op/s)
+    N=    1e+08 dispositivos → 1.0e+16 op/s ≈ 10.0 equivalentes-H100 (10^15 op/s)
+  honestidad: 10 MILLONES de dispositivos ≈ UN acelerador moderno.
+  la flota es real pero PEQUEÑA por dispositivo: su valor es la
+  geografía (latencia en el borde) y la independencia, no el músculo.
+
+  uplink al 1%: 1000 kbps por dispositivo (S-T2: enlaces en reposo)
+    N=1e+06: pull 1.7e+04 req/s → corredores jerárquicos
+    N=1e+07: pull 1.7e+05 req/s → corredores jerárquicos
+  NAT/CGNAT: sin puertos de entrada → SOLO pull (el dispositivo
+  encuesta trabajo): el mismo patrón fractal de MoEV — federación/
+  región/cluster de corredores, un nodo por dispositivo.
+
+  analogía biológica (comensalismo): el microbioma intestinal consume
+  una fracción estimada de 5–10% de las calorías del hospedador (S-B1,
+  orden de magnitud de la literatura, no medido aquí) y el hospedador
+  prospera: el coste es invisible porque cae DEBAJO del ruido
+  homeostático. Aquí: 15 mW frente a un swing día/noche de 3 W —
+  comensal en FÍSICA. Pero la ley no pregunta '¿es detectable?',
+  pregunta '¿está autorizado?' — ver sección legal del informe.

@@ -1,0 +1,17 @@
+# El proyecto se desarrollo en un sandbox Linux (LF puro). En Windows, una
+# config de sistema con autocrlf=true contamina el working tree con CRLF al
+# clonar: esto fuerza LF en todos los ficheros de texto del repo, incluidos los
+# de la raiz de la entrega. git auto-detecta los binarios y no los toca.
+* text=auto eol=lf
+
+# Espejos de evidencia y paquetes publicados byte-exactos (verificados contra
+# blob-sha256 en los commits de empuje): no normalizar fines de linea,
+# conservar los bytes crudos para no romper sus sellos.
+*.b64   -text
+*.gz    -text
+*.tgz   -text
+*.tar   -text
+*.zip   -text
+*.png   -text
+*.gguf  -text
+*.bundle -text

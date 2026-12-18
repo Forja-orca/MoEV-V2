@@ -1,0 +1,18 @@
+# Target xtensa sin std precompilado: el fork esp-rs v1.100.0.0 no publica
+# std-xtensa como componente (builder-config experimental-targets=Xtensa),
+# así que core+alloc se compilan DESDE FUENTES (rust-src del propio fork,
+# instalado en lib/rustlib/src) — camino oficial de esp-hal para no_std.
+[build]
+target = "xtensa-esp32-none-elf"
+
+[unstable]
+build-std = ["core", "alloc"]
+
+[target.xtensa-esp32-none-elf]
+# xtensa exige el linker GCC de espressif (literal pooling + relocs del
+# fork): rust-lld no soporta R_XTENSA_SLOT0_OP con pooling (error out of
+# range). El gcc 16.2.0 crosstool-NG es el prebuilt oficial verificado
+# (sha256 085098d0…40).
+linker = "xtensa-esp-elf-gcc"
+# igual que la plantilla esp-generate: linkall.x debe ser el ÚLTIMO script
+rustflags = ["-C", "link-arg=-nostartfiles", "-C", "link-arg=-mdynconfig=xtensa_esp32.so", "-C", "link-arg=-Wl,-Tlinkall.x"]

@@ -1,0 +1,11 @@
+=== Q7 gate RSS sobre el run limpio Q1 2026-12-10T15:24:13Z ===
+-- dato de entrada: evidence/q1-32k-limpio.log (run limpio Q1, 32K q8_0) --
+MAX_RSS_KB=931252 MAX_RSS_MB=909
+MAX_HWM_KB=931252 MAX_HWM_MB=909
+-- (a) gate con límite 2048 MB (debe exit 0) --
+RSS_GATE PASS hwm=909 MB <= limite=2048 MB (kb=931252)
+exit_a=0
+-- (b) mismo dato, límite artificial 500 MB (debe exit 1) --
+RSS_GATE FAIL hwm=909 MB > limite=500 MB (kb=931252)
+exit_b=1
+=== Q7: (a) PASS esperado, (b) FAIL simulado esperado ===

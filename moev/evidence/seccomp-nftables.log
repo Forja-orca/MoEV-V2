@@ -1,0 +1,38 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+==================================================================
+ moev iter9 B3 - evidencia seccomp (sin privilegios) + nftables
+ generado: 2026-12-09T03:10:55Z
+ host: Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64 GNU/Linux
+ uid=1001 euid=1001  CapEff=0000000000000000
+ sandbox: Seccomp=2 (2 = filtro previo del sandbox; el de la sonda se apila)
+==================================================================
+-- SECCOMP PROBE (autofiltro unprivileged; salida completa stdout+stderr) --
+PROBE pid=16132 kernel=5.10.134-013.15.kangaroo.al8.x86_64 uid=1001 euid=1001 PR_GET_SECCOMP_before=2
+BASELINE sandbox ya tiene filtro seccomp previo (modo 2); el nuestro se apila
+BASELINE socket -> OK fd=3 (EPERM post-filtro atribuible a nuestro filtro)
+BASELINE execve objetivo=/bin/echo (existe; el bloqueo dara EPERM, no ENOENT)
+SECCOMP_MODE_AFTER=2 (SECCOMP_MODE_FILTER confirmado)
+SECCOMP_APPLIED kernel=5.10.134-013.15.kangaroo.al8.x86_64 unprivileged=true
+ATTEMPT execve -> BLOCKED errno=EPERM
+ATTEMPT socket -> BLOCKED errno=EPERM
+CONTROL write -> OK
+PROBE_EXIT=0
+SECCOMP_PROBE_EXIT=0
+
+-- NFTABLES --
+command -v nft -> sin salida, exit 1 (binario ausente)
+-- nft list ruleset 2>&1 --
+/home/z/my-project/scripts/run_seccomp_probe.sh: line 32: nft: command not found
+NFT_STATUS: binario ausente y sin CAP_NET_ADMIN (uid 1001) -> NO COMPROBADO
+NFT_UNLOCK: host con root: nft -f config/nftables-moev.sh && nft list ruleset (policy drop) + journalctl -k con registros BLOCKED
+
+-- VERIFY grep (paso 4) --
+14:SECCOMP_APPLIED kernel=5.10.134-013.15.kangaroo.al8.x86_64 unprivileged=true
+15:ATTEMPT execve -> BLOCKED errno=EPERM
+16:ATTEMPT socket -> BLOCKED errno=EPERM
+17:CONTROL write -> OK
+18:PROBE_EXIT=0
+19:SECCOMP_PROBE_EXIT=0
+25:NFT_STATUS: binario ausente y sin CAP_NET_ADMIN (uid 1001) -> NO COMPROBADO
+26:NFT_UNLOCK: host con root: nft -f config/nftables-moev.sh && nft list ruleset (policy drop) + journalctl -k con registros BLOCKED
+================================ fin de evidencia B3 ================================

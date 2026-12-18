@@ -1,0 +1,11 @@
+=== T5 (iter-19) — ESP32 Nivel 1 en QEMU: re-ejecución con el firmware del árbol ===
+fecha: 2026-12-11T06:15:21Z
+commit: 0246e4b
+hardware: qemu-system-xtensa esp-develop-9.2.2-20261109 (pin bootstrap P6, sha fbc3bffa…), máquina esp32, flash-img.bin 4MB del árbol (rev_min=0 parcheado, ver C3)
+comando: LD_LIBRARY_PATH=.kv-cache/slirp/... qemu-system-xtensa -M esp32 -drive file=firmware/esp32-relay/flash-img.bin,if=mtd,format=raw -nographic (45 s)
+
+RESULTADO: BOOT LOOP reproducido — 51 resets en 45 s (rst:0x1 POWERON → boot SPI_FAST_FLASH → rst SW/TG0WDT)
+0/8 pasos de attestation: el firmware muere ANTES de emitir cualquier línea propia del relay
+CAUSA RAÍZ (heredada de C3, CONFIRMADA HOY): el hal ESP-NOW de esp-wifi es STUB (TODO esp-wifi) y QEMU no modela WiFi — el firmware esp32-relay (esp-hal 1.0.0-rc) no puede inicializar el transporte en QEMU
+DESBLOQUEO T4-A (sin cambios): añadir transporte UART (cfg feature qemu) al firmware + puente serial↔TCP del host — queda ABIERTO para la siguiente iteración
+T5_EXIT=BOOT_LOOP_0_DE_8 (primer paso que falla: 0. Boot del firmware en QEMU)

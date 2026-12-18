@@ -1,0 +1,23 @@
+# T4 iter-21 — B-2 CI remoto: B2_BLOCKED (cierre definitivo; NO se reintenta) — 2026-12-12T02:15Z
+# Regla 5 del prompt: B-2 se cierra o se bloquea con comando, responsable y fecha.
+
+[1] Estado VERIFICADO hoy (2026-12-12):
+- git remote -v → VACÍO: el repo no tiene remoto; el workflow ci.yml (triggers:
+  push a main / pull_request / workflow_dispatch) NUNCA ha podido ejecutarse.
+- gh: no instalado (command not found). docker: no instalado (act lo requiere
+  sí o sí) — verificado hoy de nuevo.
+- HF_TOKEN / GH_TOKEN: ausentes del entorno (el proyecto no busca ni almacena
+  credenciales).
+- ci.yml EXISTE (8 jobs: x86_64, aarch64, Windows ×2, Android ×2, Miri, fuzz);
+  el paso N1.b (ci-debug, timeout 900 s) está verificado LOCALMENTE desde
+  iter-17: exit 0 en 161 s con 2 CPUs (evidence/n1-cidebug-consensus.log).
+
+[2] VEREDICTO: B2_BLOCKED
+| comando de desbloqueo | git remote add origin git@github.com:<org>/moev.git && git push -u origin main → gh run list --workflow ci.yml (o la URL del run); el job linux-x86_64 (N1.b ci-debug) debe dar exit 0 en el log de Actions |
+| responsable           | operador de sesión con un repo GitHub remoto |
+| fecha del registro    | 2026-12-12 |
+| coste / tiempo        | 0 € / 5 min (el workflow ya existe; corre gratis en cada push) |
+
+[3] Mientras tanto lo VERIFICADO sigue siendo la medición local equivalente
+(N1.b, 161 s, exit 0). N1.a (run remoto) queda bloqueado externamente con este
+registro — no se vuelve a intentar sin remoto/token (regla 5).

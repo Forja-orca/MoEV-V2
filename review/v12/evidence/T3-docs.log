@@ -1,0 +1,15 @@
+=== T3-docs — actualización documental iter-32 (iter-28 cerrado + ISS-8b) ===
+Fecha: 2026-12-13
+- LEDGER.md: sección "Iteración 32" (tar restaurado; T0 ronda 2 con errores
+  exactos; B-10 resuelto y primer commit real a5d770b; plan B por bytes;
+  REVIEW_RECONSTRUYE_V12 re-confirmado; ISS-8b cerrado con 75/75).
+- RELEASE_NOTES.md: sección iter-32 (entrega + carpeta pública + ISS-8b).
+- ISSUES.md: ISS-8b → CERRADO (motor + contrato, criterios a-d).
+- DECISIONES.md: ADR-019 punto [D] actualizada (propuesta → motor+contrato)
+  y nota de cierre de ISS-8b.
+- docs/HANDOFF_CONTRACT.md: §8.1 NUEVA — ventana MBB W=2 s (H, W_min,
+  precondiciones de apertura, dedup, coste único, referencias al motor).
+- docs/ROTACION_FRACTAL.md: sin cambios de contenido (su §6 honesto queda
+  cumplido: la pieza [D] pasó de propuesta a motor en iter-30/32).
+- v12 sin tocar: el paquete canónico 2d757021 sigue sellado; iter-32 es
+  trabajo nuevo encima (el próximo empaquetado será v13).

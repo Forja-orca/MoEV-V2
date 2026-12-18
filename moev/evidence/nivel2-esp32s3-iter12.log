@@ -1,0 +1,23 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+# T9 — Nivel 2 red micro: cluster ESP32-S3 (iter-12, 2026-12-09)
+
+## Intento
+El criterio del mandato exige 7 placas ESP32-S3 con Qwen2-0.5B en 1.58 bits
+repartido por SPI/ESP-NOW.
+
+- $ ls /dev/ttyUSB* /dev/ttyACM* → No such file or directory (0 placas).
+- El sandbox no expone USB ni el hardware existe: no hay firmware que
+  flashear ni bus donde hacerlo.
+
+## Error exacto
+`ls: cannot access '/dev/ttyUSB*': No such file or directory` y
+`ls: cannot access '/dev/ttyACM*': No such file or directory` — sin
+dispositivos serie, no hay stack de flasheo posible.
+
+## Estado
+T9_STATUS: NO_COMPROBADO (hardware no disponible)
+T9_UNLOCK: 7× ESP32-S3 (o 2× como piloto Nivel 1.5) por USB a un host con
+/dev/ttyACM0, `cargo install espflash --locked`, firmware esp-hal =1.0.0-rc.0
++ esp-wifi 0.15.1 (pinning esp32-check-iter11.log) + ESP-NOW real (el módulo
+hal stub de moev-relay debe implementarse sobre esp-wifi: es el segundo
+bloqueo de software, documentado en el mini-silencio de esp32-check-iter11).

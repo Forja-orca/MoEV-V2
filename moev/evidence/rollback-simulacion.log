@@ -1,0 +1,7 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+healthcheck: SELFTEST OK (ranura nueva sana)
+healthcheck: handshake ≥3 nodos — SKIP Fase 1 (F2)
+v0.0.9 activa (A)
+healthcheck: FALLIDO — log en /tmp/tmp.GW8FjcZ9AL (no se conmuta ranura)
+RESULTADO: current=A (esperado A) | reversión=0s (criterio <300s)
+ROLLBACK-SIM OK

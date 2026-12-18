@@ -1,0 +1,40 @@
+# T1 iter-20 — empalme de refs/iter18-restaurada/main a main — 2026-12-12T01:00Z
+# ORIGEN: medido. Estrategia elegida: T1.a (merge) con resolución documentada.
+
+[1] RELACIÓN DE HISTORIAS
+git merge-base main refs/iter18-restaurada/main → ca1a71ded06e8eaa4eefc1b1447709cd157aeb27
+→ historias RELACIONADAS (ca1a71d = CIERRE iter-17); --allow-unrelated-histories NO necesario.
+
+[2] QUÉ TRACKEA theirs (4f11da0)
+git ls-tree refs/iter18-restaurada/main -- download/moev/moev-completo.bundle
+  download/moev/evidence/r1-continuous.log  → VACÍO: ninguno de los dos está trackeado en theirs
+  (el paquete iter-18 los contiene porque tar no respeta .gitignore). Sin colisión de untracked.
+
+[3] INSPECCIÓN DE LAS 46 LÍNEAS que theirs tiene y main no
+git diff main refs/iter18-restaurada/main → 47 files changed, +46/-3736 (en dirección main→theirs).
+Las 46 líneas '+', fichero a fichero — TODAS son estado iter-18 superado por iter-19:
+- crates/*/... (lib.rs ×13, verify.rs ×7, properties ×5, pipeline_integracion ×4, moev-node ×4,
+  chaos_iter11/pentest/chaos_consensus/model.rs ×2): usan `Model` como STRUCT concreto
+  (`Model::from_seed(...)`, `pub struct Model {`) — iter-19 T1 lo renombró a TinyModel e introdujo
+  el trait `Model` (FFI llama). Resucitarlas rompería la compilación.
+- LEDGER.md ×4: el texto viejo "### Pendiente para iteración 19 — Cableado del sistema según el
+  prompt iter-19 (Qwen vía FFI llama-cpp-2...)". Sustituido por el trabajo real de iter-19.
+- sidecar iter-18 ×1: theirs registra 87794643… (build pre-v2); el verificado por el operador y
+  en nuestro árbol es 1c902f44… (MATCH ×3 verificaciones).
+DECISIÓN: merge -s ours — el árbol de main ya CONTIENE y SUPERSA al de iter-18 (auditoría T6b:
+del paquete iter-18 solo faltaban bundle+r1, ambos restaurados); solo se empalma la historia.
+
+[4] EJECUCIÓN
+git merge -s ours --no-ff -m "moev iter-20 T1: empalme refs/iter18-restaurada/main (4f11da0, iter-18
+CIERRE) a main vía merge -s ours — ..." refs/iter18-restaurada/main
+→ "Merge made by the 'ours' strategy."  SIN conflictos (estrategia ours no toca el worktree).
+
+[5] VERIFICACIÓN
+- git log --oneline --graph | head: 9805c05 (merge) ├─ 4f11da0 iter-18 CIERRE ├─ ab2a7fc C3
+  ├─ 6fc3904 gate2 ├─ dcca5bd A1+B1/B2 ├─ 859a842 receta ├─ 33863b9 paquete v2 ├─ a4f51c5 A1
+  → la cadena iter-18 COMPLETA visible desde main ✓
+- git diff HEAD^1 HEAD --stat | wc -l → 0  → árbol byte-idéntico al pre-merge ✓
+- git merge-base --is-ancestor 4f11da0 main → exit 0 (ANCESTOR_OK) ✓
+- git diff 4f11da0 HEAD --stat | tail -1 → 51 files changed, 3843 insertions(+), 46 deletions(-)
+  (el trabajo iter-19/20 sobre la base iter-18, coherente con el delta auditado).
+- Commits: T0 = cd18919, merge T1 = 9805c05.

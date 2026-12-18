@@ -1,0 +1,7 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+=== SUITE RELEASE 128 CASOS (post-fix F1-4) ===
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+RELEASE128_EXIT=0 WALL=0s
+=== SUITE DEV 128 CASOS (post-fix F1-4) ===
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.03s
+DEV128_EXIT=0 WALL=6s

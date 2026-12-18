@@ -1,0 +1,221 @@
+//! moev-relay — Nivel 1 de la red micro de validación: protocolo de
+//! descubrimiento, relay y attestation.
+//!
+//! REGLA DEL NIVEL 1: el relay NO ejecuta inferencia — solo reenvía chunks
+//! íntegros y adjunta la attestation del tramo (hash `blake3` del payload).
+//! El firmware ESP32 (firmware/esp32-relay) implementa ESTE MISMO protocolo
+//! sobre ESP-NOW; la lógica es compartida por diseño (no_std-compatible:
+//! sin std, sin allocations globales, serde con heapless es tarea del
+//! firmware — aquí la referencia con serde define el formato canónico).
+
+use blake3::Hasher;
+use serde::{Deserialize, Serialize};
+
+/// Versión del protocolo de relay (cambio incompatible = bump).
+pub const PROTOCOL_VERSION: u16 = 1;
+
+/// Tamaño máximo de chunk reenviable (el relay descarta más grandes).
+pub const MAX_CHUNK: usize = 1024;
+
+/// Mensajes del protocolo Nivel 1 (formato canónico compartido con el
+/// firmware ESP32).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Msg {
+    /// Descubrimiento: nodo anuncia id y capacidad (relay: solo reenvío).
+    Discovery {
+        node_id: [u8; 8],
+        caps: u16,
+        proto: u16,
+    },
+    /// Chunk de pipeline (prefill/KV): índice, total y bytes.
+    Chunk { seq: u32, total: u32, data: Vec<u8> },
+    /// Attestation del tramo: hash de lo reenviado + id del relay.
+    Attestation {
+        relay_id: [u8; 8],
+        chunk_hash: [u8; 32],
+    },
+    /// Ack de entrega del nodo destino.
+    Ack { seq: u32 },
+}
+
+/// Attestation del tramo: hash `blake3` de (`seq` || `total` || `data` || `relay_id`).
+/// El nodo destino la recalcula y compara — si no coincide, el tramo se
+/// descarta (integridad end-to-end sin confiar en el relay).
+#[must_use]
+// D-19: clippy::missing_const_for_fn (nursery) — blake3::Hasher::new/update
+// no ofrecen garantía const estable entre versiones; se mantiene no-const.
+#[allow(clippy::missing_const_for_fn)]
+pub fn attestation(relay_id: &[u8; 8], seq: u32, total: u32, data: &[u8]) -> [u8; 32] {
+    let mut h = Hasher::new();
+    h.update(&seq.to_le_bytes());
+    h.update(&total.to_le_bytes());
+    h.update(data);
+    h.update(relay_id);
+    *h.finalize().as_bytes()
+}
+
+/// Guard de replay (B4, iter-10): los chunks de un mismo emisor llegan con
+/// `seq` estrictamente creciente; reenviar un chunk válido capturado (seq ≤
+/// último visto) se rechaza como replay.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ReplayGuard {
+    last_seq: Option<u32>,
+}
+
+impl ReplayGuard {
+    /// Nuevo guard por emisor (sin historial).
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { last_seq: None }
+    }
+
+    /// Admite el siguiente chunk si `seq` es estrictamente mayor que el
+    /// último visto. Un replay (seq repetida o vieja) → `Err`.
+    ///
+    /// # Errors
+    /// [`RelayError::ReplayDetected`] si `seq` no avanza.
+    pub const fn admit(&mut self, seq: u32) -> Result<(), RelayError> {
+        if let Some(last) = self.last_seq {
+            if seq <= last {
+                return Err(RelayError::ReplayDetected { seq, last });
+            }
+        }
+        self.last_seq = Some(seq);
+        Ok(())
+    }
+}
+
+/// Límite de conexiones por peer (B4, iter-10): resource exhaustion — un
+/// peer que abre conexiones sin fin se corta tras `max_conns`; el excedente
+/// se rechaza (se cuenta y se cierra de inmediato).
+///
+/// # Errors
+/// Devuelve [`std::io::Error`] del accept subyacente (distinto del límite
+/// alcanzado).
+pub fn accept_with_limit(
+    listener: &std::net::TcpListener,
+    max_conns: usize,
+    total_budget: usize,
+) -> std::io::Result<(usize, usize)> {
+    let (mut accepted, mut rejected) = (0_usize, 0_usize);
+    while accepted + rejected < total_budget {
+        let (stream, _addr) = listener.accept()?;
+        if accepted < max_conns {
+            accepted += 1;
+        } else {
+            rejected += 1; // rechazo: cierre inmediato
+        }
+        drop(stream);
+    }
+    Ok((accepted, rejected))
+}
+
+/// Error del relay (enum cerrado).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelayError {
+    /// El chunk excede `MAX_CHUNK`.
+    ChunkTooLarge,
+    /// Replay: chunk con seq repetida o vieja de un mismo emisor (iter-10).
+    ReplayDetected {
+        /// Seq rechazada.
+        seq: u32,
+        /// Última seq admitida del emisor.
+        last: u32,
+    },
+    /// La attestation no coincide con el payload reenviado.
+    AttestationMismatch,
+    /// Versión de protocolo no soportada.
+    BadVersion,
+}
+
+impl core::fmt::Display for RelayError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ChunkTooLarge => write!(f, "chunk excede MAX_CHUNK"),
+            Self::ReplayDetected { seq, last } => {
+                write!(f, "replay detectado: seq {seq} ≤ última {last}")
+            }
+            Self::AttestationMismatch => write!(f, "attestation no coincide"),
+            Self::BadVersion => write!(f, "versión de protocolo no soportada"),
+        }
+    }
+}
+
+/// Valida un chunk contra la attestation declarada (lógica compartida
+/// Linux/`ESP32`). El relay la aplica ANTES de reenviar; el destino la
+/// reaplica al recibir.
+///
+/// # Errors
+/// Devuelve [`RelayError::ChunkTooLarge`] si excede `MAX_CHUNK` y
+/// [`RelayError::AttestationMismatch`] si el hash no coincide.
+pub fn verify_chunk(
+    relay_id: &[u8; 8],
+    seq: u32,
+    total: u32,
+    data: &[u8],
+    claimed: &[u8; 32],
+) -> Result<(), RelayError> {
+    if data.len() > MAX_CHUNK {
+        return Err(RelayError::ChunkTooLarge);
+    }
+    let expect = attestation(relay_id, seq, total, data);
+    if expect != *claimed {
+        return Err(RelayError::AttestationMismatch);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attestation_detecta_mutacion() {
+        let rid = [1u8; 8];
+        let a = attestation(&rid, 0, 1, b"hola");
+        assert!(verify_chunk(&rid, 0, 1, b"hola", &a).is_ok());
+        assert_eq!(
+            verify_chunk(&rid, 0, 1, b"holb", &a),
+            Err(RelayError::AttestationMismatch)
+        );
+        assert_eq!(
+            verify_chunk(&rid, 1, 1, b"hola", &a),
+            Err(RelayError::AttestationMismatch)
+        );
+    }
+
+    #[test]
+    fn chunk_grande_rechazado() {
+        let rid = [2u8; 8];
+        let big = vec![0u8; MAX_CHUNK + 1];
+        let a = attestation(&rid, 0, 1, &big);
+        assert_eq!(
+            verify_chunk(&rid, 0, 1, &big, &a),
+            Err(RelayError::ChunkTooLarge)
+        );
+    }
+}
+
+/// CAOS iter-11 (escenario 19): watch de transferencia de chunk — si el
+/// chunk no llega dentro de [`CHUNK_TIMEOUT_MS`], la transferencia se
+/// reasigna a otro relay (el emisor re-solicita).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChunkWatch {
+    /// Seq del chunk pendiente.
+    pub seq: u32,
+    /// Total de chunks de la transferencia.
+    pub total: u32,
+    /// Marca temporal (ms) de la primera solicitud.
+    pub first_seen_ms: u64,
+}
+
+/// Timeout de chunk antes de reasignar (mandato caos: 30 s).
+pub const CHUNK_TIMEOUT_MS: u64 = 30_000;
+
+impl ChunkWatch {
+    /// ¿Venció el timeout y toca reasignar la transferencia?
+    #[must_use]
+    pub const fn reassign_due(&self, now_ms: u64) -> bool {
+        now_ms.saturating_sub(self.first_seen_ms) > CHUNK_TIMEOUT_MS
+    }
+}

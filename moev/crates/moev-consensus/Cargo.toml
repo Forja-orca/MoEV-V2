@@ -1,0 +1,26 @@
+[package]
+name = "moev-consensus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HotStuff BFT: bloques, votos, QCs y view-change"
+
+[dependencies]
+ed25519-dalek = { workspace = true }
+blake3.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+# T2 (iter-19): el Ledger firmado del agente registra los commits y los
+# view-changes con quórum (solo dev-dependency: la lib sigue sin I/O).
+moev-agent = { path = "../moev-agent" }
+# T3 (iter-23): modo coordinador — receipts del nodo con modelo (moev-core),
+# admisión y descubrimiento (moev-dht) y NodeProfile (moev-net).
+moev-core = { path = "../moev-core" }
+moev-dht = { path = "../moev-dht" }
+moev-net = { path = "../moev-net" }
+serde_json.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

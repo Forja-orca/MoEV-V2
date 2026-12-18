@@ -1,0 +1,40 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+warning: unused workspace dependency `getrandom`
+  --> Cargo.toml:23:1
+   |
+23 | getrandom = "0.3"
+   | ^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `getrandom`
+warning: workspace (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running tests/properties.rs (target/debug/build/moev-core/5cf3aba5d3b4ab4e/out/properties-5cf3aba5d3b4ab4e)
+
+running 1 test
+proptest: FileFailurePersistence::SourceParallel set, but failed to find lib.rs or main.rs
+
+thread 'prop_adversarial_regressions' (4213) panicked at crates/moev-core/tests/properties.rs:398:37:
+prueba: BadStage(1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'prop_adversarial_regressions' (4213) panicked at crates/moev-core/tests/properties.rs:398:37:
+prueba: BadStage(1, 1)
+
+thread 'prop_adversarial_regressions' (4213) panicked at crates/moev-core/tests/properties.rs:40:1:
+Test failed: la hoja promovida debe tener entrada None (bug F1-2) at crates/moev-core/tests/properties.rs:404.
+minimal failing input: v_hi = 1.5, n_leaves = 1, leaf_idx = 0, byte_off = 0
+	successes: 0
+	local rejects: 0
+	global rejects: 0
+
+test prop_adversarial_regressions ... FAILED
+
+failures:
+
+failures:
+    prop_adversarial_regressions
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p moev-core --test properties`

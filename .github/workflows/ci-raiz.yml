@@ -1,0 +1,50 @@
+# CI de la RAIZ del repo. GitHub solo ejecuta los workflows que viven en
+# .github/workflows de la raiz: el matrix completo (13 jobs) esta en
+# moev/.github/workflows/ci.yml y, con el layout actual del repo, no llega a
+# ejecutarse nunca. Esta tarea no sustituye a ese matrix: reproduce de forma
+# delgada los gates duros que el LEDGER afirma sobre moev/, para que la
+# publicacion sea verificable en CI real. Cambiar o ampliar esto es decision
+# del operador (ver LEDGER.md, entrada de iter-35, acta de publicacion).
+name: ci-raiz
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  consensus-ci-debug:
+    name: moev-consensus en perfil ci-debug con timeout 900 s
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: moev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: clippy, rustfmt
+      - name: consensus ci-debug con presupuesto de 900 s (B1.1/N1.b)
+        run: |
+          timeout 900 cargo test --locked --profile ci-debug -p moev-consensus || {
+            echo "EXCEEDED-900s: consensus en ci-debug excede el presupuesto"; exit 42; }
+
+  gates:
+    name: gates duros del crate (build, fmt, clippy estricto, test, test release)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: moev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: clippy, rustfmt
+      - name: build + test + clippy + fmt (gates REGLA CERO)
+        run: |
+          cargo build --locked
+          cargo fmt --all --check
+          cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+          cargo test --locked
+          cargo test --release --locked

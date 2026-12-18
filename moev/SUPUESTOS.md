@@ -1,0 +1,288 @@
+# SUPUESTOS.md — MoEV v1.1
+
+Todo supuesto tiene un identificador `S-nn`, se cita desde `docs/MoEV_v1.1.md` (incluido
+en el repo desde iter-18, extraído del docx de diseño) y desde las constantes del script
+de cálculo del diseño `calculos_moev.py` (artefacto EXTERNO al repo — ver
+docs/PACKAGING_POLICY.md §2bis). Un supuesto no citado no debe existir; un número del documento
+que no sea re-validación de la v1.0, cálculo del script o supuesto de esta lista es un defecto.
+
+| ID | Supuesto | Valor | Dónde se usa | Justificación |
+|---|---|---|---|---|
+| S-1 | Presupuesto interactivo por token | 500 ms | §3.2, §10 (BUDGET_MS) | Mandato; la v1.0 fijaba 200–500 según caso de uso y usa 500 como cota conservadora |
+| S-2 | Overhead de protocolo por ronda | T_proto = 4 ms | §10.1 | v1.0 §10.1 (acks QUIC, receipts en pipeline) |
+| S-3 | Tasas efectivas de cómputo | GPU 2.700 GFLOPS; CPU 8 h: 30; CPU 1 h: 7 | §10.1, §10.4 | v1.0 §10.1: 30 % del pico FP16 de clase RTX 3050; conservador |
+| S-4 | VRAM útil por perfil | V_u = 1,8 GB (tarjeta 2 GB); V_u = 7,0 GB (tarjeta 8 GB) | §3.2, tabla 11 | v1.0 aplicaba estos valores implícitamente (K=10 para 20B/2GB y K=25 para 230B/8GB solo salen con ellos); la v1.1 los declara como regla |
+| S-5 | Pesos y KV de los modelos | W: 4,7/11,5/23,0/120 GB (Q4_K_M); KV: 128/192/192/248 KiB por token; hidden: 4096/5120/6144/6144; vocab: 128k | §3.4, §10, §7.6 | v1.0 tabla 11 y §5.1 (20B hidden 5.120); hidden/vocab de las demás clases son de arquitectura típica, declarados |
+| S-6 | Especulación | k = 4 (6 para clase alta a RTT 100), α = 0,7, b = 1 + k·α | §3.3, §10 | v1.0 §3.3 (DASD 2,6–2,8× verificado; techo α ≈ 0,8) |
+| S-7 | Abandono voluntario de nodos | 0,5 %/min; sesión de referencia 10 min | §9.6 | v1.0 §9 (modelo declarado por el encargo) |
+| S-8 | RTT entre guardianes | ≤ 45 ms (apretado desde 50 por ADR-015: 3·45 + T_verifyQC ≤ 137,7 ≤ 150 ms) | §9.2, §9.3, ADR-015 | Los guardianes se filtran por calidad de enlace; la finalidad ≤ 150 ms lo exige; mediciones C1 en benches/bls-bench/results/ |
+| S-9 | Overhead de cómputo con TEE (Tier A) | 5–15 % (punto medio 10 % usado en tablas) | §7.5, tabla 12 | Rango de proveedores (memoria cifrada/paginado de enclave, SEV-SNP/TDX/NVIDIA CC [B2][B3][B4]); verificación empírica propia en F4 |
+| S-10 | Disponibilidad de TEE en la flota voluntaria | Fracción minoritaria (< 10 %) | §7.5, §11.4 | TDX/SEV-SNP están en CPUs de servidor; GPUs con CC son gama datacenter. Recurso escaso con reserva y precio, no requisito universal |
+| S-11 | Uplink doméstico para STREAM de logits | 100 Mbps (sensibilidad a 25 Mbps analizada) | §5.1, §10.1 | Fibra doméstica típica 2026; a 25 Mbps el coste sube a 31,1 ms y ningún escenario GPU declarado rompe el presupuesto |
+| S-12 | Vocab para T_stream | 128k tokens (logits Int8: 125 KiB por posición) | §5.1, §10.1 | Clase de modelos declarada; duplicar vocab duplica T_stream (20 ms @100 Mbps), sigue viable |
+| S-13 | Throughput de BLAKE3 en el nodo | 2,5 GB/s (conservador) | §7.6 | BLAKE3 [B10] publica >1 GB/s incluso sin vectorización agresiva; 2,5 GB/s en CPU moderna AVX2 es conservador |
+| S-14 | Redundancia selectiva en régimen estable | ~0,4–0,5 % del cómputo de decode | §7.3, §7.6 | Deriva de la fracción de nodos nuevos (< 50 etapas verificadas) + sesiones de alto valor; se recalibra con telemetría en F3 |
+| S-15 | Parámetros de muestreo adaptativo | p0 = 0,02; p_min = 0,01; p_max = 0,5; multiplicadores de risk: nuevo ×4, reputación ×2, anomalía ×(1+2·a), colusión ×1,5, valor ×(1+0,5·v), crisis ×5 | §7.3 | La v1.0 usaba a ∈ 2–10 % plano; la v1.1 cubre el mismo rango por perfil con forma multiplicativa (mandato). Los multiplicadores son parámetros de gobierno, ajustables por veredicto de guardianes |
+| S-16 | Peso w_modelo de la clase 40B | 2,0 | §8.1 | Interpolación por costo de cómputo activo entre 20B (1,0) y 230B (8,0); las tres clases de la v1.0 no cambian |
+| S-17 | Subvención de arranque | Emisión inicial en genesis para fianzas y primeros consumos; el flujo recurrente es cuasi-cerrado (emisión = consumo·(1−τ) + pool τ con excedente quemado) | §8.5 | Resolución del arranque frío sin inflación estructural; cifra de genesis es decisión de despliegue, no de protocolo |
+| S-18 | Parámetros económicos | τ_audit = 3 %; fianzas 10/50 CU; T_fraude = 24 h; T_lock = 1 h; g por etapa ≈ 0,0001 CU; PV futuro ≈ 14 CU | §7.4, §8.4–8.5 | g/PV derivan de w_rol y volumen de sesión; τ_audit cubre 1,2·p̄ = 2,4 % con margen; los demás son política inicial ajustable por QC |
+| S-19 | Guardianes y checkpoints | n = 7 (f = 2) hasta ~300 nodos, n = 13 (f = 4) después; L = 100 bloques; bloques de 200 entradas | §9.2, §9.3, §12 | 3f+1 con margen; cadencia medida por script (≤ 9,4 bloques/s a 100 sesiones RTT 20) trivial para HotStuff |
+| S-20 | Política de asignación de red | ≤ 70 % de nodos en comités; ≥ 10 % prefill; ≥ 10 % auditores; ≥ 10 % frío/throughput; producción exige r_s ≥ 2 en comités largos | §10.3, §9.6 | Corrige el doble conteo de la v1.0 y garantiza pools operativos; r_s ≥ 2 sale de la tabla de fiabilidad (97,6 % para K=10) |
+| S-21 | Réplica de expertos calientes | r_e = 2 para el decil superior de calor | §6.2 | v1.0 §6.2 |
+| S-22 | Timeout de ronda por etapa | 2·RTT_estimado + 100 ms, EWMA de rondas reales | §6.2 | Evita timeouts fijos desajustados por región |
+| S-23 | Admisión de nodo | Benchmark reproducible firmado por 2 veteranos aleatorios + fianza 10 CU + diversidad de subred/AS | §7.4, §8.4 | v1.0 §8.3 "Resistencia a manipulación" |
+| S-24 | K mínimo práctico | 4 (evita comités de 1–3 etapas para 2 GB, salvo perfil 8 GB donde K=1 es válido) | §6.4 | La v1.0 usa K=4 como base del modo degradado; el perfil 8 GB con K=1 es el caso "sin saltos" |
+| S-25 | Ventana de objeción del plan | 500 ms antes de la ronda 0 | §6.4 | v1.0 §8.3 |
+| S-26 | Rotación de identidad de sesión (Tier B) | session_id rota cada N = 50 rondas | §7.5 | Mitiga vinculación longitudinal de una conversación en un nodo; N ajustable |
+| S-27 | Latencia de attestation TEE | ~100–300 ms, una vez por sesión, off-path | §7.5, §7.6 | Rango típico DCAP/VCEK; verificación empírica en F4 |
+| S-28 | Retención de insumos para auditoría | T_retain = 24 h (= T_fraude); 25,6 MB por etapa y sesión de 1000 rondas (MoE-20B) | §6.5, §7.6 | Deriva de (k+1)·hidden por ronda; obligación contractual del contrato de etapa |
+| S-29 | Elección de auditores | n = 2 + riesgo(sesión), conjunto disjunto de la sesión y sus espejos | §6.4, §7.3 | v1.0 §8.3; la disjunción es la defensa contra colusión |
+| S-30 | Determinismo del planificador | Todo el plan es función de la semilla del cliente + beacon de época; registrado en el ledger | §6.4 | v1.0 §11.3; convierte cada asignación en auditable a posteriori |
+| S-31 | Fondo de arranque para redundancia en espejo (corrección C2) | τ_arranque = 2 % del consumo; prima del espejo s_m = 0,2 de la emisión de etapa al ejecutar; d_onb = 10 % de etapas con redundancia preventiva (onboarding); d_onb máximo financiable = 10,5 %; sesiones de alto valor financian su espejo completo con el recargo ×1,25 (coste 0,19·B vs premium 0,25·B, margen ×1,32); gracia: nodos < 50 etapas verificadas sin slashing por mismatch no atribuible (re-ejecución + registro; 3.er no atribuible → congelación y veredicto de comité) | §8.5, script §10 (Tabla E) | Fórmula reproducible en `calculos_moev.py` `seccion_fondo()`; el fondo cierra con margen ×1,05 al d_onb declarado — si la fracción de nodos nuevos lo supera, τ_arranque escala por veredicto de guardianes |
+| S-32 | Coste MPC de activaciones (evidencia de ADR-003_blinding) | L_lin = ceil(48/K)·2 mapas lineales por slab; T_mpc/b = L_lin·RTT/b → 52,6 ms/token (RTT 20) y 263,2 ms/token (RTT 100); total 506,0 ms/token a RTT 100 rompe el presupuesto | §7.5, `docs/ADR-003_blinding.md` Proposición 3, script §11 | Cifras reproducibles en `seccion_mpc()`; base para clasificar el MPC como alternativa "Tier A′" no seleccionada |
+| S-35 | Casos de proptest reducidos bajo Miri | 1000 casos por propiedad en ejecución normal; 16 bajo Miri (cfg(miri)) | crates/moev-core/tests/properties.rs, SUPUESTOS S-34 | Miri interpreta ~100× más lento; la cobertura lógica no depende del número de casos cuando la semilla fija ordena los mismos inicios. Falsable: si un bug solo aparece con casos >16, Miri no lo verá — se compensa con fuzzing en runners |
+| S-34 | Escala de cuantización fija en TinyMoE | quant_scale = 0,01 constante del modelo | `model.rs`, `int8.rs`, selftest F1 | Con escala fija, la función de cuantización es idéntica para el camino por lotes y el secuencial: la igualdad bit a bit del selftest es garantizada, no probabilística. En producción la escala es por tensor (máximo) y las divergencias por redondeo se tratan con tolerancia (§11.4, R-3) |
+| S-33 | Tier A no disponible en Android (corrección C3) | Android no ofrece TEE apto para inferencia MoE en 2026: Trusty [B12] no admite apps de terceros ni workloads de GB de pesos (alcance: claves, DRM, pagos); ARM CCA (Realms) sin despliegue en móviles de consumo en esta fecha; StrongBox es elemento seguro a nivel keystore, no entorno de cómputo | §7.5, §12 | Documentación oficial de Trusty consultada 2026-12-07; declaración explícita: en Android el tier disponible es Tier B con garantía y límites declarados |
+
+### Limitaciones del entorno (actualizado en Fase 1)
+
+| ID | Limitación | Consecuencia | Plan de cierre |
+|---|---|---|---|
+| E-1 | Este sandbox no tenía toolchain Rust ni crates.io al redactar la Fase 0 | ~~La Fase 1+ no puede compilarse aquí~~ **Resuelto en Fase 1:** rustup instalado (stable 1.100.1 + nightly con miri; targets aarch64-musl/gnu, windows-msvc, android aarch64/armv7); verificación local real en Linux x86_64 y ejecución aarch64 bajo QEMU user-mode estático extraído de la imagen pública `multiarch/qemu-user-static` (sin sudo/docker). Lo que este sandbox NO puede hacer: hardware real (dispositivo Android, GPU TEE), enlaces NDK/JNI completos y la matriz completa de runners — eso sigue siendo competencia de la CI externa (ADR-012, R-9) | CI externa (GitHub Actions) con matriz de 6 targets + jobs nightly (miri, fuzz, TSan); scripts `scripts/ci-local.sh` reproducen la matriz en contenedores cuando hay docker |
+| E-2 | Sin simulador de red en este entorno | Los resultados de caos (F5) no son producibles todavía | F5 define el simulador con RTT 10–150 ms, caídas, particiones y stragglers; los criterios de §12 se verifican allí |
+| E-3 | Sin sudo/docker: no hay compilador cruzado C (gcc-aarch64) para blst | El bench C1 se mide con `bls12_381` puro en Rust (más lento que blst ⇒ cota superior conservadora) en x86_64 nativo y aarch64 bajo QEMU; medición de blst-C nativa x86_64 incluida como referencia | DECISIONES ADR-015 registra la medición y la decisión de fallback; en CI (con docker) se añade el job de blst-C aarch64 real |
+| S-36 | Property tests excluidos de Miri | Ed25519 interpretado × ≥1000 casos ≈ horas de CPU; miri --lib + checklist manual de unsafe + propiedades completas sin Miri en CI cubren el mismo riesgo | crates/moev-core/tests (excluidos), scripts/miri-scoped.sh | El mandato T2 permite explícitamente la sustitución; falsable: si un bug de memoria solo aparece en las propiedades bajo Miri, el gate de CI con alcance ampliado lo encontraría |
+| S-37 | Responsable humano = @operador-de-sesión | El agente no tiene credenciales de repo ni puede autenticarse; la única persona del loop es el operador de esta sesión | ESTADO-FASE1 §5 | Marca de rol, no un nombre ficticio; si el operador delega en otra persona, cambia la columna Responsable sin cambiar el resto del plan |
+
+## S-41 Podroid (Android) — alternativa citada, NO verificada (iter-5)
+
+El spec de operador cita Podroid (Alpine + Podman rootless en Android) como
+vía "verificada". NO pudimos verificarlo en este entorno (sin dispositivo
+Android ni emulador con kernel propio). La vía ENTREGADA y ejecutable sin
+root es Termux + proot-distro (`installer/android/termux-install.sh`).
+Estado de Podroid: pendiente de verificación por el operador con un
+dispositivo real; no se declara verde sin log.
+
+## S-42 SBOM y CVEs en el canal de actualización (iter-5)
+
+El daemon de actualización rechaza artefactos sin SBOM (CycloneDX) y, en la
+fase productiva, los que contengan CVEs críticas conocidas. El umbral exacto
+de severidad (crítico vs alto) queda fijado por el operador en el canal TUF;
+el código ya exige SBOM presente (fail-closed).
+
+## S-43 ESP32 solo relay (iter-5)
+
+Evidencia TinyML disponible muestra modelos de ~28,9M parámetros corriendo
+en ESP32-S3 con la mayoría de parámetros en flash. Un MoE de 8B+ no cabe ni
+en flash (≤ 16 MB) ni en RAM (≤ 2 MB + PSRAM). El rol de ESP32 en MoEV es
+infraestructura de red (descubrimiento, relay, attestation de sensores);
+NO inferencia. Cualquier producto que diga lo contrario es una promesa
+sin base física.
+
+## S-44 WASM como auditor, no como runtime de decode (iter-5)
+
+La inferencia LLM en WASM tiene una brecha hasta ~1,38× en CPU-only frente
+a nativo y el ecosistema wasi-nn es inmaduro. WASM se ofrece SOLO como
+runtime opcional para AUDITORES de receipts (193 B, verificación offline,
+rendimiento irrelevante), nunca para el comité de decode.
+
+## S-45 Docker Hub anónimo caído → Debian pool (iter-5)
+
+La extracción de qemu-user-static vía registry-1.docker.io falla con
+HTTP 401 en el manifest list usando token anónimo de scope pull (error
+exacto capturado en `evidence/qemu-selftests.log`). Alternativa verificada:
+pool de Debian (qemu-user-static 7.2+dfsg-7+deb12u18+b3_amd64.deb; los debs
+de trixie 10.x son metapaquetes con entradas de 0 B). `scripts/get_qemu_static.py`
+usa la alternativa Debian.
+
+## S-46 Modelo y pool de referencia del prefill (v1.2)
+
+Todos los benchmarks del `PPD` usan el modelo declarado `MoEV-Ref-M2`:
+`MoE` con 2.0e9 parámetros activos por token (prefill = 2 × esto FLOP/token),
+32 capas, `d_kv` = 1024 (`GQA`), `d_model` = 4096. `KV` por token: fp16
+128 KiB, `Int8` 64 KiB, `SplitZip` 4-bit 32 KiB (+0,8% de escalas). Pool
+voluntario: mezcla fija por semilla 15% `gpu-high` (80 TFLOPS, 10 Gbps),
+45% `gpu-mid` (40 TFLOPS, 1 Gbps), 40% `cpu` (0,8 TFLOPS, 100 Mbps); RTT
+50 ms uniforme (criterio del mandato). Son PARÁMETROS DECLARADOS del
+simulador, no mediciones de hardware real: cambiar la mezcla o el modelo
+cambia los números (el simulador es determinista y reproducible).
+
+## S-47 Cotas del modelo de coste del anillo (v1.2)
+
+El simulador reporta DOS cotas: superior (anillo sin solapado: cada paso
+transfiere + espera RTT) e inferior (solapamiento perfecto: max(bytes, RTT
+acumulado)). El `TTFT` real de un backend con kernels solapados caerá entre
+ambas. Los criterios del mandato se evalúan contra la COTA SUPERIOR
+(conservadora): si la cota superior cumple, el sistema cumple.
+
+## S-48 El límite de la `KV` no desaparece con topología (v1.2)
+
+En cualquier esquema de atención cruzada de chunks (ring, jerárquico,
+gather), CADA participante termina moviendo Ω(bytes de `KV` del prompt) por
+su enlace — la compresión y la topología cambian constantes, no el orden.
+Por eso los criterios con 100 Mbps fallan para contextos largos y se
+documentan con números en `PREFILL_LIMITS.md` en vez de maquillarse.
+
+## S-49 PROPTEST_CASES es ignorado por prop_config (v1.2, hallazgo del diagnóstico T1)
+
+`crates/moev-core/tests/properties.rs` fija `cases: PROP_CASES (=1000, semilla
+fija PROP_SEED)` dentro de `prop_config()`; la variable de entorno
+`PROPTEST_CASES` NO lo sobreescribe (el literal `cases:` gana). Consecuencia:
+los "diagnósticos con 64 casos" de iter-5 en realidad corrieron los 1000 —
+el patrón ">26 min" era DURACIÓN de la suite completa, no fallo. El fallo
+release-only real de iter-4 fue `prop_adversarial_regressions` con el bug
+del harness F1-2 (caso mínimo documentado en evidence/prop-adversarial-debug.log),
+que tras la corrección del harness pasa en dev Y release (verificado en la
+iter-7 con ambos diag2). Cualquier diagnóstico futuro debe usar `--exact` en
+la propiedad concreta o cambiar PROP_CASES, no la env var.
+
+## S-50 Fuentes del Agente Reactivo — verificación iter-9 (corrección retroactiva)
+
+Corrección epistémica iter-9 (verificación B2 con URLs abiertas): las citas
+`bcinr-logic` y `selfheal` se RETIRAN (no localizables como fuentes de diseño;
+los homónimos son un crate branchless ajeno y herramientas LLM-based) y
+`kavach` se RETIRA (no localizable como framework MAPE-K/self-healing).
+Fuentes VERIFICADAS en su lugar (URL abierta por el verificador):
+
+- Kephart & Chess, "The Vision of Autonomic Computing", Computer (IEEE
+  Computer Society) 36(1):41-50, enero 2003, DOI 10.1109/MC.2003.1160055
+  — origen del patrón MAPE (Monitor-Analyze-Plan-Execute + Knowledge).
+  https://ieeexplore.ieee.org/document/1160055
+- Cheng, B.H.C., de Lemos, R., Giese, H. et al., "Software Engineering for
+  Self-Adaptive Systems: A Research Roadmap", LNCS 5525, Springer 2009,
+  pp. 1-26, DOI 10.1007/978-3-642-02161-9_1.
+- Vesely, Goldberg, Roberts, Haasl, "Fault Tree Handbook", NUREG-0492,
+  U.S. NRC, 1981 — árboles de fallos (Analyze).
+  https://www.nrc.gov/regulations-legislation/nureg-series-publications/publications-prepared-by-nrc-staff/sr0492
+- Helmert, M., "The Fast Downward Planning System", JAIR 26:191-246, 2006 —
+  planificación determinista (Plan). https://www.fast-downward.org/latest/literature
+- Egret (github.com/NX1X/Egret): verificado por búsqueda en iter-8 (egress
+  default-deny con allowlist + nftables); NO re-verificado en iter-9.
+
+## S-51 Aislamiento kernel vs. sandbox de desarrollo (v1.3-diseño)
+
+Los scripts de endurecimiento (nftables fail-closed, seccomp OCI, landlock)
+requieren un HOST con privilegios (CAP_NET_ADMIN/root). En el sandbox de
+desarrollo se entrega el artefacto versionado y se verifica LA LÓGICA del
+agente por tests (tipos cerrados, allowlist, FSM, ledger firmado, egreso
+default-deny); la aplicación kernel-bypass y su test en vivo son tarea del
+host objetivo. Declarado en ISOLATION_MATRIX.md §5 y NETWORK_POLICY.md §5.
+## S-52 (iter-9) Nodos del Nivel 1 = procesos Linux en loopback
+
+El "PIPELINE OK Nivel 1" (evidence/pipeline-nivel1.log) se ejecutó entre DOS
+PROCESOS Linux del mismo host (TCP loopback) con un relay en hilo separado.
+NO son placas ESP32 ni hosts distintos. La lógica de protocolo (constantes,
+mensajes, attestation blake3) es compartida por diseño con el firmware
+skeleton (vector dorado verificado por B6), pero la ejecución en hardware
+quede NO COMPROBADA.
+
+## S-53 (iter-9) MTTR del breaker en reloj simulado
+
+La ventana del breaker (3600 s, config) hace inviable medir su MTTR con
+reloj de pared en un test; el harness avanza el reloj simulado del planner
+(now_ms) a ventana+1. El MTTD sí es reloj de pared (Instant). Declarado en
+el log de caos (chaos-5) y en R-23.
+## S-54 (iter-10) ASN auto-declarado
+
+El campo `asn` de NodeProfile (wire tag 8) es auto-declarado por el nodo. El
+tope por ASN mitiga eclipse de un SOLO host/operador; un atacante con ASNs
+múltiples y attestación no existe aún. Desbloqueo: attestación criptográfica
+de ASN (certificado del operador o RPKI) + re-ejecutar la sonda.
+
+ACTUALIZACIÓN iter-11 (escenario caos 13): la detección LOCAL de spoofing
+por coherencia de identidad está implementada — el mismo node_id que
+re-anuncia un ASN distinto al ya visto es rechazado en `insert_admitted`
+(`AdmissionError::AsnMismatch`). Lo que sigue NO COMPROBADO es la validación
+EXTERNA del ASN contra la tabla global (reverse DNS `asn.cymru.com` o RPKI):
+en el sandbox no hay una fuente verificable de mapeo ASN↔prefijo y ninguna
+attestación firmada por el operador. Roadmap: Opción A del mandato (el nodo
+firma {asn, ip, timestamp} con su clave Ed25519 y los peers verifican contra
+reverse DNS) — requiere red externa estable; se declara SILENCIO, no se
+afirma resistencia a spoofing de ASN ENTRE identidades distintas.
+
+## S-55 (iter-10) Calibración de la PoW
+
+Rango del mandato: 2⁰..2⁴ hashes blake3 por identidad. La sonda operativa usa
+2⁴ (suerte de nonce fijo = 1/16). La calibración final es del operador; el
+tope por ASN (2) es la barrera dura del eclipse, la PoW solo encarece la
+inundación linealmente.
+
+**Actualización iter-12**: S-54 ya tiene mecanismo ejecutado —
+`moev-dht::attestation` (AsnAttestation Ed25519 {asn, ip, ts, node_id} +
+verify con lookup externo inyectable; incoherencia → AsnSpoof, coherencia →
+reputación). Spoofing entre identidades DETECTADO en test con el ASN real
+del sandbox (45102 vía ipinfo HTTPS). Log: attestation-iter12.log.
+
+## S-56 (iter-12) Egreso del netns vía relay userspace
+
+El egreso externo verificado (egreso-veth.log, HTTP 200 con TLS verificado
+desde el netns) sale por una cadena userspace: nat REDIRECT → proxy
+SO_ORIGINAL_DST → socket AF_UNIX de filesystem (los AF_UNIX de /tmp cruzan
+netns) → broker en el netns del sandbox → TCP real. La política del netns se
+aplica en el KERNEL sobre esa ruta (contadores 3 drop / 7 accept) PERO un
+proceso malicioso dentro del netns podría conectar DIRECTAMENTE al socket
+unix del broker y saltarse la allowlist. Desbloqueo: broker con autenticación
+(token por conexión) o mover el broker fuera del alcance del fs compartido;
+en un host real, veth+pforward con CAP_NET_ADMIN hace innecesario el relay.
+
+**Actualización iter-13**: verificado que NO es teórico — el bypass se
+REPRODUJO (proceso de N_T conectó al socket unix del broker y obtuvo TLS real
+a example.com:443 con iptables policy drop activa y 0 paquetes por el stack:
+s56-relay-socket.log). Mitigación: broker endurecido con espejo de la
+allowlist → 11/11 evasiones rechazadas (directas, hostname, texto, decimal/
+hex/byte-swap, 3 abusos del dial permitido, cabecera corta). Estado
+CLOSED_WITH_MITIGATION con residuo declarado: el broker es TCB (bug de parser
+= hueco), espejo manual kernel↔broker debe generarse de una sola fuente
+(regla en D-26), sin token por conexión aún. Queda sin verificar: fuzz del
+protocolo del broker, IPv6, DoS local.
+
+## S-57 (iter-12) Fuente externa de ASN vía HTTPS
+
+La fuente externa de ASN verificada es ipinfo.io (HTTPS; el DNS raw del
+sandbox está bloqueado: getaddrinfo Errno -3). AS45102 (Alibaba) devuelto
+para la IP de egreso y usado en el test de coherencia. Es un servicio de
+terceros sin contrato; para producción: reverse DNS `asn.cymru.com` o RPKI
+(el código acepta cualquier `impl Fn([u8;4]) -> Option<u32>`).
+
+## S-57 (iter-14, actualizado) — consenso dual-source verificado
+
+`verify_dual` en producción con las dos fuentes HTTPS disponibles (RIPE RIS +
+ipinfo) aplicando D-27. Cualificador viviente: el par ideal (whois.cymru:43 +
+HTTPS) requiere resolución DNS externa al sandbox; en host real el lookup es
+inyectable. Una fuente comprometida aislada NO basta para pasar; se necesitan
+dos fuentes coherentes para afirmar y la discrepancia es incertidumbre
+explicita, no decisión.
+
+## S-58 (iter-15) — taskset + ulimit aproxima la restricción del hardware objetivo
+
+El mandato Q8 pedía cgroup 2 núcleos/2 GB; el cgroup v2 del sandbox NO es
+escribible (stat -fc %T = tmpfs, sin delegación). La aproximación usada y
+declarada: `taskset -c 0,1` (pin de CPU) + `ulimit -v 2097152` (techo de
+direcciones virtuales). NO es equivalente exacto a un cgroup (no limita RSS
+físico ni throttling de CPU por cuota), y NO es hardware real de nodo
+voluntario: la extrapolación a Cortex-A de placa sigue pendiente de T9.
+La decisión de mantener 2⁴ se apoya en el margen medido (2 µs vs umbral de
+5 s: factor ~10⁶), que absorbe con holgura cualquier CPU razonable del
+hardware objetivo; el ajuste de bits se reabriría solo si T9 midiera >5 s.
+
+## S-59 (iter-16) — EWMA del perfil por mitades enteras
+
+La señal del perfil (credit.rs) aproxima 2^(−dt/hl) con mitades sucesivas
++ resto lineal (aritmética entera, sin floats). Error de la aproximación ≤
+una vida media; aceptable para RANKING de selección de comité, NO para
+liquidación económica exacta (esa usa la conversión CU entera, que es
+exacta). Si el operador exige liquidación con decay continuo, se reemplaza
+por tabla precomputada de factores por-mille.
+
+## iter-17
+Los procesos nohup setsid NO sobreviven al reciclaje del sandbox (R-27 confirmado con R1 muerto tras el reciclaje #11). El log de R1 sí sobrevive si está en el zip.
+
+### Supuestos iter-18
+- El crosstool-NG gcc 16.2.0_20261109 + fork esp-rs v1.100.0.0 son
+  compatibles entre sí (el link exit 0 lo confirma para este firmware; no se
+  ha validado el par para TODOS los targets xtensa).
+- El chip-revision check del bootloader ESP-IDF v6.1 (min v3.0) se puede
+  relajar por configuración del app image; el qemu emula rev 0.0.
+- El pipeline T2 8/8 asume que el relay UART del firmware procesa chunks
+  recibidos por UART0 exactamente como en el loopback de los tests host —
+  sin verificar todavía (run interrumpido).

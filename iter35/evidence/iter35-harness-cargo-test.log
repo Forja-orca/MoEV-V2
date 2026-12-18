@@ -1,0 +1,67 @@
+# iter-35 evidence — harness de verificación de mbb.rs (frontera μ_B ≥ λ vinculante) — 2026-12-16T21:27:37Z
+# sandbox: rustc/cargo 1.100.1 (misma versión que rust-toolchain.toml del repo canónico)
+#
+# ALCANCE HONESTO: este harness compila el mbb.rs ENTREGABLE de iter-35
+# (copia bit-idéntica) contra un STUB de EpochSeqGuard (semántica de dedup
+# (epoch,seq)). NO es la suite completa del workspace (157 tests): esa se
+# re-ejecuta en la máquina del operador / CI (obligación de verificación
+# declarada en ITER35_INFORME.md §5).
+#
+== HASHES PRE-FIX (base iter-33, verificados contra sha256-pre.txt del staging) ==
+c535668378124ee1268e40468d88dad582a95482fd1905458a8b25e27e732906  /home/z/my-project/scripts/iter35-base/mbb.rs
+f8414da1ac180e18ab0d86cb2f627f837befa89fe09a8f8bf9a685d78fa0c2f7  /home/z/my-project/scripts/iter35-base/mod.rs
+c2fc9ee4b4544a5421ea2e868a977065d40b17efcf36bd65347b146da5a4c08a  /home/z/my-project/scripts/iter35-base/iter33_dolores_cierre.rs
+
+== HASHES POST-FIX (entregables iter-35) ==
+9d2e1fd1df1bae5071ef57e0d8b85bba5cce2e7d108ec6858320a2436ee52f67  /home/z/my-project/scripts/iter35-out/mbb.rs
+de43d624aa1955dc5f1e5982cfa1db1440397c5d140b8e5f3aea02bbaaf2bca1  /home/z/my-project/scripts/iter35-out/rotation_mod.rs
+35fda4814fc5c5e8fbf34e20a870a280da4681af6c60c8a28f7a61589e7bfbc3  /home/z/my-project/scripts/iter35-out/iter33_dolores_cierre.rs
+
+== CONTRAFÁCTICO ==
+# El validate() pre-fix (hash c5356683…, archivado arriba) sólo comprobaba
+# viable() (μ_A+μ_B ≥ λ) y window_sufficient(): un plan con μ_B = 8.800 <
+# λ = 10.000 (solape viable) VALIDABA y abría ventana; la ley D1b midió que
+# ese plan desborda el buffer post-cierre (pico ≈ ε·λ·(W−H) = 1.140 > 1.000).
+# El validate() post-fix lo rechaza con MbbError::SostenimientoInsuficiente
+# (test nuevo plan_rechaza_b_no_sostenible_frontera_iter35).
+
+== cargo test --offline (debug) ==
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/build/iter35-harness/912db688b7d2e0b2/out/iter35_harness-912db688b7d2e0b2)
+
+running 4 tests
+test rotation::mbb::tests::plan_rechaza_capacidad_y_ventana_insuficientes ... ok
+test rotation::mbb::tests::plan_rechaza_b_no_sostenible_frontera_iter35 ... ok
+test rotation::mbb::tests::plan_referencia_matematica ... ok
+test rotation::mbb::tests::xorshift_determinista ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests iter35_harness
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+== cargo clippy --all-targets --offline ==
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
+
+== cargo test --release --offline ==
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running unittests src/lib.rs (target/release/build/iter35-harness/1cd60443faf25ac7/out/iter35_harness-1cd60443faf25ac7)
+
+running 4 tests
+test rotation::mbb::tests::plan_rechaza_b_no_sostenible_frontera_iter35 ... ok
+test rotation::mbb::tests::plan_rechaza_capacidad_y_ventana_insuficientes ... ok
+test rotation::mbb::tests::plan_referencia_matematica ... ok
+test rotation::mbb::tests::xorshift_determinista ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests iter35_harness
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

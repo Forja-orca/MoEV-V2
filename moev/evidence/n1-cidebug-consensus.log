@@ -1,0 +1,17 @@
+=== N1.b consensus en perfil ci-debug, timeout 900 s, 2 CPU 2026-12-10T19:44:07Z ===
+test prop_checkpoints ... ok
+test prop_rejections ... ok
+test prop_view_change_preserves_prefix ... ok
+test prop_safety_contiguous_commits has been running for over 60 seconds
+test prop_safety_contiguous_commits ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.19s
+
+   Doc-tests moev_consensus
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit=0 tiempo_total_s=161
+RESULT: consensus ci-debug COMPLETO <900s en 2 CPU (N1.b verificado localmente)

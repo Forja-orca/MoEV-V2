@@ -1,0 +1,13 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+    Finished `release` profile [optimized] target(s) in 0.03s
+BUILD_AARCH64_EXIT=0
+    Finished `release` profile [optimized] target(s) in 0.03s
+BUILD_ARMV7_EXIT=0
+SELFTEST OK | k=4 rondas=10 tokens=40 α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3
+INFO  selftest: 11 bytes de roundtrip FFI verificados
+SELFTEST_AARCH64_EXIT=0
+SELFTEST OK | k=4 rondas=10 tokens=40 α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3
+INFO  selftest: 11 bytes de roundtrip FFI verificados
+SELFTEST_ARMV7_EXIT=0
+=== T3-V2 COMPLETE ===
+T3V2_EXIT=0

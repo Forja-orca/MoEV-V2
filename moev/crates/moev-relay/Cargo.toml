@@ -1,0 +1,18 @@
+[package]
+name = "moev-relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+blake3.workspace = true
+
+[lints.clippy]
+
+[dev-dependencies]
+moev-core = { path = "../moev-core" }
+moev-agent = { path = "../moev-agent" }
+moev-dht = { path = "../moev-dht" }
+ed25519-dalek.workspace = true

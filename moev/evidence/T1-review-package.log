@@ -1,0 +1,14 @@
+=== T1-review-package — paquete de revisión en UN archivo (iter-28) ===
+Fecha: 2026-12-13
+Regla única: SIN troceado por grupos. UN archivo.
+- MOEV_REVIEW_TODO.md: 8.007.971 B (8,0 MB) · part 1 of 1
+- Contenido: INDEX verbatim (tree de 553 ficheros con sha256) + 485 bloques
+  byte-exactos ordenados por ruta (fuentes, tests, docs, configs, firmware,
+  fuzz, acceptance, evidence íntegra de los 250 logs)
+- Origen: los 42 .md ya verificados de iter-27 (dedup por ruta, gana la
+  versión NO truncada); cada bloque re-sha-verificado contra el tar v12
+  antes de escribir — 0 mismatches
+- Script: scripts/gen_single_review.py (tamaño de cabecera por punto fijo)
+- Plan B documentado: si un transporte rechaza 8 MB, regenerar a 4 partes
+  fijas ≤2,5 MB SOLO por bytes (MOEV_REVIEW_part_NN_of_04.md), sin niveles
+  de troceo anidados

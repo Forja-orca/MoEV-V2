@@ -1,0 +1,26 @@
+=== Q1 LIMPIO — INTERRUMPIDO por cierre del turno 2026-12-10T03:17:59Z ===
+estado al cortar: llama-cli vivo en prefill 32K q8_0 (unico proceso pesado), RSS pico parcial:
+t=1796872676 rss_kb=924008 vsz_kb=1609620 hwm_kb=924008
+t=1796872677 rss_kb=924008 vsz_kb=1609620 hwm_kb=924008
+t=1796872678 rss_kb=924008 vsz_kb=1609620 hwm_kb=924008
+t=1796872678 rss_kb=924008 vsz_kb=1609620 hwm_kb=924008
+t=1796872679 rss_kb=924008 vsz_kb=1609620 hwm_kb=924008
+-- stderr (últimas 15 líneas verbatim) --
+60.01.353.691 D srv    operator(): http: streamed chunk: :
+
+
+60.31.356.616 D srv    operator(): sending SSE ping
+60.31.356.695 D srv    operator(): http: streamed chunk: :
+
+
+61.01.359.567 D srv    operator(): sending SSE ping
+61.01.359.672 D srv    operator(): http: streamed chunk: :
+
+
+61.31.362.930 D srv    operator(): sending SSE ping
+61.31.362.971 D srv    operator(): http: streamed chunk: :
+
+
+-- NOTA: la medición Q1 NO está completa: no hay timing final ni MAX_HWM final.
+-- Reanudación exacta (tras reciclaje: reinstall toolchain + scripts/q1_preparar.sh):
+--   sh scripts/q1_limpio.sh   (~55-70 min, exclusividad de CPU)

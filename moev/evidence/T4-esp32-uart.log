@@ -1,0 +1,32 @@
+=== T4 iter-22 — T4-A: transporte UART del ESP32 en QEMU Xtensa ===
+Fecha: 2026-12-12T03:03:06Z
+
+--- [1] Estado del código (preparado para hardware real) ---
+* Transporte UART IMPLEMENTADO en el firmware: firmware/esp32-relay/src/main.rs módulo
+  hal_uart (feature uart-transport, DEFAULT) — framing [0x7E][dst 6B][len u16 LE][payload][0x7E],
+  parser autocorrectivo, entry #[esp_hal::main] con boot marker + self-test de attestation.
+* Puente host NUEVO: scripts/t4a-qemu-host.py (framing+codec+attestation espejo, modos --selftest y --qemu).
+
+--- [2] Por qué QEMU Xtensa NO puede en ESTE sandbox (causa exacta) ---
+Causa 1 (decisiva): la toolchain Rust Xtensa NO existe en este sandbox reciclado:
+  ls /home/z/.rustup/toolchains → 1.100.1-x86_64-unknown-linux-gnu nightly-x86_64-unknown-linux-gnu (solo host); el target xtensa-esp32-none-elf no está instalado y espup no viene en el pin de bootstrap (D-41, iter-18).
+  El firmware Cargo.toml declara xtensa-esp32-none-elf: cargo build fallaría sin resolver esp-hal para ese target.
+Causa 2: esp-hal/esp-wifi sin pinning confirmado (README §2: versiones PLACEHOLDER 2026-12-09 — emparejado se fija al desbloquear).
+Causa 3 (histórica, C3): QEMU esp_develop NO modela WiFi/ESP-NOW — por eso existe la vía UART (este T4-A).
+
+--- [3] Lo SÍ verificado en sandbox (mitad HOST, paridad de protocolo) ---
+T4A_HOST_PARITY dorado_blake3=OK framing_uart=OK codec_binario=OK coreografia_tramo=OK attestation_verificada=OK mutacion_detectada=OK
+NOTA: esto es la MITAD HOST (framing+codec+attestation+coreografía espejo).
+NO es ESP32_8_8_PASS: el gate completo exige el firmware xtensa bajo QEMU (T4A_BLOCKED).
+EXIT=0
+
+--- [4] Comando de DESBLOQUEO exacto (nodo con toolchain o placa) ---
+# 1) toolchain (una vez): cargo install espup && espup run   # instala xtensa-esp32-none-elf
+# 2) firmware: cd firmware/esp32-relay && cargo build --release --target xtensa-esp32-none-elf
+# 3) imagen: espflash save-image --merge esp32 flash-img.bin target/xtensa-esp32-none-elf/release/moev-esp32-relay
+#    python3 scripts/patch_flash_rev.py   # rev_min→0 (SOLO emulación; ver C3; script incluido y verificado)
+# 4) sesión 8 pasos: python3 scripts/t4a-qemu-host.py --qemu "$QEMU_BIN -M esp32 -drive file=flash-img.bin,if=mtd,format=raw -nographic"
+#    ($QEMU_BIN = el pin de bootstrap P6: /tmp/kv/moev-cache/qemu-esp/…/qemu-system-xtensa, sha fbc3bffa…)
+# 5) placa física: espflash flash flash-img.bin && python3 scripts/t4a-qemu-host.py --qemu "socat TCP-LISTEN:9999,reuseaddr EXEC:'/dev/ttyUSB0,rawer'"
+
+VEREDICTO: T4A_BLOCKED — causa exacta: sin toolchain xtensa-esp32-none-elf en el sandbox (D-41); el transporte UART del firmware y el puente host están PREPARADOS y la paridad de protocolo del lado host verificada (6/6). El gate ESP32_8_8_PASS exige los pasos [4] en nodo con toolchain/placa. Responsable: primer operador con espup instalado (~20 min) o placa ESP32 (/dev/ttyUSB0).

@@ -1,0 +1,29 @@
+[2026-12-13T01:21:48Z] P0 dependencias base (cmake/ninja/meson si faltan)
+PASS cmake=4.5.1
+[2026-12-13T01:21:48Z] P1 toolchain Rust 1.100.1 (+nightly+miri para el gate 5)
+PASS cargo 1.100.1 (3acc79c0c 2026-11-05); miri=miri 0.1.0 (cb1dc3302d 2026-12-11)
+[2026-12-13T01:21:48Z] P2 cosign v2.4.1 (sha256 pineado)
+SKIP cosign-2.4.1 ya presente, sha256 verificado
+PASS cosign v2.4.1 en /tmp/kv/moev-cache/tools/cosign-2.4.1
+[P3] saltado (rol coordinator: sin FFI de llama.cpp — ADR-016)
+[2026-12-13T01:21:49Z] P4 herramientas cargo (fuzz/audit/cyclonedx, idempotente; miri es componente rustup, cubierto en P1)
+SKIP cargo-fuzz ya instalado (?)
+SKIP cargo-audit ya instalado (?)
+SKIP cargo-cyclonedx ya instalado (?)
+[P5] saltado (rol coordinator: NO descarga GGUF — ADR-016)
+[P6] saltado (rol coordinator: sin qemu-xtensa — D-41/T4-A es tarea de nodos con placa)
+[2026-12-13T01:21:49Z] P7 tabla de artefactos (determinismo: mismos pines → mismos hashes)
+Cargo.lock   eb222fccca455da19e492029a047fcd3c1f697cf31b1c7e4cf0b99e432b6cc8b
+modelo       ninguno (rol coordinator)
+cosign       8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+sha256sum: /tmp/kv/moev-cache/qemu-xtensa.tar.xz: No such file or directory
+qemu.tar.xz  
+llama.cpp    commit 7e4281b38c3a4800e31b7db89feaad494a766f12
+toolchain    cargo 1.100.1 (3acc79c0c 2026-11-05)
+BOOTSTRAP_OK 2026-12-13T01:21:49Z
+[2026-12-13T01:21:49Z] P-f federación: directorio estático EN MARCHA (iter-26 T4, ADR-018/§15)
+PASS directorio EN MARCHA: PID 8920 en 127.0.0.1:9150 con 2 peers
+  gateway POR SESIÓN (comando exacto, el prototipo ejecuta un flujo
+  de 7 mensajes por sesión y sale):
+    target/debug/moev-handoff cluster --id ID_LOCAL --gateway --dir 127.0.0.1:9150 --peers .moev-directorio-peers --seed-hex SEED_64HEX --session N --out /tmp/handoff-bundle.mhvb --ledger /tmp/ledger-a.log
+BOOTSTRAP_COMPLETO (rol coordinator: DHT+HotStuff+KV+verificación de receipts sin modelo — ADR-016; verificación criptográfica de receipts en moev-consensus/tests/coordinator_role.rs)

@@ -1,0 +1,27 @@
+=== T4 iter-23 — ACCEPTANCE_TINY_PASS: gate de producto verificado HOY ===
+Fecha: 2026-12-12T04:25:54Z · host: Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64
+
+Comando: bash tests/acceptance/real-hardware.sh --model tiny --skip-bootstrap (exit 0)
+(el modelo ya estaba en disco del bootstrap iter-20; --skip-bootstrap evita re-descarga — regla de no re-descargar lo verificado)
+
+Contexto del entorno: el sandbox se recicló a mitad de iteración y /tmp/kv/moev-cache
+(llama-server/llama-cli/libllama.a del pin) desapareció → reconstrucción del pin con el
+source persistente (scripts/rebuild-pin.sh, PIN_OK) + fixes del acceptance en esta iteración:
+  · paso 6: head -12 (el status ahora muestra rol+capacidades — T3; criterio legible)
+  · paso 3: MOEV_LLAMA_BUILD explícito (fingerprint de cargo no re-corre build.rs tras reciclaje)
+  · MOEV_CACHE con default (unbound variable con set -u)
+
+--- Veredicto completo (6 pasos, 0 fallos) ---
+[ACEPT] PASS  modelo: models/qwen2.5-0.5b-instruct-q2_k.gguf (396M, sha256 9ee36184e616dfc7…)
+[ACEPT] PASS  comité Qwen: 2 instancias FFI, receipts bit a bit
+[ACEPT] PASS  ruta FFI del bonsai verificada con proxy (BONSAI_FFI_TEST_PASS, dominio moev-bonsai-state-v1)
+[ACEPT] PASS  salida de 2 ejecuciones IDÉNTICA (intra-máquina bit a bit del texto)
+[ACEPT] PASS  RSS n/a (/usr/bin/time no instalado); velocidad en las líneas eval time
+[ACEPT] PASS  n/a — nodo solo CPU (esperado en perfiles tiny/standard)
+[ACEPT] PASS  status legible
+[ACEPT] ACCEPTANCE_TINY_PASS — 6 pasos verificados, 0 fallos
+
+Referencias del gate: RELEASE_NOTES.md iter-23 (Gate de producto) · docs/OPERATOR_GUIDE.md.
+
+VEREDICTO: ACCEPTANCE_TINY_PASS — MoEV Tiny Verified (coordinador+verificador+consenso+comité
+con Qwen 0.5B vía FFI, determinismo llama-cli bit a bit) funciona HOY en este hardware.

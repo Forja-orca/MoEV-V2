@@ -1,0 +1,83 @@
+=== T1 iter-25 — prototipo IN-PROCESS del handoff (7 mensajes) ===
+Fecha: 2026-12-12
+
+[0] CONTEXTO: sandbox reciclado antes de esta iteración (historia git
+    restaurada desde bundle — commit d04fd87; tar v9 perdido, ver T0).
+    El toolchain Rust se reinstaló pineado: cargo 1.100.1 (3acc79c0c
+    2026-11-05) = rust-toolchain.toml del proyecto.
+
+[1] IMPLEMENTACIÓN (crates/moev-core/tests/handoff_in_process.rs):
+    - ReceiptAnchor encode/decode/sign/verify con el layout §13 de
+      HANDOFF_CONTRACT.md (192 B cuerpo offsets fijos LE + Ed25519 64 B),
+      mismas convenciones que receipt.rs (ADR-014).
+    - 6 mensajes firmados (Query/Offer/Request/HandoffOffer/Accept/Settle)
+      con tag de dominio de 4 B + cuerpo canónico + firma por la clave
+      correspondiente; HandoffReceiptBundle = receipts 193 B reales +
+      anchor de 256 B firmado por la clave de CLUSTER de B.
+    - Directorio estático (§15 mínimo): registro de cluster+comité+pin,
+      consulta por pin y capacidad.
+    - Lado B: LocalCommittee real (4 etapas), TinyModel real (3 rondas),
+      receipts con cu_used=250, fee=40, reloj LÓGICO (ADR-014), cadena
+      prev_hash=blake3(prev).
+    - Lado A: verify_chain_with_keys con las claves del comité registradas
+      en el directorio + verificación §9.1-4 del anchor + settle firmado.
+
+[2] DECISIÓN DOCUMENTADA (divergencia del prompt): el paso 4 del prompt
+    decía "HandoffRequest con HandoffAnchor firmado por A"; el contrato
+    (base normativa aceptada, §3) define el anchor firmado por B dentro
+    del HandoffReceiptBundle (mensaje 6) y el HandoffRequest firmado por
+    A sin anchor. Se siguió EL CONTRATO: es lo que hace posible el
+    criterio AC (§13: verificar la firma de B sin acceso a B).
+
+[3] SALIDA ÍNTEGRA DEL TEST (cargo test -p moev-core --test
+    handoff_in_process -- --nocapture):
+
+=== T1 iter-25: prototipo IN-PROCESS del handoff (7 mensajes) ===
+
+[escenario 1] códec Rust del anchor vs oráculo Python (§13):
+  [OK] anchor_id = 07dfa0c035b9cd4985a063fbc3b33287dcbaf4a1e39f9e605f2c2d401fee8ed0 — BIT A BIT con handoff_anchor_example.py
+  [OK] anchor alterado (cu_used_total) RECHAZADO por firma
+
+[escenario 2] protocolo de 7 mensajes (in-process, TinyMoE):
+  directorio: 2 clusters registrados (id 101, 202, pin tiny)
+  [1/7] CapacityQuery: firmado por A, verificado ✓
+  [2/7] CapacityOffer: B encontrado por pin+capacidad, firmado ✓
+  [3/7] HandoffRequest: firmado por A (request_digest 6b1153c4…14ae2705)
+  [4/7] HandoffOffer: B firma con eco del request_digest ✓
+  [5/7] HandoffAccept: A firma tras verificar el offer ✓
+  [6/7] HandoffReceiptBundle: 3 receipts de 3 rondas (TinyMoE real, comité de B), cu_total=750
+        anchor_id de B = 74c5632c7f4b006da8ece561d9ad1ffcb4b3b91509b6c6028ae9f60f71710634
+  [A] verify_chain_with_keys: cadena OK con las claves del comité de B registradas en el directorio
+  [A] anchor: digests/pin/cu/firma de B TODO verifica (§9.1-4) ✓
+  [7/7] HandoffSettle: firmado por A; anchor en el ledger de A (1 entrada(s))
+  [fraude] receipt con cu_used alterado → digest != anchor y verify_chain FALLA: A rechaza, NO hay settle ✓
+
+RESUMEN: HANDOFF_PROTOCOL_OK_TINY — 7/7 mensajes con firmas verificadas en cada frontera, anchor bit a bit con el oráculo Python, receipts reales (códec 193 B) verificados con las claves del comité registradas en el directorio, settle firmado, fraude rechazado. Modelo TinyMoE (mock): el acoplamiento pin↔Qwen real y el transporte TCP son la mitad 2 de B-7.
+test handoff_in_process_7_mensajes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+[4] HONESTIDAD (regla de la iteración):
+    - HANDOFF_PROTOCOL_OK_TINY ≠ handoff entre máquinas: es IN-PROCESS
+      (dos instancias aisladas en un proceso, colas como frontera de red).
+    - Los receipts son REALES (códec 193 B firmados por comité), pero el
+      modelo ejecutado es TinyMoE (mock), NO Qwen 0.5B real: el acoplamiento
+      pin↔modelo real y el transporte TCP son la MITAD 2 de B-7.
+    - El pin 9ee36184… del test declara el modelo de producción (mecánica
+      del pin idéntica a producción); la EJECUCIÓN con Qwen real queda en
+      B-7 mitad 2, NO afirmada aquí.
+
+[5] OBSERVACIÓN PRE-EXISTENTE (no causada por iter-25): clippy 1.100.0 del
+    toolchain reconstruido marca 45 lints pedantic/nursery en el LIB de
+    moev-core (verify.rs cast_sign_loss, etc. — código sin tocar desde
+    iter-23). El gate 2 de gates.sh necesita una pasada de re-verificación
+    separada. MI fichero de test añade 0 lints (verificado con grep sobre
+    la salida completa de clippy: handoff_in_process.rs → 0 hits).
+
+[6] SUITE: cargo test -p moev-core COMPLETA en verde (todas las unidades,
+    integración y propiedades ok, incluido el nuevo test).
+
+VEREDICTO: HANDOFF_PROTOCOL_OK_TINY — mitad 1 de B-7 VERIFICADA (protocolo
+y códecs con implementación Rust real); mitad 2 (Qwen real + TCP + 2-3
+clusters en máquinas distintas) sigue ABIERTA en B-7.

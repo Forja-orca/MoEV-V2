@@ -1,0 +1,36 @@
+=== T0-tar-publico — ronda 2 (ITERACIÓN 28, tarea T0 BLOQUEANTE) ===
+fecha: 2026-12-13 07:21:23 +0000 UTC
+objeto: moev-iter27-canonico-20261213.tar.gz · 25,143,904 B · sha256 2d7570216add593ed7d2c66c77c1f0665bee47ebfe97b888f1bc7aab400bc8e1
+regla de éxito: GET del URL publicado debe devolver los bytes EXACTOS
+del tar (round-trip sha256). Cadena: tmpfiles → 0x0.st → file.io → transfer.sh
+(tmpfiles en ronda 1 falló el round-trip: su /dl/ devolvió HTML de 2.876 B)
+
+[tmpfiles.org]
+   POST → HTTP 200
+   url publicación: https://tmpfiles.org/w9AqSDAf8NBp/moev-iter27-canonico-20261213.tar.gz
+   GET → HTTP 200 pero MISMATCH: 2,873 B (esperado 25,143,904), sha 5373263812eefb38… ≠ 2d7570216add593e…
+
+[0x0.st]
+   POST → ERROR ConnectionError: HTTPSConnectionPool(host='0x0.st', port=443): Max retries exceeded with url: / (Caused by NewConnectionError("HTTPSConnection(host='0x0.st', port=443): Failed to establish a new connection: [Errno 101] Network is unreachable"))
+
+[file.io]
+   POST → HTTP 200
+   cuerpo no-JSON: '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n\n<script>!function(){var w=window;w.dataLayer=w.dataLayer||[];function g(){w.dataLayer.p…' (file.io sirve su landing web en vez del JSON de la API)
+
+[transfer.sh]
+   POST → ERROR ConnectionError: HTTPSConnectionPool(host='transfer.sh', port=443): Max retries exceeded with url: /moev-iter27-canonico-20261213.tar.gz (Caused by NewConnectionError("HTTPSConnection(host='transfer.sh', port=443): Failed to establish a new connection: [Errno 101] Network is unreachable"))
+
+=== VEREDICTO ===
+TAR_UPLOAD_BLOCKED — los 4 servicios fallaron el round-trip sha256;
+errores EXACTOS de cada servicio listados arriba (disciplina de salida de T0).
+Canal de entrega vigente: carpeta GitHub review/v12 + partes descargables
+MOEV_REVIEW_part_01..04_of_04.md (8.007.971 B, sha 6ce432028f02ecb9…).
+
+RESOLUCIÓN (misma sesión, ronda 3): el canal durable quedó ABIERTO — el 403
+"Resource not accessible by integration" de iter-31 desapareció tras ampliar
+el operador el alcance del GitHub App. La carpeta UNA es
+github.com/Forja-orca/MoEV → review/v12 (+ RELEASE_NOTES.md y evidence/ en
+la raíz): serie de commits desde a5d770b hasta 9ca08c9c (historial del repo).
+El tar binario (25,143,904 B, sha 2d757021…) viaja por el ZIP del operador
+(MOEV_v12_completo.zip, 048999ab81edb666…): la API de Git transporta TEXTO,
+no binarios de 25 MB; su integridad queda sellada por sidecar + T2.

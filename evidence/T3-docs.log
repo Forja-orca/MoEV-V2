@@ -1,0 +1,33 @@
+=== T3-docs — ITERACIÓN 28 cerrada: LEDGER + RELEASE_NOTES actualizados ===
+fecha: 2026-12-13 (UTC)
+acciones:
+- LEDGER.md: entrada "Iteración 33" añadida (T0 TAR_UPLOAD_BLOCKED con error
+  exacto por servicio; T1_OK 4 partes por bytes ≤2,5 MB; T2
+  REVIEW_RECONSTRUYE_V12; canal público GitHub review/v12; ISS-8b cerrado).
+  Actualización LOCAL canónica; el push del LEDGER completo va con la
+  sincronización del árbol completo (fuera del alcance de iter-28).
+- RELEASE_NOTES.md: sección iter-33 añadida y PUBLICADA en la raíz de
+  github.com/Forja-orca/MoEV.
+- Publicado además en el repo: evidence/T0-tar-publico.log,
+  evidence/T1-review-package.log, evidence/T2-reconstruccion.log,
+  evidence/T3-docs.log (este fichero) y evidence/review-v12-MANIFEST.sha256
+  (553 entradas: 485 texto + 68 binarios).
+estado del taskbook ITERACIÓN 28:
+  T0 = TAR_UPLOAD_BLOCKED (documentado con errores exactos; salida prescrita)
+  T1 = T1_OK
+  T2 = REVIEW_RECONSTRUYE_V12
+  T3 = OK
+
+CORRECCIÓN (2026-12-13, misma sesión):
+- La copia ÍNTEGRA del manifest publicada en el repo
+  (evidence/review-v12-MANIFEST.sha256, commit feef5da) contenía ERRORES de
+  transcripción del canal del agente: 57.060 B en GitHub frente a los
+  56.975 B del canónico; hashes de longitud errónea y rutas truncadas en
+  fuzz/corpus. RETIRADA y sustituida por un PUNTERO con las anclas de
+  integridad cortas y verificables (tar v12, paquete .md, 4 partes, ZIP,
+  LEDGER y RELEASE_NOTES del paquete v12).
+- El manifest canónico íntegro (553 entradas, 56.975 B, sha256
+  f5b779126585e6ca7c4b23cc65448848d2b6a3673987d16720aaa7cff8ea3403) viaja
+  DENTRO del paquete (MOEV_v12_completo.zip) y se verifica en local con
+  sha256sum -c → 553/553 OK.
+- RELEASE_NOTES.md público corregido en el mismo sentido.

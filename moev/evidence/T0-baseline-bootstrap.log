@@ -1,0 +1,36 @@
+BOOTSTRAP_ITER19_INICIO 04:39:45Z
+[2026-12-11T04:39:45Z] P0 dependencias base (cmake/ninja/meson si faltan)
+PASS cmake=4.5.1
+[2026-12-11T04:39:45Z] P1 toolchain Rust 1.100.1 (+nightly+miri para el gate 5)
+PASS cargo 1.100.1 (3acc79c0c 2026-11-05); miri=miri 0.1.0 (e25a27c333 2026-12-10)
+[2026-12-11T04:39:45Z] P2 cosign v2.4.1 (sha256 pineado)
+descarga (intento 1): https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-amd64
+PASS sha256 8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+PASS cosign v2.4.1 en /home/z/my-project/.kv-cache/tools/cosign-2.4.1
+[2026-12-11T04:39:47Z] P3 llama.cpp commit 7de1119 (iter-15.5) + build Release
+PASS build llama-server+llama-cli
+PASS llama-server presente (7de1119fa)
+[2026-12-11T04:48:46Z] P4 herramientas cargo (fuzz/audit/cyclonedx, idempotente; miri es componente rustup, cubierto en P1)
+SKIP cargo-fuzz ya instalado (?)
+SKIP cargo-audit ya instalado (?)
+SKIP cargo-cyclonedx ya instalado (?)
+[2026-12-11T04:48:46Z] P5 modelo Qwen2.5-0.5B-Instruct Q2_K (sha256 9ee36184…, iter-14)
+descarga (intento 1): https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf
+PASS sha256 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+PASS modelo copiado a models/
+[2026-12-11T04:49:26Z] P6 qemu-system-xtensa qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz + libslirp (dpkg -x)
+descarga (intento 1): https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+PASS sha256 fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+PASS qemu-xtensa extraído
+PASS libslirp dpkg -x en /home/z/my-project/.kv-cache/slirp
+PASS qemu-system-xtensa: /home/z/my-project/.kv-cache/qemu-esp/qemu/bin/qemu-system-xtensa
+[2026-12-11T04:49:29Z] P7 tabla de artefactos (determinismo: mismos pines → mismos hashes)
+Cargo.lock   76d91a1cf15c7f5b3ef31c332abb8534055106bf5ac0d61f2d71411c2223106a
+modelo       9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+cosign       8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+qemu.tar.xz  fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+llama.cpp    commit 7de1119facdc7d8184594929e9182774beaf16c4
+toolchain    cargo 1.100.1 (3acc79c0c 2026-11-05)
+BOOTSTRAP_OK 2026-12-11T04:49:30Z
+BOOTSTRAP_COMPLETO
+BOOTSTRAP_EXIT=0

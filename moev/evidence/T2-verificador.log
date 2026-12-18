@@ -1,0 +1,40 @@
+=== T2 iter-26 — handoff_verify_offline.py ===
+Fecha: 2026-12-12
+
+[1] scripts/handoff_verify_offline.py — verificador OFFLINE de 3 pasos
+    (extiende handoff_anchor_example.py con --selftest):
+    paso 1: cadena de B (prev_hash encadenado, firmas Ed25519 con
+            pubkey_B, cruce in_root/out_root por ronda — ADR-014)
+    paso 2: anchor (chain_digest=count/cu/pin/ids + request_digest sobre
+            el cuerpo canónico de PRODUCCIÓN con prev_receipt_root_A +
+            firma de B; reporta tramo_out_root ligado por chain_digest)
+    paso 3: input_commitment == primer in_root de B
+
+[2] SALIDA ÍNTEGRA DEL SELFTEST:
+  [paso 1 OK] cadena de 3 receipt(s): prev_hash encadenado, firmas con pubkey_B, cruce in_root/out_root por ronda
+  [paso 2 OK] anchor: chain_digest/cu/pin/ids/request(prev_receipt_root_A) y firma de B verifican · tramo_out_root=06f9e2e2b7127b96… (ligado por chain_digest) · anchor_id=5bf45bffbcecdcb8…
+  [paso 3 OK] input_commitment == primer in_root de B
+  bundle válido → exit 0 (OFFLINE_VERIFY_PASS)
+OFFLINE_VERIFY_FAIL_STEP_1: receipt 0: firma inválida ()
+  [paso 1 OK] cadena de 3 receipt(s): prev_hash encadenado, firmas con pubkey_B, cruce in_root/out_root por ronda
+OFFLINE_VERIFY_FAIL_STEP_2: anchor count/cu != cadena (3/751 vs 3/750)
+  [paso 1 OK] cadena de 3 receipt(s): prev_hash encadenado, firmas con pubkey_B, cruce in_root/out_root por ronda
+  [paso 2 OK] anchor: chain_digest/cu/pin/ids/request(prev_receipt_root_A) y firma de B verifican · tramo_out_root=06f9e2e2b7127b96… (ligado por chain_digest) · anchor_id=5bf45bffbcecdcb8…
+OFFLINE_VERIFY_FAIL_STEP_3: input_commitment != primer in_root de la cadena de B
+  fraude (cu_used del receipt alterado) → exit 1 (rechazado)
+  fraude (cu_used_total del anchor alterado) → exit 1 (rechazado)
+  fraude (input_commitment alterado) → exit 1 (rechazado)
+OFFLINE_VERIFY_PASS (selftest: válido PASS + 3 fraudes rechazados)
+
+[3] VERIFICACIÓN CROSS-LENGUAJE del bundle producido por el lado RUST
+    (T3): OFFLINE_VERIFY_PASS sobre /tmp/handoff-bundle.mhvb — el
+    códec Python y el códec Rust acuerdan byte a byte (receipts 193 B,
+    anchor §13, MHVB). Ver detalle en T3-handoff-tcp.log.
+
+[4] ALCANCE v1: pubkey_A es CONTEXTO (la firma de A sobre el request se
+    verifica DENTRO del protocolo); todo lo que B firma se verifica
+    offline bit a bit.
+
+VEREDICTO: OFFLINE_VERIFY_PASS (válido PASS + 3 fraudes rechazados:
+FAIL_STEP_1 firma de receipt, FAIL_STEP_2 cu del anchor, FAIL_STEP_3
+input_commitment)

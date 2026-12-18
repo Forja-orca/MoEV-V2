@@ -1,0 +1,19 @@
+[package]
+name = "moev-prefill"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Prefill distribuido como núcleo de MoEV v1.2: chunking, ring attention, KV comprimida y transferencia paralela"
+
+[dependencies]
+moev-core = { path = "../moev-core" }
+
+[dev-dependencies]
+proptest = "1"
+
+[[bin]]
+name = "bench-prefill"
+path = "src/bin/bench-prefill.rs"
+
+[lints.rust]
+unsafe_code = "forbid"

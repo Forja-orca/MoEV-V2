@@ -1,0 +1,48 @@
+=== T_REVIEW_PACKAGE — paquete de revisión en texto (iter-27 T9) ===
+Fecha: 2026-12-13
+
+[1] ORIGEN: tar canónico v12 extraído a /tmp/v12-review/ y leído DESDE ÉL
+    (no del árbol vivo) — el paquete de revisión describe EXACTAMENTE v12:
+    package_sha256 2d7570216add593ed7d2c66c77c1f0665bee47ebfe97b888f1bc7aab400bc8e1
+    total_files 553 · texto 485 · binarios excluidos 68
+    tree_hash (sha256 de 'sha  size  path' ordenado por ruta, TODOS): 8f45f49ae16bcccbf9493164a6ca8e958734b0d44ebb45dd850b6e30a2b73988
+
+[2] GENERADOS (download/ raíz — reubicados en T9b a petición del operador):
+    - MOEV_01_INDEX.md (índice, tree completo con hashes, cobertura, receta)
+    - Core-10: MOEV_02..10 (+_partN si exceden 500 KB) — no-evidence íntegro
+      + 30 logs recientes (≤100L íntegros; >100L: 60+20) + inventario de TODOS
+    - MOEV_09b_EVIDENCE_FULL_part01..NN — evidence ÍNTEGRA (opcional)
+    - MOEV_part_NN_of_MM — mismo contenido que el core-10 a ≤245 KB
+    - MOEV_10a_FIRMWARE_part1..3 / 10b_TESTS_ACCEPTANCE / 10c_FUZZ (T9d:
+      grupo 10 reempaquetado a ≤55 KB tras truncado del transporte del revisor;
+      bloques DUPLICADOS byte-exactos de MOEV_10_TESTS_FIRMWARE.md, que sigue
+      íntegro en disco)
+
+[3] VERIFICACIÓN (re-parse byte-exacto de TODO + sha256 por bloque):
+    bloques íntegros sha-verificados: 776 OK
+    bloques TRUNCATED (60+20; sha declarado == sha del original): 4
+    MISMATCHES: 0 · bloques extra (no en paquete): 0
+
+[4] COBERTURA por variante:
+    core-10: 265/485 ficheros de texto CON bloque
+      (235 no-evidence + 30 logs recientes;
+       los 220 logs restantes van SOLO por inventario — nombre+sha+
+       1ª línea; contenido íntegro en 09b; inventario incompleto: 0)
+    09b (evidence íntegra): 250/250 logs, TODOS sha-verificados
+    tamaño fijo: 265/485 (idéntico al core-10 por diseño)
+    reempaquetado 10a/b/c: 30/30 ficheros del grupo 10
+    tree_hash recalculado desde el tree embebido en el INDEX: COINCIDE
+
+[5] NOTA HONESTA sobre 'sha256 del conjunto reensamblado': la concatenación
+    de los .md NO puede dar el sha del tar.gz (representaciones distintas).
+    Lo verificable y verificado: (a) sha256 por fichero 1:1 con el original,
+    (b) cobertura completa de los 485 ficheros de texto (core-10 + 09b),
+    (c) tree_hash recomputable por el revisor desde el INDEX, (d) los 68 binarios
+    (bundle, corpus de fuzz, 1 log no-UTF8) excluidos del texto con sha en INDEX.
+    Hallazgos del camino (arreglados antes de entregar): el parser inicial
+    tragaba bloques (cierre mal calculado); los corpus de fuzz contienen
+    fragmentos del propio formato (marcadores falsos — validación estructural
+    añadida); un log con \r sueltos (t4a_clone.log) exigía lectura por bytes;
+    09b contenía los 30 recientes TRUNCADOS — corregido a contenido íntegro.
+
+VEREDICTO: REVIEW_PACKAGE_OK — el proyecto v12 completo en texto plano,

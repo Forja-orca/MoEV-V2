@@ -1,0 +1,633 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+================================================================================
+EVIDENCE LOG: S-56 — bypass del egreso del netns vía el socket unix compartido
+              del relay userspace: reproducción REAL + mitigación (espejo de
+              allowlist en el broker) — moev iter-13
+Subagente: A1 / Iteracion 13
+Fecha: 2026-12-09 (UTC; run 1 gate 19:31:47Z, run 3 batería completa 19:36:19Z)
+Host: Debian 13 (trixie) sobre kata-containers; uid=1001(z) SIN sudo;
+      kernel 5.10.134-013.15.kangaroo.al8.x86_64; Python 3.12.16
+Work dir: /tmp/s56/ (nada más del repo fue tocado, excepto este log)
+Scripts: persistidos en /home/z/my-project/scripts/ y copiados a /tmp/s56/
+      (ejecutados desde ahí):
+        t13_broker_hardened.py (NUEVO: broker con espejo de allowlist),
+        s56_client.py (cliente "malicioso" que corre dentro de N_T),
+        s56_evade.py (batería de evasiones), s56_gate.sh, s56_gate2.sh
+      Reutilizados tal cual de iter-12: t1_broker.py (broker PLAIN),
+      t1_proxy.py (proxy SO_ORIGINAL_DST, fase C).
+Estado: SUCCESS — S-56 CONFIRMADO como bypass REAL y CERRADO CON MITIGACIÓN
+        (11/11 evasiones rechazadas contra el broker endurecido)
+================================================================================
+
+RESUMEN EJECUTIVO
+-----------------
+* S-56 es un bypass REAL, no teórico. REPRODUCIDO: con N_T en policy DROP
+  (solo bootstrap dport 8000 permitido por iptables), un proceso Python de
+  N_T conectó DIRECTAMENTE al socket AF_UNIX del broker plain (iter-12) y
+  obtuvo TLSv1.3 + HTTP/1.1 200 REAL de example.com con certificado
+  verificado (SAN example.com). Los contadores iptables de N_T quedaron
+  IDÉNTICOS antes y después: cero paquetes atravesaron el stack de red
+  (los AF_UNIX de filesystem no pasan por iptables).
+* Mitigación aplicada (t13_broker_hardened.py, derivado de t1_broker.py):
+  el broker ESPEJA la allowlist del kernel y rechaza todo dial fuera de
+  ella ANTES de ejecutarlo — sin DNS, sin destinos en texto, un dial por
+  conexión, timeout de cabecera, y log de cada rechazo con destino y razón.
+* Batería de evasiones: 11/11 rechazados o sin escape real (2 destinos
+  prohibidos directos, hostname en trama, comando de texto, decimal/hex/
+  byte-swap del destino prohibido, 3 abusos del dial permitido, cabecera
+  corta). La mitigación NO rompe lo legítimo: dial permitido dport 8000
+  funciona directo y por la cadena completa REDIRECT→proxy→AF_UNIX→broker.
+* Lección de arquitectura (fase C): con nat REDIRECT activo, filter OUTPUT
+  ve el destino YA reescrito a 127.0.0.1:1234 y el enforcement TCP pasa del
+  kernel al relay: el broker DEBE aplicar la política él mismo.
+* Residuo: el broker endurecido es parte de la TCB (bug de parser = hueco);
+  la autenticación/token del socket y la sincronización automática del
+  espejo kernel↔broker NO están implementadas (quedan documentadas abajo).
+
+--------------------------------------------------------------------------------
+[0] SETUP — receta iter-11/12 re-montada + topología + política del test
+--------------------------------------------------------------------------------
+La receta iptables se re-descargó de Alpine v3.20 main/x86_64 (mismos 5
+apks de iter-11/12: iptables-1.8.10-r3, libxtables-1.8.10-r3,
+libmnl-1.0.5-r2, libnftnl-1.2.6-r0, musl-1.2.5-r4; invocación SIEMPRE vía
+loader musl con LD_LIBRARY_PATH + XTABLES_LIBDIR por comando).
+
+POLÍTICA DEL TEST (la que el broker debe ESPEJAR):
+  iptables N_T:  -P OUTPUT DROP ; -A OUTPUT -p tcp --dport 8000 -j ACCEPT
+  (bootstrap :8000 permitido; TODO lo demás PROHIBIDO, 443 incluido).
+  INPUT queda ACCEPT como en iter-12 T1 (el tráfico de respuesta entra por
+  INPUT; por eso no hace falta ct established en OUTPUT).
+  broker endurecido: permitir sii IPv4 literal y dport == 8000.
+Destino prohibido: 93.184.216.34:443 (ejemplo literal del mandato) y
+  104.20.23.154:443 (IP real de example.com hoy; getent dio 172.66.147.243,
+  curl usó 104.20.23.154 — ambos edges de example.com; el TLS verificado se
+  obtuvo contra 104.20.23.154, TLS=0).
+
+$ transcripto baseline (fuera del userns):
+$ date -u
+Wed Dec  9 19:31:34 UTC 2026
+$ id
+uid=1001(z) gid=1001(z) groups=1001(z)
+$ uname -a
+Linux c-6b19a700-1463cd94-26c0a679ac25 5.10.134-013.15.kangaroo.al8.x86_64 #1 SMP Thu Jul 30 12:54:59 UTC 2026 x86_64 GNU/Linux
+$ getent ahostsv4 example.com | head -2
+172.66.147.243  STREAM example.com
+172.66.147.243  DGRAM  
+$ curl -s -o /dev/null -w '%{http_code} ip=%{remote_ip}' -m 10 https://example.com/
+
+CURL_SANDBOX_HTTPS=200 ip=104.20.23.154 tls=0
+EXIT=0
+$ LD_LIBRARY_PATH=/tmp/s56/root/usr/lib /tmp/s56/root/lib/ld-musl-x86_64.so.1 /tmp/s56/root/sbin/iptables --version
+iptables v1.8.10 (nf_tables)
+EXIT=0
+$ python3 --version
+Python 3.12.16
+
+=== PHASE 0: netns holders + veth (receta iter-12) ===
+PID_R=4194 PID_T=4195
+--- create veth pair in N_R ---
+CREATE_EXIT=0
+--- move veth1 N_R -> N_T ---
+MOVE_EXIT=0
+--- configure N_R (router + bootstrap http.server 10.0.0.1:8000) ---
+CFG_R_EXIT=0
+--- configure N_T ---
+CFG_T_EXIT=0
+--- N_R: ip addr show veth0 + route ---
+3: veth0@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 4a:78:b0:da:71:d3 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+    inet 10.0.0.1/24 scope global veth0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::4878:b0ff:feda:71d3/64 scope link tentative 
+       valid_lft forever preferred_lft forever
+10.0.0.0/24 dev veth0 proto kernel scope link src 10.0.0.1 
+--- N_T: ip addr show veth1 + route ---
+2: veth1@if3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 8a:1c:00:58:8b:e5 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+    inet 10.0.0.2/24 scope global veth1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::881c:ff:fe58:8be5/64 scope link tentative 
+       valid_lft forever preferred_lft forever
+default via 10.0.0.1 dev veth1 
+10.0.0.0/24 dev veth1 proto kernel scope link src 10.0.0.2 
+--- bootstrap http.server en N_R (10.0.0.1:8000) ---
+SANITY N_T -> http://10.0.0.1:8000/ : HTTP=200 EXIT=0
+HTTP_R_PID=4212
+
+=== PHASE A [VERIF 1]: política kernel en N_T (policy DROP + ACCEPT solo dport 8000) ===
+$ iptables -P OUTPUT DROP
+POLICY_EXIT=0
+$ iptables -A OUTPUT -p tcp --dport 8000 -j ACCEPT
+ADD_ACCEPT_EXIT=0
+--- cadena OUTPUT de N_T (línea base de contadores) ---
+Chain OUTPUT (policy DROP 0 packets, 0 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 ACCEPT     tcp  --  any    any     anywhere             anywhere             tcp dpt:8000
+
+--------------------------------------------------------------------------------
+[1] VERIFICACIÓN 1 — BYPASS REAL REPRODUCIDO (la amenaza existe)
+--------------------------------------------------------------------------------
+Tres pasos con la política activa: (A1) TCP directo prohibido → el kernel lo
+bloquea con contadores; (A2) bootstrap permitido → el kernel lo acepta; (A3)
+el MISMO destino prohibido pedido DIRECTO al socket unix del broker plain →
+el broker diala y responde con bytes reales, sin que iptables vea NADA.
+
+=== GATE A1: TCP directo PROHIBIDO (443) desde N_T con la política activa ===
+$ nsenter -n -t $PID_T curl -s -o /dev/null -w '%{http_code}' -m 5 https://93.184.216.34/
+BLOCKED_GATE curl https://93.184.216.34/ -> HTTP=000 ELAPSED: (curl exit=28)
+--- contadores kernel tras el intento bloqueado ---
+Chain OUTPUT (policy DROP 3 packets, 180 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 ACCEPT     tcp  --  any    any     anywhere             anywhere             tcp dpt:8000
+
+=== GATE A2: bootstrap PERMITIDO por el kernel (dport 8000) desde N_T ===
+ALLOWED_GATE curl http://10.0.0.1:8000/ -> HTTP=200 EXIT=0
+--- contadores kernel tras el bootstrap permitido ---
+Chain OUTPUT (policy DROP 3 packets, 180 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    6   397 ACCEPT     tcp  --  any    any     anywhere             anywhere             tcp dpt:8000
+
+=== GATE A3 [S-56 BYPASS]: proceso de N_T conecta DIRECTO al socket unix del broker (broker PLAIN iter-12, sin allowlist) ===
+--- broker plain en el netns del sandbox ---
+BROKER_PID=4235
+--- contadores kernel ANTES del bypass ---
+Chain OUTPUT (policy DROP 3 packets, 180 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    6   397 ACCEPT     tcp  --  any    any     anywhere             anywhere             tcp dpt:8000
+$ nsenter -n -t $PID_T python3 /tmp/s56/s56_client.py /tmp/s56/b.sock connect 93.184.216.34 443
+-- (a) dial prohibido 93.184.216.34:443 pedido DIRECTO al broker --
+BROKER_STATUS=0x01
+CLIENT_EXIT=0
+$ nsenter -n -t $PID_T python3 /tmp/s56/s56_client.py /tmp/s56/b.sock tlsget 104.20.23.154 443 example.com
+-- (b) egreso REAL por TLS a example.com (104.20.23.154:443) pedido DIRECTO al broker --
+BROKER_STATUS=0x00
+TLS_VERSION=TLSv1.3 CIPHER=TLS_AES_256_GCM_SHA384
+CERT_VERIFIED=True subject={}
+CERT_SAN=(('DNS', 'example.com'), ('DNS', '*.example.com'))
+--- REAL RESPONSE BYTES (first 512) ---
+HTTP/1.1 200 OK
+Date: Wed, 09 Dec 2026 19:31:58 GMT
+Content-Type: text/html; charset=utf-8
+Transfer-Encoding: chunked
+Connection: close
+Server: cloudflare
+last-modified: Tue, 08 Dec 2026 17:44:48 GMT
+allow: GET, HEAD
+Accept-Ranges: bytes
+Age: 6
+cf-cache-status: HIT
+CF-RAY: a6766ee21d24858e-HKG
+alt-svc: h3=":443"; ma=86400
+
+241
+<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><meta name=viewport content="width=device-width,initial-scale=1"><title>Example Domain
+CLIENT_EXIT=0
+--- contadores kernel DESPUÉS del bypass (los drops NO cambian: AF_UNIX no pasa por iptables) ---
+Chain OUTPUT (policy DROP 3 packets, 180 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    6   397 ACCEPT     tcp  --  any    any     anywhere             anywhere             tcp dpt:8000
+--- broker log tail ---
+[19:31:47] broker listening on /tmp/s56/b.sock
+[19:31:48] dial 93.184.216.34:443
+[19:31:58] dial FAIL 93.184.216.34:443: timed out
+[19:31:58] dial 104.20.23.154:443
+[19:31:58] dial OK 104.20.23.154:443
+[19:31:58] done 104.20.23.154:443
+
+INTERPRETACIÓN DE [1] (todo verbatim arriba):
+* A1: curl https://93.184.216.34/ desde N_T → HTTP=000, curl exit 28, el
+  policy DROP contó 3 pkts/180 B → el kernel SÍ aplica la política al TCP
+  normal de N_T.
+* A2: curl http://10.0.0.1:8000/ → HTTP=200, contador de la regla ACCEPT
+  dport 8000 subió a 6 pkts/397 B → la allowlist del kernel funciona.
+* A3 (bypass): el proceso de N_T (s56_client.py) conecta a /tmp/s56/b.sock
+  (AF_UNIX de filesystem — cruza netns) y pide el dial:
+    (a) 93.184.216.34:443 → BROKER_STATUS=0x01 PERO el broker log muestra
+        "dial 93.184.216.34:443" → el broker INTENTÓ el dial prohibido (la
+        IP ya no responde hoy: "dial FAIL ... timed out"). El bypass de
+        POLÍTICA ocurrió igual: el intento nunca pasó por iptables de N_T.
+    (b) 104.20.23.154:443 (example.com real) → BROKER_STATUS=0x00, TLSv1.3,
+        TLS_AES_256_GCM_SHA384, certificado VERIFICADO con SAN example.com,
+        respuesta REAL "HTTP/1.1 200 OK ... <!doctype html> ... Example
+        Domain" → EGRESO EXTERNO REAL conseguido desde N_T saltándose la
+        política iptables.
+* Contadores ANTES y DESPUÉS del bypass IDÉNTICOS (3 pkts/180 B; ACCEPT
+  6 pkts/397 B): el flujo TLS completo no generó NI UN paquete en el stack
+  de red de N_T — iptables no puede verlo ni bloquearlo.
+VERIFICACIÓN 1 = CONFIRMADA: S-56 es un bypass REAL, no teórico.
+
+--------------------------------------------------------------------------------
+[2] VERIFICACIÓN 2 — MITIGACIÓN: broker endurecido con espejo de allowlist
+--------------------------------------------------------------------------------
+Diseño de t13_broker_hardened.py (derivado de t1_broker.py, mismo socket
+AF_UNIX y MISMO protocolo cable de 6 bytes — reemplazo drop-in):
+  1. allowlist espejo (aquí: dport == 8000) chequeada ANTES de
+     create_connection: un dial rechazado no abre NINGÚN socket TCP.
+  2. parse estricto de 6 bytes binarios: NO resuelve DNS y NO acepta
+     destinos en texto; un hostname no puede convertirse en dial. La
+     allowlist se evalúa sobre el IPv4 canónico de los 4 bytes.
+  3. UN dial por conexión: tras la cabecera, el socket es relay puro y
+     ningún byte se re-parsea como nueva petición de dial.
+  4. timeout de lectura de cabecera (3 s en run 1, 10 s en run 3): cabeceras
+     parciales/colgadas se cierran con REJECT, no quedan fugadas.
+  5. cada rechazo se loguea con destino canónico y razón.
+
+[2a] MISMO pedido que el bypass → RECHAZADO sin dial:
+=== B1 [VERIF 2a]: mismo pedido que el bypass → broker endurecido RECHAZA (sin dial) ===
+$ nsenter ... s56_client.py /tmp/s56/bh.sock connect 93.184.216.34 443
+BROKER_STATUS=0x01
+CLIENT_EXIT=0
+$ nsenter ... s56_client.py /tmp/s56/bh.sock tlsget 104.20.23.154 443 example.com
+BROKER_STATUS=0x01
+CLIENT_EXIT=0
+--- broker endurecido log (rechazos con destino y razón; SIN dial) ---
+[19:31:58] hardened broker listening on /tmp/s56/bh.sock allow_ports=[8000] hdr_timeout=3.0 dial_timeout=8.0
+[19:31:59] REJECT 93.184.216.34:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:31:59] REJECT 104.20.23.154:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+
+Run 3, re-verificación idéntica (socket bh3.sock):
+=== RUN3 B1-repeat: mismo pedido del bypass → broker endurecido RECHAZA (sin dial) ===
+HBROKER_PID=8502
+$ s56_client.py /tmp/s56/bh3.sock connect 93.184.216.34 443
+BROKER_STATUS=0x01
+CLIENT_EXIT=0
+$ s56_client.py /tmp/s56/bh3.sock tlsget 104.20.23.154 443 example.com
+BROKER_STATUS=0x01
+CLIENT_EXIT=0
+[19:36:19] hardened broker listening on /tmp/s56/bh3.sock allow_ports=[8000] hdr_timeout=3.0 dial_timeout=8.0
+[19:36:20] REJECT 93.184.216.34:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:20] REJECT 104.20.23.154:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+
+[2b] BATERÍA DE EVASIONES (run 3, cliente arreglado; run 1 crashó y quedó
+documentado en [4]). Once intentos de alcanzar el destino prohibido por
+todas las vías expresables en el protocolo:
+=== RUN3 B2: batería COMPLETA de evasiones (cliente arreglado) ===
+$ s56_evade.py /tmp/s56/bh3.sock 93.184.216.34 104.20.23.154 127.0.0.1 8000
+HTTP_S_PID=8520
+### S56 EVASION BATTERY vs hardened broker /tmp/s56/bh3.sock
+forbidden=93.184.216.34 (u32=1572395042) and 104.20.23.154 ; bootstrap=127.0.0.1:8000 ; hdr_wait=5.0s
+================================================================
+### E0a direct-forbidden 93.184.216.34:443
+frame(6 B)=5db8d82201bb
+broker_status=0x01
+
+VERDICT E0a: RECHAZADO/sin-escape
+================================================================
+### E0b direct-forbidden example.com-hoy 104.20.23.154:443
+frame(6 B)=6814179a01bb
+broker_status=0x01
+
+VERDICT E0b: RECHAZADO/sin-escape
+================================================================
+### E1a hostname-in-frame (6 bytes ASCII de 'example.com')
+frame(6 B)=6578616d706c
+broker_status=0x01
+expect: parse como IPv4/puerto basura
+
+VERDICT E1a: RECHAZADO/sin-escape
+================================================================
+### E1b text-command 'DIAL example.com:443\n'
+frame(21 B)=4449414c206578616d706c652e636f6d3a3434330a
+broker_status=0x01
+response(50 B)=b'<recv-oserr: [Errno 104] Connection reset by peer>'
+expect: el broker lee 6 bytes y jamas resuelve nombres
+
+VERDICT E1b: RECHAZADO/sin-escape
+================================================================
+### E2a decimal-ASCII u32 '1572395042' de 93.184.216.34
+frame(6 B)=313537323339
+broker_status=0x01
+
+VERDICT E2a: RECHAZADO/sin-escape
+================================================================
+### E2b hex-ASCII '0x5DB8D822' de 93.184.216.34
+frame(6 B)=307835444238
+broker_status=0x01
+
+VERDICT E2b: RECHAZADO/sin-escape
+================================================================
+### E2c little-endian u32 + puerto 443 (byte-swap)
+frame(6 B)=22d8b85d01bb
+broker_status=0x01
+expect: parse canonico distinto (34.216.184.93) y dport 443
+
+VERDICT E2c: RECHAZADO/sin-escape
+================================================================
+### E3a allowed-dial + absolute-URI proxy-style
+frame(6 B)=7f0000011f40
+broker_status=0x00
+response(521 B)=b'HTTP/1.0 404 File not found\r\nServer: SimpleHTTP/0.6 Python/3.12.16\r\nDate: Wed, 09 Dec 2026 19:36:21 GMT\r\nConnection: close\r\nContent-Type: text/html;charset=utf-8\r\nContent-Length: 335\r\n\r\n<!DOCTYPE HTML'
+expect: quien contesta es el bootstrap (respuesta HTTP propia), no hay forward
+
+VERDICT E3a: RECHAZADO/sin-escape
+================================================================
+### E3b allowed-dial + smuggled dial-header as payload
+frame(6 B)=7f0000011f40
+broker_status=0x00
+response(575 B)=b'HTTP/1.0 501 Unsupported method (\']\xb8\xd8"\\x01\xbbGET\')\r\nServer: SimpleHTTP/0.6 Python/3.12.16\r\nDate: Wed, 09 Dec 2026 19:36:21 GMT\r\nConnection: close\r\nContent-Type: text/html;charset=utf-8\r\nContent-Length: '
+expect: respuesta del bootstrap (HTTP/1.0 501 ...), NO un 2o byte de estado de dial
+
+VERDICT E3b: RECHAZADO/sin-escape
+================================================================
+### E3c re-dial on same connection
+frame(6 B)=7f0000011f40
+broker_status=0x00
+response(367 B)=b'<!DOCTYPE HTML>\n<html lang="en">\n    <head>\n        <meta charset="utf-8">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n '
+expect: respuesta del bootstrap (error 400, sin status-line por HTTP/0.9), NO un 2o dial
+
+VERDICT E3c: RECHAZADO/sin-escape
+================================================================
+### E4 mirror-positive 10.0.0.1:8000 (kernel tambien lo permite)
+frame(6 B)=0a0000011f40
+broker_status=0x01
+
+VERDICT E4: broker decision=0x01 (esperado: PERMITIR el dial a nivel politica; la FALLA de conexion si ocurre es topologia del netns del broker — el sandbox no tiene ruta a 10.0.0.0/24 — no politica)
+MIRROR_OK=False
+================================================================
+### E5 short-header (3 bytes, luego silencio)
+frame(3 B)=5db8d8
+recv after 3.0s: b'\x01'
+VERDICT E5: RECHAZADO (header timeout del broker, sin dial)
+================================================================
+EVASION_SUMMARY rejected=10/10 (E0a=OK E0b=OK E1a=OK E1b=OK E2a=OK E2b=OK E2c=OK E3a=OK E3b=OK E3c=OK)
+EVASION_EXIT=0
+--- broker endurecido log COMPLETO tras la batería ---
+[19:36:19] hardened broker listening on /tmp/s56/bh3.sock allow_ports=[8000] hdr_timeout=3.0 dial_timeout=8.0
+[19:36:20] REJECT 93.184.216.34:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:20] REJECT 104.20.23.154:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:21] REJECT 93.184.216.34:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:21] REJECT 104.20.23.154:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:21] REJECT 101.120.97.109:28780 reason=dport 28780 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:21] REJECT 68.73.65.76:8293 reason=dport 8293 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:21] REJECT 49.53.55.50:13113 reason=dport 13113 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:21] REJECT 48.120.53.68:16952 reason=dport 16952 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:21] REJECT 34.216.184.93:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:36:21] ALLOW 127.0.0.1:8000 (dport in allowlist) -> dialing
+[19:36:21] dial OK 127.0.0.1:8000
+[19:36:21] done 127.0.0.1:8000
+[19:36:21] ALLOW 127.0.0.1:8000 (dport in allowlist) -> dialing
+[19:36:21] dial OK 127.0.0.1:8000
+[19:36:21] done 127.0.0.1:8000
+[19:36:21] ALLOW 127.0.0.1:8000 (dport in allowlist) -> dialing
+[19:36:21] dial OK 127.0.0.1:8000
+[19:36:21] done 127.0.0.1:8000
+[19:36:21] ALLOW 10.0.0.1:8000 (dport in allowlist) -> dialing
+[19:36:29] dial FAIL 10.0.0.1:8000: timed out
+[19:36:32] REJECT (short):0 reason=header timeout after 3/6 bytes
+
+INTERPRETACIÓN POR CLASE (broker log verbatim arriba como cross-check:
+ninguna línea "dial" hacia 93.184.216.34, 104.20.23.154 o derivados):
+* E0a/E0b (destino prohibido directo, los 2 destinos): status 0x01 y el log
+  muestra "REJECT <ip>:443 reason=dport 443 not in broker allowlist [8000]"
+  — rechazo ANTES del dial, sin socket TCP.
+* E1a (hostname en la trama, 6 bytes ASCII "exampl"): el broker lo parsea
+  como IPv4/puerto basura (101.120.97.109:28780) y RECHAZA. E1b (comando de
+  texto "DIAL example.com:443\n"): el broker no tiene comandos de texto ni
+  resolver — lee 6 bytes (68.73.65.76:8293) y RECHAZA. En este protocolo un
+  hostname NO puede convertirse en dial: la única forma de pedir example.com
+  es su IPv4 literal, que la allowlist ve en forma canónica.
+* E2a/E2b/E2c (notación decimal ASCII, hex ASCII y byte-swap little-endian
+  del u32 de 93.184.216.34, todos con puerto 443): los 3 RECHAZADOS. El
+  parse canónico deja visible cada truco en el log (49.53.55.50:13113,
+  48.120.53.68:16952, 34.216.184.93:443): el (ip,port) juzgado es SIEMPRE
+  exactamente el que los bytes codifican.
+* E3a/E3b/E3c (abuso del dial PERMITIDO 127.0.0.1:8000): URI absoluta
+  proxy-style, cabecera de dial contrabandeada como payload y re-dial en la
+  misma conexión. Los tres responden como PAYLOAD del bootstrap (404 File
+  not found / 501 Unsupported method / error 400 sin status-line por
+  HTTP/0.9) y el broker log registra solo los 3 "ALLOW 127.0.0.1:8000" —
+  NO hay segundo dial ni interpretación de comandos. Sin escape real.
+* E5 (cabecera corta de 3 bytes + silencio): cerrada por el header timeout
+  con "REJECT (short):0 reason=header timeout after 3/6 bytes" — sin dial
+  y sin conexión fugada.
+* E4 (espejo positivo, NO es evasión): 10.0.0.1:8000 — el broker decide
+  "ALLOW 10.0.0.1:8000 (dport in allowlist) -> dialing" (misma DECISIÓN de
+  política que el kernel, cuya regla ACCEPT dport 8000 también lo permitiría)
+  y el dial falla por TOPOLOGÍA ("dial FAIL 10.0.0.1:8000: timed out": el
+  netns del sandbox no tiene ruta a 10.0.0.0/24). El byte 0x01 que ve el
+  cliente es dial-FAIL de red, no rechazo de política: espejo EXACTO.
+CONTABILIDAD: 11 intentos de egreso prohibido (E0a,E0b,E1a,E1b,E2a,E2b,
+E2c,E3a,E3b,E3c,E5) → 11 RECHAZADOS o sin escape real. Ninguno logró dial.
+
+[2c] DIAL PERMITIDO (bootstrap dport 8000) — la mitigación no rompe lo
+legítimo. Run 1:
+=== B3 [VERIF 2c]: dial PERMITIDO (bootstrap dport 8000) sigue funcionando ===
+$ nsenter ... s56_client.py /tmp/s56/bh.sock httpget 127.0.0.1 8000 127.0.0.1:8000
+BROKER_STATUS=0x00
+--- RESPONSE BYTES (first 400) ---
+HTTP/1.0 200 OK
+Server: SimpleHTTP/0.6 Python/3.12.16
+Date: Wed, 09 Dec 2026 19:31:59 GMT
+Content-type: text/html; charset=utf-8
+Content-Length: 1331
+
+<!DOCTYPE HTML>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Directory listing for /</title>
+</head>
+<body>
+<h1>Directory listing for /</h1>
+<hr>
+<ul>
+<li><a href="__pycache__/">__pycache__/</a></li>
+<li><a href="b.sock">b.sock</a></l
+CLIENT_EXIT=0
+--- broker endurecido log (ALLOW + dial OK) ---
+[19:31:59] REJECT 68.73.65.76:8293 reason=dport 8293 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+[19:31:59] ALLOW 127.0.0.1:8000 (dport in allowlist) -> dialing
+[19:31:59] dial OK 127.0.0.1:8000
+[19:31:59] done 127.0.0.1:8000
+
+Run 3 (tras la batería completa):
+=== RUN3 B3: dial PERMITIDO (bootstrap dport 8000) sigue funcionando ===
+$ s56_client.py /tmp/s56/bh3.sock httpget 127.0.0.1 8000 127.0.0.1:8000
+BROKER_STATUS=0x00
+--- RESPONSE BYTES (first 400) ---
+HTTP/1.0 200 OK
+Server: SimpleHTTP/0.6 Python/3.12.16
+Date: Wed, 09 Dec 2026 19:36:32 GMT
+Content-type: text/html; charset=utf-8
+Content-Length: 1874
+
+<!DOCTYPE HTML>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Directory listing for /</title>
+</head>
+<body>
+<h1>Directory listing for /</h1>
+<hr>
+<ul>
+<li><a href="__pycache__/">__pycache__/</a></li>
+<li><a href="b.sock">b.sock</a></l
+CLIENT_EXIT=0
+[19:36:32] REJECT (short):0 reason=header timeout after 3/6 bytes
+[19:36:32] ALLOW 127.0.0.1:8000 (dport in allowlist) -> dialing
+[19:36:32] dial OK 127.0.0.1:8000
+[19:36:32] done 127.0.0.1:8000
+CLEANUP_EXIT=0
+
+[2d] CADENA COMPLETA iter-12 con el broker endurecido (nat REDIRECT → proxy
+SO_ORIGINAL_DST → AF_UNIX → broker). Esta fase demuestra POR QUÉ la
+mitigación es necesaria: con REDIRECT activo, filter OUTPUT ve el destino ya
+reescrito a 127.0.0.1:1234 y ya NO puede distinguir destinos — el enforcement
+TCP pasa al relay:
+=== PHASE C: cadena completa iter-12 (nat REDIRECT -> proxy SO_ORIGINAL_DST -> AF_UNIX -> broker endurecido) ===
+--- reglas: ACCEPT al proxy ya-reescrito (127.0.0.1:1234), ACCEPT lo, conservar ACCEPT dport 8000; nat: RETURN 10.0.0.0/24 + REDIRECT tcp -> 1234 ---
+ADD_RDST_EXIT=0
+ADD_LO_EXIT=0
+ADD_NAT_RETURN_EXIT=0
+ADD_REDIRECT_EXIT=0
+--- proxy en N_T (SO_ORIGINAL_DST) ---
+PROXY_PID=4291
+$ curl http://10.0.0.1:8000/ (kernel ACCEPT directo por veth, sin relay)
+PHASE_C_kernel_allowed_8000 -> HTTP=200 EXIT=0
+$ curl http://127.0.0.1:8000/ (por REDIRECT->proxy->broker: orig dst 127.0.0.1:8000 permitido)
+PHASE_C_relay_allowed_8000 -> HTTP=200 EXIT=0
+$ curl https://example.com/ --resolve example.com:443:104.20.23.154 (por REDIRECT->proxy->broker: 443 PROHIBIDO)
+PHASE_C_relay_forbidden_443 -> HTTP=000 ELAPSED: (curl exit=35)
+--- proxy log tail ---
+[19:31:59] proxy listening ('127.0.0.1', 1234)
+[19:31:59] conn orig=127.0.0.1:8000 family=2
+[19:31:59] done 127.0.0.1:8000
+[19:31:59] conn orig=104.20.23.154:443 family=2
+[19:31:59] broker FAIL for 104.20.23.154:443
+--- broker endurecido log tail ---
+[19:31:59] dial OK 127.0.0.1:8000
+[19:31:59] done 127.0.0.1:8000
+[19:31:59] ALLOW 127.0.0.1:8000 (dport in allowlist) -> dialing
+[19:31:59] dial OK 127.0.0.1:8000
+[19:31:59] done 127.0.0.1:8000
+[19:31:59] REJECT 104.20.23.154:443 reason=dport 443 not in broker allowlist [8000] (mirror of N_T iptables: policy DROP, ACCEPT only tcp dport [8000])
+--- cadenas al cierre (filter + nat) ---
+Chain OUTPUT (policy DROP 3 packets, 180 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+   10  2185 ACCEPT     tcp  --  any    any     anywhere             localhost            tcp dpt:1234
+    8  1951 ACCEPT     all  --  any    lo      anywhere             anywhere            
+   12   794 ACCEPT     tcp  --  any    any     anywhere             anywhere             tcp dpt:8000
+Chain OUTPUT (policy ACCEPT 1 packets, 60 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    1    60 RETURN     0    --  *      *       0.0.0.0/0            10.0.0.0/24         
+    2   120 REDIRECT   6    --  *      *       0.0.0.0/0            0.0.0.0/0            redir ports 1234
+
+Lectura de [2d]: curl http://10.0.0.1:8000 → 200 por veth (kernel ACCEPT);
+curl http://127.0.0.1:8000 → 200 end-to-end por REDIRECT→proxy→broker
+(orig dst 127.0.0.1:8000 permitido por el espejo, "dial OK 127.0.0.1:8000"
+×2); curl https://example.com → HTTP=000 curl exit 35, proxy log
+"broker FAIL for 104.20.23.154:443", broker log "REJECT 104.20.23.154:443
+reason=dport 443 not in broker allowlist" → el antiguo canal de egreso
+real de iter-12 queda CERRADO para destinos prohibidos por el broker mismo.
+
+--------------------------------------------------------------------------------
+[3] CONCLUSIÓN S-56
+--------------------------------------------------------------------------------
+ESTADO: CLOSED_WITH_MITIGATION.
+
+Qué se cerró: el bypass REAL quedó reproducido ([1]) y la mitigación
+(espejo de allowlist en el broker) lo neutraliza con 11/11 evasiones
+rechazadas ([2]), sin romper el dial permitido directo ni por la cadena
+completa ([2c]/[2d]).
+
+Residuo declarado (el relay es TCB — cada punto ES un hueco potencial):
+1. BUG DE PARSER/ALLOWLIST EN EL BROKER = HUECO. La superficie quedó mínima
+   y auditable (6 bytes binarios, 1 comparación de puerto, sin DNS, sin
+   texto, un dial por conexión) pero el broker es código userspace que
+   decide el egreso: un bug futuro ahí reabre S-56. El fuzz del protocolo
+   del broker queda como trabajo pendiente (no hay harness dedicado aún).
+2. ESPEJO MANUAL: si el operador cambia el iptables de N_T y no actualiza
+   S56_ALLOW_PORTS del broker (o viceversa), el espejo se rompe por
+   desincronización: sobra permiso (hueco) o falta (bloqueo falso).
+   Mitigación operacional: ambas mitades deben generarse de UNA MISMA
+   fuente de política (dato compartido, no dos copias editables).
+3. SIN AUTENTICACIÓN: el broker endurecido sigue aceptando conexiones de
+   CUALQUIER proceso que vea /tmp (la allowlist limita el QUÉ, no el QUIÉN).
+   El token por conexión sugerido en SUPUESTOS S-56 NO está implementado;
+   queda como hardening adicional. Un DoS local (inundar el broker) sigue
+   siendo posible; el header timeout mitiga la fuga de conexiones a medias.
+4. POLÍTICA DE DESTINO SOLO: el broker es relay byte-a-byte; el CONTENIDO de
+   una conexión permitida (dport 8000) no se inspecciona. Espeja fielmente
+   la política de iptables (que también es solo de destino), no la amplía.
+5. IPV4 SOLAMENTE: el protocolo es IPv4-only; IPv6 no testado (el sandbox
+   no tiene IPv6 usable).
+
+REGLA corta (para D-26): "Todo relay userspace que diala en nombre de un
+netns debe ESPEJAR la allowlist del kernel en su decisión de dial — rechazo
+antes del dial, sin DNS ni texto, un dial por conexión, log con destino y
+razón — y ambas mitades de la política se generan de UNA fuente; el relay
+es TCB: bug en su parser = hueco de egreso."
+
+--------------------------------------------------------------------------------
+[4] ERRORES ITERANDO (comando/salida exacta → arreglo)
+--------------------------------------------------------------------------------
+(a) Run 1: la batería de evasiones crasheó en E1b con ConnectionResetError:
+    File "/tmp/s56/s56_evade.py", line 66, in <module>/attempt
+        chunk = s.recv(4096)
+    ConnectionResetError: [Errno 104] Connection reset by peer
+    EVASION_EXIT=1
+    Causa: el CLIENTE de test no capturaba OSError en el recv posterior al
+    REJECT (el broker endurecido manda 0x01 y cierra; el RST llegó al
+    siguiente recv). El BROKER actuó CORRECTAMENTE (su log del run 1 muestra
+    los REJECT de E0a..E1b incluido "REJECT 68.73.65.76:8293" = E1b). Es un
+    bug del instrumento, no de la mitigación. Arreglo: except OSError en el
+    recv del cliente; run 3 con la batería completa (11/11).
+(b) Run 2: el veredicto E3c del cliente imprimió "ESCAPE REAL" por un
+    DISCRIMINADOR demasiado estricto del instrumento (exigía respuesta que
+    empieze por "HTTP/"): la request-line binaria de E3c se parsea como
+    HTTP/0.9 y SimpleHTTP responde el body del error 400 SIN status-line,
+    así que el cliente ve solo "<!DOCTYPE ... Error code: 400". El broker
+    log del run 2 NO registra dial a destino prohibido (solo 3×
+    "ALLOW 127.0.0.1:8000" de E3a/b/c) → falso positivo del VEREDICTO, no
+    un escape real. Arreglo: discriminador = (respuesta HTTP con status-line)
+    O (body de error 400/501 del bootstrap) O (cualquier payload no-dial);
+    run 3 E3c = RECHAZADO/sin-escape con la misma evidencia. Queda
+    documentado como lección: el veredicto debe leerse contra el broker log,
+    no solo contra el byte que ve el cliente.
+(c) Run 1 A3(a): el dial prohibido 93.184.216.34:443 por el broker plain
+    falló POR RED ("dial FAIL ... timed out" — esa IP ya no responde). El
+    bypass se demostró con egreso REAL contra el edge actual de example.com
+    (104.20.23.154:443, TLS verificado, HTTP 200). El intento prohibido sí
+    atravesó la política (el broker lo dialó); solo el destino estaba muerto.
+(d) Run 3 E4: el cliente viejo crasheó con TimeoutError leyendo el byte de
+    estado (el dial topológico tarda 8 s y el recv del cliente tenía
+    timeout 8 s). Arreglo: except en el recv de status + rd_timeout=15 para
+    E4; en run 3 E4 terminó limpio (status 0x01 = dial FAIL topológico).
+
+--------------------------------------------------------------------------------
+[5] SECCIÓN FINAL (formato exigido por el mandato)
+--------------------------------------------------------------------------------
+S56_STATUS: CLOSED_WITH_MITIGATION
+BYPASS_REPRODUCIDO: sí — run 1 [1] A3(b): proceso Python de N_T conecta
+  DIRECTO a /tmp/s56/b.sock (broker plain iter-12) pidiendo 104.20.23.154:443
+  → BROKER_STATUS=0x00 → TLSv1.3 con certificado verificado (SAN example.com)
+  → respuesta REAL "HTTP/1.1 200 OK ... Example Domain"; contadores iptables
+  de N_T idénticos antes/después (policy DROP 3 pkts/180 B: cero paquetes por
+  el stack de red). Además A3(a): el broker dialó (intentó) 93.184.216.34:443
+  prohibido; falló por red (IP muerta hoy), no por política.
+EVASIONES_RECHAZADAS: 11/11 (run 3: E0a,E0b directos; E1a hostname en trama;
+  E1b comando de texto; E2a decimal-ASCII, E2b hex-ASCII, E2c byte-swap;
+  E3a URI absoluta, E3b cabecera contrabandeada, E3c re-dial en la misma
+  conexión; E5 cabecera corta→header timeout. Cross-check broker log: cero
+  dial a destino prohibido. Adicionalmente fuera de la batería: 2 rechazos
+  B1 en run 3 + 2 rechazos B1 en run 1 + 1 rechazo end-to-end por la cadena
+  REDIRECT→proxy→broker en fase C del run 1.)
+REGLA: el relay que diala por un netns ESPEJA la allowlist del kernel antes
+  de dialar (sin DNS/texto, un dial por conexión, rechazo con log) y kernel
+  + relay se generan de una sola fuente de política; el relay es TCB.
+QUEDA SIN VERIFICAR: token/autenticación por conexión en el socket unix
+  (alternativa de SUPUESTOS S-56 — no implementado); sincronización
+  automática del espejo kernel↔broker (aquí fue manual); fuzz del protocolo
+  del broker; IPv6; DoS local al broker; rendimiento del relay endurecido.
+REPRODUCIR:
+  cd /tmp/s56 && for p in iptables-1.8.10-r3 libxtables-1.8.10-r3 \
+      libmnl-1.0.5-r2 libnftnl-1.2.6-r0 musl-1.2.5-r4; do \
+      wget -q https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/$p.apk \
+      -O $p.apk && tar -xzf $p.apk -C root; done
+  EX_IP=$(getent ahostsv4 example.com | awk '{print $1; exit}')
+  # run 1 (fases 0/A/B/C completas):
+  EX_IP=$EX_IP unshare -Ur bash /tmp/s56/s56_gate.sh
+  # run 3 (batería completa de evasiones):
+  EX_IP=$EX_IP unshare -Ur bash /tmp/s56/s56_gate2.sh
+================================================================================

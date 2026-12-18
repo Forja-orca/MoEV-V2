@@ -1,0 +1,24 @@
+=== T0-tar-publico — subida del tar canónico a servicio público (iter-28) ===
+Fecha: 2026-12-13
+Objetivo: URL pública durable para moev-iter27-canonico-20261213.tar.gz
+(sha256 2d7570216add593ed7d2c66c77c1f0665bee47ebfe97b888f1bc7aab400bc8e1,
+25.143.904 B, verificado contra el sidecar .sha256 antes de subir).
+
+INTENTOS (en el orden prescrito y equivalentes):
+1. tmpfiles.org  — upload API OK (HTTP 200):
+     https://tmpfiles.org/wYArDxmFKoxi/moev-iter27-canonico-20261213.tar.gz
+   PERO verificación por curl FALLA: /dl/ (plain y tokenizado extraído de la
+   página) devuelve 302 → página de visualización HTML (2.873 B), nunca el
+   fichero; retención 60 min. NO apto como enlace durable ni verificable
+   por sha round-trip.
+2. 0x0.st        — Could not connect (timeout 130.5 s)
+3. file.io       — 301 Cloudflare + timeout 90 s
+4. transfer.sh   — connection timeout 120 s
+5. catbox.moe    — Could not connect (timeout 128.5 s)
+6. envs.sh       — HTTP 302 sin cuerpo (8.5 s), sin URL final usable
+7. uguu.se       — Could not resolve host (DNS)
+
+VEREDICTO: TAR_UPLOAD_BLOCKED — ningún servicio alcanzable permite la
+verificación sha round-trip exigida. El operador redirigió la entrega a un
+ZIP local (decisión iter-28): download/MOEV_v12_completo.zip. El tar sigue
+disponible en download/ raíz con su sidecar .sha256.

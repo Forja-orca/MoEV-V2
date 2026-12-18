@@ -1,0 +1,20 @@
+# T6 iter-21 — verificación completa del contenido del paquete v5 — 2026-12-12T02:22Z
+# Comando: tar -tzf moev-iter20-canonico-20261212.tar.gz con grep por fichero requerido.
+# Paquete: sha256 8e88b078668e220775c1d462709a688597a5cc32e0a008c5311516703453b8a7 (sidecar en git).
+
+[1] CHECKLIST DEL PROMPT (todo lo que el usuario necesita dentro del paquete)
+✓ docs/MoEV_v1.1.md            (spec auténtico)
+✓ calculos_moev.py             (presupuesto reproducible)
+✓ moev-completo.bundle         (historia git COMPLETA DENTRO del paquete)
+✓ docs/HARDWARE_REQUIREMENTS.md (3 perfiles)
+✓ docs/OPERATOR_GUIDE.md        (guía de operador)
+✓ bootstrap.sh                  (3 perfiles + guard de recursos + P-R)
+✓ gates.sh                      (10 gates)
+✓ LEDGER.md                     (memoria del proyecto)
+✓ RELEASE_NOTES.md              (afirmaciones↔logs)
+✓ evidence/ con 192 logs        (≥192 requeridas)
+✓ sin '*' en ningún nombre (grep -F '*' vacío)
+
+[2] VEREDICTO: **PAQUETE_COMPLETO** — 9/9 requeridos + 192 evidencias + bundle dentro + sin '*'.
+Nota: el v5 congela el árbol de iter-20 (es su definición); el trabajo iter-21 (T1-T7 con sus
+evidencias) entra en el paquete v6 que se genera en T8 de esta misma iteración.

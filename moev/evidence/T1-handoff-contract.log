@@ -1,0 +1,81 @@
+=== T1 iter-24 — HANDOFF_CONTRACT.md formal (12+4 secciones) + ejemplo binario del HandoffAnchor ===
+Fecha: 2026-12-12
+
+[1] ESTRUCTURA DEL DOCUMENTO (docs/HANDOFF_CONTRACT.md, 531 líneas)
+Secciones verificadas (grep '^## §' → 18):
+  §0  Alcance y no-objetivos (v1.5 clásica descartada → ADR-018)
+  §1  Actores y modelo de confianza (A, B, Directorio, AC)
+  §2  Identidades y claves (Ed25519; misma familia que receipts v1)
+  §3  Secuencia de 7 mensajes (CapacityQuery → CapacityOffer → HandoffRequest
+      → HandoffOffer → HandoffAccept → HandoffReceiptBundle → HandoffSettle)
+      + 5 invariantes
+  §4  Máquina de estados y timeouts (tabla de 5 transiciones; deuda SOLO con
+      bundle verificado + Accept; reloj lógico en cuerpos firmados)
+  §5  Anclaje y aislamiento de ledgers (anchor 256 B único objeto que cruza;
+      receipts de B permanecen en el ledger de B — sin mezcla)
+  §6  model_pin bit a bit (pin real tiny 9ee36184…); cross-cluster bit-a-bit
+      NO exigido (ADR-015)
+  §7  Receipts de trabajo del comité de B (códec 193 B idéntico a v1)
+  §8  Fallos, abortos y prueba de deuda (6 filas; protocolo exacto de prueba
+      de deuda: offer+accept+bundle+anchor al directorio)
+  §9  Verificación offline AC (7 pasos; artefactos mínimos)
+  §10 Settle y compensación CU (sin CU global en v1.5; comprobante = anchor)
+  §11 Reputación y política de desvío (6 reglas default, local-first, 80%)
+  §12 Compatibilidad con v1 (nodo v1 como hoja sin cambiar código; gateway
+      proxy; regla de migración ADR-018)
+  §13 HUECO 1 — layout binario byte a byte del HandoffAnchor + ejemplo verificado
+  §14 HUECO 2 — versionado (HANDOFF_CONTRACT_v1; opcional=default=v1,
+      obligatorio=v2; rechazo limpio con fallback; paquete canónico)
+  §15 HUECO 3 — directorio de clusters (CLUSTER_REGISTER, CAPACITY_PUBLISH,
+      CLUSTER_DEREGISTER, CLUSTER_DEAD; PoW de cluster 2^16 + lease;
+      NADA de DHT interna)
+  §16 HUECO 4 — contrato de determinismo por cluster (descriptor canónico,
+      determinism_contract_hash en el anchor offset 104..136, política de A)
+  §17 Trazabilidad
+
+[2] HUECO 1 — CRITERIO VERIFICADO CON CÓDEC REAL
+python3 scripts/handoff_anchor_example.py → ANCHOR_EXAMPLE_PASS 9/9 (exit 0):
+  - cadena de 2 receipts con el códec ESPEJO de receipt.rs (193 B, offsets
+    fijos LE, fee u24): reglas de cadena prev_hash=blake3(prev) e
+    in_root=out_root verificadas sobre los bytes; firmas del comité OK.
+  - anchor de 256 B (192 cuerpo + 64 Ed25519 clave de CLUSTER de B):
+      anchor_id = 07dfa0c035b9cd4985a063fbc3b33287dcbaf4a1e39f9e605f2c2d401fee8ed0
+      model_pin = 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8 (pin REAL de producción tiny)
+      receipts_chain_digest = 667ae7ab55d492362234183fff50e64cb101dc709f300e55794c25fdc06ec6bb
+      determinism_contract_hash = c33f77fbea73389c93df4648e9ef118100c7bda9059863863da37302258989a8
+  - decodificación campo a campo completa; firma de B verifica SOLO con la
+    clave pública (criterio AC: verificador sin acceso a B) → OK.
+  - rechazos verificados ×3: cu_used_total alterado → firma inválida OK;
+    reserved != 0 → decodificador rechaza OK; model_pin trocado → firma
+    inválida OK.
+DETERMINISMO: 2 ejecuciones → el MISMO anchor_id (07dfa0c0…); reloj lógico
+(ADR-014 regla 3), claves de prueba fijas.
+
+[3] HUECOS 2, 3, 4 — CRITERIOS ESCRITOS (verificación de contenido)
+  HUECO 2 (§14): reglas de versionado presentes (opcional+default → v1;
+  obligatorio → v2; rechazo con fallback local/otro cluster; documentos
+  nuevos sin sobrescribir v1 — coherente con el paquete canónico y la regla
+  de migración de ADR-018). grep: "Versionado del contrato" ✓
+  HUECO 3 (§15): los 4 mensajes definidos (CLUSTER_REGISTER, CAPACITY_PUBLISH,
+  CLUSTER_DEREGISTER, CLUSTER_DEAD) + registro con PoW de cluster 2^16 o
+  voucher + lease/heartbeat + K=2 testigos para CLUSTER_DEAD + "Nada de DHT
+  interna". grep: "Directorio de clusters" ✓
+  HUECO 4 (§16): descriptor canónico del determinism contract (6 líneas
+  clave=valor) + hash blake3 en el anchor (campo §13) + política de A
+  configurable + separación declarar/probar. grep: "Contrato de determinismo
+  por cluster" ✓
+
+[4] REFERENCIAS CRUZADAS (orden estricto de la iteración)
+  - RELEASE_NOTES.md: sección "Rangos de escala (reajuste)" se añade en T6
+    con los 3 rangos y el enlace a este contrato.
+  - docs/SCALING_LIMITS.md: se CREA en T4 con la referencia (columna
+    federada y política de desvío apuntan a este contrato).
+  - ADR-017 (DECISIONES.md): se ESCRIBE en T3 apuntando a este contrato y
+    a ADR-018.
+  → La verificación de los 4 greps (HANDOFF_CONTRACT referenciado desde los
+    4 sitios) queda en evidence/T8-paquete-v9.log, cuando los 3 ficheros
+    existen. Este log documenta el plan y la regla.
+
+VEREDICTO: T1_OK — contrato formal 12+4 secciones en el árbol; hueco 1
+VERIFICADO con códec real (9/9, determinista); huecos 2-4 con criterios
+escritos; sin afirmar implementación (mensajes/transporte = B-7).

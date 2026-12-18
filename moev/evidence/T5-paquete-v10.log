@@ -1,0 +1,50 @@
+=== T5 iter-25 — paquete canónico v10 regenerado y verificado ===
+Fecha: 2026-12-12
+
+[0] CONTEXTO: el v9 original (ce9c026f…) se perdió con el reciclaje del
+    sandbox (auditado en T0); el v10 es el canónico NUEVO, construido desde
+    el árbol restaurado + el trabajo iter-25 (T1-T4) y con el BUNDLE
+    REGENERADO desde la historia restaurada (HEAD a4dac09, iter-25 T6/T7).
+
+[1] INTEGRIDAD
+24,9 MB (24.988.237 B)  download/moev-iter25-canonico-20261212.tar.gz
+a7927df881728055e639d076bcb4bba96fa24dea5bb218882aaffd994755ab06
+sidecar sin '*': 0 · sha256sum -c → OK
+receta D-44 (tar --sort=name --owner=0 --group=0 --numeric-owner
+  --mtime=2026-12-12T05:55:00Z --format=gnu --mode=a-x,u+rwX,go+rX,go-w
+  --use-compress-program='gzip -n') + exclusiones de política + NUEVA
+  --exclude='__pycache__' (decisión T0: los .pyc son artefactos no
+  reproducibles y quedan fuera en adelante) + --exclude='.cargo/registry'
+  --exclude='.cargo/git' --exclude='.cargo/credentials*' (del prompt:
+  preventivos — el audit T0 ya demostró que no existen)
+
+[2] CONTENIDO
+ficheros (sin dirs): 512 · evidencias: 233 · grep '*': 0 · __pycache__: 0
+bundle DENTRO con la historia COMPLETA restaurada (git bundle verify:
+"records a complete history", HEAD a4dac09 — incluye iter-20→25)
+DENTRO ✓: docs/HANDOFF_CONTRACT.md · docs/HANDOFF_SECURITY.md ·
+docs/SCALING_LIMITS.md · scripts/scaling_model.py ·
+scripts/handoff_anchor_example.py · crates/moev-core/tests/
+handoff_in_process.rs (el prototipo T1) · DECISIONES.md (ADR-017/018) ·
+LEDGER.md (iter-24+25) · RELEASE_NOTES.md (iter-25) · BLOQUEOS_EXTERNOS.md
+(estados iter-25) · docs/OPERATOR_GUIDE.md (4 roles) · docs/MoEV_v1.1.md ·
+calculos_moev.py · bootstrap.sh (roles) · gates.sh
+
+[3] comm BIDIRECCIONAL (normalizada barra final de dirs)
+comm -23 (faltan): 0 · comm -13 (sobra): 0 — EXACTO al árbol fuente con las
+exclusiones de política. Tras crear ESTE log, el único fichero fuera del
+paquete es el propio evidence/T5-paquete-v10.log (excepción auto-referencial
+documentada desde v5).
+
+[4] ESTADOS DENTRO DEL PAQUETE (verificados por los logs T6/T7)
+  v1.5: protocolo verificado IN-PROCESS, NO ejecutado entre máquinas (B-7
+  mitad 2) · B-2: B2_BLOCKED_FINAL (identidad, 5 intentos) · B-5(a):
+  RESUELTO_MEDIDO · B-7: mitad 1 verificada / mitad 2 pendiente · B-8: sin
+  cambio · LEDGER iter-25 con 7 afirmaciones↔logs.
+
+[5] PORTAL: sin cambio (el stage de iter-23 sigue live; B-3 PREPARADO).
+
+RESUMEN: PAQUETE_COMPLETO_V10 — receta D-44 + __pycache__ excluido · bundle
+restaurado dentro · prototipo del handoff dentro · docs federados dentro ·
+sin '*' · comm -23/comm -13 vacíos al cierre · sha256 sin '*' · hook D9
+(tar fuera de git)

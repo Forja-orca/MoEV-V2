@@ -1,0 +1,41 @@
+=== T4 iter-25 — estado de B-5(a): EJECUTADO en iter-23 con resultado medido ===
+Fecha: 2026-12-12
+
+[1] VERIFICACIÓN: ¿se ejecutó B-5(a) (rebuild llama.cpp determinista en
+    ambas arqs: GGML_NATIVE=OFF sin SIMD, -ffp-contract=off, mismo gcc
+    14.2.0-19 host y cross)? → SÍ, en iter-23 T1.
+    Evidencia: evidence/T1-b5a-kernels-deterministas.log (íntegro, en el
+    paquete canónico). Líneas verificadas hoy con grep:
+
+    * x86_64: CROSS_DIGEST receipts=24 bytes=4632
+      digest=46f5150a7c8c6c8de6bc22e93a33b97ce29b465c0d5ae52a29564438a153e2b3
+      INTEGRATION_OK qwen=REAL pasos=6 BIT_A_BIT_PASS (ms_total=35172)
+    * aarch64: CROSS_DIGEST receipts=24 bytes=4632
+      digest=66ef6d91e93c421e4b70ee57d5741356d4be6dcfc0a3f41370aad8b5f840d774
+      INTEGRATION_OK qwen=REAL pasos=6 BIT_A_BIT_PASS (ms_total=168366)
+    * CONCLUSIÓN MEDIDA: BIT_A_BIT_PASS intra-máquina en AMBAS arquitecturas
+      con kernels deterministas; CROSS_DIGEST DIFIERE (46f5150a… ≠
+      66ef6d91…) → **FFI_CROSS_FAIL_STILL** — la divergencia residual es
+      fuente por-arq (logits f32 de kernels ggml), NO contracción ni libm
+      (ambas descartadas con micro-test bit-idéntico).
+    * COSTE medido: x86_64 carga+comité 35,2 s con kernels genéricos vs
+      6,4 s con SIMD (iter-22) → ~5,5×.
+
+[2] DECISIÓN: ADR-015 (DECISIONES.md, iter-23 T2) — verificación FFI
+    cross-hardware: contrato INTRA-máquina PRIMARIO (lo que cada cluster
+    garantiza, ahora propiedad pública por cluster vía
+    determinism_contract_hash — HANDOFF_CONTRACT.md §16 de iter-24);
+    Int8 en el límite FFI como mejora futura CONDICIONADA; (a) kernels
+    deterministas DESCARTADA por FFI_CROSS_FAIL_STILL medido con coste 5,5×.
+
+[3] ¿Re-ejecutar ahora? NO: el experimento se ejecutó íntegro en iter-23
+    (Qwen REAL, 24 receipts por arq, digests completos en el log). Re-ejecutar
+    reproduciría el mismo FAIL_STILL sin nueva información — regla 5 del
+    prompt iter-21 (no reintentar sin hipótesis nueva). La hipótesis nueva
+    (Int8 en el límite) está CONDICIONADA en ADR-015 y su verificación exige
+    hardware real (bloqueo externo, no sandbox).
+
+VEREDICTO: B5A_RESUELTO_MEDIDO — FFI_CROSS_FAIL_STILL medido (iter-23 T1,
+evidence/T1-b5a-kernels-deterministas.log), decisión ADR-015 vigente. No
+queda bloqueo abierto en B-5(a): el estado es "resuelto por medición y
+decisión", no "pendiente".

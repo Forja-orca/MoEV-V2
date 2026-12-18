@@ -1,0 +1,48 @@
+=== T3 iter-26 — handoff 2 clusters con TCP REAL (mitad 2 de B-7, localhost) ===
+Fecha: 2026-12-12
+
+[1] IMPLEMENTACIÓN: crates/moev-net/src/bin/moev-handoff.rs — 3 roles
+    como PROCESOS SEPARADOS sobre TCP real (frame.rs varint+protobuf):
+      directory (registro estático §15, fichero peers con pubkeys),
+      cluster B (ejecutor: pin 9ee36184…, TinyMoE, comité = clave de
+      cluster de B, 1 signatario), cluster A gateway (policy
+      handoff_if_load_above=0.0 → siempre desvía).
+
+[2] LOS 7 MENSAJES sobre el cable (WireMsg tag+body+sig Ed25519 sobre
+    tag||body — mismos bytes canónicos que T2):
+  [1/7] CapacityQuery al directorio 127.0.0.1:9150 → cluster 202 (127.0.0.1:9102)
+B: MHQY verificado, MHCO enviado
+  [2/7] CapacityOffer de B verificado (firma cluster B)
+  [3/7] HandoffRequest enviado (request_digest d8cb75eea99c4ed2…)
+B: MHRQ verificado (sess 8001 handoff 42), MHHD enviado
+  [4/7] HandoffOffer de B verificado (eco del request_digest)
+  [5/7] HandoffAccept firmado y enviado
+B: MHAC verificado — ejecutando tramo
+B: bundle enviado (3 receipts, anchor_id 702d04c5bfcb5d5a)
+  [6/7] HandoffReceiptBundle verificado: 3 receipts, cu_total=750, anchor de B firma OK
+  [7/7] HandoffSettle firmado; anchor 702d04c5bfcb5d5a… en el ledger de A (/tmp/handoff-2clusters.t51qWL/ledger-a.log)
+HANDOFF_2CLUSTERS_PASS_TINY (in-process→TCP hecho; modelo TinyMoE, Qwen real = bloqueo de hardware B-7)
+--- ledger de A:
+B: MHST verificado — tramo liquidado (anchor en ledger de A)
+
+[3] BUGS ENCONTRADOS Y CORREGIDOS durante el E2E (documentados):
+    a) BufWriter sin flush → el frame se retenía hasta el drop (par en
+       timeout): send_flush helper en TODOS los sends
+    b) el directorio se ofrecía a sí mismo: DirQuery.requester_id
+    c) B no leía MHQY antes de MHRQ (desalineación de flujo del wire)
+    d) eco del request_digest en offset [22..54] del MHHD
+
+[4] VERIFICACIÓN CRUZADA: el bundle MHVB que escribe A (Rust) pasa
+    OFFLINE_VERIFY_PASS del verificador Python (T2) — anchor_id
+    702d04c5… idéntico en el ledger de A, el bundle y el verificador.
+
+[5] HONESTIDAD: TCP real entre 3 procesos en localhost ✓; modelo
+    TinyMoE (mock) → PASS_TINY, NO PASS: los receipts son del códec
+    real pero Qwen 0.5B real exige el FFI de llama.cpp en el proceso B
+    (rebuild P3 tras reciclaje) — queda como BLOQUEO de hardware en
+    B-7 (2-3 clusters en MÁQUINAS DISTINTAS = el desbloqueo restante).
+
+VEREDICTO: HANDOFF_2CLUSTERS_PASS_TINY — mitad 2 de B-7 verificada en
+localhost (protocolo sobre TCP entre procesos reales); entre máquinas
+físicas distintas sigue abierto (desbloqueo de 3 pasos en
+BLOQUEOS_EXTERNOS.md).

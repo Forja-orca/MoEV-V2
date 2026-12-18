@@ -1,0 +1,18 @@
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 0.02s
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 0.02s
+     Running `fuzz/target/x86_64-unknown-linux-gnu/release/parse_receipt -artifact_prefix=/home/z/my-project/download/moev/fuzz/artifacts/parse_receipt/ -max_total_time=60 /home/z/my-project/download/moev/fuzz/corpus/parse_receipt`
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 2719475249
+INFO: Loaded 1 modules   (469 inline 8-bit counters): 469 [0x55fb53b3de50, 0x55fb53b3e025), 
+INFO: Loaded 1 PC tables (469 PCs): 469 [0x55fb53b3e028,0x55fb53b3fd78), 
+INFO:        2 files found in /home/z/my-project/download/moev/fuzz/corpus/parse_receipt
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 2 min: 1b max: 193b total: 194b rss: 32Mb
+#3	INITED cov: 73 ft: 75 corp: 2/194b exec/s: 0 rss: 34Mb
+#1048576	pulse  cov: 73 ft: 75 corp: 2/194b lim: 4096 exec/s: 349525 rss: 321Mb
+#2097152	pulse  cov: 73 ft: 75 corp: 2/194b lim: 4096 exec/s: 349525 rss: 471Mb
+#4194304	pulse  cov: 73 ft: 75 corp: 2/194b lim: 4096 exec/s: 322638 rss: 476Mb
+#8388608	pulse  cov: 73 ft: 75 corp: 2/194b lim: 4096 exec/s: 322638 rss: 476Mb
+#16777216	pulse  cov: 73 ft: 75 corp: 2/194b lim: 4096 exec/s: 328965 rss: 476Mb
+#19990403	DONE   cov: 73 ft: 75 corp: 2/194b lim: 4096 exec/s: 327711 rss: 476Mb
+Done 19990403 runs in 61 second(s)

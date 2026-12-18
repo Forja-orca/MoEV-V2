@@ -1,0 +1,45 @@
+=== T8 iter-24 — paquete canónico v9 regenerado y verificado ===
+Fecha: 2026-12-12
+
+[1] INTEGRIDAD
+24,9 MB (24.952.077 B)  download/moev-iter24-canonico-20261212.tar.gz
+ce9c026fc9e478778778e3464686cec6cb51ad0c72426140e091bcdcf93352a8  download/moev-iter24-canonico-20261212.tar.gz
+sidecar sin '*': 0 · sha256sum -c → OK
+receta D-44: tar --sort=name --owner=0 --group=0 --numeric-owner
+  --mtime=2026-12-12T04:55:00Z --format=gnu --mode=a-x,u+rwX,go+rX,go-w
+  --use-compress-program='gzip -n' + exclusiones de política
+  (target/, flash-img.bin, .git, .work, *.gguf, *.tar.gz, *.zip)
+
+[2] CONTENIDO
+ficheros (sin dirs): 508 · evidencias: 228 (v8: 496/221 → +12 fich, +7 evid
+de iter-24) · dirs: 60
+grep '*' listing: 0 · bundle iter-24 DENTRO (git bundle verify: "records a
+complete history", incluye el commit del LEDGER f7a727c) ✓
+DENTRO ✓: docs/HANDOFF_CONTRACT.md · docs/HANDOFF_SECURITY.md ·
+docs/SCALING_LIMITS.md · scripts/scaling_model.py ·
+scripts/handoff_anchor_example.py · DECISIONES.md (ADR-017 ×4 líneas,
+ADR-018 ×6 líneas) · LEDGER.md (sección iter-24) · docs/MoEV_v1.1.md ·
+bootstrap.sh · gates.sh · calculos_moev.py
+anchor_id del ejemplo en el contrato DENTRO: 07dfa0c0… ✓
+
+[3] comm BIDIRECCIONAL (normalizada la barra final de dirs)
+comm -23 (faltan): 0 · comm -13 (sobra): 0 — el paquete = árbol fuente con
+las exclusiones de política, EXACTO. Tras crear ESTE log, el único fichero
+fuera del paquete es el propio evidence/T8-paquete-v9.log (excepción
+auto-referencial documentada desde v5-v8).
+
+[4] REFERENCIAS CRUZADAS (criterio T1, líneas con grep -c en el árbol)
+  HANDOFF_CONTRACT en RELEASE_NOTES.md  → 4  (T6)
+  HANDOFF_CONTRACT en docs/SCALING_LIMITS.md → 6  (T4)
+  HANDOFF_CONTRACT en DECISIONES.md → 6  (ADR-017 + ADR-018)
+  HANDOFF_CONTRACT en docs/HANDOFF_SECURITY.md → 2  (T5)
+Las 4 referencias exigidas por T1 quedan verificadas aquí.
+
+[5] PORTAL: sin cambio en esta iteración (el prompt de iter-24 no lo pide);
+el stage sigue live con la fila iter-23 (B-3 PREPARADO). El v9 queda en
+download/ con su sidecar para el siguiente deploy.
+
+RESUMEN: PAQUETE_COMPLETO_V9 — receta D-44 · bundle dentro · docs federados
+dentro (contrato + seguridad + escala + scripts) · ADR-017/018 dentro ·
+sin '*' · comm -23/comm -13 vacíos al cierre · sha256 sin '*' · hook D9
+(tar fuera de git)

@@ -1,0 +1,155 @@
+=== iter31-T2 — moev-consensus: proptest HotStuff en perfil ci-debug ===
+Fecha: 2026-12-13 · comando: cargo test --locked --profile ci-debug -p moev-consensus
+Veredicto: VERDE — 9/9 tests ok, suite completa en ~35 s de reloj
+  (properties.rs 33,3 s) — MUY DENTRO del presupuesto CI de 900 s.
+Hallazgo nuevo (vs iter-30): en sandbox desahogado el perfil ci-debug SÍ
+  cabe de sobra; el EXCEEDED-900s de iter-30 fue contención de CPU
+  (debug profile + suite simultánea), no coste intrínseco.
+── salida cruda de cargo test ──────────────────────────────────────────────
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling cfg-if v1.0.5
+   Compiling version_check v0.9.5
+   Compiling generic-array v0.14.7
+   Compiling serde_core v1.0.230
+   Compiling typenum v1.20.1
+   Compiling rustversion v1.0.23
+   Compiling syn v3.0.10
+   Compiling serde v1.0.230
+   Compiling serde_derive v1.0.230
+   Compiling syn v2.0.119
+   Compiling find-msvc-tools v0.1.17
+   Compiling semver v1.0.28
+   Compiling shlex v2.0.1
+   Compiling cc v1.13.0
+   Compiling rustc_version v0.4.1
+   Compiling constant_time_eq v0.6.2
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling cpufeatures v0.3.1
+   Compiling digest v0.10.7
+   Compiling curve25519-dalek v4.1.3
+   Compiling blake3 v1.8.9
+   Compiling libc v0.2.191
+   Compiling cpufeatures v0.2.17
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling signature v2.2.0
+   Compiling subtle v2.6.1
+   Compiling zeroize v1.9.2
+   Compiling zmij v1.0.23
+   Compiling arrayvec v0.7.9
+   Compiling rand_core v0.10.1
+   Compiling ed25519 v2.2.3
+   Compiling sha2 v0.10.9
+   Compiling getrandom v0.4.4
+   Compiling anyhow v1.0.105
+   Compiling serde_json v1.0.157
+   Compiling ed25519-dalek v2.2.0
+   Compiling memchr v2.8.4
+   Compiling either v1.19.0
+   Compiling itoa v1.0.19
+   Compiling rustix v1.1.6
+   Compiling itertools v0.14.0
+   Compiling autocfg v1.5.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.2
+   Compiling bitflags v2.13.2
+   Compiling indexmap v2.14.2
+   Compiling num-traits v0.2.19
+   Compiling prost-derive v0.13.5
+   Compiling serde_spanned v0.6.9
+   Compiling toml_datetime v0.6.11
+   Compiling once_cell v1.21.4
+   Compiling toml_write v0.1.2
+   Compiling bytes v1.12.2
+   Compiling fastrand v2.5.0
+   Compiling winnow v0.7.15
+   Compiling prost v0.13.5
+   Compiling tempfile v3.27.0
+   Compiling toml_edit v0.22.27
+   Compiling moev-relay v0.1.0 (/home/z/my-project/download/moev-github/crates/moev-relay)
+   Compiling moev-core v0.1.0 (/home/z/my-project/download/moev-github/crates/moev-core)
+   Compiling wait-timeout v0.2.1
+   Compiling fnv v1.0.7
+   Compiling quick-error v1.2.3
+   Compiling bit-vec v0.10.2
+   Compiling bit-set v0.11.1
+   Compiling rusty-fork v0.3.1
+   Compiling toml v0.8.23
+   Compiling moev-net v0.1.0 (/home/z/my-project/download/moev-github/crates/moev-net)
+   Compiling rand v0.10.4
+   Compiling chacha20 v0.10.2
+   Compiling rand_xorshift v0.5.0
+   Compiling core_detect v1.0.0
+   Compiling unarray v0.1.4
+   Compiling regex-syntax v0.8.12
+   Compiling moev-dht v0.1.0 (/home/z/my-project/download/moev-github/crates/moev-dht)
+   Compiling proptest v1.12.0
+   Compiling moev-agent v0.1.0 (/home/z/my-project/download/moev-github/crates/moev-agent)
+   Compiling moev-consensus v0.1.0 (/home/z/my-project/download/moev-github/crates/moev-consensus)
+    Finished `ci-debug` profile [optimized + debuginfo] target(s) in 1m 13s
+     Running unittests src/lib.rs (target/ci-debug/build/moev-consensus/434e7cb35b109f51/out/moev_consensus-434e7cb35b109f51)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chaos_consensus.rs (target/ci-debug/build/moev-consensus/e97534e22304095a/out/chaos_consensus-e97534e22304095a)
+
+running 6 tests
+test chaos_lider_bizantino ... ok
+test chaos_view_change_lider_caido ... ok
+test q6_vc_caida_durante_commit ... ok
+test q6_vc_caida_durante_prepare ... ok
+test q6_vc_particion_durante_view_change ... ok
+test q6_vc_lider_cascada ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/coordinator_role.rs (target/ci-debug/build/moev-consensus/1eb5adc47eedbee5/out/coordinator_role-1eb5adc47eedbee5)
+
+running 1 test
+test coordinator_participa_y_verifica_sin_modelo ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/hotstuff_ledger_red.rs (target/ci-debug/build/moev-consensus/38a3e675a3f864e8/out/hotstuff_ledger_red-38a3e675a3f864e8)
+
+running 1 test
+test hotstuff_red_chaos_view_change_ledger ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.66s
+
+     Running tests/iss5_block_sync.rs (target/ci-debug/build/moev-consensus/fac0434ac8fd8ac8/out/iss5_block_sync-fac0434ac8fd8ac8)
+
+running 1 test
+test iss5_block_sync_tras_view_change ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pentest_consensus.rs (target/ci-debug/build/moev-consensus/c523b10c8fd56c6c/out/pentest_consensus-c523b10c8fd56c6c)
+
+running 1 test
+test pentest_consensus ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/properties.rs (target/ci-debug/build/moev-consensus/1528a9ad6ce77e63/out/properties-1528a9ad6ce77e63)
+
+running 5 tests
+test prop_config_validation ... ok
+test prop_checkpoints ... ok
+test prop_rejections ... ok
+test prop_view_change_preserves_prefix ... ok
+test prop_safety_contiguous_commits ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.27s
+
+   Doc-tests moev_consensus
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

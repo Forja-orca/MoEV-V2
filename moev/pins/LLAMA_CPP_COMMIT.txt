@@ -1,0 +1,1 @@
+7de1119facdc7d8184594929e9182774beaf16c4  llama.cpp HEAD (ggml-org/llama.cpp, 2026-12-10, el mismo del run limpio Q1 de iter-16)

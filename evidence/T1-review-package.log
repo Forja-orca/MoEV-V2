@@ -1,0 +1,44 @@
+=== T1-review-package — paquete de revisión en 4 PARTES FIJAS POR BYTES ===
+ITERACIÓN 28 · regla del operador: SOLO por tamaño (BYTES), nunca por
+grupos lógicos; PROHIBIDO troceado anidado (un solo nivel).
+
+paquete original: MOEV_REVIEW_TODO.md
+  sha256: 6ce432028f02ecb9bc4f822460a6b11aa4b110cff46934baf935abe8ad301549
+  bytes : 8,007,971
+  límite por parte: ≤ 2,500,000 B (2,5 MB) · nº de partes: 4
+  fronteras: cortes equidistantes por bytes (round(total·i/M)) —
+  ninguna frontera se eligió mirando el contenido, solo la aritmética.
+
+parte 1: MOEV_REVIEW_part_01_of_04.md
+  primera línea (verbatim): part 1 of 4, bytes [0..2001993], files [.cache/cluster-gateway.log..crates/moev-relay/Cargo.toml]
+  bytes en disco: 2,002,091 (cuerpo 2,001,993) · ≤2,5 MB: True
+  rango declarado: bytes [0..2001993] · coincide con cuerpo: True
+  sha256 parte: 66d3d6d26119537dd839e8111906b02c61d27ab09f3ef7a3bc12487803d935c2
+  estado: OK
+
+parte 2: MOEV_REVIEW_part_02_of_04.md
+  primera línea (verbatim): part 2 of 4, bytes [2001993..4003986], files [crates/moev-relay/Cargo.toml..evidence/kv-ext-runs/rss_16384_q80.txt]
+  bytes en disco: 2,002,109 (cuerpo 2,001,993) · ≤2,5 MB: True
+  rango declarado: bytes [2001993..4003986] · coincide con cuerpo: True
+  sha256 parte: 022431e69b8677b689b1be3e4690255aa8978fcef89758e97984f21a455210da
+  estado: OK
+
+parte 3: MOEV_REVIEW_part_03_of_04.md
+  primera línea (verbatim): part 3 of 4, bytes [4003986..6005978], files [evidence/kv-ext-runs/rss_16384_q80.txt..evidence/kv-ext-runs/run_32768_q80.stderr]
+  bytes en disco: 2,002,121 (cuerpo 2,001,992) · ≤2,5 MB: True
+  rango declarado: bytes [4003986..6005978] · coincide con cuerpo: True
+  sha256 parte: 1771814a637e674a7e5294761275ec4020974924734ea04b86a36076b3f2cca2
+  estado: OK
+
+parte 4: MOEV_REVIEW_part_04_of_04.md
+  primera línea (verbatim): part 4 of 4, bytes [6005978..8007971], files [evidence/kv-ext-runs/run_32768_q80.stderr..updater/moev-update-daemon.sh]
+  bytes en disco: 2,002,113 (cuerpo 2,001,993) · ≤2,5 MB: True
+  rango declarado: bytes [6005978..8007971] · coincide con cuerpo: True
+  sha256 parte: 1cde3785c43e76a16fd2845a775a7359ce9a369c35ab3408a40a148cddf0e243
+  estado: OK
+
+cobertura contigua: SÍ — [0..8007971] sin huecos ni solapes
+un solo nivel (sin anidamiento): SÍ — cada parte es un rango plano de bytes
+sin grupos lógicos: SÍ — fronteras solo por aritmética de bytes
+
+VEREDICTO T1: T1_OK — 4 partes fijas por bytes, formato verbatim, cobertura completa

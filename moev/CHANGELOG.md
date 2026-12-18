@@ -1,0 +1,674 @@
+# CHANGELOG.md — MoEV
+
+Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
+y de motor (v1.0.0-rc en F6).
+
+## [0.3.5] — iter-17: cerrar lo no verificado de iter-16 — 2026-12-10
+
+- **D-37 reciclaje #11**: git restaurado a d45a72b; contenido de iter-16 re-anclado (bc0b2dd); R1 muerto y reiniciado.
+- **N4**: bundle 51/51 desde fce4817, "complete history", head == HEAD (n4-bundle-verify.log).
+- **N5**: RUSTSEC-2026-0620 aceptada tras verificación EMPÍRICA: 0 features avx/simd en cargo tree + 0 zmm/vpternlog en objdump de ambos artefactos release (D-38).
+- **N1.b**: perfil ci-debug (opt-level=2 + debug-assertions + overflow-checks) añadido; consensus exit 0 en 161 s con 2 CPUs; paso de CI actualizado (D-39); CI remoto declarado en BLOQUEOS_EXTERNOS (sin credenciales gh).
+- **N2.a**: run fresco 10 min real_clock con --ignored (n2a-realclock-fresco.log).
+- **N6.b**: qemu-system-xtensa prebuilt espressif 9.2.2 OPERATIVO (sha256 verificado contra checksum oficial; machines esp32/esp32s3); firmware esp-hal → iter-18 con camino exacto.
+- **R1**: reiniciado con nohup setsid tras el reciclaje; recogida en iter-18.
+
+## [0.3.4] — iter-16 segunda pasada: bloque 1 de banderas amarillas — 2026-12-10
+
+- **B1.2** zip curado con 135 evidencias / 18 docs / 127 crates (b1-amarillas-iter16.log).
+- **B1.3** bundle 51/52 commits desde Initial commit; historia pre-iter-15 reescrita → **D-34**.
+- **B1.4** allowlist del hook pre-commit (*bundle/*cdx.json/*release/*.so) probada: atravesar y bloquear; el test descubrió el bug del patrón sin prefijo → corregido.
+- **B1.5** **R-28** en RIESGOS.md (EOL pin qemu bookworm, revisar <2028).
+- **B1.6** cargo audit local (b1.6-cargo-audit.log) + job supply-chain en CI desde F0.4 + **D-35**.
+- **B1.1** ci.yml: timeout-minutes 45 + paso moev-consensus debug con timeout 900 s; medición local con datos.
+- **Q7 re-run ×2**: PASS 2048 MB / FAIL 500 MB (gate dispara), dos veces; el primer intento con args erróneos queda en el log.
+- **T4-A intento 3**: bloqueo externo B-1 (gitlab 403 berkeley-testfloat-3) documentado con comando de desbloqueo.
+
+## [0.3.3-fase0] — iter-15.5: FASE 0 cierre de deudas y riesgos (gates ×2) — 2026-12-10
+
+- **FASE 0 completa con los 5 gates verdes DOS VECES SEGUIDAS** (logs fase0.*.log):
+  bootstrap reproducible idempotente (P1-P6, pins cosign/llama.cpp/modelo/qemu),
+  higiene repo (D1: .git 82 MB → 2,8 MB con filter-repo; D2/P10 .gitignore
+  exhaustivo; D9 hook pre-commit probado con dummies ×2; P11 sello UTC en
+  80/80 logs + INDEX.md), scripts endurecidos (D6-D8/P14-P15: --check,
+  --prefix, exclusiones explícitas, verificar_zip), tests y CI (D4/D5/P7-P9:
+  regression_utc <1s, check_all.sh, Makefile, job supply-chain con cargo
+  audit + deny.toml; 5 errores clippy reales corregidos) y reconciliación de
+  evidencia (D10: ESTADO-13/15/16 reword, ISOLATION landlock NO VERIFICADO).
+- **docs/historial/ITERACION-15.5-ESTADO.md**: inventario D1-D10/P1-P15 cerrado con
+  evidencia; interpretaciones documentadas (gate 0.2 sobre mensajes
+  históricos; test --release en check_all por proptest en debug).
+- **D-33**: Debian trixie qemu-user-static = symlinks colgantes → pin del
+  deb bookworm con sha256.
+
+## [0.3.2] — iter-15: git fix, cualificadores de iter-14 y tests de la simulación — 2026-12-10
+
+- **Tarea 0 (git fix) VERIFICADO** (tarea0-git-fix.log): `git filter-repo`
+  purga del historial los 11 tarballs + bundle + zip + `.env` → `.git`
+  312 MB → 2,7 MB en 0,81 s, 29 commits, 0 commits que tocan artefactos
+  grandes o credenciales. `.gitignore` duro (D-29). `.env` strip + ignorado
+  (D-30). Bundle completo 2,4 MB con `git bundle verify` OK y clone test
+  29/29 commits + 375/375 ficheros idénticos. Backups en download/backups/
+  FUERA de git.
+- **Q2 VERIFICADO** (robot-observe-10min-fixutc.log): fix del formateador
+  UTC de T6 (`civil(d)` — el bug re-escalaba días/1000 y pintaba 1970) +
+  t6b 10 min de reloj REAL: 600,02 s, 120/120 eventos, 0 acciones, 0 FP,
+  fechas UTC válidas 2026-12-10T02:05:11Z → 02:15:11Z, elapsed monotónico.
+- **Q5 VERIFICADO** (q5-canonicidad.log + q5-referencia-python.log):
+  canonicidad de receipts cross-hardware — cadena SHA256 idéntica byte a
+  byte en Python x86_64, Rust x86_64 y Rust aarch64-musl bajo
+  qemu-aarch64-static (`Q5_RECEIPT_FINAL=e0c7131d…`); test Rust 1/1 contra
+  constantes de la referencia; paso Q5 añadido a ci.yml.
+- **Q6 VERIFICADO** (q6-caos-viewchange.log): 4 escenarios nuevos de caos
+  view-change (caída durante prepare, durante commit, líder en cascada,
+  partición durante VC) — 6/6 tests; cadena extendida y prefijo comprometido
+  preservado en los 4; saneo por replay (propuesta+VC+votos) sin bifurcación.
+  Descubrimiento → ISS-5 (broadcast parcial sin QC necesita block-sync;
+  moev-net).
+- **Q8 VERIFICADO** (q8-pow-bench.log): PoW 2⁴ en restricción objetivo
+  (taskset 2 núcleos + ulimit 2 GiB): 2 µs/identidad, sanity
+  leading_zero_bits=4; decisión con datos: MANTENER 2⁴. Cualificador S-58
+  (taskset≠cgroup≠hardware de voluntario; T9 pendiente).
+- **Q3 VERIFICADO** (q3-cosign-pin.log): cosign v2.4.1 pineado por sha256
+  (8b24b946…) + GitVersion v2.4.1 + roundtrip sign/verify «Verified OK» con
+  flags clásicos; el pin está verificado también en scripts/release.sh.
+- **Q4**: D-31 — identidad de producción (Sigstore keyless / KMS) con
+  procedimiento exacto; el RC NO es release de producción.
+- **CI**: ci.yml con paso Q5 (x86_64 vs aarch64 bajo qemu) y job rss-gate
+  (Q7, scripts/rss_gate.sh con PASS esperado + FAIL simulado por límite
+  artificial).
+- **Docs**: ENTORNO iter-15, D-29/D-30/D-31, R-27, ISS-5, S-58,
+  PARALELISMO.md, docs/historial/ITERACION-15-ESTADO.md, docs/RELEASE_NOTES.md (solo lo
+  verificado).
+- **NO completado en 0.3.2 (declarado, sin afirmar)**: Q1 re-medición limpia
+  32K q8_0 (interrumpida por reciclaje; parcial en q1-32k-limpio-parcial.log
+  con RSS pico parcial 902 MB), Q7 ejecución del gate, T4-A build, R1 24 h,
+  R3 doble ejecución — scripts y desbloqueos exactos en
+  docs/historial/ITERACION-15-ESTADO.md.
+
+## [0.3.1] — iter-14: cierre de bloqueantes y release candidate — 2026-12-09
+
+- **S-57 VERIFICADO** (s57-dual-source.log): consenso dual-source ASN en
+  `verify_dual` (D-27): RIPE RIS + ipinfo dicen AS45102 para la IP de egreso
+  real (consenso Confirmado); 1.1.1.1 → 13335 (cross-check); discrepancia →
+  `AsnUncertain` (4/4 tests). Cualificador: whois.cymru.com:43 no resuelve en
+  sandbox (gaierror verbatim); las dos fuentes verificables son HTTPS.
+- **P1 INTEGRATION_OK** (integracion-iter14.log): pipeline completo real —
+  descubrimiento TCP + pool PoW + prefill chunked con receipts por chunk +
+  decode especulativo + cadena/anchor + liquidación CU desde cadena firmada
+  + robot observe-only 0 acciones + caos (etapa cae → sondeo 2/3 →
+  view-change k=2 → decode reanudado, cadena extendida). 8/8 pasos.
+- **S-56 residuo CLOSED** (s56-tcb.log, D-28): política de fuente única
+  (kernel.rules y broker.allowlist derivan de policy.json con sha256
+  incrustado; desync → el broker no arranca) + token Ed25519 por conexión
+  (sin token / reutilizado / nonce alterado / ventana vencida → REJECT_TOKEN).
+- **P3 PROBADO** (runbooks-iter14.log + docs/RUNBOOKS.md, OPERATOR_GUIDE.md,
+  API.md): 4 runbooks ejecutados contra fallos reales. Hallazgo: stage 3
+  ejecuta RevertUpdate directamente; las propuestas sin ejecutar son stage 2.
+- **P2 RC_OK** (rc-iter14.log): hash reproducible ×2 (cargo clean entre
+  builds, bin y .so byte a byte iguales) + SBOM CycloneDX + cosign
+  sign/verify «Verified OK» (par ad-hoc, no identidad de producción;
+  hallazgo: cosign latest rompió la CLI local dos veces → pinnear v2.4.1).
+- **A4/T6**: test de reloj REAL (`#[ignore]`, 720×5 s) ejecutándose — log al
+  cerrar la iteración (si no termina, se recoge en la siguiente).
+- **Batería 125 passed / 0 failed**, clippy pedantic+nursery 0 errores.
+
+## [0.3.0] — iter-13 (parcial): endurecimiento de cualificadores — 2026-12-09
+
+Solo se listan items con log. A2 (S-57 dual-source), A4 (T6 reloj real 1 h),
+P1 (integración end-to-end), P2 (release candidate) y P3 (runbooks) NO tienen
+log todavía: no se afirman y se trabajan en la continuación de la iteración.
+
+- **S-56 CLOSED_WITH_MITIGATION** (s56-relay-socket.log): el bypass del relay
+  era REAL y se reprodujo (TLS a example.com:443 desde N_T con policy drop
+  activa, 0 pkts por el stack). Broker endurecido con espejo de allowlist:
+  11/11 evasiones rechazadas. Residuo declarado (TCB, espejo de una sola
+  fuente, token pendiente). Regla D-26.
+- **T5 KV CLAIM_EXTENDIDO** (nivel3-kv-ext.log): medición real 4K→8K→16K→32K
+  con Qwen2.5-0.5B Q2_K en llama.cpp efa8709c: compresión q8_0/f16 EXACTA
+  (53,125 %) en los 4 ctx, RSS pico 1083 MB (f16 32K) / 894 MB (q8_0 32K),
+  todo bajo el límite de 2 GB, sin OOM. Cualificador nuevo: el prefill con KV
+  q8_0 cuesta 3,2×–3,6× en CPU sin -fa (10,81→34,82 ms/tok a 8K). Receipts
+  32K q8_0 pendientes de un run interrumpido por infraestructura
+  (scripts/kvext_finalize.py).
+- **BLOQUEOS_EXTERNOS.md** (nuevo): T3/T4/T9 con coste/tiempo/responsable +
+  análisis de la vía cloud (se rechaza: free tiers exigen tarjeta por ToS y
+  no desbloquean hardware físico).
+
+## [0.2.6] — iter-12: verificaciones pendientes cerradas con log — 2026-12-09
+
+- **T1 EGRESO EXTERNO VERIFICADO** (egreso-veth.log): veth entre dos netns de
+  un userns + cadena userspace (nat REDIRECT → SO_ORIGINAL_DST → AF_UNIX →
+  broker): `curl https://example.com` DESDE el netns = HTTP 200 con TLS
+  verificado; política iptables con contadores del kernel (drop 3 pkts =
+  BLOCKED, allow 7 pkts = ALLOWED). passt/pasta: imposible aquí sin
+  /dev/net/tun (`mknod: Operation not permitted`, error exacto).
+- **T2 NFTABLES VERIFICADO** (nftables-netns.log): nft 1.0.9 (apk Alpine +
+  loader musl) en unshare -rn: tabla inet moev, chain out policy drop,
+  contadores por regla: bootstrap 8000 ALLOWED (HTTP 200), egress 443 BLOCKED
+  (exit 28, drop 3 pkts). Hallazgo D-24: policy drop exige `ct state
+  established,related accept`.
+- **T3 WFP/VpnService NO_COMPROBADO con error exacto** (plataformas-egreso-iter12.log):
+  netsh/wsl/adb inexistentes; kernel Linux-only. Unlock: comandos reales por
+  plataforma documentados.
+- **T4 ESP32/QEMU NO_COMPROBADO con error exacto** (esp32-qemu-iter12.log):
+  qemu-system-xtensa 9.0.2 mainline carga limpio (20 deps musl resueltas
+  automáticamente) pero NO tiene máquina esp32 (`unsupported machine type`
+  verbatim; solo vive en el fork de Espressif). 0 puertos serie para hardware.
+- **T5 NIVEL 3 PIPELINE_OK** (nivel3-qwen05b.log): Qwen2.5-0.5B-Instruct Q2_K
+  real (415 MB, sha256 registrado) en llama.cpp efa8709c CPU-only: prefill 8K
+  = 10,16 ms/token; prefill chunked/incremental medido con slots (1954-2095
+  tokens/chunk); KV 48,00 MiB f16 → 25,50 MiB q8_0 (53,1%); RSS 1053 MB bajo
+  límite 2 GB (ulimit -v, exit 0); cadena de receipts SHA256 encadenados con
+  hash final.
+- **T6 ROBOT OBSERVE-ONLY 1 H VERIFICADO** (robot-observe-1h.log): 720 eventos
+  a ritmo 5 s (3600 s simulados) con el motor real en stage 1:
+  acciones_ejecutadas=0, falsos_positivos=0, wall 12 ms.
+- **T7 MIRI + FUZZ POST-FIX** (miri-iter12.log + T7_FUZZ en pentest_net):
+  fuzz 10⁶ sobre decode_strict (125.554 aceptados / 874.446 rechazados, sin
+  panic); Miri sobre moev-core (anchor/replay/malleability), moev-dht
+  (admission PoW + attestation) y moev-net (decode_strict reducido 10³).
+- **T8 ATTESTATION ASN VERIFICADA** (attestation-iter12.log): AsnAttestation
+  Ed25519 {asn, ip, ts, node_id} + verify con lookup externo inyectable;
+  spoofing entre identidades DETECTADO (firmado 64459 vs fuente real 45102);
+  fuente externa real = ipinfo.io HTTPS (whois:43 imposible: DNS raw
+  bloqueado, error exacto).
+- **T9 NIVEL 2 NO_COMPROBADO con error exacto** (nivel2-esp32s3-iter12.log):
+  0 placas (sin /dev/ttyUSB*/ttyACM*); unlock documentado.
+- Docs: D-24/D-25, S-56/S-57, R-25, ISSUES, PARALELISMO (1,63×), CHANGELOG.
+
+## [0.2.5] — iter-11: ISS-4 cerrado (falsa alarma), caos 20/20, pentest 13/13, red real en netns, ESP32 compila — 2026-12-09
+
+- **B1/ISS-4 CERRADO**: no había deadlock — presupuesto de debug (D-23). Batería del
+  workspace ahora en RELEASE (criterio del mandato): `cargo test --workspace --all-targets
+  --release` (workspace-release-iter11.log).
+- **B2 — CAOS 20/20**: escenarios 11-20 nuevos (pentest-caos-iter11.log): receipt replay
+  cross-session (BadSignature por claves de etapa por sesión), ChainAnchor root mismatch,
+  ASN spoofing por node_id (`AsnMismatch`, S-54: reverse DNS NO COMPROBADO), handshake
+  flood 100→32 aceptadas/68 rechazadas, ledger rollback (BadChain), KV corruption
+  (re-log iter-10), sig malleability (ed25519 estricto, BadSignature), view-change con
+  líder caído ≤2 ms (presupuesto 2 s), chunk timeout 30 s → reasignación
+  (`ChunkWatch`), memory exhaustion 300/300 rechazadas (ACOTADO).
+- **B3 — pentest 13/13**: `decode_strict` en moev-net (longitud mínima ≥40 B + node_id
+  32 B no-cero + cotas físicas + ASN 0 reservado RFC 7607 + verificación canónica de
+  re-encode) → prefijos cortos 47/47 RECHAZADOS, node_id cero DETECTADO; PARCIAL de
+  iter-10 cerrado (S-56 no necesario: se eligió la vía de código).
+- **B4 — ESP32**: 3 alternativas probadas (espup 0.19.0 + fork Xtensa 1.100.0.0;
+  pinning; cross 0.2.5). `cargo +esp check -Z build-std=core,alloc --target
+  xtensa-esp32-none-elf` exit 0 en frío y release con esp-hal =1.0.0-rc.0 + esp-wifi
+  0.15.1 (esp32-check-iter11.log, ESP32_UNLOCK). Solo check: hardware/flasheo SILENCIO.
+- **B5 — puertas de egreso reales**: iptables 1.8.10 (apk Alpine) + loader musl
+  dentro de `unshare -rn`: DROP dport 443 con contador del kernel (3 pkts dropeados)
+  = BLOCKED; allowlist puerto 8000 = ALLOWED; restauración con -D verificada
+  (iptables-netns.log). Egreso externo del netns: SILENCIO (sin veth de host).
+- **B6 — ASN**: coherencia por node_id implementada (`AsnMismatch` en insert_admitted);
+  attestación externa NO COMPROBADO (S-54 actualizado + roadmap opción A).
+- Docs: D-23 (raíz del falso deadlock + release como perfil de batería), S-54
+  actualizado, SILENCIO iter-11, ISSUES (ISS-4 cerrado), RIESGOS R-24, PARALELISMO.
+
+## [0.2.4] — iter-10: ISS-1/ISS-3 cerrados, pentest/caos ampliados, clippy 0 — 2026-12-09
+
+- **ISS-1 CERRADO (integridad de receipts)**: `ChainAnchor` (moev-core/src/anchor.rs)
+  — ancla firmada Ed25519 con la clave de sesión: número esperado de receipts +
+  root final blake3 encadenado. `verify` rechaza truncado de cola, ancla forjada
+  y mutaciones. Pentest: truncado de cola NO_DETECTADO→DETECTADO; proptest
+  `prop_anchor_detects_truncation` 1000 casos ok.
+- **ISS-3 CERRADO (Sybil/eclipse)**: `moev-dht::admission` — PoW ligera
+  (`blake3(node_id||nonce)`, calibración 2⁴) + tope por ASN en bucket (2) +
+  `closest_diverse` (k-cercanos con diversidad). `insert_admitted` rechaza con
+  NoPow/AsnCapExceeded. Pentest: sybil NO_DETECTADO→BLOQUEADO (58/58 sin minar
+  rechazadas, 2 Sybil en bucket objetivo, 0 desplazados); proptest
+  `prop_sybil_capped_by_asn` 1000 casos ok. `NodeProfile` gana `asn` (wire tag 8).
+- **Clippy 0 errores**: `cargo clippy --workspace --all-targets -- -D warnings
+  -W clippy::pedantic -W clippy::nursery` exit 0 (evidence/clippy-iter10.log);
+  allows justificados en tests (D-19). El propio clippy halló un bug real:
+  el ATK5 verificaba la ancla ORIGINAL en vez de la forjada — corregido.
+- **Pentest ampliados (+5)**: replay guard en relay (`ReplayGuard`,
+  chunk capturado → ReplayDetected), KV corruption en tránsito
+  (AttestationMismatch + re-solicitud verificada), resource exhaustion
+  (10 000 conexiones → 64 aceptadas/9 936 rechazadas, BLOQUEADO), protobuf
+  truncado (47/47 truncaciones sin panic; 7 prefijos válidos = tolerancia
+  prost documentada → PARCIAL), ancla forjada (BadSignature). Total iter-10:
+  12 DETECTADO/BLOQUEADO + 1 PARCIAL documentado.
+- **Caos ampliados (10/20)**: clock skew 6 s (umbral `STALENESS_MAX_MS` 300 s→5 s,
+  D-20), disk full (`Ledger::with_limit` + degradación controlada a
+  no-ejecutar, sin crash), líder bizantino (doble propuesta altura 1 →
+  BadHeight; fork huérfano → InvalidProposal; expulsión formal = D-21 roadmap),
+  receipt replay (cadena rota), KV corruption (relay).
+- **Golden dataset 70→100**: precisión 100 % (100/100, ≥95 % criterio) tras
+  corregir UNA etiqueta que contradecía el orden de la propia especificación
+  (hc=Fail → UPDATE precede a BYZANTINE).
+- **Plataformas**: ESP32 NO COMPROBADO (rustup sin target xtensa + pinning
+  esp-hal↔esp-wifi no resoluble — esp32-check.log); nftables/WFP/VpnService
+  NO COMPROBADO (unshare -rn da CAP_NET_ADMIN pero sin binario iptables —
+  plataformas.log); seccomp seguía COMPROBADO de iter-9.
+- **Gobierno**: ISSUES.md (ISS-1/3 cerrados), SILENCIO.md filas iter-10,
+  DECISIONES D-19..D-22, RIESGOS R-24..R-26, SUPUESTOS S-54/S-55.
+
+## [0.2.3] — iter-9: cierre Fase 1 + pentest/caos + puertas + guarded — 2026-12-09
+
+- **BUG F1-4 (crítico, hallado por la suite a 128 casos)**: `run_until` giraba
+  infinito cuando el master rechazaba la PRIMERA propuesta (ronda sin tokens
+  → estado congelado → misma divergencia para siempre). Fix: token de
+  corrección del master (patrón especulativo estándar) — el master emite su
+  token y el estado avanza; trayectoria idéntica al greedy del master.
+  Resultado: suites de 1000 casos ×12 propiedades verdes en release (0.97 s)
+  y dev (31.7 s) — evidence/prop-1000.log. Root de selftest QEMU INTACTO
+  (eb66a86c…) tras re-ejecución con exits reales (PIPESTATUS).
+- **Re-verificación post-fix**: Miri 4/4 stages exit 0; QEMU arm64+armv7
+  SELFTEST OK ×2 con exits reales; fuzz 3 objetivos ×10⁶ exit 0
+  (evidence/reverify-post-f14.log, evidence/qemu-t3-v2.log).
+- **C1 golden dataset**: 70 escenarios etiquetados (56 fallos + 14 negativos
+  de frontera), precisión 100 % (≥95 % criterio) con matriz de confusión
+  (evidence/golden-dataset.log) → **promoción a guarded (stage 2)** en
+  config/agent_rules.toml v4 (D-15). Sandbox: 5 intentos prohibidos
+  rechazados (Undeclared/Parse/WriteDenied/enums cerrados) + lote
+  observe-only con 0 acciones ejecutadas (evidence/sandbox-observe-only.log).
+- **C5 puertas**: demo con sockets reales — 2 BLOCKED (NotDeclared, BadPort)
+  registrados en ledger SIN syscall de connect + 1 ALLOWED con handshake TCP
+  (evidence/puertas-egreso.log). Seccomp aplicado REALMENTE sin privilegios
+  (filtro BPF: execve/socket → EPERM con baseline de atribución,
+  evidence/seccomp-nftables.log); nftables NO COMPROBADO (sin
+  CAP_NET_ADMIN — evidence/ENTORNO.md).
+- **C2 Nivel 1**: crate moev-relay (protocolo discovery/relay/attestation,
+  blake3 end-to-end) + PIPELINE OK entre 2 nodos (procesos Linux loopback
+  TCP) con 8 chunks/8 attest/8 acks (evidence/pipeline-nivel1.log); el
+  pipeline halló y corrigió 2 bugs del harness (BufReader desechado, \n
+  faltante). Firmware ESP32 no_std: skeleton con protocolo byte-idéntico
+  (vector dorado blake3 verificado) — NO COMPILADO/NO COMPROBADO
+  (firmware/esp32-relay/README.md). Nivel 2/3: NO COMPROBADO (sin hardware).
+- **C3 pentest** (evidence/pentest-caos.log): receipts tamper/remove-middle/
+  invalid-sig DETECTADO; truncado de cola NO DETECTADO (ISS-1); consenso
+  voto doble/no-miembro/firma inválida/altura reciclada DETECTADO; DHT
+  Sybil/eclipse NO DETECTADO (ISS-3: 58 Sybil, eclipse 5/5); puerta
+  BLOQUEADO×2.
+- **C4 caos** (5 escenarios, MTTD con Instant): value/omission/latency/
+  partition/crash-breaker — 5/5 DETECTADO tras 2 mejoras del Monitor
+  (cota física vram + staleness) y del ledger (registra acción guardada/
+  escalada); MTTD <5 s medido; MTTR del breaker en reloj simulado (nota
+  honesta) (evidence/pentest-caos.log + evidence/agent-tests.log).
+- **Gobierno**: SILENCIO.md retroactivo iter-8 (7 filas) + filas iter-9;
+  fuentes no verificables RETIRADAS y sustituidas por fuentes verificadas
+  (Kephart&Chess 2003 IEEE Computer 36(1); Cheng et al. 2009 LNCS 5525;
+  NUREG-0492; Helmert JAIR 2006) — SUPUESTOS S-50 corregido;
+  evidence/ENTORNO.md + evidence/PARALELISMO.md; docs/PENTESTING_PLAN.md +
+  docs/CHAOS_PLAN.md; ISSUES.md (ISS-1, ISS-3 abiertos).
+
+## [0.2.2] — v1.3-diseño: Agente Reactivo Determinista (MAPE-K) — 2026-12-09
+
+- **docs/AGENT_REACTIVE_DESIGN.md**: arquitectura MAPE-K completa (C1-C5+C7),
+  árbol de fallos de 6 reglas, 7 acciones tipadas, FSM, presupuesto (<100 ms,
+  ≤100 MB, ≤5 % CPU), modos de operación.
+- **config/agent_rules.toml + config/agent_actions.toml**: reglas y acciones
+  versionadas, parseadas por el motor (embebidas en el crate vía include_str).
+- **docs/ISOLATION_MATRIX.md + NETWORK_POLICY.md**: tiers REALES por
+  plataforma (sin microVM en Windows/Android), allowlist de egreso con 3
+  destinos y DNS pinning.
+- **crate moev-agent (nuevo)**: Monitor (serde estricto deny_unknown_fields),
+  Analyze (clasificador puro determinista), Plan (FSM backoff/breaker),
+  Execute (sandbox tipado: sin shell/sockets/binarios POR CONSTRUCCIÓN),
+  Verificador determinista (golden state, rollback ≤30 s), ledger firmado
+  ed25519+blake3 con hash chain, allowlist de egreso default-deny.
+- **Tests (26 verdes)**: 17 unitarios + 6 fault-sim (actualización rota con
+  reparación exitosa Y revertida ≤30 s, breaker→escalado, bizantino, red,
+  overload, stage 1 no ejecuta) + 2 propiedades proptest (determinismo 100 %)
+  + bench del bucle: 1000 iteraciones en 215 ms → 0.215 ms/iter (criterio
+  <100 ms ✓). Clippy pedantic+nursery exit 0.
+- **scripts/nftables-moev.sh + scripts/seccomp-moev.json**: endurecimiento
+  kernel entregado y documentado (verificación real en host objetivo, S-51).
+
+## [0.2.1] — iter-7: cierre del release-only + Miri verde + saldo CU — 2026-12-08
+
+- **T1**: sin bug release-only del motor; causa aislada (harness F1-2
+  corregido en iter-5) + hallazgo S-49 (PROPTEST_CASES ahora funcional).
+- **T2**: Miri scoped 4/4 stages exit 0 (core lib 6 tests, ffi, consensus,
+  node bins); dos fixes de script documentados.
+- **T5**: tres alternativas de push con errores exactos + canal público
+  FUNCIONANTE (tmpfiles.org) + propuesta de pago (evidence/
+  push-remotos-v2-errores.txt).
+- **CLI**: `moev saldo` — saldo de CU local visible (aportado/consumido/
+  saldo), honesto (unidades del log, sin tasas inventadas).
+- Suitas de propiedades: corrida definitiva de 1000 casos en curso +
+  corridas rápidas de 128 casos (reanudables, ITERACION-7-ESTADO.md).
+
+## [0.2.0] — Arranque de Fase 2 — 2026-12-07
+
+### Añadido
+- `moev-consensus`: máquina de estados `HotStuff` pura (bloques, votos Ed25519
+  por réplica según el fallback de C1/ADR-015, quórum 2f+1, commit de
+  dos-cadenas, view-change con `high_qc`, checkpoints L=100) con 5 propiedades
+  × ≥1000 casos y semilla fija.
+- `moev-net`: protobuf de control (prost), perfiles de nodo con políticas
+  (gracia, guardián, tiers), constantes QUIC §5.1 y endpoint `quinn` detrás de
+  la feature `quic`; 4 propiedades × ≥1000 casos.
+- `moev-dht`: tabla Kademlia-lite (XOR, buckets, descarte del más lejano),
+  bootstrap sin autoridad (S-17); 5 propiedades × ≥1000 casos.
+- `DECISIONES.md` ADR-016 (Ed25519 por voto en el corte HotStuff; agregación
+  BLS umbral en el corte del beacon).
+
+### Verificado
+- Workspace completo: 14 suites verdes (59 tests + 19 propiedades × ≥1000
+  casos), clippy pedantic+nursery **0 errores/0 avisos**, fmt limpio.
+- Fuzzing F1 re-corrido con harnesses revisados: 3 × 10⁶ iteraciones sin
+  crashes de librería (harness anterior clasificado como bug del harness en
+  `evidence/fuzz-resultados.txt`).
+
+## [0.2.2] — v1.3-diseño: Agente Reactivo Determinista (MAPE-K) — 2026-12-09
+
+- **docs/AGENT_REACTIVE_DESIGN.md**: arquitectura MAPE-K completa (C1-C5+C7),
+  árbol de fallos de 6 reglas, 7 acciones tipadas, FSM, presupuesto (<100 ms,
+  ≤100 MB, ≤5 % CPU), modos de operación.
+- **config/agent_rules.toml + config/agent_actions.toml**: reglas y acciones
+  versionadas, parseadas por el motor (embebidas en el crate vía include_str).
+- **docs/ISOLATION_MATRIX.md + NETWORK_POLICY.md**: tiers REALES por
+  plataforma (sin microVM en Windows/Android), allowlist de egreso con 3
+  destinos y DNS pinning.
+- **crate moev-agent (nuevo)**: Monitor (serde estricto deny_unknown_fields),
+  Analyze (clasificador puro determinista), Plan (FSM backoff/breaker),
+  Execute (sandbox tipado: sin shell/sockets/binarios POR CONSTRUCCIÓN),
+  Verificador determinista (golden state, rollback ≤30 s), ledger firmado
+  ed25519+blake3 con hash chain, allowlist de egreso default-deny.
+- **Tests (26 verdes)**: 17 unitarios + 6 fault-sim (actualización rota con
+  reparación exitosa Y revertida ≤30 s, breaker→escalado, bizantino, red,
+  overload, stage 1 no ejecuta) + 2 propiedades proptest (determinismo 100 %)
+  + bench del bucle: 1000 iteraciones en 215 ms → 0.215 ms/iter (criterio
+  <100 ms ✓). Clippy pedantic+nursery exit 0.
+- **scripts/nftables-moev.sh + scripts/seccomp-moev.json**: endurecimiento
+  kernel entregado y documentado (verificación real en host objetivo, S-51).
+
+## [0.2.1] — iter-7: cierre del release-only + Miri verde + saldo CU — 2026-12-08
+
+- **T1**: sin bug release-only del motor; causa aislada (harness F1-2
+  corregido en iter-5) + hallazgo S-49 (PROPTEST_CASES ahora funcional).
+- **T2**: Miri scoped 4/4 stages exit 0 (core lib 6 tests, ffi, consensus,
+  node bins); dos fixes de script documentados.
+- **T5**: tres alternativas de push con errores exactos + canal público
+  FUNCIONANTE (tmpfiles.org) + propuesta de pago (evidence/
+  push-remotos-v2-errores.txt).
+- **CLI**: `moev saldo` — saldo de CU local visible (aportado/consumido/
+  saldo), honesto (unidades del log, sin tasas inventadas).
+- Suitas de propiedades: corrida definitiva de 1000 casos en curso +
+  corridas rápidas de 128 casos (reanudables, ITERACION-7-ESTADO.md).
+
+## [0.2.0] — v1.2: el Prefill como Núcleo — 2026-12-08
+
+### Nuevo crate `moev-prefill`
+- Chunking causal (8K–32K) con invariante probado (suma = `LL`, proptest).
+- `KV` comprimida: `Int8` y `SplitZip` 4-bit (0,5 B/elem) con escala por
+  bloque de 512; roundtrip acotado por escala/2; tamaños exactos para 1M
+  tokens verificados (33 280 000 001 B con `SplitZip`).
+- Ring attention como modelo de coste con cota superior (sin solapado) e
+  inferior (solapamiento perfecto).
+- Transferencia de `KV` PARALELA (max sobre productores) con contrafactual
+  en serie para medir la mejora del diseño.
+- Scheduler: `assign_lpt` (homogéneo) y `assign_het` (heterogéneo por
+  goodput) — deterministas.
+- Simulador `sim.rs` determinista (LCG, semilla 20261208): `TTFT` de
+  contexto, pared de cómputo, anillo, `KV`, throughput agregado.
+- `bench-prefill`: matriz 4 longitudes × 3 tamaños de pool × 3 anchos de
+  banda, JSON reproducible con semilla.
+
+### Perfil de operador prefill-first (C1)
+- `moev profile [set prefill|decode|both]` — por defecto `prefill`,
+  persistido en `<data-dir>/profile`; verificado con smoke-test.
+
+### Documentación
+- `docs/PREFILL_ARCHITECTURE.md` (normativo, 10 fuentes verificadas).
+- `docs/PREFILL_BENCHMARKS.md` (números medidos desde el JSON de evidencia).
+- `docs/PREFILL_LIMITS.md` (límites honestos de 1M tokens en red voluntaria).
+
+### Calidad (REGLA CERO)
+- `cargo test -p moev-prefill`: 15/15 `test result: ok`.
+- `cargo clippy --all-targets` pedantic+nursery: 0 errores (workspace).
+- `cargo fmt --check`: OK. Selftest del nodo: `SELFTEST OK` tras el cambio.
+
+## [0.1.4] — Iter-5: capa de operador (RF1–RF7) — 2026-12-08
+
+### Documentos normativos (entregables 1–4 del mandato)
+- `docs/OPERATOR_EXPERIENCE.md`: instalación 1 comando, perfiles Eco/
+  Balanceado/Máximo con degradación a la baja, superficie de 7 comandos.
+- `docs/UPDATE_DESIGN.md`: A/B dual-slot (patrón RAUC/SWUpdate), health
+  check con selftest real, TUF + Sigstore fail-closed, delta updates.
+- `docs/DISCOVERY_AND_BALANCE.md`: DHT Kademlia content-addressed, gossip,
+  pool mínimo <60 s [F2], water-filling, saldo de CU, cuarentena de prefill.
+- `docs/PORTABILITY_MATRIX.md`: matriz por plataforma con VERIFICADO/CI/
+  DISEÑO y comandos exactos; ESP32 solo relay (S-43), WASM solo auditor (S-44).
+
+### Código (entregable 5)
+- `installer/install.sh` POSIX (verificado en sandbox, log incluido),
+  `installer/Dockerfile.multiarch`, `installer/android/termux-install.sh`.
+- `updater/moev-update-daemon.sh` + `updater/healthcheck.sh` (A/B fail-safe).
+
+### CI (entregable 6) y rollback (entregable 7)
+- `ci.yml`: + jobs `linux-armv7`, `operator-install`, `android-cross`
+  (11 jobs en total; YAML validado).
+- `evidence/rollback-simulacion.log`: simulación de actualización rota →
+  health check la rechaza, `current` nunca se conmuta (interrupción 0 s).
+
+### Calidad de la iteración
+- BUG F1-2 REAL del harness corregido: `prop_adversarial_regressions`
+  troceaba a 64 B pero LEAF_SIZE=4096 (árboles de 1 hoja, aserciones
+  imposibles) — el "hang" de 1 h era proptest encogiendo el caso roto.
+- Clippy pedantic+nursery: 0 errores (24+ fixes con justificación R-16).
+- QEMU re-extraído desde Debian pool (Docker Hub 401 anónimo documentado).
+
+## [0.1.3] — Iter-4: persistencia + verificación real — 2026-12-08
+
+### Persistencia (REGLA NUEVA, primero)
+- `git` commit del árbol completo (2 commits: iter-3 y restauración) +
+  tarball `download/moev-backup-20261208-1711.tar.gz` (81 KB, 8 manifests
+  verificados) + `RECOVERY.md` con comandos exactos + `git bundle`
+  (`download/moev.bundle`).
+- Intentos de push público con ERRORES EXACTOS documentados
+  (`evidence/push-remotos-errores.txt`): Codeberg `remote: Not found.`, GitLab
+  HTTP 403, GitHub `could not read Username ...: No such device or address`;
+  act/podman/nerdctl/docker/cross/cargo-xwin NO_ENCONTRADOS.
+
+### Incidentes y restauración
+- El reciclaje borró DENTRO de la sesión el `Cargo.toml` raíz (restaurado
+  desde contexto y re-commiteado) y `crates/moev-net/src/quic_config.rs`
+  (reconstruido fiel al scaffold congelado; F2 NO avanzó). R-18 elevado: el
+  push es el único mitigador real.
+- Orquestador `scripts/iteracion.sh` (bash, PIPESTATUS, T1→T3→T4→T2) +
+  `scripts/wait-and-run.sh` que espera la toolchain y ejecuta todo con logs
+  por etapa en `evidence/iteracion.log`.
+
+### Auditoría de reconstrucción
+- `evidence/AUDITORIA-RECONSTRUCCION.md`: código vs normativa superviviente
+  (§5.3/§6/§7.2/§11.4). 2 divergencias ⚠ documentadas para arbitraje del
+  operador (cruzada intra-ronda; `verify_chain` estructural sin firmas),
+  ambas fijadas por el fichero de propiedades superviviente.
+
+## [0.1.2] — Cierre real de Fase 1 (T1–T5) — 2026-12-08
+
+
+### Hecho crítico
+- El sandbox se recicló y perdió `moev-core/src`, `moev-ffi`, `moev-node`,
+  `benches/`, harnesses de fuzz y `scripts/`. Reconstrucción completa guiada
+  por el fichero de property tests superviviente como especificación
+  (R-18). Toda la evidencia anterior se re-ejecuta sobre el código
+  reconstruido; los logs del 2026-12-07 quedan como históricos.
+
+### T1 — CI externa (Camino B: sin credenciales)
+- `.github/workflows/ci.yml` NUEVO con los 8 jobs del mandato (x86_64,
+  aarch64, windows-msvc, windows-gnu, android-aarch64, android-armv7, miri,
+  fuzz), validado YAML. `act` imposible en sandbox (sin docker) — la
+  validación local equivalente: los comandos de los jobs linux/miri/fuzz son
+  exactamente los ejecutados en el sandbox. Comando exacto de push + fecha +
+  criterio de pase: ESTADO-FASE1 §5 (cinco columnas).
+
+### T2 — Miri alcance declarado
+- `scripts/miri-scoped.sh`: core --lib (sin property tests, S-36), ffi
+  COMPLETO, consensus --lib, node --lib. Checklist manual de los 3 bloques
+  unsafe como sustitución de las propiedades bajo Miri.
+
+### T3 — Auditoría de propiedades
+- `evidence/AUDITORIA-PROPIEDADES.md`: conteo canónico 26 (antes "19"/"13"
+  erróneos); AUDIT-1 (rama vacua en cross_check → aislamiento real de
+  RootMismatch con último receipt re-firmado); AUDIT-2 (clave por índice
+  plano → por campo stage). Nueva `prop_adversarial_regressions` (clamp,
+  promoción None, bytes del primer receipt, cruzada aislada).
+- Semántica fijada y documentada: `verify_chain` es estructural (sin firmas);
+  la cruzada aplica solo DENTRO de la misma ronda (§5.3).
+
+### T4/T5 — Plan de desbloqueo y estado
+- ESTADO-FASE1 §5: cinco columnas (bloqueo/responsable/comando/fecha/criterio)
+  para Windows MSVC+MinGW, Android arm64+armv7, repo+CI, Miri y BLS en
+  silicio. Windows/Android: REQUIERE-HUMANO. R-17, R-18, S-36, S-37 nuevos.
+- Fase 2 CONGELADA con backlog P1/P2/P3 (ESTADO-FASE2).
+
+## [0.1.1] — Cierre honesto de Fase 1 — 2026-12-07
+
+
+
+### Estado
+- **Fase 1 BLOQUEADA, no terminada**: Windows (MSVC/MinGW) y Android requieren
+  ejecución real que este sandbox no puede dar (sin docker/sudo/Wine/emulador,
+  verificado 2026-12-07). Plan de cierre con fechas y responsables en
+  `evidence/ESTADO-FASE1.md` §7.
+
+### Añadido
+- Property tests `tests/properties.rs`: 11 propiedades × ≥1000 casos con semilla
+  fija (Merkle: inclusión/exclusión/promoción/forja; receipts: manipulación de
+  cuerpo y firma, verificación cruzada; cuantización: roundtrip con cotas y
+  conservación de argmax; comité: sesiones K=1..4 con igualdad a la referencia
+  densa y detección de receipt inválido). Reducción a 16 casos bajo Miri (S-35).
+- Selftest ejecutado y verde en **armv7 bajo qemu-arm** (además de aarch64).
+- Checklist manual de los 3 bloques `unsafe` de `moev-ffi` (ESTADO-FASE1 §4).
+- Clasificación honesta de crashes de fuzzing: librería vs harness (R-16).
+
+### Corregido
+- Cuatro propiedades mal formuladas (rango de escala fuera del representable,
+  mutación sobre promoción `None`, bytes del primer receipt) — eran bugs del
+  test, no de la librería.
+
+## [0.1.0] — Fase 1 (núcleo portable) — 2026-12-07
+
+
+### Añadido
+- Workspace Rust con `#![forbid(unsafe_code)]` salvo `moev-ffi`: `moev-core`
+  (códec Int8 §5.1, árbol Merkle BLAKE3-256 con hojas de 4 KiB y pruebas de
+  inclusión, receipts encadenados Ed25519 de 193 B con verificación cruzada
+  `in_root`/`out_root`, TinyMoE sintético determinista, comité local de K etapas
+  con receipts firmados, motor de verificación especulativa con draft model,
+  auditoría por recomputo `MOEVLOG1`), `moev-ffi` (wrappers de búfer con
+  `SAFETY` probados con Miri, declaraciones llama.cpp y JNI acotadas por
+  features) y `moev-node` (binario `moev` con `selftest/bench/audit/client/node`
+  + cdylib `libmoev` para Android).
+- Traits de plataforma con implementaciones POSIX (Linux/Android), Windows y
+  `sim` determinista: reloj, entropía (`getrandom`, sin degradación silenciosa),
+  almacenamiento atómico (temporal+rename, permisos 0o700) y logs.
+- CI externa (`.github/workflows/ci.yml`): matriz linux-x86_64 / aarch64-QEMU /
+  windows-msvc / windows-gnu / android (NDK, feature `jni`) con fmt, clippy
+  pedantic+nursery `-D warnings`, tests, Miri, fuzzing 10⁶ por objetivo y ASan.
+- `scripts/ci-local.sh` (reproduce la matriz localmente) y
+  `scripts/get_qemu_static.py`.
+- Correcciones obligatorias del mandato F1: C1 (ADR-015, medición BLS/Ed25519
+  nativo + qemu-aarch64 con proxy de factor de emulación y evidencia en
+  `benches/bls-bench/results/`), C2 (ADR-013, fondo de arranque, Tabla E del
+  script, S-31), C3 (ADR-014, Tier A no disponible en Android, S-33), C4
+  (`docs/ADR-003_blinding.md`, derivación formal con contraejemplo exacto).
+
+### Verificado en este entorno (evidencia local, Linux x86_64)
+- `cargo test`: 37 tests + 2 proptest suites, todas verdes.
+- `cargo clippy --all-targets -- -D warnings -W clippy::pedantic -W clippy::nursery`: **0 errores**.
+- `cargo fmt --all --check`: limpio.
+- Miri (`cargo +nightly miri test -p moev-core`): sin UB.
+- Fuzzing: 10⁶ iteraciones por objetivo (parse_activation, parse_receipt,
+  verify_merkle_proof) **sin crashes**.
+- Cross aarch64-musl estático (rust-lld, BLAKE3 puro) y `moev selftest` **verde
+  bajo qemu-aarch64** (α=0,682, b=3,73 con draft 6 bits — reproduce empíricamente
+  el supuesto α=0,7/b=3,8 de la v1.1 §3.3).
+- `cargo check --all-targets` limpio para x86_64-pc-windows-msvc,
+  aarch64-linux-android y armv7-linux-androideabi.
+- Pendiente de CI externa (REGLA CERO): runs verdes de la matriz en GitHub
+  Actions (Windows nativo, Android NDK, miri/fuzz en runners); esta Fase 1 NO se
+  declara "terminada" hasta que esos runs existan. Evidencia local registrada en
+  `evidence/`.
+
+## [1.1] — 2026-12-07 (Fase 0)
+
+
+### Añadido
+- **§9 Coordinación BFT real:** guardianes HotStuff 3 fases (3f+1 réplicas, commit 2f+1, QCs de
+  firma umbral BLS12-381 con fallback Ed25519, view-change, checkpoints cada L=100, recuperación
+  por snapshot certificado), modelo de amenaza, análisis de seguridad/vivacidad, coste de
+  mensajes (25/bloque con n=7 frente a 56 en PBFT), expulsión de guardianes bizantinos y
+  pseudocódigo completo de propuesta/prepare/commit/view-change/checkpoint/recuperación.
+- **§7.2–7.4 Verificación en capas resistente a adversarios estratégicos:** compromisos Merkle
+  BLAKE3-256 por etapa con `in_root`/`out_root` y verificación cruzada entre etapas; beacon de
+  QC por ronda que hace el muestreo no anticipable (corrige la semilla-in-PLAN de la v1.0);
+  muestreo adaptativo `p = clamp(p0·risk, 0,01, 0,5)` con tabla de perfiles; redundancia
+  selectiva en espejo con probabilidad 1 para nodos nuevos/alto valor; ventana de fraude de
+  24 h; pseudocódigo challenge/verdict; análisis de EV del adversario estratégico
+  (equilibrio 4,2·10⁻⁶ vs p_min 0,01).
+- **§7.5 Privacidad con coste explícito:** tiers A (TEE + attestation remota, primario de
+  producción, overhead 5–15 %, attestation 100–300 ms 1×/sesión, disponibilidad declarada),
+  B (división de sensibilidad + no colusión; blinding rechazado con demostración en ADR-3),
+  C (público); trilema privacidad–latencia–coste documentado; precios ×1,25/1,0/0,9.
+- **§8.4–8.5 Economía CU:** fianzas (10/50 CU), ventana de fraude, bloqueo de ganancias,
+  tabla de slashing automática en la ledger app, τ_audit = 3 % con excedente quemado,
+  precios por tier.
+- **§5.1/§10.1 Término T_stream:** logits Int8 de la primera posición rechazada contabilizados
+  en la fórmula de latencia (la v1.0 no los desglosaba).
+- **§6.4–6.5–6.6** pseudocódigos normativos de formación de comité, contrato de etapa y
+  migración/reconstrucción.
+- **§11.2 Portabilidad estricta y cero errores** como criterios de aceptación de primera clase
+  (Linux/Windows/Android, un binario + cdylib, `forbid(unsafe_code)` salvo `moev-ffi`,
+  fuzzing/Miri/TSan/clippy pedantic).
+- **Documentos de gobierno:** `SUPUESTOS.md` (S-1..S-30 + E-1/E-2), `DECISIONES.md`
+  (ADR-001..012), `RIESGOS.md` (R-1..R-14), `docs/tablas_presupuesto_v1.1.md` generado por
+  `calculos_moev.py`.
+- **Referencias verificadas [B1]–[B10]** (HotStuff, PBFT, Tendermint, SEV-SNP, TDX, NVIDIA CC,
+  blst, quinn, iroh, BLAKE3).
+
+### Cambiado
+- Receipt: hash plano BLAKE3-128 → compromisos Merkle BLAKE3-256 con `in_root`, `out_root`,
+  `n_leaves` (193 B).
+- Muestreo de auditoría: fijo 2–5 % anticipable → adaptativo 1–50 % no anticipable (beacon).
+- Fórmula de latencia v1.1 con `T_stream`; valores GPU suben 1,6–2,6 ms/token; degradado
+  81,0→83,0 / 167,7→169,8 / 455,9→458,0 ms/token (sigue cumpliendo ≤500).
+- Guardianes Raft → HotStuff BFT (finalidad explícita, slashing de guardianes).
+- w_modelo de la clase 40B definido como 2,0 (interpolación declarada, S-16).
+
+### Corregido
+- Tabla de capacidad de la v1.0 (doble conteo de nodos): política 70/10/10/10 + r_s ≥ 2 para
+  producción; 100 nodos → 3 comités 20B (r_s=2), techo físico 10 como cota no producible.
+- Perfiles V_u declarados explícitamente (1,8/7,0 GB); tamaño máximo de modelo a RTT 10 ms:
+  ~240,7 GB (v1.0: ~239 por redondeo de 0,7·1,8).
+- KV por etapa para contexto 8k (MoE-20B, K=10): 161,1 MB decimales — coincide con la v1.0; el
+  guion anterior mezclaba MiB/MB en la re-validación.
+
+## [1.0] — documento de origen (entregado aparte, no reeditado aquí)
+
+- Especificación base: leyes físicas (§3), arquitectura de 8 componentes (§4), transporte y
+  receipts (§5), MoE distribuido (§6), esquema criptográfico (§7), CU (§8), fallos con Raft
+  (§9), presupuesto de latencia (§10), plan F0–F4 y decisión de lenguaje (§11), criterios de
+  aceptación (§12), referencias [1]–[17] (§13).
+
+## [0.3.6] — iter-18 (2026-12-11)
+
+### Firmware / T4-A (T2)
+- `firmware/esp32-relay`: primera compilación REAL del firmware xtensa
+  (esp-hal 1.3.0 + build-std core/alloc del fork esp-rs v1.100.0.0 +
+  crosstool-NG gcc 16.2 con dynconfig + esp-bootloader-esp-idf 0.7.0).
+  Radio UART real (framing 0x7E + MAC 6B + len u16 LE), panic handler propio,
+  esp_app_desc. ELF 8.548 bytes, exit 0. El ELF bootea en QEMU 9.2.2 (ROM +
+  bootloader ESP-IDF 2nd stage verificados en el run 02:07-02:10Z).
+- El PIPELINE 8/8 attestations NO se cerró en esta iteración (mandato de
+  empaquetado llegó antes): el bloqueo restante es el chip-revision check del
+  bootloader (requiere v3.0, qemu emula v0.0; el espflash --min-chip-rev 0.0
+  no afectó al header — camino de desbloqueo documentado en ESTADO-18).
+
+### Operación (T1/T3/T4/T5/T6)
+- Reciclaje #12: R1 muerto y reiniciado con `nohup setsid` (PID 25703).
+- T4: RECOVERY.md con procedimiento real + test de rollback verificado.
+- T3.c: B-2 formalizado con coste/tiempo/responsable en BLOQUEOS_EXTERNOS.md.
+- T5: cargo audit exit 0 (188 deps, 0 advisories) + dry-run 4 updates
+  documentados, decisión de congelar lockfile (D-40).
+
+### Empaquetado (P1-P6)
+- Snapshot canónico autocontenido: `moev-iter18-canonico-20261211-0215.tar.gz`
+  (bundle de git DENTRO + RELEASE_NOTES.md en la raíz + política de
+  exclusiones `docs/PACKAGING_POLICY.md` con verificación cruzada 1/380
+  ficheros excluidos, 0 críticos perdidos, sha256 registrado).

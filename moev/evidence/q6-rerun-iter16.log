@@ -1,0 +1,19 @@
+=== Q6 re-verificación 2026-12-10T18:39:01Z ===
+test prop_adversarial_regressions ... ok
+test prop_anchor_detects_truncation ... ok
+test prop_committee_detects_invalid_receipt ... ok
+test prop_merkle_exclusion ... ok
+test prop_merkle_forged_proof ... ok
+test prop_merkle_inclusion ... ok
+test prop_merkle_tamper ... ok
+test prop_quant_argmax ... ok
+test prop_quant_roundtrip ... ok
+test prop_receipt_bad_signature ... ok
+test prop_committee_session ... ok
+test prop_receipt_cross_check ... ok
+test prop_receipt_chain_and_tamper ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.58s
+test chaos_anchor_root_mismatch ... ok
+test chaos_receipt_replay_cross_session ... ok
+test chaos_receipt_sig_malleability ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

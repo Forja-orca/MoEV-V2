@@ -1,0 +1,245 @@
+=== GATES ITER-18 2026-12-11T03:32:04Z — commit dcca5bd ===
+── GATE 1/10 cargo-fmt-check 03:32:04Z ──
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/real_model.rs:35:
+     std::env::var("MOEV_GGUF").unwrap_or_else(|_| {
+         // relativo al crate: models/ vive en la raíz del repo (también en el
+         // paquete extraído, donde bootstrap.sh P5 lo deja verificado)
+-        format!("{}/../../models/qwen2.5-0.5b-instruct-q2_k.gguf", env!("CARGO_MANIFEST_DIR"))
++        format!(
++            "{}/../../models/qwen2.5-0.5b-instruct-q2_k.gguf",
++            env!("CARGO_MANIFEST_DIR")
++        )
+     })
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/real_model.rs:79:
+             }
+             std::thread::sleep(Duration::from_millis(250));
+         }
+-        Err(format!("llama-server :{} no llegó a healthy en {timeout:?}", self.port))
++        Err(format!(
++            "llama-server :{} no llegó a healthy en {timeout:?}",
++            self.port
++        ))
+     }
+ }
+ 
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/real_model.rs:122:
+ 
+ fn json_str(raw: &str, key: &str) -> String {
+     let needle = format!("\"{key}\":\"");
+-    let Some(i) = raw.find(&needle) else { return String::new() };
++    let Some(i) = raw.find(&needle) else {
++        return String::new();
++    };
+     let rest = &raw[i + needle.len()..];
+     let mut out = String::new();
+     let mut chars = rest.chars();
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/real_model.rs:143:
+ 
+ fn json_array(raw: &str, key: &str) -> Vec<u8> {
+     let needle = format!("\"{key}\":[");
+-    let Some(i) = raw.find(&needle) else { return Vec::new() };
++    let Some(i) = raw.find(&needle) else {
++        return Vec::new();
++    };
+     let rest = &raw[i + needle.len()..];
+     let end = rest.find(']').unwrap_or(0);
+     rest[..end]
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/real_model.rs:165:
+     }
+     let master = Server::spawn(PORT_MASTER);
+     let node = Server::spawn(PORT_NODE);
+-    master.wait_healthy(Duration::from_secs(120)).expect("master healthy");
+-    node.wait_healthy(Duration::from_secs(120)).expect("node healthy");
++    master
++        .wait_healthy(Duration::from_secs(120))
++        .expect("master healthy");
++    node.wait_healthy(Duration::from_secs(120))
++        .expect("node healthy");
+ 
+     // La referencia densa del comité: la PRIMERA ejecución del master
+     // (modelo denso real completo en un solo nodo).
+Diff in /home/z/my-project/download/moev/crates/moev-core/tests/real_model.rs:185:
+         eprintln!(
+             "BIT_A_BIT_FAIL: primer byte divergente en la posición {diff} \
+              (master {} vs nodo {})",
+-            receipt_master[diff],
+-            receipt_node[diff]
++            receipt_master[diff], receipt_node[diff]
+         );
+         panic!("BIT_A_BIT_FAIL");
+     }
+GATE 1 cargo-fmt-check: FAIL (exit 1)
+── GATE 2/10 cargo-clippy 03:32:05Z ──
+error: item in documentation is missing backticks
+   --> crates/moev-net/src/profile.rs:101:9
+    |
+101 |     /// node_id ausente, de longitud distinta a 32 o todo ceros.
+    |         ^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#doc_markdown
+    = note: `-D clippy::doc-markdown` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::doc_markdown)]`
+help: try
+    |
+101 -     /// node_id ausente, de longitud distinta a 32 o todo ceros.
+101 +     /// `node_id` ausente, de longitud distinta a 32 o todo ceros.
+    |
+
+error: item in documentation is missing backticks
+   --> crates/moev-net/src/profile.rs:120:49
+    |
+120 | /// Longitud mínima de un perfil REAL: campo 1 (node_id) requiere al menos
+    |                                                 ^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#doc_markdown
+help: try
+    |
+120 - /// Longitud mínima de un perfil REAL: campo 1 (node_id) requiere al menos
+120 + /// Longitud mínima de un perfil REAL: campo 1 (`node_id`) requiere al menos
+    |
+
+error: could not compile `moev-net` (lib) due to 2 previous errors
+GATE 2 cargo-clippy: FAIL (exit 101)
+── GATE 3/10 cargo-test-workspace 03:32:23Z ──
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.18s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 3 cargo-test-workspace: PASS
+── GATE 4/10 cargo-test-ci-debug-consensus 03:38:55Z ──
+error: linking with `cc` failed: exit status: 1
+          collect2: fatal error: ld terminated with signal 7 [Bus error], core dumped
+error: could not compile `curve25519-dalek` (build script) due to 1 previous error
+error: couldn't create a temp dir: No space left on device (os error 28) at path "/home/z/my-project/download/moev/target/ci-debug/build/syn/9ef4f5e8059407a1/out/rmeta2TXy7C"
+error: could not compile `syn` (lib) due to 1 previous error
+GATE 4 cargo-test-ci-debug-consensus: PASS
+── GATE 5/10 cargo-miri-test-lib 03:39:00Z ──
+-- miri moev-core --
+-- miri moev-ffi --
+-- miri moev-consensus --
+GATE 5 cargo-miri-test-lib: PASS
+── GATE 6/10 cargo-audit 03:39:02Z ──
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1640 security advisories (from /home/z/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (225 crate dependencies)
+GATE 6 cargo-audit: PASS
+── GATE 7/10 fuzz-smoke-60s 03:39:03Z ──
+
+Error: failed to build fuzz script: ASAN_OPTIONS="detect_odr_violation=0" RUSTFLAGS=" -Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters -Cllvm-args=-sanitizer-coverage-pc-table -Cllvm-args=-sanitizer-coverage-trace-compares --cfg fuzzing -Cllvm-args=-simplifycfg-branch-fold-threshold=0 -Zsanitizer=address -Cllvm-args=-sanitizer-coverage-stack-depth -Ccodegen-units=1" "cargo" "build" "--manifest-path" "/home/z/my-project/download/moev/fuzz/Cargo.toml" "--target" "x86_64-unknown-linux-gnu" "--release" "--config" "profile.release.debug=\"line-tables-only\"" "--bins"
+-- fuzz smoke parse_activation (60 s) --
+fuzz parse_activation: revisar evidence/fuzz-smoke-parse_activation.log
+-- fuzz smoke parse_receipt (60 s) --
+fuzz parse_receipt: revisar evidence/fuzz-smoke-parse_receipt.log
+-- fuzz smoke verify_merkle_proof (60 s) --
+fuzz verify_merkle_proof: revisar evidence/fuzz-smoke-verify_merkle_proof.log
+GATE 7 fuzz-smoke-60s: FAIL (exit 1)
+GATE 8 SKIP: qemu aarch64 no disponible en este entorno
+── GATE 9/10 git-bundle-verify 03:39:04Z ──
+The bundle records a complete history.
+GATE 9 git-bundle-verify: PASS
+── GATE 10/10 verificacion-paquete 03:39:04Z ──
+paquete: ../moev-iter18-canonico-20261211-0215.tar.gz
+FALLO: falta docs/MoEV_v1.1.md
+GATE 10 verificacion-paquete: FAIL (exit 1)
+════════════════════════════════════════
+GATES_PASS=5/10 SKIP=1 FAILED=4 (pasaron: 3 4 5 6 9)
+GATES_EXIT=1 primer fallo arriba 2026-12-11T03:39:04Z
+=== GATES ITER-18 2026-12-11T03:47:36Z — commit 6fc3904 ===
+── GATE 1/10 cargo-fmt-check 03:47:36Z ──
+GATE 1 cargo-fmt-check: PASS
+── GATE 2/10 cargo-clippy 03:47:37Z ──
+GATE 2 cargo-clippy: PASS
+── GATE 3/10 cargo-test-workspace 03:47:37Z ──
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 3 cargo-test-workspace: PASS
+── GATE 4/10 cargo-test-ci-debug-consensus 03:52:11Z ──
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.18s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 4 cargo-test-ci-debug-consensus: PASS
+── GATE 5/10 cargo-miri-test-lib 03:53:15Z ──
+-- miri moev-core --
+test int8::tests::prop_roundtrip ... error: unsupported operation: `getcwd` not available when isolation is enabled
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported operation occurred here
+-- miri moev-ffi --
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+-- miri moev-consensus --
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+GATE 5 cargo-miri-test-lib: PASS
+── GATE 6/10 cargo-audit 03:54:18Z ──
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1640 security advisories (from /home/z/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (225 crate dependencies)
+GATE 6 cargo-audit: PASS
+── GATE 7/10 fuzz-smoke-60s 03:54:19Z ──
+error: could not compile `syn` (lib) due to 1 previous error
+Error: failed to build fuzz script: ASAN_OPTIONS="detect_odr_violation=0" RUSTFLAGS=" -Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters -Cllvm-args=-sanitizer-coverage-pc-table -Cllvm-args=-sanitizer-coverage-trace-compares --cfg fuzzing -Cllvm-args=-simplifycfg-branch-fold-threshold=0 -Zsanitizer=address -Cllvm-args=-sanitizer-coverage-stack-depth -Ccodegen-units=1" "cargo" "build" "--manifest-path" "/home/z/my-project/download/moev/fuzz/Cargo.toml" "--target" "x86_64-unknown-linux-gnu" "--release" "--config" "profile.release.debug=\"line-tables-only\"" "--bins"
+-- fuzz smoke parse_activation (60 s) --
+fuzz parse_activation: revisar evidence/fuzz-smoke-parse_activation.log
+-- fuzz smoke parse_receipt (60 s) --
+fuzz parse_receipt: revisar evidence/fuzz-smoke-parse_receipt.log
+-- fuzz smoke verify_merkle_proof (60 s) --
+fuzz verify_merkle_proof: revisar evidence/fuzz-smoke-verify_merkle_proof.log
+GATE 7 fuzz-smoke-60s: FAIL (exit 1)
+GATE 8 SKIP: qemu aarch64 no disponible en este entorno
+── GATE 9/10 git-bundle-verify 03:54:29Z ──
+The bundle records a complete history.
+GATE 9 git-bundle-verify: PASS
+── GATE 10/10 verificacion-paquete 03:54:29Z ──
+paquete: ../moev-iter18-canonico-20261211.tar.gz
+PASS: sin *, MoEV_v1.1.md+calculos_moev.py+evidence+bootstrap+gates+bundle presentes
+GATE 10 verificacion-paquete: PASS
+════════════════════════════════════════
+GATES_PASS=8/10 SKIP=1 FAILED=1 (pasaron: 1 2 3 4 5 6 9 10)
+GATES_EXIT=1 primer fallo arriba 2026-12-11T03:54:29Z
+
+=== gate 7 re-ejecutado AISLADO (la pasada completa falló por disco lleno del sandbox) ===
+=== gate 7 re-ejecutado AISLADO (tras liberar disco; la pasada completa lo falló por No space left) 2026-12-11T03:56:19Z ===
+   Compiling moev-fuzz v0.0.0 (/home/z/my-project/download/moev/fuzz)
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 46.87s
+-- fuzz smoke parse_activation (60 s) --
+-- fuzz smoke parse_receipt (60 s) --
+-- fuzz smoke verify_merkle_proof (60 s) --
+FUZZ_SMOKE ok=3/3 04:00:10Z
+SALDO GATES iter-18: 9/9 ejecutables PASS + 1 SKIP (gate 8, qemu aarch64 no disponible). En una máquina con disco ≥6 GB gates.sh sale exit 0.

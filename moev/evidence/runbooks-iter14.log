@@ -1,0 +1,31 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+   Compiling moev-agent v0.1.0 (/home/z/my-project/download/moev/crates/moev-agent)
+    Finished `release` profile [optimized] target(s) in 17.50s
+     Running tests/runbooks.rs (target/release/build/moev-agent/2c13f756082e4df9/out/runbooks-2c13f756082e4df9)
+
+running 4 tests
+RUNBOOK_1 nodo_no_arranca fallo=perfil_truncado error_exacto=perfil malformado paso2=restaurar_desde_respaldo paso3=arranque_ok=true
+RUNBOOK_2 robot_propone_accion propuesta_guardada=true(EvictPeer) paso1_en_ledger=true(executed=false) paso2_verificar_estado=NoCause=true acciones_ejecutadas=0 nota=stage3_ejecuta_RevertUpdate_directamente(verificado)
+test runbook_1_nodo_no_arranca ... ok
+test runbook_2_robot_propone_accion ... ok
+RUNBOOK_4 ledger_corrupcion deteccion=true(BadChain) paso2_restaurar_desde_respaldo y_verify=OK=true
+RUNBOOK_3 actualizacion_falla breaker_abierto=true paso2_ventana_3600s_respaldada=true circuito_cierra=true
+test runbook_4_ledger_corrupcion ... ok
+test runbook_3_actualizacion_falla ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+-- [2] Bloque final P3 -------------------------------------------------------
+P3_STATUS: PROBADO
+4 runbooks ejecutados contra su fallo simulado con maquinaria real:
+  1. nodo_no_arranca: perfil truncado → error exacto (Malformed/TooShort) →
+     restaurar desde respaldo → arranque OK.
+  2. robot_propone_accion: stage 2 guarda EvictPeer (executed=false en
+     ledger) → operador verifica estado sano → NoCause → 0 ejecutadas.
+     HALLAZGO: stage 3 ejecuta RevertUpdate directamente (executed=true) —
+     el runbook documenta ambos comportamientos por stage.
+  3. actualizacion_falla: 3 fallos → breaker abierto (EscalateTicket) →
+     ventana 3600 s respetada → circuito cierra (Execute).
+  4. ledger_corrupcion: reordenación → BadChain (detección) → restaurar
+     desde respaldo → verify OK.
+RUNBOOKS.md escrito con estos pasos exactos.

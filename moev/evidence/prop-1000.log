@@ -1,0 +1,6 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+=== T1-A: 1000 CASOS POR PROPIEDAD, RELEASE + DEV (post-fix F1-4) ===
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+RELEASE1000_EXIT=0 WALL=1s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.74s
+DEV1000_EXIT=0 WALL=31s

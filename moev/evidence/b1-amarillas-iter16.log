@@ -1,0 +1,35 @@
+=== B1.2 contenido del zip curado 2026-12-10T18:29:41Z ===
+entradas evidence/: 0
+entradas docs/: 0
+entradas crates/: 0
+ download/moev/docs/AGENT_REACTIVE_DESIGN.md
+ download/moev/docs/NETWORK_POLICY.md
+ download/moev/docs/DESIGN_CREDIT_LEDGER.md
+ download/moev/docs/PREFILL_ARCHITECTURE.md
+ download/moev/docs/OPERATOR_EXPERIENCE.md
+ download/moev/docs/RELEASE_NOTES.md
+=== B1.3 rango del bundle 18:29:41Z ===
+8cad1e6c6a86edfd83580e2d556dcc84d600aa78 refs/heads/main
+8cad1e6c6a86edfd83580e2d556dcc84d600aa78 HEAD
+3 commits más antiguos de la historia: 0a77e5b moev: restaura Cargo.toml raíz (borrado por reciclaje) + RECOVERY + auditoria reconstrucción + logs de push 307d971 moev: rebuild F1 + cierre T1-T5 + auditoria + CI workflow (iter 3) fce4817 Initial commit
+commits totales en historia: 52
+=== B1.2 (patrones con prefijo correcto) 18:29:52Z ===
+evidence/: 135
+docs/: 18
+crates/: 127
+        0  2026-12-10 17:48   download/moev/evidence/
+    19076  2026-12-10 16:30   download/moev/evidence/nivel3-kv-ext.log
+     1130  2026-12-10 03:17   download/moev/evidence/q1-32k-limpio-parcial.log
+      435  2026-12-10 16:30   download/moev/evidence/prop-release-128.log
+=== B1.3b clone test 18:29:52Z ===
+commits en clone: 51
+más antiguo: fce4817 Initial commit
+=== B1.4 test allowlist hook 2026-12-10T18:31:15Z ===
+PASS: *.cdx.json (allowlist) commit ATRAVESA
+pre-commit BLOQUEA (>1MB): download/moev/release/test.so
+PASS: fichero 2MB sin allowlist BLOQUEADO por hook
+porcelain final: 2
+=== B1.4 re-test con patron corregido 18:31:56Z ===
+PASS: download/moev/release/*.so (allowlist *release/*.so) ATRAVESA
+PASS: 2MB sin allowlist BLOQUEADO
+porcelain: 1

@@ -1,0 +1,22 @@
+=== B1 re-ejecución tras corregir el bug del rol en el hash 2026-12-11T03:28:34Z ===
+NOTA: la primera ejecución dio BIT_A_BIT_FAIL por un bug del TEST (la cadena del rol 'master'/'node' entraba en el hash → difiere por construcción, byte 0). Corregido: el receipt hashifica solo estado del cómputo.
+--- par de ejecuciones #1 ---
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.16s
+
+--- par de ejecuciones #2 ---
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.19s
+
+
+running 1 test
+receipt master: f290a1e0f502168d9919343607af81779a430f03a21c4924feb7522a6debe2e7
+receipt nodo:   f290a1e0f502168d9919343607af81779a430f03a21c4924feb7522a6debe2e7
+MODEL_REAL_OK: receipts BIT A BIT idénticos entre master y nodo con pesos reales (Qwen2.5-0.5B Q2_K pineado, sha 9ee36184…), threads=1, greedy, seed fija
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.83s
+

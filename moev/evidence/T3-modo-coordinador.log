@@ -1,0 +1,46 @@
+=== T3 iter-23 — modo coordinador (--role coordinator): COORDINADOR_OK ===
+Fecha: 2026-12-12T03:57:01Z
+
+--- [1] Test de aceptación (4 réplicas HotStuff sobre TCP real, réplica 0 = coordinador SIN modelo) ---
+cargo test -p moev-consensus --test coordinator_role -- --nocapture (exit 0)
+
+T3 negativo=1 cadena_corrupta=byte_100_del_cuerpo verify=RECHAZADA err=BrokenChain
+T3 negativo=2 firma=impostor verify=RECHAZADA err=BrokenChain
+T3 dht=OK admision=PowBits2 pares_descubiertos=3 diversidad_asn=3
+T3 receipts nodo_modelo=77 rondas=4 verificados=4/4 (réplica 0 SIN modelo) ms=133
+T3 hotstuff=OK n=4 f=1 quorum=3 commit_h1=4/4 réplicas ms=366
+COORDINADOR_OK dht=admitido+descubierto hotstuff=n4f1 receipts=cadena_4rondas_verificada kv=persistido tampering=2_rechazados ledger=verdict+commit ms=416
+
+Qué demuestra (ADR-016: nodos 2-4 GB = coordinador+verificador SIN forward):
+· DHT: el perfil del coordinador entra por admisión con PoW y el closest_to descubre los 3 pares (diversidad ASN).
+· HotStuff: réplica COMPLETA con Ledger firmado — commit h=1 con quórum 2f+1=3/4.
+· Verificación de receipts: el coordinador verifica CRIPTOGRÁFICAMENTE (cadena+firmas) la
+  cadena de 4 receipts emitida por el nodo con modelo 77 (TinyModel del core, el proxy
+  determinista — el modelo real Qwen 0.5B entra por la FFI ya verificada en moev-ffi; el ROL
+  no depende del modelo). RECHAZA cadena corrupta y firma impostora → sin voto.
+· KV: persiste el estado canónico del chunk en su SessionLog (CRC32) antes de votar el bloque h=2.
+
+--- [2] bootstrap.sh --role coordinator ---
+bash -n → SYNTAX_OK
+bash bootstrap.sh --role coordinator --dry-run → plan con 'rol: coordinator (sin modelo: DHT+HotStuff+KV+verificación de receipts)' y nota '(rol coordinator: P3/P3b/P5/P6 se saltan)'
+  → NO descarga GGUF (P5 saltado), NO construye FFI (P3/P3b saltados), marca el rol en .moev-rol
+El flujo donor (--dry-run default) queda INTACTO (perfil tiny + modelo qwen 9ee36184…)
+
+--- [3] scripts/moev status con rol ---
+== moev status (2026-12-12T03:57:01Z) ==
+rol: coordinator (nodo 2-4 GB, ADR-016)
+capacidades: DHT (descubrimiento) · HotStuff (réplica) · almacenamiento de KV cache · verificación de receipts — SIN forward de modelo
+  nota: la verificación es CRIPTOGRÁFICA (cadena+firmas de receipts de nodos con modelo, ADR-015)
+modelo: models/qwen2.5-0.5b-instruct-q2_k.gguf  sha256=9ee36184e616dfc7  tamano=396M
+(donor default: 'rol: donor (nodo donante con modelo) · capacidades: forward…')
+
+--- Notas honestas ---
+· El modelo del productor en el test es el TinyModel determinista del core (4×8, vocab 64),
+  NO la FFI Qwen: acoplar moev-ffi a moev-consensus para un solo test rompería la separación
+  de crates y el punto del test es el ROL, no el modelo. El flujo FFI+Qwen 0.5B real ya está
+  verificado en moev-ffi/tests/qwen_en_comite.rs (iter-19/22) y en el acceptance (T4).
+· .moev-rol es estado de ejecución (no se commitea); scripts/moev lo lee y muestra capacidades.
+
+VEREDICTO: COORDINADOR_OK — un nodo coordinador SIN modelo participa en DHT+HotStuff+KV y
+verifica receipts de un nodo con modelo dentro de un consenso de 4 réplicas, rechazando
+tampering (cadena corrupta, firma impostora).

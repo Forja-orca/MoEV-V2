@@ -1,0 +1,191 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.71s
+     Running unittests src\lib.rs (target\debug\build\moev-core/9ae911361b345fef\out\moev_core-9ae911361b345fef.exe)
+
+running 41 tests
+test credit::tests::cu_conversion_exacta_seccion_8_1 ... ok
+test credit::tests::ewma_sube_lento_baja_rapido ... ok
+test mock_qwen4::tests::dimensiones_y_rng_deterministas ... ok
+test receipt::tests::layout_y_roundtrip ... ok
+test rotation::epoch_seq::tests::orden_monotono_y_huecos ... ok
+test rotation::erasure::tests::campo_gf28_completo ... ok
+test rotation::fair::tests::rechaza_pesos_vacios_y_quantum_cero ... ok
+test rotation::mbb::tests::plan_rechaza_capacidad_y_ventana_insuficientes ... ok
+test rotation::mbb::tests::xorshift_determinista ... ok
+test merkle::tests::vacio_rechazado ... ok
+test mock_qwen4::tests::zipf_sin_reemplazo ... ok
+test int8::tests::escala_invalida_rechazada ... ok
+test replica::tests::ruta_al_nodo_menos_cargado ... ok
+test replica::tests::release_libera_cola ... ok
+test merkle::tests::hoja_grande_rechazada_en_verificacion ... ok
+test replica::tests::ventana_deslizante_cuenta_exacta ... ok
+test replica::tests::umbral_20pct_replica_solo_al_hotspot ... ok
+test int8::tests::roundtrip_con_escala_declarada ... ok
+test int8::tests::saturacion_a_127 ... ok
+test rotation::epoch_seq::tests::replay_no_muta_estado ... ok
+test rotation::erasure::tests::errores_de_uso ... ok
+test rotation::fair::tests::cap_y_transitorio_desde_activacion ... ok
+test rotation::fair::tests::saturacion_reparto_exacto_y_cota_2q ... ok
+test credit::tests::score_y_seleccion_determinista_anti_riqueza ... ok
+test rotation::mbb::tests::plan_referencia_matematica ... ok
+test rotation::erasure::tests::rs_6_4_mds_exhaustivo ... ok
+test receipt::tests::decode_longitud_incorrecta ... ok
+test rotation::epoch_seq::tests::epochs_independientes ... ok
+test int8::tests::argmax_estable_primer_maximo ... ok
+test rotation::two_choices::tests::rechaza_bins_cero_y_d_cero ... ok
+test storage::tests::crc_y_truncado ... ok
+test rotation::two_choices::tests::jerarquico_2_niveles_domina_al_plano ... ok
+test merkle::tests::inclusion_exclusion_y_promocion ... ok
+test storage::tests::create_append_open_roundtrip ... ok
+test replica::tests::rebalance_determinista ... ok
+test rotation::erasure::tests::rs_20_12_sobrevive_8_perdidas ... ok
+test credit::tests::credit_entry_firma_y_contra_inflado ... ok
+test receipt::tests::firma_y_cadena ... ok
+test int8::tests::prop_roundtrip ... ok
+test merkle::tests::prop_proofs ... ok
+test rotation::two_choices::tests::d2_maxima_doble_logaritmica_y_contraste_d1 ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running tests\chaos_iter11.rs (target\debug\build\moev-core/219dbf796390a742\out\chaos_iter11-219dbf796390a742.exe)
+
+running 3 tests
+test chaos_anchor_root_mismatch ... ok
+test chaos_receipt_replay_cross_session ... ok
+test chaos_receipt_sig_malleability ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\handoff_in_process.rs (target\debug\build\moev-core/63e9ee9e1da1e5bd\out\handoff_in_process-63e9ee9e1da1e5bd.exe)
+
+running 1 test
+test handoff_in_process_7_mensajes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests\iss7_adaptive_replica.rs (target\debug\build\moev-core/8b007808903de5d9\out\iss7_adaptive_replica-8b007808903de5d9.exe)
+
+running 1 test
+test throughput_baseline_vs_replica_adaptiva ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.27s
+
+     Running tests\iter33_dolores_cierre.rs (target\debug\build\moev-core/722f57005647a0e6\out\iter33_dolores_cierre-722f57005647a0e6.exe)
+
+running 6 tests
+test dolor3_wdrr_on_off_heterogeneo ... ok
+test dolor4_rs_cap_por_dominio_cota_r ... ok
+test dolor1b_mbb_pico_cola_lineal_en_deficit ... ok
+test dolor5_ledger_loopback_dos_endpoints ... ok
+test dolor1_bbm_ley_del_buffer ... ok
+test dolor2_t_verif_medida_y_guard ... FAILED
+
+failures:
+
+---- dolor2_t_verif_medida_y_guard stdout ----
+D2 verificación de anchor REAL (chain_root blake3 + 1 ed25519, cadena 64 receipts): 16.1915 ms/op — hardware CI 2 vCPU, 500 muestras
+
+thread 'dolor2_t_verif_medida_y_guard' (57204) panicked at crates\moev-core\tests\iter33_dolores_cierre.rs:236:5:
+la cota T_VERIF_REF_S (0.01) debe cubrir la medida (0.016191)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    dolor2_t_verif_medida_y_guard
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.17s
+
+error: test failed, to rerun pass `-p moev-core --test iter33_dolores_cierre`
+     Running tests\mock_qwen4_hotspots.rs (target\debug\build\moev-core/9982cf57c7c64dff\out\mock_qwen4_hotspots-9982cf57c7c64dff.exe)
+
+running 2 tests
+test distribucion_zipf_sana ... ok
+test enrutamiento_realista_y_replica ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.99s
+
+     Running tests\mock_qwen4_routing.rs (target\debug\build\moev-core/387db7cbe4277784\out\mock_qwen4_routing-387db7cbe4277784.exe)
+
+running 4 tests
+test enrutamiento_por_capa_estimacion ... ok
+test dimensiones_y_tamanos_de_mensaje ... ok
+test coste_serializacion ... FAILED
+test latencia_y_throughput_rtt_20_50_100 ... ok
+
+failures:
+
+---- coste_serializacion stdout ----
+MOCK serialización 8 KB: 266935 ns/op (1000 iteraciones)
+
+thread 'coste_serializacion' (51824) panicked at crates\moev-core\tests\mock_qwen4_routing.rs:84:5:
+serializar 8 KB no debería costar >100 µs
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    coste_serializacion
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.15s
+
+error: test failed, to rerun pass `-p moev-core --test mock_qwen4_routing`
+     Running tests\pentest_receipts.rs (target\debug\build\moev-core/afc963faa0c4848c\out\pentest_receipts-afc963faa0c4848c.exe)
+
+running 1 test
+test pentest_receipts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\properties.rs (target\debug\build\moev-core/f18b0388cd0b4553\out\properties-f18b0388cd0b4553.exe)
+
+running 13 tests
+test prop_quant_argmax ... ok
+test prop_quant_roundtrip ... ok
+test prop_receipt_cross_check ... ok
+test prop_merkle_tamper ... ok
+test prop_merkle_inclusion ... ok
+test prop_merkle_forged_proof ... ok
+test prop_merkle_exclusion ... ok
+test prop_receipt_chain_and_tamper ... ok
+test prop_adversarial_regressions ... ok
+test prop_committee_session ... ok
+test prop_committee_detects_invalid_receipt ... ok
+test prop_receipt_bad_signature ... ok
+test prop_anchor_detects_truncation ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 44.25s
+
+     Running tests\real_model.rs (target\debug\build\moev-core/6365845441c9e24d\out\real_model-6365845441c9e24d.exe)
+
+running 1 test
+test modelo_real_bit_a_bit_en_comite ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\rotation_cierre_iss8.rs (target\debug\build\moev-core/7f40bb5e2ceaa809\out\rotation_cierre_iss8-7f40bb5e2ceaa809.exe)
+
+running 4 tests
+test criterio_a_wdrr_cota_2q_en_saturacion ... ok
+test criterio_d_rs_20_12_reconstruye_con_8_perdidas ... ok
+test criterio_c_replay_duplicado_no_muta_ledger ... ok
+test criterio_b_two_choices_maximo_ln_ln_n ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+
+     Running tests\rotation_iss8b_mbb.rs (target\debug\build\moev-core/93116f915b1d946a\out\rotation_iss8b_mbb-93116f915b1d946a.exe)
+
+running 4 tests
+test criterio_c_ventana_minima_y_rechazo_de_planes_insuficientes ... ok
+test criterio_b_secuencia_sin_hueco_y_duplicados_inocuos ... ok
+test criterio_d_pico_de_cola_acotado_drift_no_positivo ... ok
+test criterio_a_mbb_cero_perdidas_y_bbm_pierde_lambda_h ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.23s
+
+   Doc-tests moev_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `-p moev-core --test iter33_dolores_cierre`
+    `-p moev-core --test mock_qwen4_routing`

@@ -1,0 +1,422 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+================================================================================
+EVIDENCE LOG: egreso EXTERNO desde un netns sin privilegios de host +
+              filtrado verificable con contadores del kernel — moev iter-12
+Subagente: A1 / Iteracion 12
+Fecha: 2026-12-09 (UTC; gate exitoso 17:14:21Z)
+Host: Debian 13 (trixie) sobre kata-containers; uid=1001(z) SIN sudo;
+      kernel 5.10.134-013.15.kangaroo.al8.x86_64 x86_64
+Work dir: /tmp/t1/ (nada mas del repo fue tocado, excepto este log)
+Scripts: /home/z/my-project/scripts/t1_gate.sh, t1_broker.py, t1_proxy.py
+Estado: SUCCESS — EGRESO EXTERNO REAL VERIFICADO (EXTERNO_VERIFICADO),
+        gates BLOCKED/ALLOWED con contadores de paquetes del kernel
+================================================================================
+
+RESUMEN EJECUTIVO
+-----------------
+* VIA 1 (preferida, passt/pasta usermode networking): FALLO. pasta 2024.11.21
+  exige /dev/net/tun para crear el tap dentro del netns destino. El sandbox no
+  tiene /dev/net/tun y el nodo NO puede crearse: mknod da "Operation not
+  permitted" incluso como root de un userns, tanto en el fs del host como en
+  un tmpfs montado por el propio userns. Error exacto capturado de pasta:
+  "Failed to open() /dev/net/tun: No such file or directory".
+* VIA 2 (dos netns unidos por veth, todo dentro de un userns): SUCCESS. Red
+  virtual 10.0.0.0/24 operativa (HTTP 200 via http.server en el router);
+  allowlist iptables con policy DROP verificada con contadores del kernel:
+  BLOCKED (curl exit 28, contador DROP 3 pkts/180 B) y ALLOWED (HTTP 200,
+  contador ACCEPT 7 pkts/449 B).
+* VIA 2b (extension para egreso real, sin tun): SUCCESS. Dentro del netns de
+  test: nat OUTPUT REDIRECT -> proxy con SO_ORIGINAL_DST -> socket AF_UNIX de
+  filesystem (los AF_UNIX cruzan netns) -> broker en el netns del sandbox,
+  que diala de verdad. curl https://example.com DESDE DENTRO del netns:
+  HTTP=200, TLS verificado (ssl_verify_result=0), EXIT=0 => EGRESO EXTERNO
+  REAL sin ningun privilegio de host.
+
+--------------------------------------------------------------------------------
+[0] BASELINE: receta iptables iter-11 re-montada en /tmp/t1/root
+    (/tmp se recicla entre iteraciones: /tmp/ip11 ya no existia; se
+    re-descargaron los mismos apks de Alpine v3.20 main/x86_64:
+    iptables-1.8.10-r3, libxtables-1.8.10-r3, libmnl-1.0.5-r2,
+    libnftnl-1.2.6-r0, musl-1.2.5-r4; passt-2024.11.21-r0 viene de
+    community/x86_64. Invocation SIEMPRE via loader musl con
+    LD_LIBRARY_PATH + XTABLES_LIBDIR por comando.)
+--------------------------------------------------------------------------------
+$ transcripto exacto:
+$ LD_LIBRARY_PATH=/tmp/t1/root/usr/lib /tmp/t1/root/lib/ld-musl-x86_64.so.1 /tmp/t1/root/sbin/iptables --version
+iptables v1.8.10 (nf_tables)
+EXIT=0
+$ unshare -rn sh -c "ip link set lo up; env LD_LIBRARY_PATH=... XTABLES_LIBDIR=... iptables -L"
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain FORWARD (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination         
+EXIT=0
+
+--------------------------------------------------------------------------------
+[1] VIA 1: passt/pasta (usermode networking sin privilegios) — FALLO DOCUMENTADO
+--------------------------------------------------------------------------------
+Binarios extraidos de passt-2024.11.21-r0.apk: usr/bin/passt, usr/bin/pasta
+(symlink a passt), usr/bin/passt.avx2. Depends del APKINDEX: solo
+so:libc.musl-x86_64.so.1. Ayuda de pasta (--help) confirma el punto critico:
+"Without PID or --netns, run the given command or a default shell in a new
+network and user namespace, and connect it via pasta" y la opcion
+"--runas UID|UID:GID  default: drop to user nobody".
+
+[1a] Version + intentos (sin mapa de ids en el userns; con --runas 0 el GID
+0 tampoco es seteable porque el mapa sigue vacio):
+$ /tmp/t1/root/lib/ld-musl-x86_64.so.1 /tmp/t1/root/usr/bin/pasta --version
+Can't run AVX2 build, using non-AVX2 version: No such file or directory
+pasta 2024_11_21.238c69f
+Copyright Red Hat
+GNU General Public License, version 2 or later
+  <https://www.gnu.org/licenses/old-licenses/gpl-2.0.html>
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.
+
+EXIT=0
+$ unshare -U sh -c "pasta -- sh -c echo_CHILD_OK" (userns root, intento VIA 1 completo)
+Can't run AVX2 build, using non-AVX2 version: No such file or directory
+No interfaces with usable IPv6 routes
+Couldn't pick external interface: disabling IPv6
+Can't set GID to 65534: Invalid argument
+EXIT=1
+
+$ unshare -U sh -c "pasta --runas 0 -f -d -- sh -c CHILD"
+Can't run AVX2 build, using non-AVX2 version: No such file or directory
+0.0004: No interfaces with usable IPv6 routes
+0.0005: Couldn't pick external interface: disabling IPv6
+0.0009: Can't set GID to 0: Invalid argument
+EXIT=1
+
+[1b] Diagnostico: `unshare -U` SIN -r NO escribe uid_map/gid_map en esta
+version de util-linux => uid 65534 (nobody) y set*id EINVAL/EPERM. Por eso
+pasta moria en el drop de privilegios:
+$ unshare -U sh -c: id + maps + setgroups/setgid/setuid via python
+uid=65534(nobody) gid=65534(nogroup) groups=65534(nogroup)
+UID_MAP
+GID_MAP
+SETGROUPS_FILE
+allow
+setgroups_ERR 1 Operation not permitted
+setgid_ERR 22 Invalid argument
+setuid_ERR 22 Invalid argument
+
+[1c] Intento completo con userns correctamente mapeado: unshare -Ur + pasta
+--runas 0 -f -d. pasta llega LEJOS: lee eth0 del sandbox, calcula DHCP/DNS,
+y muere EXACTAMENTE en el tap (timeout externo lo corto despues de imprimir
+el error; pasta no termina sola en ese estado):
+$ unshare -Ur sh -c "pasta --runas 0 -f -d -- sh -c CHILD_OK+ip_link"
+Can't run AVX2 build, using non-AVX2 version: No such file or directory
+0.0008: No interfaces with usable IPv6 routes
+0.0008: Couldn't pick external interface: disabling IPv6
+0.0066: Couldn't mount /proc: Operation not permitted
+0.0085: Could not open /proc/sys/net/ipv4/ping_group_range: Read-only file system
+0.0086: Cannot set ping_group_range, ICMP requests might fail
+0.0678: Template interface: eth0 (IPv4)
+0.0678: Namespace interface: eth0
+0.0678: MAC:
+0.0678:     host: 9a:55:9a:55:9a:55
+0.0678:     NAT to host 127.0.0.1: 21.0.0.1
+0.0678: DHCP:
+0.0678:     assign: 21.0.16.57
+0.0678:     mask: 255.255.255.255
+0.0678:     router: 21.0.0.1
+0.0678: DNS:
+0.0678:     100.100.2.136
+0.0678:     100.100.2.138
+0.0745: Failed to open() /dev/net/tun: No such file or directory
+0.0746: Failed to set up tap device in namespace
+EXIT=124
+
+[1d] Imposibilidad de crear /dev/net/tun en este sandbox (dos intentos):
+# limpieza previa: rm /tmp/t1/devtest/tun (archivo regular creado por error en un test previo con exec 3<>)
+$ unshare -Ur sh -c "mknod /tmp/t1/devtest/tun c 10 200" (node en fs del host montado por init, root en userns)
+mknod: /tmp/t1/devtest/tun: Operation not permitted
+MKNOD_EXIT=1
+total 8
+drwxr-xr-x 2 z z 4096 Dec  9 17:16 .
+drwxr-xr-x 6 z z 4096 Dec  9 17:14 ..
+
+Y el test sobre un tmpfs montado POR el userns (unshare -Urnm):
+$ mount -t tmpfs tmpfs /mnt && mknod /mnt/tun c 10 200
+mknod: /mnt/tun: Operation not permitted
+OPEN_EXIT=1
+(msgs de pasta en el binario que confirman la dependencia, via strings:
+ "Failed to open() /dev/net/tun", "TUNSETIFF ioctl on /dev/net/tun failed",
+ "Disconnect event on /dev/net/tun device, exiting")
+Nota metodologica: un test previo con `exec 3<>/tmp/t1/devtest/tun` imprimio
+"TUN_OPEN_OK" de forma engañosa — `<>` de bash crea un ARCHIVO REGULAR si no
+existe (no abrio el device). Quedo documentado como error (d) y se repitio
+la prueba de mknod limpiamente arriba.
+
+VIA1_VERDICT: BLOCKED (dependencia dura de /dev/net/tun; sandbox sin device
+nodes posibles => pasta no puede crear su tap).
+EGRESS_UNLOCK VIA 1 (en un host real con sudo):
+  sudo mknod /dev/net/tun c 10 200 && sudo chmod 666 /dev/net/tun
+  (o permitir c 10:200 en el device-cgroup del contenedor)
+  luego re-ejecutar: unshare -Ur sh -c 'pasta --runas 0 -f -- sh -c "curl https://example.com"'
+
+--------------------------------------------------------------------------------
+[2] VIA 2: DOS netns con veth dentro de UN userns — SUCCESS (VIRTUAL_VERIFICADO)
+--------------------------------------------------------------------------------
+Montaje: `unshare -Ur bash /home/z/my-project/scripts/t1_gate.sh`. Dentro:
+dos holders `unshare -n sh -c 'exec sleep 100000'` (N_R router y N_T test);
+par veth creado en N_R con `ip link add veth0 type veth peer name veth1`;
+veth1 movido a N_T con `ip link set veth1 netns /proc/$PID_T/ns/net` (EXIT=0,
+el move entre netns del MISMO userns NO falla); IPs 10.0.0.1/24 y 10.0.0.2/24,
+ruta default de N_T via 10.0.0.1. iptables (receta musl de iter-11) en N_T:
+policy DROP + ACCEPT solo 10.0.0.1:8080 + DROP tcp dport 443.
+Transcripto EXACTO del run final (2026-12-09T17:14:21Z):
+### T1 GATE RUN: 2026-12-09T17:14:21Z
+### inside: uid=0(root) gid=0(root) groups=0(root)
+### uid_map:
+         0       1001          1
+### gid_map:
+         0       1001          1
+=== PHASE 0: netns holders + veth ===
+PID_R=3984 PID_T=3985
+--- create veth pair in N_R ---
+CREATE_EXIT=0
+--- move veth1 N_R -> N_T ---
+MOVE_EXIT=0
+--- configure N_R ---
+CFG_R_EXIT=0
+--- configure N_T ---
+CFG_T_EXIT=0
+--- N_R: ip addr show veth0 + route ---
+3: veth0@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether da:92:bf:41:a7:d6 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+    inet 10.0.0.1/24 scope global veth0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::d892:bfff:fe41:a7d6/64 scope link tentative 
+       valid_lft forever preferred_lft forever
+10.0.0.0/24 dev veth0 proto kernel scope link src 10.0.0.1 
+--- N_T: ip addr show veth1 + route ---
+2: veth1@if3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 72:38:b2:78:13:14 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+    inet 10.0.0.2/24 scope global veth1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::7038:b2ff:fe78:1314/64 scope link tentative 
+       valid_lft forever preferred_lft forever
+default via 10.0.0.1 dev veth1 
+10.0.0.0/24 dev veth1 proto kernel scope link src 10.0.0.2 
+=== PHASE 0b: http.server 8080 in N_R, curl from N_T (virtual net alive) ===
+T0_N_T_curl_10.0.0.1:8080 -> HTTP=200 EXIT=0
+=== PHASE 1: allowlist gates with kernel counters ===
+--- install allowlist: policy DROP, ACCEPT only 10.0.0.1:8080, DROP tcp dport 443 ---
+POLICY_EXIT=0
+ADD_ACCEPT_EXIT=0
+ADD_DROP_EXIT=0
+--- counters baseline (iptables -L OUTPUT -v) ---
+Chain OUTPUT (policy DROP 0 packets, 0 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 ACCEPT     tcp  --  any    any     anywhere             10.0.0.1             tcp dpt:http-alt
+    0     0 DROP       tcp  --  any    any     anywhere             anywhere             tcp dpt:https
+=== GATE egress_drop: curl 10.200.0.9:443 from N_T (default route -> veth -> DROP) ===
+BLOCKED_GATE curl -m5 https://10.200.0.9/ -> HTTP=000 ELAPSED: (curl exit=28)
+--- DROP rule kernel counter after blocked curl (iptables -L OUTPUT -v) ---
+Chain OUTPUT (policy DROP 4 packets, 268 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 ACCEPT     tcp  --  any    any     anywhere             10.0.0.1             tcp dpt:http-alt
+    3   180 DROP       tcp  --  any    any     anywhere             anywhere             tcp dpt:https
+=== GATE egress_allow: curl http://10.0.0.1:8080 from N_T (ACCEPT allowlist) ===
+ALLOWED_GATE curl -> HTTP=200 EXIT=0
+--- ACCEPT+DROP counters after both gates (iptables -L OUTPUT -v) ---
+Chain OUTPUT (policy DROP 8 packets, 536 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    7   449 ACCEPT     tcp  --  any    any     anywhere             10.0.0.1             tcp dpt:http-alt
+    3   180 DROP       tcp  --  any    any     anywhere             anywhere             tcp dpt:https
+=== VETH SHOW (for evidence log) ===
+-- N_R: ip link show veth0 --
+3: veth0@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether da:92:bf:41:a7:d6 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+-- N_T: ip link show veth1 --
+2: veth1@if3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 72:38:b2:78:13:14 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+=== PHASE 2: real external egress via AF_UNIX broker (VIA 2b) ===
+--- start broker in sandbox netns (uid 0 of this userns shell, sandbox netns not unshared) ---
+--- start egress proxy inside N_T (127.0.0.1:1234, SO_ORIGINAL_DST) ---
+--- remove DROP 443 rule; accept redirected dst, RETURN for veth subnet in nat, REDIRECT --to 1234 ---
+DEL_DROP_EXIT=0
+ADD_RDST_EXIT=0
+ADD_LO_EXIT=0
+ADD_NAT_RETURN_EXIT=0
+ADD_REDIRECT_EXIT=0
+--- chains now ---
+Chain OUTPUT (policy DROP 12 packets, 804 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 ACCEPT     tcp  --  any    any     anywhere             localhost            tcp dpt:1234
+    0     0 ACCEPT     all  --  any    lo      anywhere             anywhere            
+    7   449 ACCEPT     tcp  --  any    any     anywhere             10.0.0.1             tcp dpt:http-alt
+Chain OUTPUT (policy ACCEPT 4 packets, 268 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 RETURN     0    --  *      *       0.0.0.0/0            10.0.0.0/24         
+    0     0 REDIRECT   6    --  *      *       0.0.0.0/0            0.0.0.0/0            redir ports 1234
+=== T1 REAL EGRESS: curl https://example.com from INSIDE N_T (via REDIRECT->proxy->AF_UNIX->broker->real internet) ===
+REAL_EGRESS_https_example_com (resolve 104.20.23.154) -> HTTP=200 TLS=0 ip=104.20.23.154 t=0.099062s EXIT=0
+--- body check ---
+<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><meta name=viewport content="width=device-width,initial-scale=1"><title>Example Domain</title><style>html{color-scheme:light dark;background:light-dark(#eee,#222)}body{font:16px/1.6 system-ui,sans-serif;max-width:26em;
+REAL_EGRESS_http_example_com_80 (resolve 104.20.23.154) -> HTTP=200 ip=104.20.23.154 t=0.046372s EXIT=0
+--- body check ---
+<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><meta name=viewport content="width=device-width,initial-scale=1"><title>Example Domain</title><style>html{color-scheme
+--- counters after real egress (filter + nat) ---
+Chain OUTPUT (policy DROP 16 packets, 1072 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+   20  3008 ACCEPT     tcp  --  any    any     anywhere             localhost            tcp dpt:1234
+   16  8268 ACCEPT     all  --  any    lo      anywhere             anywhere            
+    7   449 ACCEPT     tcp  --  any    any     anywhere             10.0.0.1             tcp dpt:http-alt
+Chain OUTPUT (policy ACCEPT 8 packets, 536 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 RETURN     0    --  *      *       0.0.0.0/0            10.0.0.0/24         
+    2   120 REDIRECT   6    --  *      *       0.0.0.0/0            0.0.0.0/0            redir ports 1234
+--- broker log tail ---
+[17:14:43] broker listening on /tmp/t1/b.sock
+[17:14:49] dial 104.20.23.154:443
+[17:14:49] dial OK 104.20.23.154:443
+[17:14:49] done 104.20.23.154:443
+[17:14:49] dial 104.20.23.154:80
+[17:14:49] dial OK 104.20.23.154:80
+[17:14:49] done 104.20.23.154:80
+--- proxy log tail ---
+[17:14:43] proxy listening ('127.0.0.1', 1234)
+[17:14:49] conn orig=104.20.23.154:443 family=2
+[17:14:49] done 104.20.23.154:443
+[17:14:49] conn orig=104.20.23.154:80 family=2
+[17:14:49] done 104.20.23.154:80
+=== CLEANUP ===
+GATE_SCRIPT_EXIT=0
+
+--------------------------------------------------------------------------------
+[3] VIA 2b: EGRESO EXTERNO REAL desde N_T (REDIRECT->proxy->AF_UNIX->broker)
+--------------------------------------------------------------------------------
+Arquitectura (sin tun, sin caps de host):
+  curl (en N_T) -> nat OUTPUT REDIRECT --to-ports 1234 -> proxy python3 en
+  127.0.0.1:1234 (N_T) que recupera el destino REAL con
+  getsockopt(SOL_IP, SO_ORIGINAL_DST=80) -> socket AF_UNIX /tmp/t1/b.sock
+  (filesystem: los AF_UNIX NO viven en el netns, cruzan entre netns) ->
+  broker python3 en el netns del sandbox (egreso real) -> dial TCP real a
+  104.20.23.154:443 con TLS end-to-end de example.com (curl verifica
+  certificado: ssl_verify_result=0).
+Resultado (fase 2 del transcripto de arriba):
+  REAL_EGRESS_https_example_com -> HTTP=200 TLS=0 ip=104.20.23.154
+  t=0.099062s EXIT=0 ; body real "<!doctype html>... Example Domain ..."
+  REAL_EGRESS_http_example_com_80 -> HTTP=200 ip=104.20.23.154 EXIT=0
+Contadores del kernel tras el egreso real:
+  filter OUTPUT: ACCEPT tcp dpt:1234 (dst localhost) = 20 pkts / 3008 bytes;
+  ACCEPT -o lo = 16 pkts / 8268 bytes; nat OUTPUT: REDIRECT = 2 pkts/120 B
+  (el contador nat cuenta solo el primer paquete de cada conexion;
+  el resto matchea via conntrack sin pasar por la regla).
+  broker log: dial OK 104.20.23.154:443 / dial OK 104.20.23.154:80.
+El DNS (UDP 53) NO se redirige (solo TCP): los curl usan --resolve con la IP
+obtenida por el sandbox; resolver DNS nativo dentro de N_T queda como brecha
+documentada (unlock abajo).
+
+--------------------------------------------------------------------------------
+[4] ERRORES ITERANDO (comando/salida exacta -> arreglo)
+--------------------------------------------------------------------------------
+(a) `unshare -U` sin `-r`: uid_map/gid_map VACIOS (uid 65534, set*id
+    EINVAL/EPERM) — ver [1b]. Arreglo: usar `unshare -Ur` (mapa 0->1001) y
+    pasta con --runas 0.
+(b) Fase 2 intento 1: pense que el paquete redirigido por nat OUTPUT
+    re-travesaria filter OUTPUT con out=lo. FALSO: nat OUTPUT (prio -100) y
+    filter OUTPUT (prio 0) corren en el MISMO hook LOCAL_OUT y el re-route
+    ocurre DESPUES; al evaluar el filtro el skb conserva out=veth1 y
+    -o lo ACCEPT nunca matchea => policy DROP mataba todo (contadores:
+    ACCEPT lo=0; policy DROP 12->26 pkts; proxy sin conexiones). Transcripto:
+--- chains now ---
+Chain OUTPUT (policy DROP 12 packets, 804 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 ACCEPT     all  --  any    lo      anywhere             anywhere            
+    6   397 ACCEPT     tcp  --  any    any     anywhere             10.0.0.1             tcp dpt:http-alt
+Chain OUTPUT (policy ACCEPT 4 packets, 268 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 REDIRECT   6    --  *      *       0.0.0.0/0            0.0.0.0/0            redir ports 1234
+=== T1 REAL EGRESS: curl https://example.com from INSIDE N_T (via REDIRECT->proxy->AF_UNIX->broker->real internet) ===
+REAL_EGRESS_https_example_com (resolve 104.20.23.154) -> HTTP=000 TLS=0 ip= t=20.002327s EXIT=28
+--- body check ---
+head: cannot open '/tmp/t1/ex_https.html' for reading: No such file or directory
+
+REAL_EGRESS_http_example_com_80 (resolve 104.20.23.154) -> HTTP=000 ip= t=20.002432s EXIT=28
+--- body check ---
+head: cannot open '/tmp/t1/ex_http.html' for reading: No such file or directory
+
+--- counters after real egress (filter + nat) ---
+Chain OUTPUT (policy DROP 26 packets, 1672 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 ACCEPT     all  --  any    lo      anywhere             anywhere            
+    6   397 ACCEPT     tcp  --  any    any     anywhere             10.0.0.1             tcp dpt:http-alt
+Chain OUTPUT (policy ACCEPT 8 packets, 536 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+   10   600 REDIRECT   6    --  *      *       0.0.0.0/0            0.0.0.0/0            redir ports 1234
+--- broker log tail ---
+[17:11:31] broker listening on /tmp/t1/b.sock
+--- proxy log tail ---
+[17:11:32] proxy listening ('127.0.0.1', 1234)
+    Arreglo: ACCEPT por destino YA reescrito (-d 127.0.0.1 --dport 1234) +
+    RETURN para 10.0.0.0/24 ANTES del REDIRECT en nat (para no NATear el
+    trafico del http.server virtual).
+(c) Fase 2 intento 2: sin_family del sockaddr de SO_ORIGINAL_DST va en
+    byte-order de HOST y lo parseé como network order => family=512 (0x0200
+    little-endian) y el guard `family != 2` cerraba el relay. Transcripto
+    (proxy log del run 2):
+--- proxy log tail ---
+[17:11:32] proxy listening ('127.0.0.1', 1234)
+[17:13:43] proxy listening ('127.0.0.1', 1234)
+[17:13:49] conn orig=172.66.147.243:443 family=512
+[17:13:49] conn orig=172.66.147.243:80 family=512
+    Arreglo en t1_proxy.py: family con '<H' (host), port con '!H' (network).
+(d) Test tun invalido: `exec 3<>file` de bash crea un archivo REGULAR si no
+    existe; el "TUN_OPEN_OK" de ese test no probo nada (nota en [1d]).
+
+--------------------------------------------------------------------------------
+[5] SECCION FINAL (formato exigido por el mandato)
+--------------------------------------------------------------------------------
+=== VETH SHOW (for evidence log) ===
+-- N_R: ip link show veth0 --
+3: veth0@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether da:92:bf:41:a7:d6 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+-- N_T: ip link show veth1 --
+2: veth1@if3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 72:38:b2:78:13:14 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+
+VETH: (ver arriba, "ip link show veth0" en N_R y "ip link show veth1" en N_T:
+par veth UP en dos netns distintos dentro del mismo userns, 10.0.0.1/24 y
+10.0.0.2/24, ruta default de N_T via 10.0.0.1)
+
+EGRESS_STATUS: EXTERNO_VERIFICADO
+GATE name=egress_drop result=BLOCKED counter=3
+GATE name=egress_allow result=ALLOWED counter=7
+
+(counter=3 pkts / 180 bytes = regla DROP tcp dport 443 mientras curl
+https://10.200.0.9 quedo en timeout exit 28; counter=7 pkts / 449 bytes =
+regla ACCEPT tcp 10.0.0.1:8080 con HTTP 200. Ademas, para el egreso externo
+real: ACCEPT dpt:1234 = 20 pkts/3008 B y nat REDIRECT = 2 pkts/120 B.)
+
+EGRESS_UNLOCK: N/A para el egreso (logrado). Brechas residuales y su
+desbloqueo en un host real:
+  * VIA 1 pasta: sudo mknod /dev/net/tun c 10 200 (o abrir c 10:200 en el
+    device-cgroup) => pasta crea su tap y da egreso usermode completo.
+  * DNS UDP 53 dentro de N_T: no hay relay UDP; en host real con caps:
+    NAT/MASQUERADE normal, o ampliar t1_proxy.py con relay UDP 53.
+  * ICMP dentro de N_T: DROP por policy (solo TCP se redirige).
+
+REPORTE FINAL:
+- VIA que llego mas lejos: VIA 2b — red virtual de DOS netns con veth dentro
+  de un userns + egress proxy AF_UNIX hacia el netns del sandbox.
+- EGRESS_STATUS: EXTERNO_VERIFICADO — curl https://example.com DESDE DENTRO
+  del netns N_T sin caps de host: HTTP 200, TLS de example.com verificado
+  (ssl_verify_result=0), sobre el egreso real del sandbox via broker.
+- GATES con contadores del kernel (iptables -L OUTPUT -v):
+  GATE name=egress_drop result=BLOCKED counter=3  (3 pkts/180 B, curl exit 28)
+  GATE name=egress_allow result=ALLOWED counter=7 (7 pkts/449 B, HTTP 200)
+- Queda SIN verificar: pasta/VIA 1 (bloqueada por /dev/net/tun — ver EGRESS
+  UNLOCK); DNS UDP nativo dentro del netns; ICMP; rendimiento del relay
+  userspace; IPv6 (el sandbox no tiene rutas IPv6 usables, msg de pasta
+  "No interfaces with usable IPv6 routes").
+- Reproducir: EX_IP=$(getent ahostsv4 example.com | awk '{print $1; exit}');
+  EX_IP=$EX_IP unshare -Ur bash /home/z/my-project/scripts/t1_gate.sh
+================================================================================

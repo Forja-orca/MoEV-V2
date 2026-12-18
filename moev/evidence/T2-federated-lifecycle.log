@@ -1,0 +1,50 @@
+=== T2 iter-27 — ciclo de vida de --role federated (moev-directory / moev-cluster) ===
+Fecha: 2026-12-13
+
+[0] scripts/moev ampliada: 2 familias nuevas con start|stop|status cada
+    una (superficie operativa del operador: 7 herramientas → 9 con
+    moev-directory y moev-cluster; justificación en OPERATOR_GUIDE §roles
+    y OPERATOR_EXPERIENCE §5).
+
+[1] HALLAZGO PREVIO (documentado): el fichero de peers que el bootstrap
+    federated de iter-26 T4 usó para la demo tenía las pubkeys MAL (el
+    printf de esa prueba rellenó pubkey con el pin). Era un artefacto de
+    prueba de iter-26, NO código enviado — corregido aquí regenerando el
+    fichero con keygen real (seeds 33…/11…). El código de bootstrap/moev
+    no cambia por esto.
+
+[2] DIRECTORIO — ciclo completo:
+  $ scripts/moev moev-directory status (antes de arrancar):
+moev-directory: not running
+  $ scripts/moev moev-directory start:
+moev-directory: started (PID 28916, puerto 9150, 2 peers)
+  $ scripts/moev moev-directory status (tras arrancar):
+moev-directory: running (PID 28916, puerto 9150, 2 peers)
+  $ scripts/moev moev-directory start (idempotente):
+moev-directory: already running (PID 28916 en 127.0.0.1:9150)
+  $ scripts/moev moev-directory stop:
+moev-directory: stopped
+  $ scripts/moev moev-directory status (tras parar):
+moev-directory: not running
+
+[3] CLUSTER GATEWAY con flujo COMPLETO (cluster B real a la escucha):
+moev-directory: started (PID 28948, puerto 9150, 2 peers)
+  $ scripts/moev moev-cluster status (antes):
+moev-cluster: not running
+  $ scripts/moev moev-cluster start --id 101 --gateway ... (sesión 8002):
+moev-cluster: started (PID 28961 — el flujo de la sesión corre en background; log en .cache/cluster-gateway.log)
+  $ scripts/moev moev-cluster status (tras completar el flujo):
+moev-cluster: exited (el flujo de la sesión terminó — POR DISEÑO; log en .cache/cluster-gateway.log)
+  ledger del cluster (A): 409c669d72b333e18eb9da23730eb7cd4f7ced073c18a9e450826206a56e8750 session=8002 handoff=42 c…
+  última línea de B: CLUSTER_B_OK
+  verificación offline del bundle producido por la sesión:
+OFFLINE_VERIFY_PASS anchor_id=409c669d72b333e18eb9da23730eb7cd4f7ced073c18a9e450826206a56e8750 tramo_out_root=3977cfe319506d471bf696270476dc917a97268da15046786245735e34e6719b receipts=3 cu_used_total=750 session=8002 handoff=42
+  $ scripts/moev moev-cluster stop (limpieza):
+moev-cluster: not running
+moev-directory: stopped
+
+VEREDICTO: T2_OK — start/stop/status del directorio (not running →
+started → running → already running (idempotente) → stopped → not
+running) y del cluster (started → exited tras completar el flujo POR
+DISEÑO → stop not running); el flujo de sesión COMPLETA con cluster B
+real y el bundle pasa el verificador offline.

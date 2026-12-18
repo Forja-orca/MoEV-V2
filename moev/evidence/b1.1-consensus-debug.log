@@ -1,0 +1,28 @@
+=== B1.1 medición local moev-consensus DEBUG timeout 900s 2026-12-10T18:32:22Z ===
+running 6 tests
+test chaos_lider_bizantino ... ok
+test chaos_view_change_lider_caido ... ok
+test q6_vc_caida_durante_commit ... ok
+test q6_vc_caida_durante_prepare ... ok
+test q6_vc_lider_cascada ... ok
+test q6_vc_particion_durante_view_change ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.57s
+
+     Running tests/pentest_consensus.rs (target/debug/build/moev-consensus/92faffc4be6e94f0/out/pentest_consensus-92faffc4be6e94f0)
+
+running 1 test
+test pentest_consensus ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/properties.rs (target/debug/build/moev-consensus/8a46a04def625d77/out/properties-8a46a04def625d77)
+
+running 5 tests
+test prop_config_validation ... ok
+test prop_checkpoints ... ok
+test prop_rejections ... ok
+test prop_safety_contiguous_commits has been running for over 60 seconds
+test prop_view_change_preserves_prefix has been running for over 60 seconds
+exit=124
+RESULT: excede 900s o falla → documentar en ESTADO (D-36 si procede)

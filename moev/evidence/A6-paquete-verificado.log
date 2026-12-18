@@ -1,0 +1,28 @@
+=== A6: paquete canónico FINAL iter-18 2026-12-11T04:03:45Z ===
+paquete: moev-iter18-canonico-20261211.tar.gz (sha256 87794643926c4804f4756dc5d27e175798125566bb0bf646dccfa9317963dbcf)
+nombres con * (debe ser 0): 0
+ficheros en paquete: 416
+comm -23 fuente↔paquete (ausentes): 0 → VACÍO
+obligatorios: docs/MoEV_v1.1.md, calculos_moev.py, audit.toml, Cargo.lock, bootstrap.sh, gates.sh, LEDGER.md, RECOVERY.md, RELEASE_NOTES.md, moev-completo.bundle (DENTRO), docs/PACKAGING_POLICY.md, docs/tablas_presupuesto_v1.1.md → todos OK
+exclusiones verificadas: target/, .git/, *.gguf, flash-img.bin (regenerables, justificadas en docs/PACKAGING_POLICY.md)
+sha256 sin wildcard: moev-iter18-canonico-20261211.tar.gz.sha256 (nombre explícito)
+=== A6: paquete canónico FINAL iter-18 2026-12-11T04:03:45Z ===
+paquete: moev-iter18-canonico-20261211.tar.gz (sha256 87794643926c4804f4756dc5d27e175798125566bb0bf646dccfa9317963dbcf)
+nombres con * (debe ser 0): 0
+ficheros en paquete: 416
+comm -23 fuente↔paquete (ausentes): 0 → VACÍO
+obligatorios: docs/MoEV_v1.1.md, calculos_moev.py, audit.toml, Cargo.lock, bootstrap.sh, gates.sh, LEDGER.md, RECOVERY.md, RELEASE_NOTES.md, moev-completo.bundle (DENTRO), docs/PACKAGING_POLICY.md, docs/tablas_presupuesto_v1.1.md → todos OK
+exclusiones verificadas: target/, .git/, *.gguf, flash-img.bin (regenerables, justificadas en docs/PACKAGING_POLICY.md)
+sha256 sin wildcard: moev-iter18-canonico-20261211.tar.gz.sha256 (nombre explícito)
+A6_OK 04:03:45Z
+
+ACTUALIZACIÓN de cierre (post-A7): el paquete VERIFICADO en A7/A4 llevó
+sha256 87794643926c4804f4756dc5d27e175798125566bb0bf646dccfa9317963dbcf
+(GATES_PASS=9/10 exit 0 desde su extracción). El paquete ENTREGADO lleva
+sha256 1c902f44cb699cfca6fff3d98ee018d9b760611fa1f240e640683f9e17067083 y
+difiere del verificado SOLO en los logs evidence/ de esa verificación
+(A4/A7/LEDGER/RELEASE_NOTES) — código y receta idénticos.
+Auto-referencia documentada: el bundle DENTRO del paquete contiene el
+historial completo hasta el commit de cierre 4f11da0; el .sha256 del
+paquete vive FUERA (junto al tar), nunca dentro (el paquete no contiene
+*.tar.gz ni *.sha256 por política).

@@ -1,0 +1,46 @@
+# sello UTC post-hoc (F0.2/P11 2026-12-10T16:30:22Z): contenido original empieza en la línea 2, intacto
+# T3 — WFP Windows / VpnService Android (iter-12, 2026-12-09)
+
+Plataformas presentes en el sandbox: SOLO Linux 5.10 (kernel
+5.10.134-013.15.kangaroo.al8.x86_64). Sin Windows, sin Android, sin WSL,
+sin emuladores.
+
+## 1. Windows/WFP
+$ which netsh →
+$ which wsl →
+$ which wsl.exe →
+$ uname -r → 5.10.134-013.15.kangaroo.al8.x86_64
+$ ls /proc/version → Linux version 5.10.134-013.15.kangaroo.al8.x86_64 (root@j63c05374.sqa.eu95) (gcc
+
+## 2. Android/VpnService
+$ which adb →
+$ ls /dev/android* → ls: cannot access '/dev/android*': No such file or directory
+$ env | grep -ci android → 0
+
+## 3. iptables/nft del host (¿existe shortcut?)
+$ which iptables →
+
+
+## Error exacto por plataforma
+- Windows/WFP: `which netsh` sin salida (binario inexistente); no hay WSL
+  (`wsl`/`wsl.exe` sin salida) ni host Windows alcanzable. No es posible
+  aplicar una regla de salida WFP/advfirewall ni medir BLOCKED.
+- Android/VpnService: `which adb` sin salida; no hay /dev/android* ni
+  variables de entorno Android; no hay emulador ni dispositivo. No es
+  posible aplicar VpnService ni `adb shell iptables`.
+
+## Estado
+T3_STATUS: NO_COMPROBADO (dos plataformas, error exacto por plataforma)
+T3_UNLOCK:
+  1. Windows: en un host Windows real (o VM con WSL2 fuera del kernel del
+     sandbox):
+     netsh advfirewall firewall add rule name="moev-egress-443" dir=out
+       action=block remoteport=443 protocol=tcp
+     → luego curl https://example.com (exit 7, conexión rechazada por la
+     regla) y curl a un endpoint allowlisted (BLOCKED/ALLOWED con
+     netsh advfirewall firewall show rule name=all para el contador).
+  2. Android: emulador con root (emulator -writable-system + adb root):
+     adb shell iptables -A OUTPUT -p tcp --dport 443 -j DROP
+     → curl/Cronet a https://example.com = BLOCKED; allowlist por
+     uid/package = ALLOWED. O app propia con VpnService.Builder
+     (addRoute 0.0.0.0/0 + bloqueo por no incluir el destino allowlist).

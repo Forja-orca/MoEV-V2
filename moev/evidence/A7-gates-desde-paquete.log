@@ -1,0 +1,66 @@
+=== GATES ITER-18 2026-12-11T04:04:05Z — commit sin-git ===
+── GATE 1/10 cargo-fmt-check 04:04:05Z ──
+GATE 1 cargo-fmt-check: PASS
+── GATE 2/10 cargo-clippy 04:04:05Z ──
+GATE 2 cargo-clippy: PASS
+── GATE 3/10 cargo-test-workspace 04:04:33Z ──
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 3 cargo-test-workspace: PASS
+── GATE 4/10 cargo-test-ci-debug-consensus 04:10:20Z ──
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.95s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATE 4 cargo-test-ci-debug-consensus: PASS
+── GATE 5/10 cargo-miri-test-lib 04:11:28Z ──
+-- miri moev-core --
+test int8::tests::prop_roundtrip ... error: unsupported operation: `getcwd` not available when isolation is enabled
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported operation occurred here
+-- miri moev-ffi --
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+-- miri moev-consensus --
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+GATE 5 cargo-miri-test-lib: PASS
+── GATE 6/10 cargo-audit 04:12:07Z ──
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1640 security advisories (from /home/z/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (225 crate dependencies)
+GATE 6 cargo-audit: PASS
+── GATE 7/10 fuzz-smoke-60s 04:12:08Z ──
+   Compiling moev-fuzz v0.0.0 (/tmp/a7-usuario/moev/fuzz)
+    Finished `release` profile [optimized + partial debuginfo] target(s) in 46.80s
+-- fuzz smoke parse_activation (60 s) --
+-- fuzz smoke parse_receipt (60 s) --
+-- fuzz smoke verify_merkle_proof (60 s) --
+GATE 7 fuzz-smoke-60s: PASS
+GATE 8 SKIP: qemu aarch64 no disponible en este entorno
+── GATE 9/10 git-bundle-verify 04:15:59Z ──
+GATE 9 git-bundle-verify: PASS
+── GATE 10/10 verificacion-paquete 04:15:59Z ──
+paquete: ../moev-iter18-canonico-20261211.tar.gz
+PASS: sin *, MoEV_v1.1.md+calculos_moev.py+evidence+bootstrap+gates+bundle presentes
+GATE 10 verificacion-paquete: PASS
+════════════════════════════════════════
+GATES_PASS=9/10 SKIP=1 FAILED=0 (pasaron: 1 2 3 4 5 6 7 9 10)
+GATES_EXIT=0 2026-12-11T04:15:59Z

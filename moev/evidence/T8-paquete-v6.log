@@ -1,0 +1,32 @@
+# T8 iter-21 — paquete canónico v6 (moev-iter21-canonico-20261212.tar.gz) — 2026-12-12T02:28Z
+# ORIGEN: medido. Receta (D-44 + exclusiones de política §2):
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=2026-12-12T02:30:00Z \
+    --format=gnu --mode=a-x,u+rwX,go+rX,go-w --use-compress-program='gzip -n' \
+    --exclude='target' --exclude='*.gguf' --exclude='moev/models' \
+    --exclude='flash-img.bin' --exclude='*.tar.gz' --exclude='*.zip' --exclude='moev/.work' \
+    -cf moev-iter21-canonico-20261212.tar.gz -C download moev
+# (--exclude='moev/.work' NUEVO respecto a v5: los .out de la bancada cross-hardware
+#  de esta iteración viven en moev/.work — scratch regenerable, fuera del paquete)
+
+[1] INTEGRIDAD Y TAMAÑO
+3.8M  download/moev-iter21-canonico-20261212.tar.gz
+sha256 → en el sidecar (moev-iter21-canonico-20261212.tar.gz.sha256, sin '*') y en el portal.
+
+[2] CONTENIDO
+ficheros (sin dirs): 461  · evidencias: 199  (v5: 450/192 → +11 evidencias nuevas T1-T8 de
+iter-21 y +11 fuente nueva: examples/cross_hardware.rs, scripts/run-cross-hardware.sh,
+tests/mock_qwen4_hotspots.rs, tests/acceptance/real-hardware.sh, mock_qwen4.rs ampliado)
+Claves verificadas dentro: moev-completo.bundle ✓ · docs/MoEV_v1.1.md ✓ · calculos_moev.py ✓ ·
+tests/acceptance/real-hardware.sh ✓ · scripts/run-cross-hardware.sh ✓ · bootstrap.sh (3 perfiles
++ URL real del high) ✓ · gates.sh ✓ · LEDGER/RELEASE_NOTES con la sección iter-21 ✓.
+grep -F '*' sobre el listing → SIN_ASTERISCOS_OK ✓
+
+[3] comm BIDIRECCIONAL (mejora respecto a v5)
+comm -23 (fuente filtrada → paquete) = 0 faltantes ✓
+comm -13 (paquete → fuente) = 0 extra ✓
+(exclusión verificada también de moev/.work — el paquete ES EXACTAMENTE la fuente sin
+regenerables de política, en ambos sentidos)
+
+[4] AUTOCONTENIDO (regla 7 del prompt iter-21)
+bundle DENTRO ✓ · docs/MoEV_v1.1.md ✓ · calculos_moev.py ✓ · sin '*' ✓ · hook D9: el .tar.gz
+NO se versiona (>1 MB; sidecar + portal + bundle llevan la integridad) ✓

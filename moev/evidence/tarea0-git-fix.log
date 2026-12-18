@@ -1,0 +1,21 @@
+=== TAREA 0 — git fix iter-15 — 2026-12-10T01:48:17Z ===
+--- estado ANTES ---
+312M	.git
+commits: 30
+commits que tocan artefactos grandes: 7
+backup OK: 13 ficheros + .git.bak-pre-filter
+Parsed 30 commitsHEAD is now at 44ff3be moev iter-14 FINAL: A4/T6 reloj REAL 1h VERIFICADO (0/0/720) + kvext r3 32K q8_0 VERIFICADO (137,07 ms/tok con contención, RSS 904MB, receipts 4 segmentos) — todos los bloqueantes de iter-13 cerrados con log
+
+New history written in 0.16 seconds; now repacking/cleaning...
+Repacking your repo and cleaning out old unneeded objects
+Completely finished after 0.81 seconds.
+2.7M	.git
+commits tras filtro: 29
+download/moev-completo.bundle is okay
+The bundle contains these 2 refs:
+44ff3bec45bc5da9428a87f452729ea4e019ed7a refs/heads/main
+44ff3bec45bc5da9428a87f452729ea4e019ed7a HEAD
+The bundle records a complete history.
+The bundle uses this hash algorithm: sha1
+commits repo=29 clone=29 | ficheros repo=375 clone=375
+CLONE TEST OK (mismo historial)
