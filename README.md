@@ -8,6 +8,8 @@
 ![unsafe](https://img.shields.io/badge/moev--core-forbid(unsafe_code)-blue.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 
+![MoEV — distributed MoE inference with cryptographic work verification](moev/docs/moev-hero.png)
+
 MoEV is a Rust workspace for running Mixture-of-Experts inference across
 machines that do not trust each other. Every stage of work emits an
 Ed25519-signed, Merkle/BLAKE3-linked **receipt**; a local committee validates

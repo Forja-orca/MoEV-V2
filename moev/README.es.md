@@ -4,7 +4,7 @@
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests_moev--core-82%2F82-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--35-lightgrey.svg)
 
-![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-banner.png)
+![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
 MoEV es un motor de inferencia distribuida para modelos Mixture-of-Experts
 (MoE) con verificación criptográfica del trabajo: cada etapa de inferencia

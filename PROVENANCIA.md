@@ -90,3 +90,30 @@ Auditadas las 8 listas `.sha256`/`MANIFEST` del árbol:
 
 Comprobación ejecutada con `sha256sum` de Git for Windows sobre el árbol
 publicado en V2, no sobre una copia local.
+
+## Hero image (2026-12-19)
+
+El banner original del repo público (`moev/docs/moev-banner.png`, 108 KB) **era
+un JPEG renombrado a .png** (magic bytes `FF D8 FF E0` = JFIF) y sus metadatos
+EXIF contenían etiqueta `AIGC` (contenido generado por IA). El enlace en los
+READMEs (`![...](docs/moev-banner.png)`) fallaba en GitHub porque el formato
+real no coincidía con la extensión.
+
+Se ha sustituido por una lámina **dibujada a mano en código** (PNG real,
+2560×1440 → 3840×2160 @ 2×, 471 KB) que fusiona tres fuentes:
+
+1. **Exactitud técnica** de la placa «Drafted Certainty»: cada elemento
+   corresponde a código real (9 crates, Merkle BLAKE3/Ed25519, comité
+   HotStuff 2f+1, make-before-break μB≥λ, DHT Kademlia-lite XOR/PoW,
+   relay ESP32, estratos discovery/transport y engine).
+2. **Estética papel/grid** de los bocetos previos: cuadrícula de ingeniería,
+   marco de lámina con ticks, grano de archivo sutil.
+3. **Pila isométrica de expertos** (E1–E7) y **callouts** (`VERIFIABLE
+   INFERENCE`, `HOTSTUFF BFT`, `KADEMLIA DHT`, `ESP32 RELAY`) para
+   navegación visual inmediata.
+
+Ningún número decorativo aparece sin rastro en `moev/evidence/` (regla
+cero del proyecto). El JPEG original se archiva en
+`archive/old-moev-banner.jpeg` como registro histórico. Los READMEs
+(raíz, `moev/README.md`, `moev/README.es.md`) apuntan ahora a
+`moev/docs/moev-hero.png`.
