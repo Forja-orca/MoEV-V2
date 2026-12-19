@@ -43,7 +43,7 @@ pub mod error;
 pub mod ratelimit;
 pub mod routes;
 
-pub use auth::{AuthService, KeyStore, KeyId, VolatileKeyStore};
+pub use auth::{digest, key_id_of, AuthService, KeyStore, KeyId, VolatileKeyStore, mask, generate_key, KEY_PREFIX};
 pub use backend::{BackendOutput, ChatMessage, ChatRequest, InferenceBackend};
 pub use bridge::{QuotaReader, QuotaSnapshot, VolatileQuota};
 pub use config::GatewayConfig;

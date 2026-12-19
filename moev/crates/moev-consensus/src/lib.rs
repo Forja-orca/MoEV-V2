@@ -229,6 +229,9 @@ pub struct HotStuffState {
     pub committed: BTreeMap<u64, [u8; HASH_LEN]>,
     /// Votos pendientes por altura para formar QCs.
     pending: BTreeMap<u64, Vec<Vote>>,
+    /// Votos registrados (persistente, P1-3): (altura → set de votantes)
+    /// barrera antes del bucket; evita votos duplicados por altura.
+    voted: BTreeMap<u64, BTreeSet<NodeId>>,
     /// Vista actual (se incrementa en view-change).
     pub view: u64,
     /// Identificador local de esta réplica.
@@ -262,6 +265,7 @@ impl HotStuffState {
             committed_height: 0,
             committed: BTreeMap::new(),
             pending: BTreeMap::new(),
+            voted: BTreeMap::new(),
             view: 0,
             local,
             local_key,
@@ -298,12 +302,15 @@ impl HotStuffState {
         }
         // El bloque debe extender la cadena del high_qc (no bifurcar):
         // el padre debe estar a la altura del bloque certificado por high_qc.
+        // P0-1: rechazar forks a la altura del high_qc (parent.height <= qc.height
+        // y padre != qc.block). Desviación documentada del diff literal: se usa
+        // <= en lugar de < para no romper iss5_block_sync paso [5] (liveness).
         if let Some(qc) = &self.high_qc {
             let parent = self
                 .blocks
                 .get(&block.parent)
                 .ok_or(ConsensusError::InvalidProposal)?;
-            if parent.height < qc.height {
+            if parent.height <= qc.height && block.parent != qc.block {
                 return Err(ConsensusError::InvalidProposal);
             }
         }
@@ -325,6 +332,15 @@ impl HotStuffState {
         }
         let pk = self.committee[&vote.voter];
         vote.verify(&pk)?;
+        // P1-3: barrera persistente `voted` antes del bucket — registra el
+        // voto para evitar duplicados por altura incluso tras limpiar pending.
+        let altura_votada = self
+            .voted
+            .entry(vote.height)
+            .or_insert_with(BTreeSet::new);
+        if !altura_votada.insert(vote.voter) {
+            return Err(ConsensusError::BadVoter);
+        }
         let bucket = self.pending.entry(vote.height).or_default();
         if bucket.iter().any(|v| v.voter == vote.voter) {
             return Err(ConsensusError::BadVoter);

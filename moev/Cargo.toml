@@ -11,6 +11,7 @@ members = [
     "crates/moev-agent",
     "crates/moev-relay",
     "crates/moev-gateway",
+    "crates/moev-desktop",
 ]
 # `benches/bls-bench` es un proyecto independiente (depende de blst-C opcional)
 # y se compila fuera del workspace: no es parte del motor.
@@ -35,6 +36,7 @@ sha2 = "0.10"
 getrandom = "0.2"
 ureq = { version = "2", default-features = false, features = ["json", "tls"] }
 keyring = { version = "3", features = ["linux-native", "windows-native", "apple-native"] }
+eframe = { version = "0.30", features = ["default", "persistence", "accesskit"] }
 
 [profile.release]
 opt-level = 3

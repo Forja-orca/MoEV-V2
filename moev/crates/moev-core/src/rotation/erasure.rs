@@ -86,13 +86,20 @@ pub struct ErasureCode {
 
 impl ErasureCode {
     /// Crea el código. Exige `k ≥ 1`, `r ≥ 1`, `k + r ≤ 255` (los valores
-    /// x/y de la matriz de Cauchy deben ser distintos elementos de GF(2⁸)).
+    /// x/y de la matriz de Cauchy deben ser distintos elementos de GF(2⁸)),
+    /// `k ≤ 128` y `r ≤ k` (P0-3: bounds para evitar acaparamiento de paridad).
     ///
     /// # Errors
     /// [`CoreError::Rotation`] fuera de rango.
     pub fn new(k: usize, r: usize) -> Result<Self, CoreError> {
         if k == 0 || r == 0 {
             return Err(CoreError::Rotation("k y r deben ser ≥ 1".into()));
+        }
+        if k > 128 {
+            return Err(CoreError::Rotation("k ≤ 128 (P0-3)".into()));
+        }
+        if r > k {
+            return Err(CoreError::Rotation("r ≤ k (P0-3)".into()));
         }
         if k + r > 255 {
             return Err(CoreError::Rotation("k + r ≤ 255 (GF(2⁸))".into()));

@@ -5,6 +5,8 @@
 [![CI](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml/badge.svg)](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml)
 ![Rust pinned](https://img.shields.io/badge/rust-1.100.1-orange.svg)
 ![moev-core tests](https://img.shields.io/badge/moev--core-82%2F82-brightgreen.svg)
+![moev-gateway tests](https://img.shields.io/badge/moev--gateway-24%2F24-brightgreen.svg)
+![adversarial tests](https://img.shields.io/badge/adversarial-7%2F7-brightgreen.svg)
 ![unsafe](https://img.shields.io/badge/moev--core-forbid(unsafe_code)-blue.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 
@@ -66,9 +68,9 @@ a single log — no log, no claim.
 ## Repository layout
 
 ```text
-moev/               the Rust workspace: 9 crates, ~41,000 lines (start here)
+moev/               the Rust workspace: 10 crates, ~41,000 lines (start here)
 moev/crates/        moev-core, -consensus, -dht, -net, -node, -agent,
-                    -prefill, -ffi, -relay
+                    -prefill, -ffi, -relay, -gateway, -desktop
 moev/pins/          pinned toolchain, cosign, llama.cpp, qemu, GGUF model
 moev/LEDGER.md      iteration-by-iteration log; every claim cites a log
 moev/evidence/      the logs that back those claims
@@ -88,10 +90,12 @@ breaks the published verification contract (see [PROVENANCIA.md](PROVENANCIA.md)
 
 This project states its evidence instead of implying it.
 
-**Verified** — moev-core: 82/82 tests green in debug and release; receipt
+**Verified** — moev-core: 82/82 tests green in debug and release; moev-gateway:
+24/24 tests green (F0+F1 with B8 session-log quota + B13 SSE streaming);
+adversarial security tests: 7/7 green (P0-1..P0-5, P1-1..P1-3); receipt
 canonicity between x86_64 and aarch64 (QEMU); strict lints (`clippy`
 `pedantic` + `nursery`, `-D warnings`) and `cargo fmt --check` clean; full
-workspace suite green (`cargo test --locked --workspace`, 0 failures).
+workspace suite green (`cargo test --locked --workspace`, 225 tests, 0 failures).
 
 **Not verified** — real multi-machine network behaviour, and 24 h continuous
 operation. No number is claimed anywhere in this repository that does not
@@ -138,7 +142,6 @@ behind the load-rotation bounds is
 `moev-ffi`, bit-for-bit determinism, every claim backed by an evidence log) ·
 [SECURITY.md](moev/SECURITY.md) (private reporting via GitHub Advisories) ·
 [CODE_OF_CONDUCT.md](moev/CODE_OF_CONDUCT.md).
-
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).

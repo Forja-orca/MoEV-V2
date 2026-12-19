@@ -264,10 +264,11 @@ pub struct MbbHandoff {
 impl MbbHandoff {
     /// Nuevo handoff con plan VALIDADO (pánico si no: el llamador debe
     /// aplazar, no simular planes inviables). iter-35: esto incluye planes
-    /// sin sostenimiento post-cierre (`μ_B < λ`).
+    /// sin sostenimiento post-cierre (`μ_B < λ`). P0-5: `assert!` en lugar
+    /// de `debug_assert!` para que la barrera esté activa en release.
     #[must_use]
     pub fn new(plan: MbbPlan, ancla: u64) -> Self {
-        debug_assert!(
+        assert!(
             plan.validate().is_ok(),
             "plan MBB inviable: aplazar el handoff"
         );
