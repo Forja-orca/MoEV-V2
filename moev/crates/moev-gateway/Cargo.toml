@@ -1,0 +1,30 @@
+[package]
+name = "moev-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gateway local de MoEV: API OpenAI-compatible en loopback con auth Bearer, cuota de crédito (moev-core) y proxy al motor"
+
+[dependencies]
+moev-core = { path = "../moev-core" }
+axum = { workspace = true }
+tower-http = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+subtle = { workspace = true }
+sha2 = { workspace = true }
+toml = { workspace = true }
+getrandom = { workspace = true }
+ureq = { workspace = true }
+keyring = { workspace = true, optional = true }
+
+[features]
+default = ["os-keychain"]
+# Keychain del SO (macOS Keychain / Windows Credential Manager / Linux
+# Secret Service). Desactivable para builds mínimos; con la feature fuera
+# y `volatile_keys = false` el gateway SE NIEGA a arrancar (fail-closed).
+os-keychain = ["dep:keyring"]
+
+[dev-dependencies]
+tower = { workspace = true }

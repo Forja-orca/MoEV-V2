@@ -1,0 +1,237 @@
+//! Configuración del gateway (TOML, sin secretos por diseño).
+//!
+//! REGLA FAIL-CLOSED: si el fichero contiene CUALQUIER clave que parezca
+//! un secreto (`api_key`, `secret`, `token`, `password`, …), la carga se
+//! rechaza con error — la API key nunca viaja por configuración, solo se
+//! genera en memoria y se guarda su DIGEST en el keychain.
+
+use crate::error::GatewayError;
+use serde::Deserialize;
+use std::net::IpAddr;
+use std::path::Path;
+
+/// Clase de modelo del operador → peso §8.1 de `moev-core::credit`.
+///
+/// El mapping por defecto es una decisión de la app de escritorio
+/// (documentada en DESKTOP_APP.md): `tiny` → M8B (w = 0,4),
+/// `standard` → M20B (w = 1,0), `high` → M230B (w = 8,0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelClass {
+    Tiny,
+    Standard,
+    High,
+}
+
+impl ModelClass {
+    /// Peso del modelo en `moev-core::credit::WeightsModel`.
+    #[must_use]
+    pub const fn weights(self) -> moev_core::credit::WeightsModel {
+        match self {
+            Self::Tiny => moev_core::credit::WeightsModel::M8B,
+            Self::Standard => moev_core::credit::WeightsModel::M20B,
+            Self::High => moev_core::credit::WeightsModel::M230B,
+        }
+    }
+
+    /// Resuelve el nombre de modelo del operador.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "tiny" => Some(Self::Tiny),
+            "standard" => Some(Self::Standard),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+}
+
+/// Nombres de clave prohibidos en el TOML (comparación exacta, minúsculas).
+/// Lista ampliada en la revisión del operador (§6.2): `auth`/`bearer`
+/// capturan también secciones `[auth]` — el gateway no admite configuración
+/// de autenticación por diseño (la key vive en keychain o en memoria).
+const CLAVES_PROHIBIDAS: [&str; 10] = [
+    "api_key",
+    "apikey",
+    "secret",
+    "token",
+    "password",
+    "passwd",
+    "credential",
+    "credentials",
+    "auth",
+    "bearer",
+];
+
+/// Configuración efectiva del gateway.
+#[derive(Debug, Clone)]
+pub struct GatewayConfig {
+    /// Dirección de bind. Default `127.0.0.1` (SOLO loopback).
+    pub bind: IpAddr,
+    /// Puerto. Default `8787`.
+    pub port: u16,
+    /// Modelos expuestos en `/v1/models`. Default `["tiny","standard","high"]`.
+    pub models: Vec<String>,
+    /// Nombre del servicio en el keychain del SO. Default `moev-gateway`.
+    pub key_service: String,
+    /// SOLO desarrollo: keys volátiles en memoria, sin keychain.
+    /// Si es `true`, el gateway lo anuncia en `/health` (transparencia).
+    pub volatile_keys: bool,
+    /// Un bind no-loopback exige esta bandera explícita (fail-closed).
+    pub allow_remote_bind: bool,
+    /// Límite de peticiones por minuto POR key. Default `60`.
+    pub rate_limit_per_min: u32,
+    /// Saldo inicial de cuota volátil, en mCU (1 CU = 1000 mCU). Default 1_000_000.
+    pub quota_initial_milli: u64,
+    /// URL de llama-server (`http://127.0.0.1:8080`). `None` ⇒
+    /// `BackendUnavailable` (503) en las peticiones de chat.
+    pub backend_url: Option<String>,
+    /// Tope duro de `max_tokens` por petición. Default `2048`.
+    pub max_tokens_cap: u32,
+}
+
+impl Default for GatewayConfig {
+    fn default() -> Self {
+        Self {
+            bind: IpAddr::from([127, 0, 0, 1]),
+            port: 8787,
+            models: vec!["tiny".into(), "standard".into(), "high".into()],
+            key_service: "moev-gateway".into(),
+            volatile_keys: false,
+            allow_remote_bind: false,
+            rate_limit_per_min: 60,
+            quota_initial_milli: 1_000_000,
+            backend_url: None,
+            max_tokens_cap: 2048,
+        }
+    }
+}
+
+impl GatewayConfig {
+    /// Validación fail-closed al arrancar.
+    ///
+    /// # Errors
+    /// Bind no-loopback sin `allow_remote_bind`, lista de modelos vacía
+    /// o puerto reservado/0.
+    pub fn validate(&self) -> Result<(), GatewayError> {
+        if !self.bind.is_loopback() && !self.allow_remote_bind {
+            return Err(GatewayError::Config(
+                "bind no-loopback exige allow_remote_bind = true (aviso explícito del operador)"
+                    .into(),
+            ));
+        }
+        if self.models.is_empty() {
+            return Err(GatewayError::Config("models no puede estar vacío".into()));
+        }
+        if self.port == 0 {
+            return Err(GatewayError::Config("port debe ser > 0".into()));
+        }
+        Ok(())
+    }
+
+    /// Carga desde fichero TOML.
+    ///
+    /// # Errors
+    /// Lectura/parseo TOML, presencia de claves de secreto (rechazo
+    /// fail-closed) o validación fallida.
+    pub fn load(path: &Path) -> Result<Self, GatewayError> {
+        let raw = std::fs::read_to_string(path)
+            .map_err(|e| GatewayError::Config(format!("no se pudo leer {}: {e}", path.display())))?;
+        Self::load_from_str(&raw)
+    }
+
+    /// Carga desde un TOML en memoria.
+    ///
+    /// # Errors
+    /// Igual que [`GatewayConfig::load`].
+    pub fn load_from_str(raw: &str) -> Result<Self, GatewayError> {
+        let value: toml::Value = raw
+            .parse()
+            .map_err(|e| GatewayError::Config(format!("TOML inválido: {e}")))?;
+        rechazar_secretos(&value)?;
+        let f: ConfigFile = value
+            .try_into()
+            .map_err(|e| GatewayError::Config(format!("campos de config inválidos: {e}")))?;
+        let mut c = Self::default();
+        if let Some(b) = f.bind {
+            c.bind = b.parse()
+                .map_err(|_| GatewayError::Config(format!("bind inválido: {b}")))?;
+        }
+        if let Some(p) = f.port {
+            c.port = p;
+        }
+        if let Some(m) = f.models {
+            c.models = m;
+        }
+        if let Some(k) = f.key_service {
+            c.key_service = k;
+        }
+        if let Some(v) = f.volatile_keys {
+            c.volatile_keys = v;
+        }
+        if let Some(v) = f.allow_remote_bind {
+            c.allow_remote_bind = v;
+        }
+        if let Some(v) = f.rate_limit_per_min {
+            c.rate_limit_per_min = v;
+        }
+        if let Some(q) = f.quota {
+            if let Some(v) = q.initial_milli {
+                c.quota_initial_milli = v;
+            }
+        }
+        if let Some(b) = f.backend_url {
+            c.backend_url = Some(b);
+        }
+        if let Some(v) = f.max_tokens_cap {
+            c.max_tokens_cap = v;
+        }
+        c.validate()?;
+        Ok(c)
+    }
+}
+
+/// Escaneo recursivo del TOML: rechaza cualquier clave de secreto.
+fn rechazar_secretos(value: &toml::Value) -> Result<(), GatewayError> {
+    match value {
+        toml::Value::Table(t) => {
+            for (k, v) in t {
+                if CLAVES_PROHIBIDAS.contains(&k.to_ascii_lowercase().as_str()) {
+                    return Err(GatewayError::Config(format!(
+                        "la config contiene una clave de secreto ({k:?}) — las API keys nunca \
+                         viajan por configuración: se generan en memoria y su digest va al \
+                         keychain"
+                    )));
+                }
+                rechazar_secretos(v)?;
+            }
+            Ok(())
+        }
+        toml::Value::Array(a) => {
+            for v in a {
+                rechazar_secretos(v)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Esquema TOML del fichero de configuración.
+#[derive(Debug, Deserialize)]
+struct ConfigFile {
+    bind: Option<String>,
+    port: Option<u16>,
+    models: Option<Vec<String>>,
+    key_service: Option<String>,
+    volatile_keys: Option<bool>,
+    allow_remote_bind: Option<bool>,
+    rate_limit_per_min: Option<u32>,
+    quota: Option<QuotaSection>,
+    backend_url: Option<String>,
+    max_tokens_cap: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct QuotaSection {
+    initial_milli: Option<u64>,
+}

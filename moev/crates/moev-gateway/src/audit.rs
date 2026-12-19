@@ -1,0 +1,68 @@
+//! Log de auditoría (añadido en el cierre de F0+F1, tras revisión P5):
+//! una línea JSON por petición a stdout.
+//!
+//! Campos exactos: `ts` (unix ms), `method`, `path`, `status`, `dur_ms`,
+//! `key_id`. REGLAS:
+//! - JAMÁS se registra el cuerpo de la petición ni la respuesta.
+//! - JAMÁS se registra la cabecera `Authorization` en claro ni la key
+//!   cruda: la key presentada se reduce a los primeros 8 hex de su
+//!   SHA-256 (`key_id`), que es un hash y por tanto no es secreto.
+//! - El log es función PURA (`audit_line`) testeable; el middleware solo
+//!   cronometra y escribe.
+
+use axum::extract::Request;
+use axum::middleware::Next;
+use axum::response::Response;
+use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
+use std::time::Instant;
+
+/// Línea de auditoría (función pura, testeable).
+///
+/// `auth_header` es la cabecera `Authorization` COMPLETA si llegó — solo
+/// se usa para derivar el digest corto; jamás se imprime.
+#[must_use]
+pub fn audit_line(
+    method: &str,
+    path: &str,
+    status: u16,
+    dur_ms: u128,
+    auth_header: Option<&str>,
+) -> String {
+    let key_id = auth_header.map_or_else(|| "-".to_string(), sha_short);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    format!(
+        "{{\"ts\":{ts},\"method\":\"{method}\",\"path\":\"{path}\",\"status\":{status},\"dur_ms\":{dur_ms},\"key_id\":\"{key_id}\"}}"
+    )
+}
+
+/// Prefijo hex (8 chars) del SHA-256 de la cabecera Authorization.
+fn sha_short(v: &str) -> String {
+    let d = Sha256::digest(v.as_bytes());
+    let mut s = String::with_capacity(8);
+    for b in &d[..4] {
+        let _ = write!(s, "{b:02x}");
+    }
+    s
+}
+
+/// Middleware de auditoría: cronometra y escribe UNA línea JSON a stdout.
+pub async fn audit_mw(req: Request, next: Next) -> Response {
+    let method = req.method().to_string();
+    let path = req.uri().path().to_string();
+    let auth: Option<String> = req
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    let start = Instant::now();
+    let resp = next.run(req).await;
+    let dur_ms = start.elapsed().as_millis();
+    println!(
+        "{}",
+        audit_line(&method, &path, resp.status().as_u16(), dur_ms, auth.as_deref())
+    );
+    resp
+}

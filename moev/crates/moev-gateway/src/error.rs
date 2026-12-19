@@ -1,0 +1,152 @@
+//! Errores del gateway con forma de error OpenAI.
+//!
+//! REGLA: ningún mensaje de error incluye la API key presentada, cabeceras
+//! de autorización ni cuerpos de petición (auditoría §seguridad).
+
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::json;
+
+/// Errores del gateway.
+#[derive(Debug)]
+pub enum GatewayError {
+    /// Configuración inválida o con secretos incrustados (fail-closed).
+    Config(String),
+    /// API key ausente, con esquema incorrecto o no reconocida.
+    Auth,
+    /// Límite de peticiones por minuto alcanzado (por key).
+    RateLimited {
+        retry_after_secs: u64,
+    },
+    /// Saldo de crédito insuficiente para la estimación de la petición.
+    InsufficientQuota {
+        saldo_milli: i64,
+        necesario_milli: u64,
+    },
+    /// Modelo solicitado no disponible en este nodo.
+    ModelNotFound(String),
+    /// `stream: true` — llega en F3.
+    StreamingNoSoportado,
+    /// No hay backend de inferencia configurado (`backend_url` vacío).
+    BackendUnavailable,
+    /// El backend respondió con error.
+    Backend(String),
+    /// El almacén de digestos (keychain) falló.
+    KeyStore(String),
+    /// Error de E/S del servidor.
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for GatewayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Config(w) => write!(f, "config: {w}"),
+            Self::Auth => write!(f, "auth: API key ausente o inválida"),
+            Self::RateLimited { retry_after_secs } => {
+                write!(f, "rate limit: reintentar en {retry_after_secs} s")
+            }
+            Self::InsufficientQuota {
+                saldo_milli,
+                necesario_milli,
+            } => write!(
+                f,
+                "cuota: saldo {saldo_milli} mCU < necesario {necesario_milli} mCU"
+            ),
+            Self::ModelNotFound(m) => write!(f, "modelo no disponible: {m}"),
+            Self::StreamingNoSoportado => write!(f, "streaming no soportado (F3)"),
+            Self::BackendUnavailable => write!(f, "backend no configurado"),
+            Self::Backend(w) => write!(f, "backend: {w}"),
+            Self::KeyStore(w) => write!(f, "keystore: {w}"),
+            Self::Io(e) => write!(f, "io: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for GatewayError {}
+
+impl From<std::io::Error> for GatewayError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl IntoResponse for GatewayError {
+    fn into_response(self) -> Response {
+        let (status, etype, code, message, retry) = match &self {
+            Self::Config(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "config_error",
+                "invalid_configuration",
+                "configuración inválida: revisar el arranque del gateway".to_string(),
+                None,
+            ),
+            Self::Auth => (
+                StatusCode::UNAUTHORIZED,
+                "authentication_error",
+                "invalid_api_key",
+                "API key ausente, malformada o no reconocida".to_string(),
+                None,
+            ),
+            Self::RateLimited { retry_after_secs } => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limit_error",
+                "rate_limit_exceeded",
+                "límite de peticiones por minuto alcanzado".to_string(),
+                Some(*retry_after_secs),
+            ),
+            Self::InsufficientQuota {
+                saldo_milli,
+                necesario_milli,
+            } => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "insufficient_quota",
+                "insufficient_quota",
+                format!("saldo {saldo_milli} mCU insuficiente (estimado {necesario_milli} mCU)"),
+                None,
+            ),
+            Self::ModelNotFound(m) => (
+                StatusCode::NOT_FOUND,
+                "invalid_request_error",
+                "model_not_found",
+                format!("el modelo {m:?} no está disponible en este nodo"),
+                None,
+            ),
+            Self::StreamingNoSoportado => (
+                StatusCode::NOT_IMPLEMENTED,
+                "invalid_request_error",
+                "streaming_not_supported",
+                "streaming no soportado todavía (fase F3)".to_string(),
+                None,
+            ),
+            Self::BackendUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                "backend_unavailable",
+                "ningún backend de inferencia configurado (backend_url)".to_string(),
+                None,
+            ),
+            Self::Backend(w) => (
+                StatusCode::BAD_GATEWAY,
+                "service_unavailable",
+                "backend_error",
+                format!("el backend de inferencia falló: {w}"),
+                None,
+            ),
+            Self::KeyStore(_) | Self::Io(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                "internal_error",
+                "error interno del gateway (sin detalles)".to_string(),
+                None,
+            ),
+        };
+        let body = json!({"error": {"message": message, "type": etype, "code": code}});
+        let mut resp = (status, axum::Json(body)).into_response();
+        if let Some(secs) = retry {
+            if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+                resp.headers_mut().insert(header::RETRY_AFTER, v);
+            }
+        }
+        resp
+    }
+}
