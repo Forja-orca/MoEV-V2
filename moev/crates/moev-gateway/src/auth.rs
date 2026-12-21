@@ -110,7 +110,10 @@ impl KeyStore for VolatileKeyStore {
     }
 
     fn remove(&self, id: &KeyId) -> Result<(), GatewayError> {
-        self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
         Ok(())
     }
 
@@ -125,7 +128,12 @@ impl KeyStore for VolatileKeyStore {
     }
 
     fn digest_of(&self, id: &KeyId) -> Result<Option<[u8; 32]>, GatewayError> {
-        Ok(self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).copied())
+        Ok(self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(id)
+            .copied())
     }
 }
 
@@ -194,25 +202,29 @@ impl KeyStore for OsKeychainStore {
             Ok(()) | Err(keyring::Error::NoEntry) => {}
             Err(e) => return Err(GatewayError::KeyStore(format!("keychain: {e}"))),
         }
-        let ids: Vec<KeyId> = self
-            .list_ids()?
-            .into_iter()
-            .filter(|i| i != id)
-            .collect();
-        self.index_entry()?.set_password(&ids.join("\n"))
+        let ids: Vec<KeyId> = self.list_ids()?.into_iter().filter(|i| i != id).collect();
+        self.index_entry()?
+            .set_password(&ids.join("\n"))
             .map_err(|e| GatewayError::KeyStore(format!("keychain: {e}")))
     }
 
     fn list_ids(&self) -> Result<Vec<KeyId>, GatewayError> {
         match self.index_entry()?.get_password() {
-            Ok(s) => Ok(s.lines().filter(|l| !l.is_empty()).map(String::from).collect()),
+            Ok(s) => Ok(s
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect()),
             Err(keyring::Error::NoEntry) => Ok(Vec::new()),
             Err(e) => Err(GatewayError::KeyStore(format!("keychain: {e}"))),
         }
     }
 
     fn digest_of(&self, id: &KeyId) -> Result<Option<[u8; 32]>, GatewayError> {
-        match self.entry(&format!("moev-gateway-key-{id}"))?.get_password() {
+        match self
+            .entry(&format!("moev-gateway-key-{id}"))?
+            .get_password()
+        {
             Ok(s) => Ok(Self::parse_hex32(&s)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(GatewayError::KeyStore(format!("keychain: {e}"))),
@@ -285,11 +297,20 @@ impl AuthService {
         let raw = generate_key();
         let d = digest(&raw);
         let id = key_id_of(&d);
-        let antiguos: Vec<KeyId> = self.digests.read().unwrap_or_else(std::sync::PoisonError::into_inner).keys().cloned().collect();
+        let antiguos: Vec<KeyId> = self
+            .digests
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect();
         for viejo in &antiguos {
             self.store.remove(viejo)?;
         }
-        let mut map = self.digests.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = self
+            .digests
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.clear();
         map.insert(id.clone(), d);
         drop(map);
@@ -305,7 +326,10 @@ impl AuthService {
     /// [`GatewayError::Auth`] si no coincide ninguna.
     pub fn verify(&self, presented: &str) -> Result<KeyId, GatewayError> {
         let pd = digest(presented);
-        let map = self.digests.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let map = self
+            .digests
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut ids: Vec<KeyId> = map.keys().cloned().collect();
         let digests: Vec<[u8; 32]> = map.values().copied().collect();
         drop(map);

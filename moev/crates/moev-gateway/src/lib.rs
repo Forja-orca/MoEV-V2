@@ -1,6 +1,7 @@
-//! Gateway local de MoEV (iter-36, F0+F1): API HTTP en `127.0.0.1:8787`
-//! compatible con OpenAI (`/v1/chat/completions`, `/v1/models`) y endpoint
-//! propio `/message`, con autenticación Bearer y cuota de crédito.
+//! Gateway local de MoEV (iter-41, F0+F1+B8+B13): API HTTP en `127.0.0.1:8787`
+//! compatible con OpenAI (`/v1/chat/completions` con streaming SSE,
+//! `/v1/models`) y endpoint propio `/message`, con autenticación Bearer y
+//! cuota de crédito.
 //!
 //! Contrato de seguridad (revisión del operador, 2026-12-17):
 //! - La API key se genera en memoria, se muestra UNA vez y JAMÁS se
@@ -12,15 +13,23 @@
 //! - Bind loopback por defecto; un bind no-loopback exige
 //!   `allow_remote_bind = true` (decisión explícita del operador).
 //! - Los errores HTTP nunca incluyen la key presentada ni secretos.
-//! - El crate es LIBRERÍA: `moev-desktop` (F2) embeberá `build_router`;
+//! - El crate es LIBRERÍA: `moev-desktop` (F2) embebe `build_router`;
 //!   `moev_gateway::run` es solo el servicio de referencia standalone.
 //!
 //! Puente con el motor (F1): el consumo se contabiliza con las funciones
 //! puras de `moev_core::credit` (`cu_consumido_milli`, misma aritmética
 //! entera del §8.1 que usa el comité — nada de contadores inventados).
-//! El saldo vive en un `QuotaReader` (volátil en F1); cuando moev-node
-//! publique la codificación del ledger de crédito (iter-37) se añadirá
-//! `LedgerQuotaReader` sobre `SessionLog` — el trait ya es el contrato.
+//!
+//! B8 (iter-41): el saldo vive por defecto en `SessionLogQuota`, sobre el
+//! ledger de sesión REAL (`moev_core::storage::SessionLog`, append-only
+//! CRC32) — el saldo sobrevive reinicios y un ledger corrupto rechaza el
+//! arranque. `VolatileQuota` queda para tests (y para la UI con banner
+//! explícito de volatilidad, B12).
+//!
+//! B13 (iter-41): `stream: true` en `/v1/chat/completions` responde SSE
+//! OpenAI (`chat.completion.chunk` … `data: [DONE]`), con carga de cuota
+//! por chunk (estimación ~4 B/token documentada; los tokens REALES llegan
+//! con receipts F3).
 
 #![forbid(unsafe_code)]
 // Lints pedantic de estilo relajados A NIVEL DE CRATE con justificación:
@@ -31,7 +40,7 @@
 #![allow(
     clippy::doc_markdown,
     clippy::missing_errors_doc,
-    clippy::significant_drop_tightening,
+    clippy::significant_drop_tightening
 )]
 
 pub mod audit;
@@ -43,15 +52,15 @@ pub mod error;
 pub mod ratelimit;
 pub mod routes;
 
-pub use auth::{digest, key_id_of, AuthService, KeyStore, KeyId, VolatileKeyStore, mask, generate_key, KEY_PREFIX};
+pub use auth::{AuthService, KeyId, KeyStore, VolatileKeyStore};
 pub use backend::{BackendOutput, ChatMessage, ChatRequest, InferenceBackend};
-pub use bridge::{QuotaReader, QuotaSnapshot, VolatileQuota};
-pub use config::GatewayConfig;
+pub use bridge::{QuotaReader, QuotaSnapshot, QuotaWriter, SessionLogQuota, VolatileQuota};
+pub use config::{GatewayConfig, QuotaMode};
 pub use error::GatewayError;
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-36-f0f1";
+pub const GATEWAY_VERSION: &str = "iter-41-f0f1-b8b13";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///

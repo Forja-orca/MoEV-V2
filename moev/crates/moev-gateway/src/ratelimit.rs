@@ -42,14 +42,18 @@ impl RateLimiter {
     #[must_use]
     pub fn check(&self, subject: &str) -> Option<u64> {
         let now = now_secs();
-        let mut map = self.windows.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = self
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.retain(|_, w| now.saturating_sub(w.start_secs) < 120);
         if !map.contains_key(subject) && map.len() >= MAX_SUBJECTS {
             return Some(60);
         }
-        let w = map
-            .entry(subject.to_string())
-            .or_insert(Window { start_secs: now, count: 0 });
+        let w = map.entry(subject.to_string()).or_insert(Window {
+            start_secs: now,
+            count: 0,
+        });
         if now.saturating_sub(w.start_secs) >= 60 {
             w.start_secs = now;
             w.count = 0;

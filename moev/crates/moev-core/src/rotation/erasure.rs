@@ -62,6 +62,7 @@ pub fn gf_mul(a: u8, b: u8) -> u8 {
 /// Inverso multiplicativo en GF(2⁸) (`a ≠ 0`).
 #[must_use]
 fn gf_inv(a: u8) -> u8 {
+    assert_ne!(a, 0, "gf_inv(0) indefinido en GF(2⁸)");
     let t = tables();
     t.exp[255 - usize::from(t.log[usize::from(a)])]
 }
@@ -86,20 +87,14 @@ pub struct ErasureCode {
 
 impl ErasureCode {
     /// Crea el código. Exige `k ≥ 1`, `r ≥ 1`, `k + r ≤ 255` (los valores
-    /// x/y de la matriz de Cauchy deben ser distintos elementos de GF(2⁸)),
-    /// `k ≤ 128` y `r ≤ k` (P0-3: bounds para evitar acaparamiento de paridad).
+    /// `x_i ∈ {0..r-1}` e `y_j ∈ {r..r+k-1}` de la matriz de Cauchy son
+    /// estrictamente disjuntos y caben sin wrap en `u8` para todo `k + r ≤ 255`).
     ///
     /// # Errors
     /// [`CoreError::Rotation`] fuera de rango.
     pub fn new(k: usize, r: usize) -> Result<Self, CoreError> {
         if k == 0 || r == 0 {
             return Err(CoreError::Rotation("k y r deben ser ≥ 1".into()));
-        }
-        if k > 128 {
-            return Err(CoreError::Rotation("k ≤ 128 (P0-3)".into()));
-        }
-        if r > k {
-            return Err(CoreError::Rotation("r ≤ k (P0-3)".into()));
         }
         if k + r > 255 {
             return Err(CoreError::Rotation("k + r ≤ 255 (GF(2⁸))".into()));
@@ -120,16 +115,17 @@ impl ErasureCode {
     }
 
     /// Fila `idx` de la generadora sistemática `[I | Cauchy]` (k coeficientes).
-    #[allow(clippy::cast_possible_truncation)] // x_i, y_j < 256 en RS(20,12)
+    #[allow(clippy::cast_possible_truncation)] // x_i, y_j < k + r <= 255 < 256
     fn generator_row(&self, idx: usize) -> Vec<u8> {
         let k = self.k;
+        let r = self.r;
         let mut row = vec![0u8; k];
         if idx < k {
             row[idx] = 1;
         } else {
             let x = (idx - k) as u8; // x_i ∈ {0..r-1}
             for (j, c) in row.iter_mut().enumerate() {
-                let y = (k + j) as u8; // y_j ∈ {r..r+k-1}, disjunto de x
+                let y = (r + j) as u8; // y_j ∈ {r..r+k-1}, disjunto de x para todo k+r ≤ 255
                 *c = gf_inv(x ^ y);
             }
         }
@@ -369,5 +365,28 @@ mod tests {
             (2, shards[2].clone()),
         ];
         assert!(code.reconstruct(&dup).is_err(), "índice duplicado");
+    }
+
+    #[test]
+    fn rs_30_10_sobrevive_20_perdidas() {
+        // Configuración 3× overhead citada en ROTACION_FRACTAL.md §5 (r=20 > k=10).
+        // Con el bug antiguo `y = k + j` esto fallaba porque x e y se solapaban.
+        let code = ErasureCode::new(10, 20).expect("RS(30,10) válido con y=r+j");
+        let data = datos(10, 128, 0xCAFE);
+        let parity = code.encode(&data).expect("encode RS(30,10)");
+        let shards: Vec<Vec<u8>> = data.iter().chain(parity.iter()).cloned().collect();
+        // Peor caso: los 10 de dato + 10 de paridad perdidos; solo 10 paridades puras.
+        let only_parity: Vec<(usize, Vec<u8>)> = (10..20).map(|i| (i, shards[i].clone())).collect();
+        assert_eq!(
+            code.reconstruct(&only_parity).expect("rec solo paridad"),
+            data
+        );
+        // Las últimas 10 paridades (índices 20..30).
+        let last_parity: Vec<(usize, Vec<u8>)> = (20..30).map(|i| (i, shards[i].clone())).collect();
+        assert_eq!(
+            code.reconstruct(&last_parity)
+                .expect("rec paridades finales"),
+            data
+        );
     }
 }

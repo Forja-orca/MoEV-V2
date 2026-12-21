@@ -1,0 +1,26 @@
+# === iter-41 — gates B8+B13 gateway y F2 desktop (2 vCPU sandbox) ===
+# fecha UTC: 2026-12-20T00:29:57Z
+# toolchain: rustc 1.100.1 (20ddd0171 2026-11-25) / cargo 1.100.1
+# commit: 47e2cab5e2b1cac5848601c1ba4250e0408e8bafde2d7cb700cb4ed5268c99b1 (rama iter40-aplicacion-diff)
+
+== fmt --all --check (workspace) ==
+FMT_CHECK_EXIT=0
+
+== clippy -p moev-gateway -p moev-desktop --all-targets -- -D warnings ==
+CLIPPY_EXIT=0
+
+== gateway: cargo test --locked -p moev-gateway ==
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 25 tests
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GATEWAY_EXIT=0
+
+== desktop: cargo test --locked -p moev-desktop ==
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+DESKTOP_EXIT=0
+
+# fin gates: 2026-12-20T00:30:02Z

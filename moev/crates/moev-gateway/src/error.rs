@@ -15,9 +15,7 @@ pub enum GatewayError {
     /// API key ausente, con esquema incorrecto o no reconocida.
     Auth,
     /// Límite de peticiones por minuto alcanzado (por key).
-    RateLimited {
-        retry_after_secs: u64,
-    },
+    RateLimited { retry_after_secs: u64 },
     /// Saldo de crédito insuficiente para la estimación de la petición.
     InsufficientQuota {
         saldo_milli: i64,
@@ -33,6 +31,10 @@ pub enum GatewayError {
     Backend(String),
     /// El almacén de digestos (keychain) falló.
     KeyStore(String),
+    /// El ledger de sesión (cuota B8) falló: I/O, CRC corrupto o payload
+    /// ilegible. Fail-closed: el gateway prefiere no servir antes que
+    /// inventar un saldo.
+    Storage(String),
     /// Error de E/S del servidor.
     Io(std::io::Error),
 }
@@ -57,12 +59,25 @@ impl std::fmt::Display for GatewayError {
             Self::BackendUnavailable => write!(f, "backend no configurado"),
             Self::Backend(w) => write!(f, "backend: {w}"),
             Self::KeyStore(w) => write!(f, "keystore: {w}"),
+            Self::Storage(w) => write!(f, "storage: {w}"),
             Self::Io(e) => write!(f, "io: {e}"),
         }
     }
 }
 
 impl std::error::Error for GatewayError {}
+
+/// Mapeo fiel de errores del motor: `CoreError::Storage` conserva su mensaje
+/// original ("crc inválido", "registro truncado", …); el resto se engloba
+/// como storage (el gateway solo toca el motor por el ledger de sesión).
+impl From<moev_core::error::CoreError> for GatewayError {
+    fn from(e: moev_core::error::CoreError) -> Self {
+        match e {
+            moev_core::error::CoreError::Storage(w) => Self::Storage(w),
+            other => Self::Storage(other.to_string()),
+        }
+    }
+}
 
 impl From<std::io::Error> for GatewayError {
     fn from(e: std::io::Error) -> Self {
@@ -137,6 +152,13 @@ impl IntoResponse for GatewayError {
                 "internal_error",
                 "internal_error",
                 "error interno del gateway (sin detalles)".to_string(),
+                None,
+            ),
+            Self::Storage(w) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                "storage_error",
+                format!("ledger de sesión: {w}"),
                 None,
             ),
         };

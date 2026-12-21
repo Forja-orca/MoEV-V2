@@ -1,0 +1,42 @@
+== S1 estacion Windows 09:34:26 cpu= Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_333' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_367' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_401' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_435' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_469' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_503' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_537' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_571' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_605' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_639' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_673' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_707' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_741' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_775' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = {   512,   512,     1,     1 }] is used by node 'node_809' (FLASH_ATTN_EXT)
+llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {   512,     1,     1,     1 }] is used by node 'node_812' (GET_ROWS)
+llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {   512,     1,     1,     1 }] is used by node 'node_813' (GET_ROWS)
+sched_reserve:        CPU compute buffer size =   306.02 MiB
+sched_reserve: graph: nodes = 825, splits = 1, input objects = 4, input tensors = 9
+sched_reserve: reserve took 33.34 ms, sched copies = 1
+T1 paso=1 carga_real instancias=2 gguf=qwen2.5-0.5b-instruct-q2_k.gguf n_ctx=512 n_vocab=151936/151936 carga_ms=2083
+T1 paso=2 tokenizacion_bit_a_bit prompt_tokens=36 stream=64 idéntico=true
+T1 paso=3 prefill_chunked chunks=8 tokens=64 receipts=24 firma_comité=true ms=18801
+T1 paso=4 nodo_reproduce receipts_bit_a_bit=24 idénticos=true bytes_totales=4632
+T1 paso=5 decode_greedy tokens=16 eos=false bit_a_bit=true
+T1 paso=6 cadenas_verificadas estructura=OK firmas_etapa=OK lados=2 receipt_ref=74312d7177656e2d0000000000000800000000000000000000000000000000000000000000000000000000000000000000000000000026910303be73894589da512191f124cc308108cd80de4b71098deeb115c22fff20461558de378a14ea9d80e28ddc32326baebf93a2cf4118e4406248b9f84ba900000000000000000000007241526490b9efbaaab9fb008c2d79170c06ff560e380638cadfdf99ecdb7fc695d94a72d4ed793ea382925856788f03923cf0fdd0a191c677f1479d2c19320e ms_total=18808
+CROSS_DIGEST receipts=24 bytes=4632 digest=58fbefc047213b3d84f5ab1eb5e33b029cc0d96a169dc0668b1464c6b1455397
+INTEGRATION_OK qwen=real pasos=6 cargas=2 tokenizacion=OK prefill=OK nodo_reproduce=OK decode_greedy=OK cadenas=OK BIT_A_BIT_PASS receipt_master=74312d7177656e2d0800000002000100000000000000db09e26649470e75bd64db66cd641b971c99f8d1d5770c7c50bb585a58ca4db4660feb321a1010a12dbb8d39f17dacffcc9fcfd0bd230b6a586c35f4197084a884ea7c1b9da60a5d3ff67b6022c156deb9daca4ebccfa3b8a4945fc3f211d0490000000000000000000000f0ff0f13616fcf1b3b6a8cf55ea2d22f935ee19518a1afce717aeeff13c2445474d8b62882f822c6129e7c55d5e5f19241d309e0c54072306487c9ae702a4a0c ms_total=18809
+~llama_context:        CPU compute buffer size is 306.0195 MiB, matches expectation of 306.0195 MiB
+~llama_context:        CPU compute buffer size is 306.0195 MiB, matches expectation of 306.0195 MiB
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.31s
+
+   Doc-tests moev_ffi
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+FIN

@@ -4,144 +4,94 @@
 
 [![CI](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml/badge.svg)](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml)
 ![Rust pinned](https://img.shields.io/badge/rust-1.100.1-orange.svg)
-![moev-core tests](https://img.shields.io/badge/moev--core-82%2F82-brightgreen.svg)
-![moev-gateway tests](https://img.shields.io/badge/moev--gateway-24%2F24-brightgreen.svg)
-![adversarial tests](https://img.shields.io/badge/adversarial-7%2F7-brightgreen.svg)
-![unsafe](https://img.shields.io/badge/moev--core-forbid(unsafe_code)-blue.svg)
+![moev-core](https://img.shields.io/badge/moev--core-forbid(unsafe__code)-blue.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 
-![MoEV — distributed MoE inference with cryptographic work verification](moev/docs/moev-hero.png)
+![MoEV — turning discarded everyday computers into shared open AI intelligence](moev/docs/moev-hero.png)
 
-MoEV is a Rust workspace for running Mixture-of-Experts inference across
-machines that do not trust each other. Every stage of work emits an
-Ed25519-signed, Merkle/BLAKE3-linked **receipt**; a local committee validates
-receipts under **HotStuff BFT** before settling integer credit (CU); experts
-are placed and moved by **fractal rotation** with make-before-break handoff;
-nodes discover each other through a **DHT with PoW admission**; and an
-**ESP32 relay** bridges constrained hardware into a session.
+> **No child should lack access to open AI intelligence simply because of where they were born.**
+> MoEV pools aging, low-resource, or discarded computers (old laptops, mini-PCs, desktops, SBCs, and ESP32 relays) to run **open-license (Apache-2.0) Mixture-of-Experts models** with cryptographic work verification, fair credit accounting, and zero reliance on closed cloud providers.
 
-MoEV is **not** a GPU orchestrator like vLLM or DeepSpeed. It is the
-trust–verification–settlement layer in front of whatever engine actually runs
-the model (llama.cpp, vLLM, DeepSpeed…). It answers *what work was done, by
-whom, and is it provable* — not *how the kernel is scheduled*.
+MoEV is a **Rust workspace of 11 crates** that provides the **trust, consensus, routing, credit, and gateway layer** in front of real inference engines (`llama.cpp` RPC / `llama-server` / `prima.cpp`):
 
 ```text
- receipts (Ed25519 + Merkle/BLAKE3)
-        │
-  committee ── HotStuff BFT ── credit ledger (CU, integers)
-        │
-  fractal rotation ── make-before-break handoff ── RS(20,12) erasure coding
-        │
-  DHT discovery (PoW admission) ── transport ── ESP32 relay
-        │
-  engine underneath: llama.cpp / vLLM / any
+OpenAI-compatible clients / moev-desktop (egui)
+                 │
+           moev-gateway (auth Bearer, SessionLog CRC32 quota, SSE)
+                 │
+   receipts (Ed25519 + Merkle/BLAKE3) ── HotStuff BFT (moev-consensus)
+                 │
+   fractal rotation (WDRR + 2-choices + MBB W=2s + RS Cauchy GF(2⁸))
+                 │
+   DHT discovery (PoW + ASN cap) ── TCP/protobuf ── ESP32 relay
+                 │
+   real engine underneath: llama.cpp (FFI / RPC) · prima.cpp PRP
+```
+
+## Open-license MoE model catalog (Apache-2.0)
+
+Configured in [`moev/config/models.toml`](moev/config/models.toml) — details in [`moev/docs/OPEN_MOE_MODELS.md`](moev/docs/OPEN_MOE_MODELS.md):
+
+| Gateway ID (alias) | Official repository | License | Total / Active | Approx. GGUF | Nodes (2 GB) | Nodes (8 GB) |
+|---|---|---|---:|---:|---:|---:|
+| `olmoe-7b` (`tiny`) | `allenai/OLMoE-1B-7B-0125-Instruct` | Apache-2.0 | 7B / 1B | ~4.5 GB (`Q4_K_M`) | 4 | 1 |
+| `gpt-oss-20b` (`standard`) | `openai/gpt-oss-20b` | Apache-2.0 | 21B / 3.6B | ~12–14 GB (4-bit) / ~16 GB (MXFP4) | 12 | 3 |
+| `qwen3-30b-a3b` (`standard`) | `Qwen/Qwen3-30B-A3B` | Apache-2.0 | 30.5B / 3.3B | ~18–20 GB (`Q4_K_M`) | 16 | 4 |
+| `qwen3-235b-a22b` (`high`) | `Qwen/Qwen3-235B-A22B` | Apache-2.0 | 235B / 22B | ~80–130 GB (3–4 bit) | 96 | 24 |
+
+Local CI smoke-test model (pinned and verified on real hardware): `Qwen/Qwen2.5-0.5B-Instruct-GGUF` (`Q2_K`, 395.8 MiB, SHA-256 `9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8`).
+
+Plan a safe multi-machine `llama.cpp` RPC cluster (refuses unauthenticated public IPs by default):
+
+```bash
+python moev/scripts/cluster_llama_rpc.py \
+  --model qwen3-30b-a3b \
+  --gguf /models/Qwen3-30B-A3B-Q4_K_M.gguf \
+  --workers 192.168.1.50:50052,192.168.1.51:50052,192.168.1.52:50052
+```
+
+## Quick start
+
+```bash
+git clone https://github.com/Forja-orca/MoEV-V2.git
+cd MoEV-V2/moev
+
+cargo test --locked --workspace --release
+python scripts/verify_physics.py
 ```
 
 ## Start here
 
 | You want | Go to |
 | --- | --- |
-| build, run and test the code | [moev/README.md](moev/README.md) |
-| design, contracts, math | [moev/docs/](moev/docs/) · [moev/DECISIONES.md](moev/DECISIONES.md) |
-| evidence behind every claim | [moev/LEDGER.md](moev/LEDGER.md) + [moev/evidence/](moev/evidence/) |
-| why this repo exists and what was repaired | [PROVENANCIA.md](PROVENANCIA.md) |
-| report a vulnerability privately | [moev/SECURITY.md](moev/SECURITY.md) |
+| Build, run and test the workspace | [moev/README.md](moev/README.md) |
+| The 3+1 Apache-2.0 MoE models & cluster sizing | [moev/docs/OPEN_MOE_MODELS.md](moev/docs/OPEN_MOE_MODELS.md) |
+| Frontier papers & research synthesis | [moev/docs/RESEARCH_SYNTHESIS.md](moev/docs/RESEARCH_SYNTHESIS.md) |
+| Security audit fixes & adversarial CI tests | [moev/docs/AUDIT_FIXES.md](moev/docs/AUDIT_FIXES.md) · [moev/docs/ADR-020-commit-rule.md](moev/docs/ADR-020-commit-rule.md) |
+| Contracts, math & physics | [moev/docs/HANDOFF_CONTRACT.md](moev/docs/HANDOFF_CONTRACT.md) · [moev/docs/ROTACION_FRACTAL.md](moev/docs/ROTACION_FRACTAL.md) · [moev/docs/PREFILL_LIMITS.md](moev/docs/PREFILL_LIMITS.md) |
+| Evidence & iteration ledger | [moev/LEDGER.md](moev/LEDGER.md) · [moev/docs/historial/](moev/docs/historial/) · [moev/evidence/](moev/evidence/) |
+| Repo provenance & integrity repairs | [PROVENANCIA.md](PROVENANCIA.md) |
 
-## Thirty-second tour
+## What is verified — and what is not (honesty rule)
 
-```bash
-git clone https://github.com/Forja-orca/MoEV-V2.git
-cd MoEV-V2/moev
+*"Without confirming the reality of a fact, it is impossible to verify it."*
 
-bash bootstrap.sh --dry-run     # full install plan, downloads nothing
-cargo test --locked -p moev-core                                   # 82 tests
-cargo run --release --locked --bin moev -- selftest --data-dir /tmp/moev --k 4
-```
+**Verified in this repository (logs in `moev/evidence/`):**
+- Full 11-crate workspace: `moev-core`, `moev-consensus`, `moev-dht`, `moev-net`, `moev-node`, `moev-prefill`, `moev-agent`, `moev-relay`, `moev-ffi`, `moev-gateway` (B8 `SessionLogQuota` CRC32 + B13 SSE streaming), `moev-desktop` (F2 `egui` ViewModels + one-time key modal + volatile banner).
+- Real LLM execution on real silicon (`llama.cpp` `7de1119fa` + `Qwen2.5-0.5B-Instruct Q2_K`, `threads=1`, greedy): bit-for-bit identical receipts (`moev/evidence/B1-modelo-real-comite.log`, `moev/evidence/real-win-s1-20261213.log`).
+- Byzantine consensus fixes (iter-37 + **iter-42**): `pending` keyed by `(height, block)` (1 Byzantine fork vote cannot stall liveness) + full ancestry check above `high_qc.height`.
+- Reed–Solomon Cauchy GF(2⁸) fix (**iter-42**): `y = r + j` makes `(x, y)` strictly disjoint for all `k + r ≤ 255`, unlocking `RS(30,10)` (`r > k`).
+- Physics & math audit (**iter-42**): fixed the 8× MB/s-vs-Mbps error in `PREFILL_LIMITS.md §1`, reconciled `HANDOFF_CONTRACT.md §8.1`, aligned `ROTACION_FRACTAL.md` and `scaling_model.py`, verified by `python moev/scripts/verify_physics.py`.
+- Restored canonical `review/v12/review-v12-MANIFEST.sha256` (56,975 B, 553 entries).
+- Safe RPC cluster planner (`moev/scripts/cluster_llama_rpc.py`): fails closed on unauthenticated public IPs.
 
-`rust-toolchain.toml` pins **Rust 1.100.1**, so `rustup` picks the right
-toolchain by itself. `bootstrap.sh` is idempotent and verifies every artifact
-it pins (toolchain, cosign, llama.cpp commit, qemu-xtensa, GGUF model) by
-sha256 against [moev/pins/](moev/pins/); if a pin does not match it fails
-before downloading anything. `bash gates.sh` runs the project's ten gates into
-a single log — no log, no claim.
+**Not yet verified (explicitly open):**
+- Running the 3 Apache-2.0 MoE models (`olmoe-7b`, `gpt-oss-20b`, `qwen3-30b-a3b`) end-to-end across **two or more physically separate machines** over LAN/WAN (no GGUF downloaded/pinned on this host yet).
+- Replacing the `moev-prefill` cost simulator with a real distributed Ring-Attention / `prima.cpp` PRP executor.
+- Upgrading `moev-consensus` from documented one-chain (`ADR-020`) to two-chain **HotStuff-2** (Malkhi & Nayak, 2023).
+- Hardware/ASN attestation against Sybil spoofing (ASNs are currently self-declared).
+- 24-hour continuous multi-node soak testing and visual display review of `moev-desktop`.
 
-## Repository layout
+## Community & License
 
-```text
-moev/               the Rust workspace: 10 crates, ~41,000 lines (start here)
-moev/crates/        moev-core, -consensus, -dht, -net, -node, -agent,
-                    -prefill, -ffi, -relay, -gateway, -desktop
-moev/pins/          pinned toolchain, cosign, llama.cpp, qemu, GGUF model
-moev/LEDGER.md      iteration-by-iteration log; every claim cites a log
-moev/evidence/      the logs that back those claims
-iter35/             frozen delivery package for iter-35 (sealed by manifest)
-iter33-entrega/     frozen delivery package for iter-33 (sealed by manifest)
-review/v12/         integrity-pointer package for the v12 review round
-evidence/           delivery-level evidence (T0–T3) and integrity pointers
-PROVENANCIA.md      provenance of this repo + integrity repairs applied
-NEXT_STEPS.md       roadmap of the next iteration
-```
-
-The `iter35/`, `iter33-entrega/` and `review/` trees are **frozen snapshots**
-with sealed manifests and repo-root-relative paths; moving or renaming them
-breaks the published verification contract (see [PROVENANCIA.md](PROVENANCIA.md)).
-
-## What is verified, and what is not
-
-This project states its evidence instead of implying it.
-
-**Verified** — moev-core: 82/82 tests green in debug and release; moev-gateway:
-24/24 tests green (F0+F1 with B8 session-log quota + B13 SSE streaming);
-adversarial security tests: 7/7 green (P0-1..P0-5, P1-1..P1-3); receipt
-canonicity between x86_64 and aarch64 (QEMU); strict lints (`clippy`
-`pedantic` + `nursery`, `-D warnings`) and `cargo fmt --check` clean; full
-workspace suite green (`cargo test --locked --workspace`, 225 tests, 0 failures).
-
-**Not verified** — real multi-machine network behaviour, and 24 h continuous
-operation. No number is claimed anywhere in this repository that does not
-trace to a log in `moev/evidence/`.
-
-**CI caveat** — the original repository ([Forja-orca/MoEV](https://github.com/Forja-orca/MoEV))
-was created in Git's **SHA-256 object format**, which GitHub Actions cannot
-check out ([actions/checkout#1843](https://github.com/actions/checkout/issues/1843)),
-so no workflow ever ran there. This repo is SHA-1, so the root workflow
-([.github/workflows/ci-raiz.yml](.github/workflows/ci-raiz.yml)) runs the gates
-above. The 13-job cross-platform matrix in
-[moev/.github/workflows/ci.yml](moev/.github/workflows/ci.yml) is still inert:
-activating it means retargeting its artifact paths to the `moev/` prefix.
-Badges in this file only render for a public repository.
-
-## Integrity anchors
-
-Historically this page opened with raw hashes. They are kept, demoted, and now
-actually **check out**:
-
-```bash
-sha256sum -c iter35/iter35-paquete-MANIFEST-V2.sha256        # 10/10 OK, from repo root
-(cd iter33-entrega && sha256sum -c MANIFEST.sha256)          #  7/7 OK
-```
-
-Canonical package anchors (the `.tar.gz` itself is a 25 MB deliverable kept out
-of Git on purpose): tar v12
-`2d7570216add593ed7d2c66c77c1f0665bee47ebfe97b888f1bc7aab400bc8e1` (25,143,904 B),
-package `.md` `6ce432028f02ecb9bc4f822460a6b11aa4b110cff46934baf935abe8ad301549`
-(8,007,971 B). Which lists are machine-checkable and which are declared
-pointers is tabulated in [PROVENANCIA.md](PROVENANCIA.md).
-
-## A note on the internal numbering
-
-"ITERACIÓN 35", "paquete v12", "ISS-8b", "D1b", "μ_B ≥ λ" are the project's own
-iteration and issue identifiers, not versions you can install. The current
-state of that numbering is [moev/LEDGER.md](moev/LEDGER.md); the mathematics
-behind the load-rotation bounds is
-[moev/docs/ROTACION_FRACTAL.md](moev/docs/ROTACION_FRACTAL.md).
-
-## Contributing
-
-[CONTRIBUTING.md](moev/CONTRIBUTING.md) (project rules: no `unsafe` outside
-`moev-ffi`, bit-for-bit determinism, every claim backed by an evidence log) ·
-[SECURITY.md](moev/SECURITY.md) (private reporting via GitHub Advisories) ·
-[CODE_OF_CONDUCT.md](moev/CODE_OF_CONDUCT.md).
-## License
-
-Apache License 2.0 — see [LICENSE](LICENSE).
+[LICENSE](LICENSE) (Apache-2.0) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

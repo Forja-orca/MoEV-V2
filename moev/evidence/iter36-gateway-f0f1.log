@@ -1,0 +1,80 @@
+# === iter-36 F0+F1 — evidence del crate moev-gateway ===
+# fecha UTC: 2026-12-17 (sesión F0+F1) | rustc 1.100.1 (pin del proyecto)
+
+## Restauración previa del árbol (mount degradado)
+93 ficheros restaurados desde el espejo PolarFS con sha256 == sello SUBIDA-2026-12-17 (0 sin fuente;
+script: scripts/restore_from_polarfs.py en el workspace del operador). mock_qwen4.rs/replica.rs y
+4 tests de moev-core (handoff_in_process, iss7_adaptive_replica, mock_qwen4_hotspots, mock_qwen4_routing)
+vuelven al árbol: los 82 tests del core dependen de ellos.
+
+## Suite moev-gateway (cargo test --locked -p moev-gateway, debug)
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  test auth_esquema_no_bearer_401 ... ok
+  test auth_key_invalida_401 ... ok
+  test chat_backend_no_configurado_503 ... ok
+  test chat_fluye_y_descuenta_cu_real ... ok
+  test chat_model_desconocido_404 ... ok
+  test config_default_es_loopback_8787 ... ok
+  test chat_stream_501 ... ok
+  test config_rechaza_bind_no_loopback_sin_flag ... ok
+  test config_rechaza_secretos_en_toml ... ok
+  test cuota_agotada_429_insufficient_quota ... ok
+  test health_sin_auth_200 ... ok
+  test message_fluye_y_reporta_saldo ... ok
+  test models_con_auth_200_y_formato_key ... ok
+  test models_sin_auth_401 ... ok
+  test rotate_invalida_la_anterior ... ok
+  test volatile_store_no_persiste ... ok
+  test rate_limit_429_y_retry_after ... ok
+  test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+## Clippy nivel CI (--no-deps, -D warnings -W pedantic -W nursery)
+  0 errores en moev-gateway (ver /tmp/gw-clippy.log del sandbox).
+  NOTA honesta: clippy SIN --no-deps señala lints pedantic preexistentes en
+  moev-core/src/rotation/{erasure,mbb,epoch_seq}.rs (casts u16→u8, doc_markdown) —
+  estado PREVIO al gateway, fuera del alcance F0+F1; se reporta al operador.
+
+## Suite moev-core tras restauración (82/82, sin tocar nada del motor)
+  test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+  test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.79s
+  test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.46s
+  test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.80s
+  test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.75s
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+  test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.23s
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+  test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.34s
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+## Decisiones F0+F1 para revisión
+  - KeyStore guarda SOLO digestos SHA-256 (ni el keychain ve la key cruda).
+  - Comparación en tiempo constante (subtle) sin salida temprana.
+  - Config TOML rechaza claves de secreto (fail-closed) y bind no-loopback sin flag.
+  - Cuota: cu_consumido_milli/cu_emitido_milli de moev-core (aritmética §8.1 real).
+  - QuotaReader volátil en F1; LedgerQuotaReader (SessionLog) cuando moev-node
+    publique la codificación del ledger de crédito (iter-37).
+  - Streaming → 501 (F3). Backend ausente → 503. Modelo → 404.
+
+## Regresión release del workspace COMPLETO (incl. moev-gateway)
+cargo test --release --locked --workspace → exit 0, 205 passed, 0 failed
+(188 baseline iter-35 intactos + 17 nuevos de moev-gateway).
+→ evidence/iter36-release-workspace-f0f1.log
+
+## Cierre tras revisión del operador (hardening P3/P4/P5/P6/P7)
+- audit.rs nuevo (línea JSON por petición: ts, method, path, status, dur_ms, key_id
+  = 8 hex del SHA-256 de la cabecera; sin key cruda ni cuerpos) — test dedicado.
+- verify() reescrito: bucle completo sin salida temprana + selección por máscara
+  constante; única decisión de flujo sobre el resultado = construir el Result final.
+- CorsLayer::new() → cero cabeceras CORS (cerrado por diseño); aviso explícito al
+  arrancar con bind no-loopback.
+- Rate limit: tope duro 4096 subjects, denegación fail-closed al saturar — test.
+- CLAVES_PROHIBIDAS 7→10 (+ credentials, auth, bearer; captura [auth]) — test.
+- Campos OpenAI desconocidos (n/top_p/stop/penalties) aceptados e ignorados — test.
+- Suite gateway: 21/21. Clippy --no-deps: 0. moev-core: 82/82 sin cambios.
+## Regresión release del workspace COMPLETO tras el hardening
+cargo test --release --locked --workspace → exit 0, 209 passed, 0 failed
+(188 baseline intactos + 21 gateway). → evidence/iter36-release-workspace-f0f1.log

@@ -26,6 +26,20 @@ fn main() {
         );
         return;
     };
+    if cfg!(windows) {
+        let src_rel = dir.join("src/Release");
+        let ggml_rel = dir.join("ggml/src/Release");
+        if src_rel.join("llama.lib").is_file() && ggml_rel.join("ggml.lib").is_file() {
+            println!("cargo:rustc-link-search=native={}", src_rel.display());
+            println!("cargo:rustc-link-search=native={}", ggml_rel.display());
+            println!("cargo:rustc-link-lib=static=llama");
+            println!("cargo:rustc-link-lib=dylib=advapi32");
+            for name in ["ggml", "ggml-cpu", "ggml-base"] {
+                println!("cargo:rustc-link-lib=static={name}");
+            }
+            return;
+        }
+    }
     let libs = collect_static_libs(&dir);
     if libs.is_empty() {
         println!(
@@ -84,7 +98,7 @@ fn llama_build_dir() -> Option<PathBuf> {
     candidates.push(PathBuf::from("/tmp/kv/moev-cache/llama.cpp/build-static"));
     candidates
         .into_iter()
-        .find(|d| d.join("src/libllama.a").is_file())
+        .find(|d| d.join("src/libllama.a").is_file() || d.join("src/Release/llama.lib").is_file())
 }
 
 /// Nombres de las libs estáticas ggml producidas por el build del pin

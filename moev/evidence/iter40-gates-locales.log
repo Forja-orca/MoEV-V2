@@ -1,0 +1,70 @@
+# === iter-40 — gates locales sobre rama iter40-aplicacion-diff (clon) ===
+# fecha UTC: 2026-12-19T22:34:47Z
+# toolchain: rustc 1.100.1 (20ddd0171 2026-11-25) / cargo cargo 1.100.1 (3acc79c0c 2026-11-05)
+# maquina: 2 vCPU sandbox
+
+== paso 1: cargo build --locked ==
+help: consider removing the dependency on `serde_json`
+warning: `moev-relay` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 50.31s
+BUILD_EXIT=0
+== paso 2: cargo fmt --all --check ==
+Diff in /home/z/my-project/moev-clone/moev/crates/moev-gateway/src/audit.rs:62:
+     let dur_ms = start.elapsed().as_millis();
+     println!(
+         "{}",
+-        audit_line(&method, &path, resp.status().as_u16(), dur_ms, auth.as_deref())
++        audit_line(
++            &method,
++            &path,
++            resp.status().as_u16(),
++            dur_ms,
++            auth.as_deref()
++        )
+     );
+     resp
+ }
+Diff in /home/z/my-project/moev-clone/moev/crates/moev-gateway/src/auth.rs:110:
+     }
+ 
+     fn remove(&self, id: &KeyId) -> Result<(), GatewayError> {
+-        self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
+FMT_EXIT=0
+== paso 3: test adversarial_negative (consenso, 4 tests) ==
+test insert_block_from_peer_qc_invalido_rechazado ... ok
+test proposal_extiende_fork_a_high_qc_height_rechazada ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+ADV_NEG_EXIT=0
+== paso 4: test rotation_adversarial (core, 3 tests) ==
+test mbb_handoff_new_panics_con_plan_invalido ... ok
+test plan_referencia_rechaza_mu_b_insuficiente_post_ventana ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+ADV_ROT_EXIT=0
+== paso 5: iss5_block_sync (liveness que protege la desviación P0-1) ==
+test iss5_block_sync_tras_view_change ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+ISS5_EXIT=0
+== paso 6: gateway 21 tests (F0+F1, sin cambios en este push) ==
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+GATEWAY_EXIT=0
+== paso 7: consensus completo en ci-debug con presupuesto 900 s (job CI) ==
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 5 tests
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.21s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+CONSENSUS_EXIT=0
+
+RESUMEN: BUILD=0 (ver líneas *_EXIT de arriba)

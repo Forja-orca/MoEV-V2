@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests_moev--core-82%2F82-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--35-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--42-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -29,7 +29,7 @@ nodo puede ser llama.cpp, vLLM, DeepSpeed o cualquier otro motor. MoEV
 verifica qué trabajo se hizo y quién lo hizo, no cómo se implementa
 internamente.
 
-## Arquitectura: 9 crates
+## Arquitectura: 11 crates
 
 | Crate | Papel |
 | --- | --- |
@@ -42,12 +42,15 @@ internamente.
 | `moev-dht` | DHT de descubrimiento con admisión |
 | `moev-agent` | Acciones del agente y canonicidad de receipts |
 | `moev-relay` | Relay de sesión |
+| `moev-gateway` | Gateway compatible con OpenAI: auth Bearer, cuota en SessionLog CRC32, streaming SSE, proxy a llama-server |
+| `moev-desktop` | App de escritorio egui: dashboard, view-models de cuota/seguridad/conexiones, modal de clave de un solo uso |
 
 La rotación fractal de carga (ADR-019) vive en `crates/moev-core/src/rotation/`:
 justicia DRR por aporte (cota `|S_i/w_i − S_j/w_j| ≤ 2q`, independiente de
 N), asignación power-of-two-choices (carga máx ∝ ln ln n / ln d + O(1)),
 dedup `(epoch, seq)` idempotente del handoff make-before-break y erasure
-coding Reed–Solomon Cauchy sobre GF(2⁸) (RS(20,12) sobrevive 8 pérdidas).
+coding Reed–Solomon Cauchy sobre GF(2⁸) (RS(20,12) sobrevive 8 pérdidas;
+RS(30,10) sobrevive 20 pérdidas desde iter-42).
 Desde iter-35 rige la barrera D1b: `MbbPlan::validate()` exige además
 sostenimiento post-cierre μ_B ≥ λ, con error dedicado
 `MbbError::SostenimientoInsuficiente`.
@@ -76,14 +79,21 @@ qemu-xtensa, modelo GGUF) y falla sin descargar nada si un pin no cuadra.
 
 Este proyecto declara explícitamente qué está verificado y qué no.
 
-**Verificado (iter-35)**:
+**Verificado (iter-42)**:
 
-- moev-core: 82 tests en verde en debug y en release (verificado localmente
-  en este ciclo).
+- Suite completa de los 11 crates en verde en perfil `ci-debug` sobre
+  Windows MSVC con Rust 1.100.1 (`evidence/iter42-fmt-clippy-cidebug.log`),
+  incluidos los nuevos tests de liveness/ancestros de consenso y RS(30,10).
+- `cargo fmt --check` limpio; `cargo clippy --workspace --all-targets` limpio
+  con `-D warnings -W clippy::pedantic -W clippy::nursery`
+  (`evidence/iter42-clippy-rerun.log`).
+- Test FFI real contra llama.cpp (commit pineado `7de1119fa`,
+  Qwen2.5-0.5B-Instruct Q2_K, Windows MSVC, threads=1): dos cargas
+  independientes reproducen receipts y decode greedy bit a bit
+  (`evidence/iter42-real-llama-win.log`).
 - Canonicidad de receipts entre x86_64 y aarch64 (Q5, bajo qemu en CI).
-- CI (`.github/workflows/ci.yml`): x86_64, aarch64, Windows MSVC y MinGW,
-  Android arm64/armv7, Miri, fuzzing, gate de RSS 2 GB y cadena de
-  suministro (`cargo audit`).
+- CI (`.github/workflows/ci-raiz.yml`): formato, clippy, tests del workspace
+  y cadena de suministro (`cargo audit`).
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a
@@ -103,7 +113,7 @@ modelo real se saltan con mensaje claro. Sin modelo NO se afirma nada.
 ## Estructura del repo
 
 ```text
-crates/              los 9 crates (ver tabla de arriba)
+crates/              los 11 crates (ver tabla de arriba)
 pins/                artefactos pineados: Rust 1.100.1, cosign 2.4.1,
                      commit de llama.cpp, qemu-xtensa, modelo GGUF
 bootstrap.sh         reconstrucción determinista con verificación de pins
@@ -112,7 +122,7 @@ LEDGER.md            bitácora por iteración con evidencia en evidence/
 evidence/            logs que respaldan cada afirmación (con contexto)
 docs/                contratos y diseño: HANDOFF_CONTRACT,
                      HANDOFF_SECURITY, ROTACION_FRACTAL, ITER33_INFORME, API
-.github/workflows/   CI (ci.yml)
+.github/workflows/   CI (ci-raiz.yml)
 ```
 
 ## Documentación

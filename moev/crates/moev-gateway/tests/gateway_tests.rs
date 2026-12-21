@@ -1,12 +1,14 @@
-//! Tests de integración del gateway (F0+F1) — el contrato que revisa el
-//! operador antes de meter la UI (F2):
+//! Tests de integración del gateway (F0+F1+B8+B13) — el contrato que revisa
+//! el operador antes de meter la UI (F2):
 //! - auth: sin key → 401; key inválida → 401; esquema distinto de Bearer → 401.
-//! - `/health` sin auth → 200.
+//! - `/health` sin auth → 200 (anuncia `quota_mode`).
 //! - `/v1/models` con key → 200 con los modelos del nodo.
 //! - rate limit → 429 + `Retry-After`.
 //! - cuota: estimación > saldo → 429 `insufficient_quota`; cargo REAL por
-//!   tokens generados vía `moev_core::credit`.
-//! - backend ausente → 503; streaming → 501; modelo desconocido → 404.
+//!   tokens generados vía `moev_core::credit`; B8: el saldo PERSISTE tras
+//!   reinicio vía `SessionLog` y un ledger corrupto RECHAZA el arranque.
+//! - backend ausente → 503; B13 streaming → SSE válido que cierra con
+//!   `[DONE]`; sin backend en streaming → 503; modelo desconocido → 404.
 //! - config: secretos en TOML → rechazo fail-closed; bind no-loopback → rechazo.
 //! - keys volátiles: nada se persiste en filesystem.
 
@@ -15,8 +17,8 @@ use axum::http::{Request, StatusCode};
 use axum::Router;
 use moev_gateway::auth::{self, AuthService, VolatileKeyStore};
 use moev_gateway::backend::{BackendOutput, ChatRequest, InferenceBackend};
-use moev_gateway::bridge::VolatileQuota;
-use moev_gateway::config::GatewayConfig;
+use moev_gateway::bridge::{QuotaReader, SessionLogQuota, VolatileQuota};
+use moev_gateway::config::{GatewayConfig, QuotaMode};
 use moev_gateway::ratelimit::RateLimiter;
 use moev_gateway::routes::AppState;
 use moev_gateway::{build_router, GatewayError};
@@ -33,6 +35,38 @@ impl InferenceBackend for FakeBackend {
             text: "ok motor".into(),
             tokens_generated: self.tokens,
         })
+    }
+    // No es una condición de operación: ningún test de este fichero streamea
+    // con FakeBackend (el doble de streaming es FakeStreamBackend).
+    fn stream(
+        &self,
+        _req: &ChatRequest,
+        _cap: u32,
+    ) -> Result<Box<dyn Iterator<Item = Result<String, GatewayError>> + Send>, GatewayError> {
+        Err(GatewayError::StreamingNoSoportado)
+    }
+}
+
+/// Backend falso de streaming (B13): entrega los chunks indicados.
+struct FakeStreamBackend {
+    chunks: Vec<&'static str>,
+    tokens: u64,
+}
+impl InferenceBackend for FakeStreamBackend {
+    fn complete(&self, _req: &ChatRequest, _cap: u32) -> Result<BackendOutput, GatewayError> {
+        Ok(BackendOutput {
+            text: self.chunks.concat(),
+            tokens_generated: self.tokens,
+        })
+    }
+    fn stream(
+        &self,
+        _req: &ChatRequest,
+        _cap: u32,
+    ) -> Result<Box<dyn Iterator<Item = Result<String, GatewayError>> + Send>, GatewayError> {
+        Ok(Box::new(
+            self.chunks.clone().into_iter().map(|c| Ok(c.to_string())),
+        ))
     }
 }
 
@@ -80,8 +114,24 @@ fn req_post(uri: &str, key: &str, body: &serde_json::Value) -> Request<Body> {
 }
 
 async fn body_json(res: axum::response::Response) -> serde_json::Value {
-    let bytes = axum::body::to_bytes(res.into_body(), 1_048_576).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), 1_048_576)
+        .await
+        .unwrap();
     serde_json::from_slice(&bytes).unwrap()
+}
+
+/// Extrae los payloads `data:` de un cuerpo SSE (eventos separados por
+/// `\n\n`), en orden.
+async fn sse_body(res: axum::response::Response) -> Vec<String> {
+    let bytes = axum::body::to_bytes(res.into_body(), 1_048_576)
+        .await
+        .unwrap();
+    String::from_utf8(bytes.to_vec())
+        .unwrap()
+        .split("\n\n")
+        .filter(|s| !s.trim().is_empty())
+        .filter_map(|s| s.strip_prefix("data: ").map(String::from))
+        .collect()
 }
 
 #[tokio::test]
@@ -91,7 +141,8 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-36-f0f1");
+    assert_eq!(v["version"], "iter-41-f0f1-b8b13");
+    assert_eq!(v["quota_mode"], "session-log");
 }
 
 #[tokio::test]
@@ -168,7 +219,11 @@ async fn rate_limit_429_y_retry_after() {
 
 #[tokio::test]
 async fn chat_backend_no_configurado_503() {
-    let st = state(1_000_000, 60, Arc::new(moev_gateway::backend::DisabledBackend));
+    let st = state(
+        1_000_000,
+        60,
+        Arc::new(moev_gateway::backend::DisabledBackend),
+    );
     let key = generar_key(&st);
     let body = serde_json::json!({
         "model": "tiny",
@@ -184,8 +239,15 @@ async fn chat_backend_no_configurado_503() {
 }
 
 #[tokio::test]
-async fn chat_stream_501() {
-    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 10 }));
+async fn chat_stream_devuelve_sse_valido() {
+    let st = state(
+        1_000_000,
+        60,
+        Arc::new(FakeStreamBackend {
+            chunks: vec!["Hola", " mundo"],
+            tokens: 9,
+        }),
+    );
     let key = generar_key(&st);
     let body = serde_json::json!({
         "model": "tiny",
@@ -196,7 +258,175 @@ async fn chat_stream_501() {
         .oneshot(req_post("/v1/chat/completions", &key, &body))
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(res.status(), StatusCode::OK);
+    let ct = res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .to_string();
+    assert!(ct.starts_with("text/event-stream"), "content-type: {ct}");
+    let events = sse_body(res).await;
+    assert_eq!(
+        events.last().expect("cierre"),
+        "[DONE]",
+        "el stream cierra con data: [DONE]"
+    );
+    assert!(events.len() >= 2, "deltas + cierre: {events:?}");
+    let mut text = String::new();
+    for ev in &events[..events.len() - 1] {
+        let v: serde_json::Value = serde_json::from_str(ev).expect("evento JSON válido");
+        assert_eq!(v["object"], "chat.completion.chunk");
+        assert_eq!(v["model"], "tiny");
+        if let Some(c) = v["choices"][0]["delta"]["content"].as_str() {
+            text.push_str(c);
+        }
+    }
+    assert_eq!(text, "Hola mundo");
+}
+
+#[tokio::test]
+async fn chat_stream_cierra_con_done() {
+    let st = state(
+        1_000_000,
+        60,
+        Arc::new(FakeStreamBackend {
+            chunks: vec!["a", "b", "c"],
+            tokens: 3,
+        }),
+    );
+    let key = generar_key(&st);
+    let body = serde_json::json!({
+        "model": "tiny",
+        "messages": [{"role": "user", "content": "hola"}],
+        "stream": true,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let events = sse_body(res).await;
+    assert_eq!(
+        events.last().expect("último evento"),
+        "[DONE]",
+        "el stream cierra con data: [DONE]"
+    );
+    // El penúltimo es el chunk final con finish_reason=stop.
+    let fin: serde_json::Value = serde_json::from_str(&events[events.len() - 2]).unwrap();
+    assert_eq!(fin["choices"][0]["finish_reason"], "stop");
+    assert!(fin["choices"][0]["delta"]["content"].is_null());
+}
+
+#[tokio::test]
+async fn chat_stream_sin_backend_devuelve_503() {
+    let st = state(
+        1_000_000,
+        60,
+        Arc::new(moev_gateway::backend::DisabledBackend),
+    );
+    let key = generar_key(&st);
+    let body = serde_json::json!({
+        "model": "tiny",
+        "messages": [{"role": "user", "content": "hola"}],
+        "stream": true,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let v = body_json(res).await;
+    assert_eq!(v["error"]["code"], "backend_unavailable");
+}
+
+// ─── B8: cuota persistente sobre el ledger de sesión ────────────────────
+
+#[tokio::test]
+async fn gateway_quota_persiste_tras_reinicio() {
+    let dir = std::env::temp_dir().join(format!("moev-gw-b8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("session.moevlog");
+    let _ = std::fs::remove_file(&log_path);
+
+    let st = AppState {
+        auth: Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap()),
+        config: Arc::new(GatewayConfig {
+            models: vec!["tiny".into()],
+            volatile_keys: true,
+            quota_mode: QuotaMode::SessionLog,
+            quota_log_path: log_path.clone(),
+            ..GatewayConfig::default()
+        }),
+        quota: Arc::new(SessionLogQuota::open(&log_path, 1_000_000).unwrap()),
+        backend: Arc::new(FakeBackend { tokens: 100 }),
+        limiter: Arc::new(RateLimiter::new(60)),
+    };
+    let key = generar_key(&st);
+    let body = serde_json::json!({
+        "model": "tiny",
+        "messages": [{"role": "user", "content": "hola"}],
+    });
+    let router = build_router(st);
+    for _ in 0..3 {
+        let res = router
+            .clone()
+            .oneshot(req_post("/v1/chat/completions", &key, &body))
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::OK,
+            "cuerpo del error: {:?}",
+            body_json(res).await
+        );
+    }
+    // «Cierra»: el router y su estado se sueltan; el ledger queda en disco.
+    drop(router);
+
+    // «Arranca de nuevo»: el saldo se reconstruye EXCLUSIVAMENTE desde los
+    // registros del ledger.
+    let st2 = SessionLogQuota::open(&log_path, 1_000_000).unwrap();
+    let snap = st2.snapshot();
+    // 3 peticiones × 100 tokens × tiny (M8B, w=0,4) = 3 × 40 = 120 mCU.
+    assert_eq!(
+        snap.consumo_milli, 120,
+        "Σ cu_consumido = 3 * (tokens * w / 1000)"
+    );
+    // Un reinicio NUNCA re-aporta: el aporte sale de los registros (uno solo).
+    assert_eq!(snap.aporte_milli, 1_000_000);
+    assert_eq!(snap.saldo_milli, 999_880);
+    assert!(st2.is_persistent(), "session-log es persistente");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gateway_quota_session_log_corrupto_se_rechaza() {
+    // Directorio PROPIO (los tests corren en paralelo: no compartir tmp con
+    // `gateway_quota_persiste_tras_reinicio`, que elimina su dir al final).
+    let dir = std::env::temp_dir().join(format!("moev-gw-b8-corrupto-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("corrupto.moevlog");
+    let _ = std::fs::remove_file(&log_path);
+    {
+        let q = SessionLogQuota::open(&log_path, 500_000).expect("ledger sano");
+        let _ = q.consume_tokens(10, 4);
+    } // drop → los registros están en disco (append+sync por registro)
+
+    // Corromper UN byte del primer registro (dentro del payload, tras la
+    // cabecera [len u32][crc u32] de 8 B): el CRC deja de cuadrar.
+    let mut bytes = std::fs::read(&log_path).expect("leer ledger");
+    assert!(bytes.len() > 16, "cabecera + al menos un registro");
+    bytes[16] ^= 0xFF;
+    std::fs::write(&log_path, &bytes).expect("escribir ledger corrupto");
+
+    let err = SessionLogQuota::open(&log_path, 500_000)
+        .expect_err("un ledger corrupto NO arranca (fail-closed)");
+    assert!(
+        matches!(err, GatewayError::Storage(ref w) if w.contains("crc inválido")),
+        "error esperado Storage(\"crc inválido\"), obtenido: {err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -305,6 +535,9 @@ fn config_default_es_loopback_8787() {
     assert_eq!(c.port, 8787);
     assert!(!c.volatile_keys);
     assert!(c.backend_url.is_none());
+    // B8: el default de producción es cuota PERSISTENTE sobre session-log.
+    assert_eq!(c.quota_mode, QuotaMode::SessionLog);
+    assert!(!c.quota_log_path.as_os_str().is_empty());
 }
 
 #[test]
@@ -378,7 +611,10 @@ fn audit_line_sin_secretos() {
         42,
         Some("Bearer sk-moev-secreta-supersecreta"),
     );
-    assert!(!l.contains("sk-moev-secreta"), "la key cruda NO sale en el log: {l}");
+    assert!(
+        !l.contains("sk-moev-secreta"),
+        "la key cruda NO sale en el log: {l}"
+    );
     assert!(!l.contains("Bearer"), "el esquema NO sale en el log: {l}");
     for campo in [
         "\"method\":\"POST\"",
@@ -418,4 +654,46 @@ fn config_rechaza_seccion_auth() {
     assert!(GatewayConfig::load_from_str(raw).is_err());
     let raw2 = "bearer = \"xyz\"\n";
     assert!(GatewayConfig::load_from_str(raw2).is_err());
+}
+
+#[test]
+fn catalogo_moe_apache2_resuelve_alias_y_ids_reales() {
+    use moev_gateway::config::ModelClass;
+    // 3 modelos MoE principales Apache-2.0 + tier federado + alias heredados.
+    assert_eq!(ModelClass::from_name("olmoe-7b"), Some(ModelClass::Tiny));
+    assert_eq!(
+        ModelClass::from_name("allenai/OLMoE-1B-7B-0125-Instruct"),
+        Some(ModelClass::Tiny)
+    );
+    assert_eq!(
+        ModelClass::from_name("gpt-oss-20b"),
+        Some(ModelClass::Standard)
+    );
+    assert_eq!(
+        ModelClass::from_name("openai/gpt-oss-20b"),
+        Some(ModelClass::Standard)
+    );
+    assert_eq!(
+        ModelClass::from_name("qwen3-30b-a3b"),
+        Some(ModelClass::Standard)
+    );
+    assert_eq!(
+        ModelClass::from_name("Qwen/Qwen3-30B-A3B"),
+        Some(ModelClass::Standard)
+    );
+    assert_eq!(
+        ModelClass::from_name("qwen3-235b-a22b"),
+        Some(ModelClass::High)
+    );
+    assert_eq!(
+        ModelClass::from_name("Qwen/Qwen3-235B-A22B"),
+        Some(ModelClass::High)
+    );
+    assert_eq!(ModelClass::from_name("tiny"), Some(ModelClass::Tiny));
+    assert_eq!(
+        ModelClass::from_name("standard"),
+        Some(ModelClass::Standard)
+    );
+    assert_eq!(ModelClass::from_name("high"), Some(ModelClass::High));
+    assert_eq!(ModelClass::from_name("modelo-inexistente"), None);
 }

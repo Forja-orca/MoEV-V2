@@ -28,17 +28,17 @@ Los `TTFT` son la **cota superior** (anillo SIN solapado — S-47); `TTFT↓` es
 
 ## Desglose del TTFT (cota superior) para los criterios del mandato
 
-| Punto | Cómputo (pared) | Anillo `KV` | Transferencia `KV` | TTFT | Throughput prefill |
-|---|---|---|---|---|---|
-| 128K @50 nodos @100Mbps | 1.1 s | 41.6 s | 2.8 s | **45.6 s** | 120k tok/s |
-| 128K @50 nodos @1Gbps | 1.1 s | 4.8 s | 0.3 s | **6.3 s** | 120k tok/s |
-| 128K @50 nodos @10Gbps | 1.1 s | 1.2 s | 0.1 s | **2.4 s** | 120k tok/s |
-| 1M @50 nodos @100Mbps | 2.6 min | 11.2 min | 13.7 s | **14.0 min** | 7k tok/s |
-| 1M @50 nodos @1Gbps | 2.6 min | 1.2 min | 1.4 s | **3.7 min** | 7k tok/s |
-| 1M @50 nodos @10Gbps | 2.6 min | 9.1 s | 0.2 s | **2.7 min** | 7k tok/s |
-| 1M @100 nodos @100Mbps | 1.9 min | 9.4 min | 5.7 s | **11.4 min** | 9k tok/s |
-| 1M @100 nodos @1Gbps | 1.9 min | 1.0 min | 0.6 s | **3.0 min** | 9k tok/s |
-| 1M @100 nodos @10Gbps | 1.9 min | 10.5 s | 0.1 s | **2.1 min** | 9k tok/s |
+| Punto | Cómputo (pared) | Anillo `KV` | Transferencia `KV` | TTFT | Throughput cómputo (`L/wall`) | Throughput efectivo (`L/TTFT`, iter-42) |
+|---|---|---|---|---|---|---|
+| 128K @50 nodos @100Mbps | 1.1 s | 41.6 s | 2.8 s | **45.6 s** | 119.2k tok/s | **2.87k tok/s** |
+| 128K @50 nodos @1Gbps | 1.1 s | 4.8 s | 0.3 s | **6.3 s** | 119.2k tok/s | **20.81k tok/s** |
+| 128K @50 nodos @10Gbps | 1.1 s | 1.2 s | 0.1 s | **2.4 s** | 119.2k tok/s | **54.61k tok/s** |
+| 1M @50 nodos @100Mbps | 2.6 min | 11.2 min | 13.7 s | **14.0 min** | 6.7k tok/s | **1.25k tok/s** |
+| 1M @50 nodos @1Gbps | 2.6 min | 1.2 min | 1.4 s | **3.7 min** | 6.7k tok/s | **4.72k tok/s** |
+| 1M @50 nodos @10Gbps | 2.6 min | 9.1 s | 0.2 s | **2.7 min** | 6.7k tok/s | — |
+| 1M @100 nodos @100Mbps | 1.9 min | 9.4 min | 5.7 s | **11.4 min** | 9.2k tok/s | — |
+| 1M @100 nodos @1Gbps | 1.9 min | 1.0 min | 0.6 s | **3.0 min** | 9.2k tok/s | — |
+| 1M @100 nodos @10Gbps | 1.9 min | 10.5 s | 0.1 s | **2.1 min** | 9.2k tok/s | **8.32k tok/s** |
 
 ## Transferencia de `KV` comprimida (una sola vez, en paralelo)
 

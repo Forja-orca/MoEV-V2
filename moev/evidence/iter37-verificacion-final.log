@@ -1,0 +1,31 @@
+# === iter-37 — barrido final de verificación de la fusión (round-trip) ===
+# fecha UTC: 2026-12-19T03:15:56Z
+# método: curl de raw.githubusercontent + gitblob sha256 (repo en formato
+# de objetos SHA-256: sha256("blob <n>\0"+contenido)) contra copia local.
+# nota: primera pasada (03:08:54Z) detectó 1 byte de deriva en
+# iter36-release-workspace-f0f1.log ('0 passed' vs '1 passed' en
+# iss5_block_sync); corregido en commit e28240fa; esta segunda pasada
+# (03:15:56Z) cierra 18/18 OK.
+
+OK                 1173 B remoto /    1173 B local  moev/crates/moev-gateway/Cargo.toml
+OK                 3747 B remoto /    3747 B local  moev/crates/moev-gateway/src/lib.rs
+OK                13180 B remoto /   13180 B local  moev/crates/moev-gateway/src/auth.rs
+OK                 7916 B remoto /    7916 B local  moev/crates/moev-gateway/src/config.rs
+OK                 9204 B remoto /    9204 B local  moev/crates/moev-gateway/src/routes.rs
+OK                 4340 B remoto /    4340 B local  moev/crates/moev-gateway/src/backend.rs
+OK                 3463 B remoto /    3463 B local  moev/crates/moev-gateway/src/bridge.rs
+OK                 2362 B remoto /    2362 B local  moev/crates/moev-gateway/src/audit.rs
+OK                 2360 B remoto /    2360 B local  moev/crates/moev-gateway/src/ratelimit.rs
+OK                 5647 B remoto /    5647 B local  moev/crates/moev-gateway/src/error.rs
+OK                14448 B remoto /   14448 B local  moev/crates/moev-gateway/tests/gateway_tests.rs
+OK                 5222 B remoto /    5222 B local  moev/evidence/iter36-gateway-f0f1.log
+OK                24625 B remoto /   24625 B local  moev/evidence/iter36-release-workspace-f0f1.log
+OK                 5543 B remoto /    5543 B local  moev/docs/DESKTOP_APP.md
+OK                22004 B remoto /   22004 B local  moev/docs/historial/LEDGER-continuacion-sandbox-20261219.md
+ESPEJO_GUARDADO    9816 B remoto (guardado en moev/docs/MEMORIA_SESIONES.md)
+OK                 9749 B remoto /    9749 B local  MEMORIA_SESIONES.md
+OK                94861 B remoto  moev/LEDGER.md (ancla: sync operador 94861 B, blob f8953783…)
+
+TOTAL comprobaciones: 18 (17 ficheros round-trip + 1 ancla LEDGER)
+Fallos: 0
+VEREDICTO: FUSION_VERIFICADA

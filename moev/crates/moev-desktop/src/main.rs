@@ -1,237 +1,251 @@
-//! moev-desktop — App de escritorio MoEV (F2).
+//! moev-desktop (F2, B9): UN solo binario, UN solo proceso.
 //!
-//! Arquitectura: un solo binario que EMBEBE el gateway (axum en thread tokio
-//! separado) y la UI egui/eframe en el thread principal. La UI **no toca
-//! moev-core**; solo usa la API del gateway (docs/DESKTOP_APP.md).
+//! - El gateway (`build_router` + `axum::serve`) corre en un task del
+//!   runtime tokio dedicado; la UI egui se queda el hilo principal.
+//! - La API key se genera UNA vez en el arranque (`getrandom` vía
+//!   `AuthService::generate_and_store`) y su digest va al keychain del SO
+//!   (o a memoria volátil en desarrollo); la key en claro solo existe en
+//!   el modal de una sola vez (B11).
+//! - Cuota persistente por defecto: `session-log` sobre el ledger de
+//!   sesión en `moev-desktop-data/moev-session.moevlog` (B8). Al cerrar la
+//!   app, el hook `on_exit` descarga el ledger (`flush_ledger`) y el
+//!   proceso muere con su gateway — sin daemon separado en F2 (eso es
+//!   F5/F6).
 //!
-//! 4 pantallas (pestañas):
-//! 1. Dashboard  — modelo activo, puerto, uptime, contadores 24 h, estado nodo
-//! 2. Cuota      — aporte/consumo/saldo mCU + BANNER OBLIGATORIO volátil
-//! 3. Conexiones — puerto, endpoints, key enmascarada, rotar, copiar snippet
-//! 4. Seguridad  — keychain, última rotación, bind, clientes, log auditoría
+//! La UI exige display X11/Wayland EN RUNTIME (la compilación es headless);
+//! la lógica de presentación (`ViewModels`, modal, banner) está testeada sin
+//! display en `viewmodel.rs` y `key_modal.rs`.
 
-#![allow(dead_code)] // Campos y funciones reservados para F3 (receipts reales,
-                     // binding de comité, streaming SSE visual). Se mantienen
-                     // intencionados para no romper la API cuando se activen
-                     // en la siguiente iteración.
-
-use moev_gateway::{run as run_gateway, GatewayConfig, AppState as GatewayAppState};
+use anyhow::Context as _;
+use moev_gateway::bridge::QuotaReader;
+use moev_gateway::config::{GatewayConfig, QuotaMode};
+use moev_gateway::routes::{build_router, AppState};
+use moev_gateway::{AuthService, GATEWAY_VERSION};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::sync::Mutex as StdMutex;
-use anyhow::Result;
-use tracing_subscriber::{EnvFilter, fmt};
-use std::time::Instant;
 
-mod screens;
-mod state;
-mod widgets;
+mod key_modal;
+mod ui;
+mod viewmodel;
 
-use screens::*;
-use state::{Toast, ToastKind};
+use key_modal::KeyModal;
+use viewmodel::{
+    ConnectionsViewModel, DashboardViewModel, GatewayStateView, QuotaViewModel, SecurityViewModel,
+};
 
-fn main() -> Result<()> {
-    // logging
-    fmt()
-        .with_env_filter(EnvFilter::from_default_env()
-            .add_directive("moev_desktop=info".parse()?)
-            .add_directive("moev_gateway=info".parse()?))
-        .init();
-
-    // Config por defecto (puede sobreescribirse con moev-desktop.toml)
-    let config = GatewayConfig::default();
-
-    // Estado compartido del gateway
-    let state = Arc::new(GatewayAppState::from_config(&config)?);
-
-    // Arrancar gateway en background (tokio runtime dedicado)
-    let _gateway_state = state.clone();
-    let gateway_config = config.clone();
-    std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .expect("tokio runtime");
-        rt.block_on(async move {
-            if let Err(e) = run_gateway(gateway_config).await {
-                tracing::error!("gateway error: {e}");
-            }
-        });
-    });
-
-    // Esperar un momento a que el gateway levante el puerto
-    std::thread::sleep(std::time::Duration::from_millis(500));
-
-    // App eframe/egui
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1100.0, 780.0])
-            .with_min_inner_size([900.0, 600.0])
-            .with_title("MoEV Desktop — iter-36 F2"),
-        centered: true,
-        persist_window: true,
-        ..Default::default()
-    };
-
-    eframe::run_native(
-        "MoEV Desktop",
-        options,
-        Box::new(|cc| {
-            // Tema oscuro, sin animaciones, español
-            configure_egui(cc);
-            Ok(Box::new(MoevApp::new(state)))
-        }),
-    ).map_err(|e| anyhow::anyhow!("eframe error: {e}"))
-}
-
-fn configure_egui(cc: &eframe::CreationContext<'_>) {
-    // Tema oscuro
-    cc.egui_ctx.set_theme(egui::Theme::Dark);
-
-    let mut style = (*cc.egui_ctx.style()).clone();
-    // Sin animaciones
-    style.animation_time = 0.0;
-    // Tipografía mono para código/snippets
-    style.text_styles.get_mut(&egui::TextStyle::Monospace).unwrap().size = 13.0;
-    cc.egui_ctx.set_style(style);
-
-    // Cargar fuentes si hay personalizadas
-    let mut fonts = egui::FontDefinitions::default();
-    // Usar fuente del sistema (Segoe UI / Noto Sans)
-    fonts.families.insert(
-        egui::FontFamily::Proportional,
-        vec!["Segoe UI".to_owned(), "Noto Sans".to_owned()],
-    );
-    fonts.families.insert(
-        egui::FontFamily::Monospace,
-        vec!["Cascadia Mono".to_owned(), "JetBrains Mono".to_owned(), "Consolas".to_owned()],
-    );
-    cc.egui_ctx.set_fonts(fonts);
-}
-
-/// Estado de la app desktop (UI)
-struct MoevApp {
-    state: Arc<GatewayAppState>,
-    // UI state
-    active_tab: Tab,
-    // Cuota: para refrescar periódicamente
-    quota_snapshot: Arc<StdMutex<moev_gateway::QuotaSnapshot>>,
-    // Log auditoría (últimas 100 líneas)
-    audit_log: Arc<StdMutex<Vec<String>>>,
-    // Key actual mostrada (si hay generación pendiente)
-    pending_key: Option<String>,
-    // Notificaciones toast
-    toasts: Vec<Toast>,
-    // Timer para refresco de cuota
-    last_quota_refresh: Instant,
-    // Saldo actual (cache)
-    saldo_milli: i64,
-}
-
+/// Pantalla activa del menú lateral.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
+enum Pantalla {
     Dashboard,
     Cuota,
     Conexiones,
     Seguridad,
 }
 
-impl Default for Tab {
-    fn default() -> Self { Tab::Dashboard }
+fn main() -> anyhow::Result<()> {
+    // Data-dir del esqueleto F2: relativo al cwd. El instalador (F5/F6)
+    // lo ubicará en el data-dir de plataforma; se documenta como decisión
+    // del esqueleto, no como layout final.
+    let data_dir = PathBuf::from("moev-desktop-data");
+    std::fs::create_dir_all(&data_dir).context("crear data-dir del escritorio")?;
+    let cfg = GatewayConfig {
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: data_dir.join("moev-session.moevlog"),
+        ..GatewayConfig::default()
+    };
+    cfg.validate().context("config del gateway inválida")?;
+
+    let escuchando = Arc::new(AtomicBool::new(false));
+    // Runtime tokio DEDICADO en segundo plano: eframe se queda el hilo
+    // principal (su event loop no es tokio).
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("runtime tokio")?;
+    let state = AppState::from_config(&cfg).context("estado del gateway")?;
+    // La key nace AQUÍ (una sola vez): `generate_and_store` ya usa getrandom
+    // y deja el digest en el keychain/memoria; la clave cruda pasa al modal.
+    let key = state.auth.generate_and_store().context("generar API key")?;
+    let auth = Arc::clone(&state.auth);
+    let config = Arc::clone(&state.config);
+    let quota = Arc::clone(&state.quota);
+    let esc_task = Arc::clone(&escuchando);
+    let cfg_task = cfg;
+    rt.spawn(async move {
+        match gateway_task(cfg_task, state, esc_task).await {
+            Ok(()) => eprintln!("moev-desktop: gateway terminado"),
+            Err(e) => eprintln!("moev-desktop: gateway falló: {e:#}"),
+        }
+    });
+
+    let app = MoevApp {
+        auth,
+        config,
+        quota,
+        escuchando,
+        pantalla: Pantalla::Dashboard,
+        modal: KeyModal::new(key),
+        guardada_check: false,
+    };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("MoEV")
+            .with_inner_size([1024.0, 720.0]),
+        ..eframe::NativeOptions::default()
+    };
+    eframe::run_native(
+        "MoEV",
+        options,
+        Box::new(move |_cc| Ok(Box::new(app) as Box<dyn eframe::App>)),
+    )
+    .map_err(|e| anyhow::anyhow!("UI egui: {e}"))
 }
 
-impl MoevApp {
-    fn new(state: Arc<GatewayAppState>) -> Self {
-        let quota = state.quota.snapshot();
-        let saldo_milli = quota.saldo_milli;
-        Self {
-            state,
-            active_tab: Tab::default(),
-            quota_snapshot: Arc::new(StdMutex::new(quota)),
-            audit_log: Arc::new(StdMutex::new(Vec::new())),
-            pending_key: None,
-            toasts: Vec::new(),
-            last_quota_refresh: Instant::now(),
-            saldo_milli,
-        }
-    }
+/// Sirve el gateway embebido hasta que el proceso muera.
+async fn gateway_task(
+    cfg: GatewayConfig,
+    state: AppState,
+    escuchando: Arc<AtomicBool>,
+) -> anyhow::Result<()> {
+    let addr = std::net::SocketAddr::new(cfg.bind, cfg.port);
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .with_context(|| format!("bind del gateway en {addr}"))?;
+    escuchando.store(true, Ordering::Relaxed);
+    eprintln!("moev-desktop: gateway embebido en {addr} ({GATEWAY_VERSION})");
+    axum::serve(listener, build_router(state)).await?;
+    Ok(())
+}
 
-    fn show_toast(&mut self, msg: impl Into<String>, kind: ToastKind) {
-        self.toasts.push(Toast { msg: msg.into(), kind, created: Instant::now() });
-    }
-
-    fn refresh_quota(&mut self) {
-        let snap = self.state.quota.snapshot();
-        *self.quota_snapshot.lock().unwrap() = snap;
-        self.saldo_milli = snap.saldo_milli;
-        self.last_quota_refresh = Instant::now();
-    }
+/// La app egui: renderiza `ViewModels`, nunca decide.
+struct MoevApp {
+    auth: Arc<AuthService>,
+    config: Arc<GatewayConfig>,
+    quota: Arc<dyn QuotaReader>,
+    escuchando: Arc<AtomicBool>,
+    pantalla: Pantalla,
+    modal: KeyModal,
+    /// Checkbox "He guardado la key" del modal (obligatorio para cerrar).
+    guardada_check: bool,
 }
 
 impl eframe::App for MoevApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Refrescar cuota cada 2s
-        if self.last_quota_refresh.elapsed().as_secs() >= 2 {
-            self.refresh_quota();
-        }
+        // Tema oscuro por defecto (B10): sin emojis, sin animaciones.
+        ctx.set_visuals(egui::Visuals::dark());
 
-        // Top bar con tabs
-        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("MoEV Desktop").size(20.0).strong().color(egui::Color32::from_rgb(0xD2, 0x8A, 0x3F)));
-                ui.separator();
-                for tab in [Tab::Dashboard, Tab::Cuota, Tab::Conexiones, Tab::Seguridad] {
-                    let selected = self.active_tab == tab;
-                    let label = match tab {
-                        Tab::Dashboard => "📊 Dashboard",
-                        Tab::Cuota => "💰 Cuota",
-                        Tab::Conexiones => "🔗 Conexiones",
-                        Tab::Seguridad => "🔒 Seguridad",
-                    };
-                    if ui.selectable_label(selected, label).clicked() {
-                        self.active_tab = tab;
-                    }
+        // ViewModels puros, reconstruidos cada frame desde datos vivos
+        // (constructores idempotentes — el estado NO vive en la UI).
+        let estado = GatewayStateView {
+            version: GATEWAY_VERSION.to_string(),
+            modelos: self.config.models.clone(),
+            bind: self.config.bind.to_string(),
+            port: self.config.port,
+            escuchando: self.escuchando.load(Ordering::Relaxed),
+        };
+        let dashboard_vm = DashboardViewModel::from_gateway_state(&estado);
+        let quota_vm =
+            QuotaViewModel::from_ledger(self.quota.snapshot(), self.quota.is_persistent());
+        let key_visible = if self.modal.debe_mostrarse() {
+            Some(self.modal.key().to_string())
+        } else {
+            None
+        };
+        let conexiones_vm = ConnectionsViewModel::from_config(
+            &self.config.bind.to_string(),
+            self.config.port,
+            key_visible,
+            self.modal.aperturas_sin_guardar(),
+        );
+        let seguridad_vm = SecurityViewModel::from_keychain_status(
+            !self.config.volatile_keys,
+            self.auth.ids().len(),
+            GATEWAY_VERSION,
+        );
+
+        egui::SidePanel::left("nav").show(ctx, |ui| {
+            ui.heading("MoEV");
+            ui.separator();
+            for (p, nombre) in [
+                (Pantalla::Dashboard, "Dashboard"),
+                (Pantalla::Cuota, "Cuota"),
+                (Pantalla::Conexiones, "Conexiones"),
+                (Pantalla::Seguridad, "Seguridad"),
+            ] {
+                if ui.selectable_label(self.pantalla == p, nombre).clicked() {
+                    self.pantalla = p;
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let snap = self.quota_snapshot.lock().unwrap();
-                    ui.label(egui::RichText::new(format!("Saldo: {} mCU", snap.saldo_milli))
-                        .monospace().color(if snap.saldo_milli >= 0 { egui::Color32::GREEN } else { egui::Color32::RED }));
-                });
-            });
-        });
-
-        // Toast notifications
-        if !self.toasts.is_empty() {
-            egui::TopBottomPanel::bottom("toasts").show(ctx, |ui| {
-                let mut to_keep = Vec::new();
-                for toast in self.toasts.drain(..) {
-                    let age = toast.created.elapsed().as_secs_f32();
-                    if age < 5.0 {
-                        let color = match toast.kind {
-                            ToastKind::Info => egui::Color32::from_rgb(0x3A, 0x7C, 0xBD),
-                            ToastKind::Warning => egui::Color32::from_rgb(0xD2, 0x8A, 0x3F),
-                            ToastKind::Error => egui::Color32::from_rgb(0xBD, 0x3A, 0x3A),
-                        };
-                        ui.horizontal(|ui| {
-                            ui.colored_label(color, &toast.msg);
-                        });
-                        to_keep.push(toast);
-                    }
-                }
-                self.toasts = to_keep;
-            });
-        }
-
-        // Contenido de la pestaña activa
-        egui::CentralPanel::default().show(ctx, |ui| {
-            match self.active_tab {
-                Tab::Dashboard => dashboard_tab(ui, &self.state, &mut self.pending_key, &mut self.toasts),
-                Tab::Cuota => cuota_tab(ui, &self.quota_snapshot, &mut self.toasts),
-                Tab::Conexiones => conexiones_tab(ui, &self.state, &mut self.pending_key, &mut self.toasts),
-                Tab::Seguridad => seguridad_tab(ui, &self.state, &self.audit_log, &mut self.toasts),
             }
         });
 
-        // Repaint cada 2s para cuota
-        ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        // Modal de key de una sola vez (B11): obligatorio y bloqueante.
+        if self.modal.debe_mostrarse() {
+            egui::Window::new("API key — guárdala AHORA, no se puede recuperar")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label(
+                        "Esta key NO se volverá a mostrar una vez guardada: el keychain \
+                         solo conserva su digest SHA-256. Si la pierdes, hay que rotar.",
+                    );
+                    ui.separator();
+                    ui.monospace(egui::RichText::new(self.modal.key()).heading());
+                    ui.horizontal(|ui| {
+                        if ui.button("Copiar").clicked() {
+                            ctx.copy_text(self.modal.key().to_owned());
+                        }
+                        ui.checkbox(&mut self.guardada_check, "He guardado la key");
+                        if self.modal.aperturas_sin_guardar() > 0 {
+                            ui.colored_label(
+                                egui::Color32::YELLOW,
+                                format!(
+                                    "cierres sin guardar: {} de 3 (al tercero rota)",
+                                    self.modal.aperturas_sin_guardar()
+                                ),
+                            );
+                        }
+                    });
+                    ui.add_enabled_ui(self.guardada_check, |ui| {
+                        if ui.button("Cerrar").clicked() {
+                            self.modal.marcar_guardada();
+                            self.guardada_check = false;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Cerrar sin guardar").clicked() {
+                            match self.modal.cerrar(&self.auth) {
+                                Ok(true) => {
+                                    self.guardada_check = false;
+                                }
+                                Ok(false) => {}
+                                Err(e) => {
+                                    ui.colored_label(
+                                        egui::Color32::RED,
+                                        format!("rotación falló: {e}"),
+                                    );
+                                }
+                            }
+                        }
+                    });
+                });
+        }
+
+        match self.pantalla {
+            Pantalla::Dashboard => ui::dashboard::render(ctx, &dashboard_vm),
+            Pantalla::Cuota => ui::quota::render(ctx, &quota_vm),
+            Pantalla::Conexiones => {
+                ui::connections::render(ctx, &conexiones_vm, &mut self.modal, &self.auth);
+            }
+            Pantalla::Seguridad => ui::security::render(ctx, &seguridad_vm),
+        }
+    }
+
+    /// Hook de cierre (B8): descargar el ledger antes de morir. El append
+    /// ya hace `sync_all` por registro — esto es la barandilla final.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Err(e) = self.quota.flush_ledger() {
+            eprintln!("moev-desktop: flush del ledger al cerrar falló: {e}");
+        }
     }
 }

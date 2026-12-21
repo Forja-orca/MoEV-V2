@@ -1,0 +1,6 @@
+=== FMT CHECK ===
+FMT_EXIT=0
+=== CLIPPY ===
+    Checking moev-gateway v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-gateway)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.10s
+CLIPPY_EXIT=0

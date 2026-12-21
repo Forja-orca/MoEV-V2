@@ -1,0 +1,95 @@
+# Catálogo de modelos MoE de licencia libre verificados (Apache-2.0)
+#
+# Propósito: permitir ejecutar modelos de frontera sobre hardware modesto o
+# reciclado unido en red (llama.cpp RPC / prima.cpp PRP), con pesos y licencias
+# verificables y trazables.
+#
+# Nota honesta: los tamaños GGUF indicados son rangos de cuantización publicados
+# por sus mantenedores/comunidad; los hashes exactos se fijan en `pins/` una vez
+# descargado y verificado cada artefacto en hardware destino.
+# El único GGUF pineado y verificado byte-a-byte en CI hoy es `qwen2.5-0.5b-q2_k`.
+
+schema_version = 1
+
+[[model]]
+id = "olmoe-7b"
+gateway_alias = "tiny"
+repo = "allenai/OLMoE-1B-7B-0125-Instruct"
+gguf_repo = "allenai/OLMoE-1B-7B-0924-GGUF"
+architecture = "MoE"
+license = "Apache-2.0"
+total_params_b = 7.0
+active_params_b = 1.0
+recommended_quant = "Q4_K_M"
+approx_size_gb = 4.5
+min_cluster_ram_gb = 6
+recommended_nodes_2gb = 4
+recommended_nodes_8gb = 1
+credit_weight = "M8B"
+verified_on_local_disk = false
+
+[[model]]
+id = "gpt-oss-20b"
+gateway_alias = "standard"
+repo = "openai/gpt-oss-20b"
+architecture = "MoE"
+license = "Apache-2.0"
+total_params_b = 21.0
+active_params_b = 3.6
+recommended_quant = "MXFP4 / Q4_K_M"
+approx_size_gb = 14.0
+min_cluster_ram_gb = 16
+recommended_nodes_2gb = 12
+recommended_nodes_8gb = 3
+credit_weight = "M20B"
+verified_on_local_disk = false
+
+[[model]]
+id = "qwen3-30b-a3b"
+gateway_alias = "standard"
+repo = "Qwen/Qwen3-30B-A3B"
+gguf_repo = "Qwen/Qwen3-30B-A3B-GGUF"
+architecture = "MoE"
+license = "Apache-2.0"
+total_params_b = 30.5
+active_params_b = 3.3
+recommended_quant = "Q4_K_M"
+approx_size_gb = 19.0
+min_cluster_ram_gb = 24
+recommended_nodes_2gb = 16
+recommended_nodes_8gb = 4
+credit_weight = "M20B"
+verified_on_local_disk = false
+
+[[model]]
+id = "qwen3-235b-a22b"
+gateway_alias = "high"
+repo = "Qwen/Qwen3-235B-A22B"
+architecture = "MoE"
+license = "Apache-2.0"
+total_params_b = 235.0
+active_params_b = 22.0
+recommended_quant = "Q3_K_M / Q4_K_M"
+approx_size_gb = 115.0
+min_cluster_ram_gb = 128
+recommended_nodes_2gb = 96
+recommended_nodes_8gb = 24
+credit_weight = "M230B"
+verified_on_local_disk = false
+
+[[model]]
+id = "qwen2.5-0.5b-q2_k"
+gateway_alias = "smoke"
+repo = "Qwen/Qwen2.5-0.5B-Instruct-GGUF"
+architecture = "Dense (solo smoke-test determinista CI)"
+license = "Apache-2.0"
+total_params_b = 0.5
+active_params_b = 0.5
+recommended_quant = "Q2_K"
+approx_size_gb = 0.415
+sha256_pinned = "9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8"
+min_cluster_ram_gb = 2
+recommended_nodes_2gb = 1
+recommended_nodes_8gb = 1
+credit_weight = "M8B"
+verified_on_local_disk = true

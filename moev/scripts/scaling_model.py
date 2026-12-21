@@ -175,7 +175,7 @@ def scale_row(n: int) -> dict:
     # --- Columna FEDERADA (v1.5, ADR-018) -----------------------------------
     clusters = ceil(n / CLUSTER_SIZE_V15)
     v15_activa = n > CLUSTER_SIZE_V15
-    handoff_rtt_ms = HANDOFF_MSGS / 2 * RTT_INTER_MS      # ida/vuelta por msg
+    handoff_rtt_ms = HANDOFF_MSGS * RTT_INTER_MS  # secuencial conservador (igual a mbb.rs: 7·RTT)
     handoff_overhead_ms = handoff_rtt_ms + HANDOFF_WIRE_KB * 8 / 10.0  # +10 KB @10ms
     sessions_day = n * CU_TX_PER_NODE_DAY
     deviated_day = sessions_day * DEVIATION_RATE
@@ -254,7 +254,7 @@ def main() -> None:
         fe_activa = fe["activa"]
         fe_head = (f"[FEDERADA v1.5] clusters={fe['clusters']} × {CLUSTER_SIZE_V15} (ADR-018) · "
               f"handoff/sesión: {fe['handoff_msgs']} msgs ≈ {HANDOFF_WIRE_KB:.0f} KB, "
-              f"overhead≈{fe['handoff_overhead_ms']:.0f} ms (3,5×RTT inter + wire)"
+              f"overhead≈{fe['handoff_overhead_ms']:.0f} ms (7×RTT inter secuencial + wire)"
               if fe_activa else
               "[FEDERADA v1.5] clusters=1 → v1 PURA (una isla ≤1.000): el handoff no "
               "opera intra-rango; se activa al superar 1.000 nodos (ADR-017/018)")
@@ -289,7 +289,7 @@ def main() -> None:
           f"(con ventana de {RELEASE_WINDOW_S/3600:.0f} h y release de {RELEASE_BYTES_NODE/GB:.1f} GB) → "
           f"a 1.000 ya es borderline ({1000*RELEASE_BYTES_NODE*8/RELEASE_WINDOW_S/1e6:.0f} Mbps), "
           f"a 10.000 obligatorio ({10000*RELEASE_BYTES_NODE*8/RELEASE_WINDOW_S/1e6:.0f} Mbps) + delta updates.")
-    print(f"R5 handoff: NO se desvía si overhead ({HANDOFF_MSGS/2*RTT_INTER_MS:.0f} ms + "
+    print(f"R5 handoff: NO se desvía si overhead ({HANDOFF_MSGS*RTT_INTER_MS:.0f} ms + "
           f"{HANDOFF_WIRE_KB:.0f} KB) ≥ coste local, o si carga local ≤{LOAD_DEVIATION_PCT}% "
           f"(default, HANDOFF_CONTRACT §11; configurable por operador).")
     print()

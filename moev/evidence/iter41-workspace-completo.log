@@ -1,0 +1,23 @@
+# === iter-41 — verificación COMPLETA del workspace (build + test) ===
+# fecha UTC: 2026-12-20T00:30:02Z
+# toolchain: rustc 1.100.1 (20ddd0171 2026-11-25) / cargo 1.100.1
+# commit: 47e2cab5e2b1cac5848601c1ba4250e0408e8bafde2d7cb700cb4ed5268c99b1 (rama iter40-aplicacion-diff)
+# perfil: ci-debug (opt-level=2, debug-assertions, overflow-checks)
+# maquina: 2 vCPU sandbox
+
+== paso 1: cargo build --locked --workspace --profile ci-debug ==
+help: consider removing the dependency on `serde_json`
+warning: `moev-relay` (manifest) generated 1 warning
+    Finished `ci-debug` profile [optimized + debuginfo] target(s) in 7m 51s
+BUILD_EXIT=0
+
+== paso 2: cargo test --locked --workspace --profile ci-debug ==
+TEST_EXIT=0
+
+== paso 3: suites y totales ==
+SUITES=64
+PASSED=228 FAILED=0 IGNORED=2
+
+== paso 4: fallos (vacío = sin fallos) ==
+== fin ==
+# fin UTC: 2026-12-20T00:41:33Z

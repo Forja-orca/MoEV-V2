@@ -7,13 +7,15 @@
 
 use crate::auth::{self, AuthService, KeyId, KeyStore, OsKeychainStore, VolatileKeyStore};
 use crate::backend::{ChatMessage, ChatRequest, InferenceBackend, LlamaServerBackend};
-use crate::bridge::{QuotaReader, VolatileQuota};
-use crate::config::{GatewayConfig, ModelClass};
+use crate::bridge::{QuotaReader, SessionLogQuota, VolatileQuota};
+use crate::config::{GatewayConfig, ModelClass, QuotaMode};
 use crate::error::GatewayError;
 use crate::ratelimit::RateLimiter;
-use crate::{GATEWAY_VERSION, QuotaSnapshot};
+use crate::{QuotaSnapshot, GATEWAY_VERSION};
 use axum::extract::State;
 use axum::http::{header::AUTHORIZATION, HeaderMap};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -54,7 +56,16 @@ impl AppState {
             }
         };
         let auth = Arc::new(AuthService::new(store)?);
-        let quota: Arc<dyn QuotaReader> = Arc::new(VolatileQuota::new(cfg.quota_initial_milli));
+        // Cuota (B8): session-log = saldo persistente sobre el ledger de
+        // sesión (un ledger corrupto RECHAZA el arranque — fail-closed);
+        // volatile = saldo en memoria (tests/sandbox).
+        let quota: Arc<dyn QuotaReader> = match cfg.quota_mode {
+            QuotaMode::Volatile => Arc::new(VolatileQuota::new(cfg.quota_initial_milli)),
+            QuotaMode::SessionLog => Arc::new(SessionLogQuota::open(
+                &cfg.quota_log_path,
+                cfg.quota_initial_milli,
+            )?),
+        };
         let backend: Arc<dyn InferenceBackend> = match &cfg.backend_url {
             Some(url) => Arc::new(LlamaServerBackend::new(url)),
             None => Arc::new(crate::backend::DisabledBackend),
@@ -110,6 +121,7 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "version": GATEWAY_VERSION,
         "models": st.config.models,
         "volatile_keys": st.config.volatile_keys,
+        "quota_mode": st.config.quota_mode.as_str(),
         "bind": st.config.bind.to_string(),
         "port": st.config.port,
     }))
@@ -134,11 +146,8 @@ async fn chat_completions(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
     Json(req): Json<ChatRequest>,
-) -> Result<Json<Value>, GatewayError> {
+) -> Result<Response, GatewayError> {
     let kid = authorize(&st, &headers)?;
-    if req.stream == Some(true) {
-        return Err(GatewayError::StreamingNoSoportado);
-    }
     let class = ModelClass::from_name(&req.model)
         .filter(|_| st.config.models.contains(&req.model))
         .ok_or_else(|| GatewayError::ModelNotFound(req.model.clone()))?;
@@ -153,10 +162,13 @@ async fn chat_completions(
             necesario_milli: estimado,
         });
     }
+    if req.stream == Some(true) {
+        return chat_stream_sse(&st, kid, &req, class, cap);
+    }
     let out = st.backend.complete(&req, cap)?;
     // Cargo con los tokens REALES del backend (no la estimación).
     let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);
-    let after = st.quota.consume(real);
+    let after = st.quota.consume_tokens(out.tokens_generated, real)?;
     let prompt_tokens: u64 = req
         .messages
         .iter()
@@ -175,7 +187,72 @@ async fn chat_completions(
             "cu_used_milli": real,
             "saldo_milli": after.saldo_milli,
         },
-    })))
+    }))
+    .into_response())
+}
+
+/// Streaming SSE (B13): el backend entrega deltas de TEXTO; aquí se
+/// construye el formato de cable OpenAI (`data: {chunk}\n\n` …
+/// `data: [DONE]\n\n`) y se carga la cuota POR CHUNK (estimación ~4 B/token
+/// DOCUMENTADA como estimación: los tokens REALES por petición llegan con
+/// el binding de receipts F3). Un hilo dedicado bombea el iterador síncrono
+/// del backend al canal asíncrono de la respuesta; si el cliente desconecta,
+/// el hilo termina al fallar el `blocking_send` y el cargo deja de avanzar.
+fn chat_stream_sse(
+    st: &AppState,
+    kid: KeyId,
+    req: &ChatRequest,
+    class: ModelClass,
+    cap: u32,
+) -> Result<Response, GatewayError> {
+    let deltas = st.backend.stream(req, cap)?;
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, GatewayError>>(64);
+    let model = req.model.clone();
+    let quota = Arc::clone(&st.quota);
+    std::thread::spawn(move || {
+        let id = format!("chatcmpl-moev-{kid}-{}", unix_now());
+        for chunk in deltas {
+            match chunk {
+                Ok(text) => {
+                    let tokens = crate::backend::estimacion_tokens(&text);
+                    let milli = crate::bridge::cu_consumido_milli_de(tokens, class);
+                    if let Err(e) = quota.consume_tokens(tokens, milli) {
+                        let _ = tx.blocking_send(Err(e));
+                        return;
+                    }
+                    let ev = json!({
+                        "id": id,
+                        "object": "chat.completion.chunk",
+                        "created": unix_now(),
+                        "model": model,
+                        "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": null}],
+                    });
+                    let s = serde_json::to_string(&ev).unwrap_or_default();
+                    if tx.blocking_send(Ok(Event::default().data(s))).is_err() {
+                        return;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.blocking_send(Err(e));
+                    return;
+                }
+            }
+        }
+        let fin = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": unix_now(),
+            "model": model,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        });
+        let s = serde_json::to_string(&fin).unwrap_or_default();
+        let _ = tx.blocking_send(Ok(Event::default().data(s)));
+        let _ = tx.blocking_send(Ok(Event::default().data("[DONE]")));
+    });
+    let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response())
 }
 
 /// Petición propia `/message` (para harnesses que no hablan OpenAI).
@@ -222,7 +299,7 @@ async fn message(
     };
     let out = st.backend.complete(&creq, cap)?;
     let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);
-    let after = st.quota.consume(real);
+    let after = st.quota.consume_tokens(out.tokens_generated, real)?;
     Ok(Json(json!({
         "text": out.text,
         // Binding de receipts firmados: F3 (contrato DESKTOP_APP.md).

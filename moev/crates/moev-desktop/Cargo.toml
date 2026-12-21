@@ -3,19 +3,15 @@ name = "moev-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "App de escritorio MoEV (F2): UI egui que embebe moev-gateway"
+description = "App de escritorio MoEV (F2): gateway embebido en el mismo proceso + UI egui con 4 pantallas (Dashboard, Cuota, Conexiones, Seguridad)"
 
 [dependencies]
+eframe = "0.29"
+egui = "0.29"
 moev-gateway = { path = "../moev-gateway" }
-eframe = { workspace = true }
-egui = { version = "0.30", features = ["default"] }
-tokio = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+axum = "0.8"
 anyhow = "1"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-overflow-checks = true
+[lints.rust]
+unsafe_code = "forbid"

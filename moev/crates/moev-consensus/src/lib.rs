@@ -2,8 +2,9 @@
 //! determinista sobre Ed25519 por voto (fallback de C1/ADR-015).
 //!
 //! Alcance de este primer corte: bloques con cadena de justificaciones, votos
-//! con quórum `2f+1` de `n = 3f+1`, formación de QCs, regla de commit de
-//! dos-cadenas (§9.1 de la v1.1), view-change con arrastre del `high_qc` y
+//! con quórum `2f+1` de `n = 3f+1`, formación de QCs, regla de commit
+//! one-chain (ADR-020 — `docs/ADR-020-commit-rule.md`), view-change con
+//! arrastre del `high_qc` y
 //! checkpoints cada `L = 100`. La agregación BLS12-381 umbral (beacon por ronda,
 //! §9.3) entra en el siguiente corte de F2 con el crate `moev-net`; mientras,
 //! cada voto lleva su firma Ed25519 individual — mismo contrato de seguridad,
@@ -227,10 +228,16 @@ pub struct HotStuffState {
     pub committed_height: u64,
     /// Alturas comprometidas y su bloque (altura → hash); sin bifurcación.
     pub committed: BTreeMap<u64, [u8; HASH_LEN]>,
-    /// Votos pendientes por altura para formar QCs.
-    pending: BTreeMap<u64, Vec<Vote>>,
-    /// Votos registrados (persistente, P1-3): (altura → set de votantes)
-    /// barrera antes del bucket; evita votos duplicados por altura.
+    /// Votos pendientes por `(altura, bloque)` para formar QCs.
+    ///
+    /// Indexar por `(height, block)` evita que un único votante bizantino
+    /// contamine el bucket de un bloque honesto con un voto firmado por un
+    /// fork a la misma altura (bug de liveness corregido en iter-42).
+    pending: BTreeMap<(u64, [u8; HASH_LEN]), Vec<Vote>>,
+    /// P1-3 (iter-37): votantes por altura — registro PERSISTENTE que
+    /// sobrevive a la formación del QC (el bucket `pending` se vacía y no
+    /// veía re-votos). Defensa en profundidad: un honesto nunca vota dos
+    /// veces a la misma altura (asunción 1 del ADR-020).
     voted: BTreeMap<u64, BTreeSet<NodeId>>,
     /// Vista actual (se incrementa en view-change).
     pub view: u64,
@@ -301,16 +308,40 @@ impl HotStuffState {
             return Err(ConsensusError::InvalidProposal);
         }
         // El bloque debe extender la cadena del high_qc (no bifurcar):
-        // el padre debe estar a la altura del bloque certificado por high_qc.
-        // P0-1: rechazar forks a la altura del high_qc (parent.height <= qc.height
-        // y padre != qc.block). Desviación documentada del diff literal: se usa
-        // <= en lugar de < para no romper iss5_block_sync paso [5] (liveness).
+        // P0-1 (iter-37): el padre no puede estar a la ALTURA del bloque
+        // certificado (o debajo) sin SER ese bloque — un fork a `qc.height`
+        // era aceptado por el check antiguo (`parent.height < qc.height`) y
+        // rompía la inmutabilidad del high_qc (un fork a h puede ser ancestro
+        // de un bloque a h+1 y obtener QC sin que high_qc lo aprobara).
+        // NOTA iter-37: el diff literal de la auditoría usaba `>=`, que
+        // también rechaza el AVANCE HONESTO más allá del high_qc (tip sin QC
+        // aún — broadcast parcial de ISS-5, paso [5]: R1 con h2 como tip y
+        // high_qc=h1 no puede proponer h3). El predicado aplicado es
+        // `parent.height <= qc.height && block.parent != qc.block`: rechaza
+        // forks a la altura certificada (el ataque del informe) y todo lo
+        // que quede DEBAJO (semántica del check antiguo), y admite el avance
+        // honesto por encima — la cadena de un bloque a h+1 sólo puede
+        // entrar vía on_proposal (fork a h rechazado aquí) o vía
+        // insert_block_from_peer (exige QC encadenado; un fork no puede
+        // tener QC por la asunción 3 del ADR-020).
         if let Some(qc) = &self.high_qc {
-            let parent = self
+            let mut cur = self
                 .blocks
                 .get(&block.parent)
                 .ok_or(ConsensusError::InvalidProposal)?;
-            if parent.height <= qc.height && block.parent != qc.block {
+            // P0-1 + iter-42: el padre (o su ancestro en qc.height) debe
+            // coincidir con el bloque certificado por high_qc. Si el padre está
+            // en <= qc.height y no es qc.block, se rechaza de inmediato; si está
+            // por encima (avance honesto sin QC aún, ISS-5 paso [5]), caminamos
+            // ancestros hasta qc.height para impedir extender cualquier fork
+            // no certificado.
+            while cur.height > qc.height {
+                cur = self
+                    .blocks
+                    .get(&cur.parent)
+                    .ok_or(ConsensusError::InvalidProposal)?;
+            }
+            if cur.hash() != qc.block {
                 return Err(ConsensusError::InvalidProposal);
             }
         }
@@ -320,7 +351,7 @@ impl HotStuffState {
     }
 
     /// Registra un voto; al alcanzar el quórum `2f+1` forma el QC y aplica la
-    /// regla de commit de dos-cadenas.
+    /// regla de commit one-chain (ADR-020).
     ///
     /// # Errors
     /// Devuelve [`ConsensusError::BadVoter`] si el votante no está en el comité
@@ -332,16 +363,19 @@ impl HotStuffState {
         }
         let pk = self.committee[&vote.voter];
         vote.verify(&pk)?;
-        // P1-3: barrera persistente `voted` antes del bucket — registra el
-        // voto para evitar duplicados por altura incluso tras limpiar pending.
-        let altura_votada = self
+        // P1-3 (iter-37): registro persistente ANTES del bucket — el voto queda
+        // marcado aunque el QC posterior no llegue a formarse. La comprobación
+        // del bucket se mantiene como segunda barrera (redundante por diseño).
+        if !self
             .voted
             .entry(vote.height)
-            .or_insert_with(BTreeSet::new);
-        if !altura_votada.insert(vote.voter) {
+            .or_default()
+            .insert(vote.voter)
+        {
             return Err(ConsensusError::BadVoter);
         }
-        let bucket = self.pending.entry(vote.height).or_default();
+        let key = (vote.height, vote.block);
+        let bucket = self.pending.entry(key).or_default();
         if bucket.iter().any(|v| v.voter == vote.voter) {
             return Err(ConsensusError::BadVoter);
         }
@@ -349,25 +383,27 @@ impl HotStuffState {
         if bucket.len() < self.config.quorum() {
             return Ok(None);
         }
-        // quórum alcanzado: QC sobre el bloque votado (todos los votos son del
-        // mismo bloque por construcción del bucket por altura y bloque)
-        let qc_block = bucket[0].block;
-        if bucket.iter().any(|v| v.block != qc_block) {
-            return Err(ConsensusError::NoQuorum);
-        }
+        // Quórum alcanzado para (vote.height, vote.block): todos los votos del
+        // bucket apuntan al mismo bloque por construcción de la clave.
         let qc = QC {
-            block: qc_block,
+            block: vote.block,
             height: vote.height,
             votes: bucket.clone(),
         };
-        self.pending.remove(&vote.height);
+        // Descartar cualquier otro bucket residual de esta misma altura.
+        self.pending.retain(|&(h, _), _| h != vote.height);
         self.apply_qc_commit(&qc);
-        self.high_qc = Some(qc.clone());
+        match &self.high_qc {
+            Some(current) if current.height >= qc.height => {}
+            _ => self.high_qc = Some(qc.clone()),
+        }
         Ok(Some(qc))
     }
 
-    /// Regla de commit de dos-cadenas (§9.1): si el padre del bloque
-    /// certificado ya tenía QC consecutivo, el padre se compromete.
+    /// Regla de commit one-chain (ADR-020): el padre del bloque
+    /// certificado se compromete al obtener el hijo QC. NO exige
+    /// QC consecutivo en el padre. Asunciones y opción two-chain
+    /// en docs/ADR-020-commit-rule.md.
     fn apply_qc_commit(&mut self, qc: &QC) {
         if let Some(block) = self.blocks.get(&qc.block).cloned() {
             if let Some(parent) = self.blocks.get(&block.parent).cloned() {
@@ -384,7 +420,7 @@ impl HotStuffState {
     ///
     /// Los réplica que no son líder no ven los votos individuales, ven el `QC`.
     /// Verifica quórum `2f+1` de votos firmados, distintos y del mismo bloque,
-    /// aplica la regla de commit de dos-cadenas y adopta el `high_qc`.
+    /// aplica la regla de commit one-chain (ADR-020) y adopta el `high_qc`.
     ///
     /// # Errors
     /// Devuelve [`ConsensusError::BadVoter`] si un votante no está en el

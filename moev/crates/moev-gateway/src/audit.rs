@@ -62,7 +62,13 @@ pub async fn audit_mw(req: Request, next: Next) -> Response {
     let dur_ms = start.elapsed().as_millis();
     println!(
         "{}",
-        audit_line(&method, &path, resp.status().as_u16(), dur_ms, auth.as_deref())
+        audit_line(
+            &method,
+            &path,
+            resp.status().as_u16(),
+            dur_ms,
+            auth.as_deref()
+        )
     );
     resp
 }

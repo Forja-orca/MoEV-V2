@@ -1,136 +1,110 @@
-//! Tests adversariales negativos para rotación y MBB (P0-3, P0-4, P0-5).
-//!
-//! Cada test verifica que un fix de seguridad está presente y que revertirlo
-//! haría fallar el test. Los 5 casos "revertir fix → test falla" se
-//! documentan en docs/AUDIT_FIXES.md.
+// iter-37 FASE 2 (B7): tests adversariales de rotación (core) — puerta
+// permanente de CI. Cubren P0-3 (bounds MDS del código de borrado), la
+// frontera μ_B ≥ λ de P0-4/P0-5 y el pánico fail-closed de `MbbHandoff::new`.
+//
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests (legibilidad sobre estilo estricto).
+#![forbid(unsafe_code)]
+#![allow(clippy::pedantic, clippy::nursery)]
 
-use moev_core::{
-    rotation::{ErasureCode, MbbHandoff, MbbPlan},
-    CoreError,
-};
+use moev_core::rotation::erasure::ErasureCode;
+use moev_core::rotation::mbb::{MbbError, MbbHandoff, MbbPlan};
 
-// ── P0-3: ErasureCode::new rechaza k > 128 ──────────────────────────────────
-
+/// P0-3 (iter-37 B3) + iter-42 fix raíz: `ErasureCode::new` acepta cualquier
+/// `(k, r)` con `k ≥ 1`, `r ≥ 1`, `k + r ≤ 255` ahora que `generator_row` usa
+/// `y_j = r + j` (disjunto de `x_i ∈ {0..r-1}` sin wrap en `u8`). Esto
+/// desbloquea `RS(30,10)` (citado en `ROTACION_FRACTAL.md` §5, donde `r > k`).
 #[test]
-fn p03_rejects_k_greater_than_128() {
-    // k = 129 debe fallar (bound: k ≤ 128)
-    let result = ErasureCode::new(129, 8);
+fn erasure_code_bounds() {
+    assert!(ErasureCode::new(0, 1).is_err(), "k=0 debe rechazarse");
+    assert!(ErasureCode::new(1, 0).is_err(), "r=0 debe rechazarse");
     assert!(
-        result.is_err(),
-        "k = 129 > 128 debe rechazarse (P0-3)"
+        ErasureCode::new(128, 128).is_err(),
+        "k+r=256 > 255 debe rechazarse"
     );
     assert!(
-        matches!(result.unwrap_err(), CoreError::Rotation(_)),
-        "error debe ser CoreError::Rotation"
+        ErasureCode::new(128, 127).is_ok(),
+        "k=128 r=127 es el máximo MDS con k+r=255"
+    );
+    assert!(
+        ErasureCode::new(50, 150).is_ok(),
+        "k=50 r=150 (k+r=200 ≤ 255) es MDS válido con y=r+j"
+    );
+    assert!(
+        ErasureCode::new(10, 20).is_ok(),
+        "RS(30,10) citado en ROTACION_FRACTAL.md debe ser válido"
+    );
+    // El uso real del motor: RS(20,12).
+    assert!(
+        ErasureCode::new(12, 8).is_ok(),
+        "RS(20,12) del motor sigue válido"
+    );
+    // Verificación MDS real con r > k: RS(30,10) reconstruye desde 10 paridades.
+    let rs30 = ErasureCode::new(10, 20).expect("RS(30,10)");
+    let data: Vec<Vec<u8>> = (0..10u8).map(|i| vec![i; 16]).collect();
+    let parity = rs30.encode(&data).expect("encode");
+    let only_parity: Vec<(usize, Vec<u8>)> = (0..10).map(|i| (10 + i, parity[i].clone())).collect();
+    assert_eq!(rs30.reconstruct(&only_parity).expect("reconstruct"), data);
+}
+
+/// P0-4/P0-5 (frontera iter-35 + iter-37): un plan con solape viable pero
+/// `μ_B < λ` se RECHAZA por sostenimiento post-cierre (ley D1b); el plan de
+/// referencia `μ_B = λ` se ACEPTA en la frontera inclusiva.
+#[test]
+fn plan_referencia_rechaza_mu_b_insuficiente_post_ventana() {
+    // Solape viable (μ_A+μ_B ≥ λ) pero B no sostiene tras el cierre de A.
+    let deficitario = MbbPlan::referencia(10_000.0, 10_000.0, 8_800.0);
+    assert!(
+        deficitario.viable(),
+        "el solape SÍ es viable (primera frontera pasa)"
+    );
+    match deficitario.validate() {
+        Err(MbbError::SostenimientoInsuficiente { lambda, mu_b }) => {
+            assert_eq!(lambda, 10_000.0);
+            assert_eq!(mu_b, 8_800.0);
+        }
+        otro => panic!("se esperaba SostenimientoInsuficiente, se obtuvo: {otro:?}"),
+    }
+
+    // Frontera inclusiva: μ_B = λ es exactamente sostenible.
+    let frontera = MbbPlan::referencia(10_000.0, 6_000.0, 10_000.0);
+    assert!(
+        frontera.validate().is_ok(),
+        "μ_B = λ en la frontera se acepta"
     );
 
-    // k = 128 debe ser válido
-    let result_ok = ErasureCode::new(128, 8);
+    // El plan del contrato (referencia iter-35) sigue validando.
+    let contrato = MbbPlan::referencia(10_000.0, 10_000.0, 10_000.0);
     assert!(
-        result_ok.is_ok(),
-        "k = 128 debe ser válido (límite exacto de P0-3)"
+        contrato.validate().is_ok(),
+        "plan de referencia del contrato"
     );
 }
 
-// ── P0-3: ErasureCode::new rechaza r > k ────────────────────────────────────
-
+/// P0-5 (iter-37 B4): `MbbHandoff::new` hace PANIC con un plan inválido en
+/// CUALQUIER perfil (`assert!`, no `debug_assert!` — el bypass de release
+/// quedaba sin la barrera). SIN el fix este test FALLA en release (no hay
+/// panic con `debug_assert!` compilado fuera).
 #[test]
-fn p03_rejects_r_greater_than_k() {
-    // r > k debe fallar (bound: r ≤ k)
-    let result = ErasureCode::new(5, 10);
-    assert!(
-        result.is_err(),
-        "r = 10 > k = 5 debe rechazarse (P0-3)"
-    );
-    assert!(
-        matches!(result.unwrap_err(), CoreError::Rotation(_)),
-        "error debe ser CoreError::Rotation"
-    );
+fn mbb_handoff_new_panics_con_plan_invalido() {
+    let invalido = MbbPlan::referencia(10_000.0, 10_000.0, 8_800.0);
+    let valido = MbbPlan::referencia(10_000.0, 10_000.0, 10_000.0);
 
-    // r = k debe ser válido (frontera exacta)
-    let result_ok = ErasureCode::new(8, 8);
-    assert!(
-        result_ok.is_ok(),
-        "r = k = 8 debe ser válido (frontera exacta de P0-3)"
-    );
-}
-
-// ── P0-4: MbbPlan::validate() rechaza μ_B < λ ───────────────────────────────
-
-#[test]
-fn p04_rejects_mu_b_less_than_lambda() {
-    // Plan con μ_B < λ (sostenimiento insuficiente post-cierre)
-    let plan = MbbPlan::referencia(
-        10000.0, // λ = 10000 rec/s
-        5000.0,  // μ_A = 5000
-        9000.0,  // μ_B = 9000 < λ = 10000 → rechazado por P0-4
-    );
-    assert!(
-        !plan.validate().is_ok(),
-        "plan con μ_B < λ debe fallar validación (P0-4)"
-    );
-    assert!(
-        matches!(
-            plan.validate().unwrap_err(),
-            moev_core::rotation::MbbError::SostenimientoInsuficiente { .. }
-        ),
-        "error debe ser SostenimientoInsuficiente"
-    );
-
-    // Plan con μ_B ≥ λ debe ser válido
-    let plan_ok = MbbPlan::referencia(
-        10000.0, // λ = 10000
-        5000.0,  // μ_A = 5000
-        10000.0, // μ_B = λ → válido
-    );
-    assert!(
-        plan_ok.validate().is_ok(),
-        "plan con μ_B ≥ λ debe pasar validación"
-    );
-}
-
-// ── P0-5: MbbHandoff::new usa assert! (no debug_assert!) en release ─────────
-
-#[test]
-fn p05_mbb_handoff_panics_on_invalid_plan_in_release() {
-    // Plan inviable (μ_A + μ_B < λ)
-    let plan_invalido = MbbPlan::referencia(
-        10000.0, // λ = 10000
-        3000.0,  // μ_A = 3000
-        4000.0,  // μ_B = 4000 → suma = 7000 < λ = 10000
-    );
-    assert!(
-        !plan_invalido.validate().is_ok(),
-        "plan inviable debe fallar validación"
-    );
-
-    // MbbHandoff::new debe hacer panic con plan inviable (assert! activo en release)
-    // Nota: en tests de Rust (debug), assert! también panic, por lo que
-    // esperamos un panic aquí. En release también panica gracias a P0-5.
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        MbbHandoff::new(plan_invalido, 0);
+    // Plan inviable → panic (fail-closed), también en release.
+    let pánico = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _h = MbbHandoff::new(invalido, 0);
     }));
     assert!(
-        result.is_err(),
-        "MbbHandoff::new con plan inviable debe hacer panic (P0-5: assert! activo)"
+        pánico.is_err(),
+        "MbbHandoff::new debe hacer panic con plan inválido"
     );
-}
 
-// ── P0-5 adicional: plan válido no hace panic ───────────────────────────────
-
-#[test]
-fn p05_mbb_handoff_valid_plan_no_panic() {
-    let plan_valido = MbbPlan::referencia(
-        10000.0, // λ = 10000
-        6000.0,  // μ_A = 6000
-        10000.0, // μ_B = λ → válido (sostenible, μ_B ≥ λ)
-    );
+    // Plan válido → no panic (el flujo honesto no se ve afectado).
+    let limpio = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _h = MbbHandoff::new(valido, 42);
+    }));
     assert!(
-        plan_valido.validate().is_ok(),
-        "plan válido debe pasar validación"
+        limpio.is_ok(),
+        "MbbHandoff::new acepta el plan válido sin panic"
     );
-
-    let handoff = MbbHandoff::new(plan_valido, 0);
-    // El handoff se creó sin panic (plan válido)
-    let _ = handoff;
 }

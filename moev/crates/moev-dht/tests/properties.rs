@@ -138,13 +138,17 @@ proptest! {
         // Sybil: UN solo ASN (un atacante), con PoW minada.
         let mut aceptadas = 0usize;
         for i in 0..sybil_count {
-            let (_id, mut p) = mk(format!("sybil-{seed_u8}-{i}"));
+            // P1-1 (iter-37): el `id` REAL insertado (Node de la pk doble
+            // derivación del helper mk) define el bucket de la Sybil; el
+            // invariante se verifica sobre ESE bucket — el recálculo del
+            // hash simple contaba Sybils en un bucket que no era el suyo.
+            let (id, mut p) = mk(format!("sybil-{seed_u8}-{i}"));
             p.asn = 6666;
             if let Some(n) = mine_nonce(&p.node_id, policy.pow_bits, 64) {
                 if let Ok(true) = table.insert_admitted(p, n, &policy) {
                     aceptadas += 1;
                     // INVARIANTE: el bucket REAL de esta Sybil respeta el tope.
-                    let id_bytes: [u8; 32] = blake3::hash(format!("sybil-{seed_u8}-{i}").as_bytes()).as_bytes().to_owned();
+                    let id_bytes: [u8; 32] = id.as_bytes().to_owned();
                     let bucket = table.bucket_of_candidate(&id_bytes).expect("bucket");
                     prop_assert!(
                         table.count_asn_in_bucket(bucket, 6666)

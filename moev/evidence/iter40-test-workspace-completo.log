@@ -1,0 +1,27 @@
+# === iter-40e — verificación completa del workspace (build + test) ===
+# fecha UTC: 2026-12-19T23:53:30Z
+# toolchain: rustc 1.100.1 (20ddd0171 2026-11-25) / cargo 1.100.1
+# commit: d21575fb34f2a2ef22f5aeb14a8fdfb26e08b1b84adc352ee1a8a56469d9988f (rama iter40-aplicacion-diff)
+# perfil: ci-debug (opt-level=2, debug-assertions, overflow-checks)
+# maquina: 2 vCPU sandbox
+
+== paso 1: cargo fmt --all --check ==
+FMT_CHECK_EXIT=0
+
+== paso 2: cargo build --locked --workspace --profile ci-debug ==
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `serde_json`
+warning: `moev-relay` (manifest) generated 1 warning
+    Finished `ci-debug` profile [optimized + debuginfo] target(s) in 1m 54s
+BUILD_EXIT=0
+
+== paso 3: cargo test --locked --workspace --profile ci-debug ==
+TEST_EXIT=0
+
+== paso 4: suites y totales ==
+SUITES=63
+PASSED=216 FAILED=0 IGNORED=2
+
+== paso 5: líneas con fallos (vacío = sin fallos) ==
+== fin ==
+# fin UTC: 2026-12-19T23:57:53Z

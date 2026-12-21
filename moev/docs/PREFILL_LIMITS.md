@@ -4,16 +4,16 @@
 
 ## 1. El límite físico que NO desaparece (S-48)
 
-En cualquier esquema de atención cruzada de chunks (ring, jerárquico, gather), cada participante mueve Ω(bytes de `KV` del prompt) por su enlace. Con `KV` comprimida a splitzip4, la `KV` total es:
+En cualquier esquema de atención cruzada de chunks (ring, jerárquico, gather), cada participante mueve Ω(bytes de `KV` del prompt) por su enlace. Con `KV` comprimida a `splitzip4`, la `KV` total transferida por **un solo enlace** (`tiempo = bytes × 8 / bps`, corregido en iter-42: la versión anterior confundió MB/s con Mbps, un factor 8×) es:
 
-| Prompt | `KV` comprimida total | A 100 Mbps por nodo | A 1 Gbps | A 10 Gbps |
+| Prompt | `KV` comprimida total | A 100 Mbps (1 enlace) | A 1 Gbps (1 enlace) | A 10 Gbps (1 enlace) |
 |---|---|---|---|---|
-| 8K | 0.27 GB | 3 s | 0 s | 0 s |
-| 32K | 1.09 GB | 11 s | 1 s | 0 s |
-| 128K | 4.36 GB | 44 s | 4 s | 0 s |
-| 1M | 33.28 GB | 5.5 min | 33 s | 3 s |
+| 8K | 0.27 GB | 21.6 s | 2.2 s | 0.2 s |
+| 32K | 1.09 GB | 87.2 s (1.5 min) | 8.7 s | 0.9 s |
+| 128K | 4.36 GB | 348.8 s (5.8 min) | 34.9 s | 3.5 s |
+| 1M | 33.28 GB | 2662.4 s (44.4 min) | 266.2 s (4.4 min) | 26.6 s |
 
-Consecuencia: los criterios de 30 s (128K) y 10 s (KV 1M) **requieren enlaces de ≥1 Gbps** en el pool. A 100 Mbps el orden es de minutos — y eso NO es un fallo del diseño: es la frontera de Shannon del enlace. KIVI ([arXiv 2402.02750]) muestra que bajar a 2-bit `KV` dividiría por 2 — con coste de calidad documentado; 2-bit queda FUERA del criterio por honestidad.
+Consecuencia real (recalculada en `scripts/verify_physics.py`): un **solo** enlace de 1 Gbps **no** baja 128K de 30 s (tarda 34.9 s) ni 1M de 10 s (tarda 266.2 s). Cumplir 30 s (128K) o ≤ 10 s (KV 1M) exige **transferencia paralela entre N productores** (ver tabla §2 con 50–100 nodos) o enlaces ≥ 8–10 Gbps por nodo. A 100 Mbps sin paralelismo el orden es de decenas de minutos — esa es la frontera física real del enlace. KIVI ([arXiv 2402.02750]) muestra que bajar a 2-bit `KV` dividiría por 2 — con coste de calidad documentado; 2-bit queda FUERA del criterio por honestidad.
 
 ## 2. Evaluación honesta de los criterios del mandato (cota superior, S-47)
 

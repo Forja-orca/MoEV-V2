@@ -1,8 +1,10 @@
-# ROTACIÓN FRACTAL — el bucle E→B→A→D→C (iter-29, estado iter-32)
+# ROTACIÓN FRACTAL — el bucle E→B→A→D→C (iter-29, actualizado iter-42)
 
 **Estado**: modelo matemático ejecutable + decisión de diseño (ADR-019) +
-implementación EN EL MOTOR (iter-30: fair.rs, two_choices.rs, epoch_seq.rs,
-erasure.rs; iter-32: mbb.rs). Suite moev-core: 75/75 verde.
+implementación EN EL MOTOR (iter-30: `fair.rs`, `two_choices.rs`, `epoch_seq.rs`,
+`erasure.rs`; iter-32: `mbb.rs`; iter-33/35: `T_VERIF_REF_S = 0.01`, `μ_B ≥ λ`;
+iter-42: `y = r + j` en `erasure.rs` habilita `RS(30,10)` con `r > k`).
+Suite `moev-core`: **82/82+ verde** (`scripts/verify_physics.py`).
 **Referencia ejecutable**: `scripts/rotation_model.py` (semilla 2718, log en
 `evidence/T1-rotacion-model.log`). Todos los números de entrada son MEDIDOS
 o declarados y están citados; los de salida se recalculan al ejecutar.
@@ -30,9 +32,12 @@ Servicio medido en `docs/PREFILL_BENCHMARKS.md`: prefill de 32K = 11,6 s,
 
 Para un worker de prefill como cola M/G/1 (llegadas Poisson, c_a²=1):
 
-- **Pollaczek–Khinchine**: `E[espera] = ρ/(1−ρ) · E[S]` (exacta para M/M/1;
-  para M/G/1 con CV²=0,75 medido la corrección de Kingman es `×(1+0,75)/2 = ×0,875`).
-- Despejando ρ para respetar el criterio de 30 s ya fijado en docs:
+- **Cota M/M/1 (conservadora usada en `rotation_model.py`)**:
+  `E[espera] = ρ/(1−ρ) · E[S]`. Para **M/G/1** (Pollaczek–Khinchine) con
+  `CV² = 0,75` medido, el factor de Kingman es `(1 + 0,75)/2 = 0,875`, lo que
+  elevaría ligeramente la admisión (`ρ = 0,747 / 232/h` en 32K y `ρ = 0,430 /
+  34/h` en 128K). El código mantiene la fórmula M/M/1 por ser más conservadora.
+- Despejando `ρ` (M/M/1) para respetar el criterio de 30 s ya fijado en docs:
   `ρ_max = W/(W+E[S])`.
 - **Little**: `L = λ(W+E[S])` — prefills concurrentes en el sistema.
 
@@ -95,17 +100,17 @@ almacenamiento 300-400; §7: 1 h de prefill = 80,0 h de uso). Quantum
 `HANDOFF_CONTRACT.md` §3 define el handoff de 7 mensajes ≈ 10 KB; §8.1 (añadida
 en iter-32) codifica el solape OBLIGATORIO con dedup idempotente:
 
-- `H = 7·RTT_inter + verificación ≈ 1,05 s`; la ventana mínima es
-  `W_min = H + 3·RTT` (las 3 fases HotStuff del takeover) = **1,50 s**;
-  se fija `W = 2,00 s` (igual al criterio de ruptura existente).
-- **Condición de cero pérdidas**: durante el solape sirven A y B a la vez;
-  si `μ_A + μ_B ≥ λ` la cola no crece → 0 pérdidas, demostrable (no
-  probabilística). Si no se cumple, `MbbPlan::validate()` RECHAZA y el
-  handoff se APLAZA. A y B deduplican por `(epoch, seq)` — los duplicados
-  son inocuos; la secuencia no tiene hueco porque B solo sirve `seq > ancla`
-  tras verificar el anchor blake3, y A siguió sirviendo hasta el corte.
-- Monte-Carlo (200 handoffs, λ=10.000 rec/s): **BBM pierde 10.500 receipts
-  de media** (teoría λ·H = 10.500 — Poisson confirmada en el motor);
+- `H = 7·RTT_inter + T_VERIF_REF_S = 7·0,15 + 0,01 = 1,06 s` (iter-33:
+  `T_VERIF_REF_S = 0,01 s`, cota superior medida sobre BLAKE3 + Ed25519; nunca 0);
+  la ventana mínima es `W_min = H + 3·RTT_inter` (las 3 fases HotStuff del
+  takeover) = **1,51 s**; se fija `W = 2,00 s` (margen 0,49 s).
+- **Condición de cero pérdidas (iter-35, vinculante)**: durante el solape sirven
+  A y B a la vez (`μ_A + μ_B ≥ λ`), y tras el cierre de A debe sostener B solo
+  (**`μ_B ≥ λ`**, ley D1b). Si cualquiera falla, `MbbPlan::validate()` RECHAZA
+  y el handoff se APLAZA (`MbbHandoff::new` hace `assert!` también en release
+  desde P0-5/iter-37). A y B deduplican por `(epoch, seq)`.
+- Monte-Carlo (200 handoffs, λ=10.000 rec/s): **BBM pierde `λ·H = 10.600`
+  receipts de media** (con buffer C, ley exacta `(λH − C)⁺`);
   **MBB pierde 0 en 200/200**.
 - Coste: 20.000 rec-slots de doble servicio por handoff — pago único por
   handoff, no recurrente.

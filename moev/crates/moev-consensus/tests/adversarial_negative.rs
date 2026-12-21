@@ -1,225 +1,336 @@
-//! Tests adversariales negativos para el consenso HotStuff (P0-1, P1-3).
-//!
-//! Cada test verifica que un fix de seguridad está presente y que revertirlo
-//! haría fallar el test. Los 5 casos "revertir fix → test falla" se
-//! documentan en docs/AUDIT_FIXES.md.
+// iter-37 FASE 2 (B7): tests adversariales NEGATIVOS de consenso — puerta
+// permanente de CI. Cada test falla SIN el fix correspondiente y pasa CON él
+// (demostrado en evidence/iter37-b7-adversarial.log, casos "revertir fix →
+// el test falla" para P0-1, P1-3 y el sanity ISS-5).
+//
+// D-19 (iter-10): `clippy::pedantic`/`nursery` con allow JUSTIFICADO en el
+// código de tests (legibilidad sobre estilo estricto).
+#![forbid(unsafe_code)]
+#![allow(clippy::pedantic, clippy::nursery)]
 
-use moev_consensus::{
-    Block, ConsensusConfig, ConsensusError, HotStuffState, NodeId, QC, Vote,
-};
 use ed25519_dalek::SigningKey;
+use moev_consensus::{
+    Block, ConsensusConfig, ConsensusError, HotStuffState, NodeId, Vote, HASH_LEN, QC,
+};
 use std::collections::BTreeMap;
 
-fn make_committee(n: usize) -> BTreeMap<NodeId, ed25519_dalek::VerifyingKey> {
-    let mut committee = BTreeMap::new();
-    for i in 0..n {
-        let id = NodeId(i as u64);
-        let key = SigningKey::from_bytes(&[i as u8; 32]);
-        committee.insert(id, key.verifying_key());
+/// Comité de 4 réplicas (n=4, f=1) con claves deterministas (seed = índice).
+struct Comite {
+    state: HotStuffState,
+    keys: Vec<SigningKey>,
+}
+
+fn comite(local: NodeId) -> Comite {
+    let keys: Vec<SigningKey> = (0..4)
+        .map(|i| {
+            let mut seed = [0u8; 32];
+            seed[..8].copy_from_slice(&(0xA11CE_u64 + i).to_le_bytes());
+            SigningKey::from_bytes(&seed)
+        })
+        .collect();
+    let committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey> = (0..4)
+        .map(|i| {
+            (
+                NodeId(u64::try_from(i).expect("idx")),
+                keys[i].verifying_key(),
+            )
+        })
+        .collect();
+    let state = HotStuffState::new(
+        ConsensusConfig { n: 4, f: 1 },
+        committee,
+        local,
+        keys[local.0 as usize].clone(),
+    )
+    .expect("comité válido n=4 f=1");
+    Comite { state, keys }
+}
+
+impl Comite {
+    fn vote_from(&self, voter: usize, block_hash: &[u8; HASH_LEN], height: u64) -> Vote {
+        Vote::sign(block_hash, height, NodeId(voter as u64), &self.keys[voter])
     }
-    committee
+
+    /// Lleva `block` (altura 1) hasta QC: propuesta local + votos 1..=2
+    /// (quórum 3) procesados por `on_vote` del estado bajo test.
+    fn qc_de_altura1(&mut self, payload: [u8; HASH_LEN]) -> [u8; HASH_LEN] {
+        let genesis = self.state.install_genesis([0; HASH_LEN]);
+        let a = Block {
+            height: 1,
+            parent: genesis,
+            payload_hash: payload,
+            proposer: NodeId(0),
+        };
+        let hash = a.hash();
+        let voto_local = self.state.on_proposal(&a).expect("propuesta válida");
+        self.state.on_vote(&voto_local).expect("voto local");
+        for voter in 1..3_usize {
+            let v = self.vote_from(voter, &hash, 1);
+            self.state.on_vote(&v).expect("voto válido");
+        }
+        hash
+    }
 }
 
-fn signing_key_for(seed: u8) -> SigningKey {
-    SigningKey::from_bytes(&[seed; 32])
-}
-
-fn sign_vote(block: &[u8; 32], height: u64, voter: NodeId, key: &SigningKey) -> Vote {
-    Vote::sign(block, height, voter, key)
-}
-
-// ── P0-1: on_proposal rechaza forks a la altura del high_qc ─────────────────
-
+/// P0-1 (iter-37 B1): un fork a la MISMA altura del `high_qc` no puede
+/// extenderse. SIN el fix `parent.height <= qc.height && parent != qc.block`
+/// este test FALLA (el check antiguo `<` dejaba pasar la cadena del fork).
+/// Semántica aplicada: `<=` en vez del `>=` literal de la auditoría — la
+/// versión `>=` rompía liveness en ISS-5 (avance honesto más allá del
+/// high_qc sin QC aún; ver el comentario en `on_proposal`).
 #[test]
-fn p01_rejects_fork_at_high_qc_height() {
-    let committee = make_committee(4);
-    let config = ConsensusConfig { n: 4, f: 1 };
-    config.validate().unwrap();
-    let local = NodeId(0);
-    let key = signing_key_for(1);
-    let mut state = HotStuffState::new(config, committee, local, key).unwrap();
+fn proposal_extiende_fork_a_high_qc_height_rechazada() {
+    let mut c = comite(NodeId(0));
+    let hash_a = c.qc_de_altura1([1; HASH_LEN]); // QC sobre A(1) → high_qc(A,1)
 
-    // Génesis
-    let genesis_hash = state.install_genesis([0; 32]);
-
-    // Bloque 1 (extiende génesis)
-    let block1 = Block {
+    // Fork A'(1, mismo padre génesis, payload distinto) insertado directamente
+    // en `blocks` (vía block-sync / réplica comprometida, como en la auditoría).
+    let genesis = c
+        .state
+        .blocks
+        .values()
+        .find(|b| b.height == 0)
+        .expect("génesis")
+        .hash();
+    let fork = Block {
         height: 1,
-        parent: genesis_hash,
-        payload_hash: [1; 32],
-        proposer: NodeId(1),
-    };
-    let _vote1 = state.on_proposal(&block1).unwrap();
-
-    // Crear un QC sobre block1 (simulado: high_qc = QC de block1)
-    let qc_block1 = QC {
-        block: block1.hash(),
-        height: 1,
-        votes: vec![],
-    };
-    state.high_qc = Some(qc_block1);
-
-    // Bloque 2 con padre = block1 (extensión honesta) → debería ACEPTARSE
-    let block2 = Block {
-        height: 2,
-        parent: block1.hash(),
-        payload_hash: [2; 32],
-        proposer: NodeId(2),
-    };
-    assert!(
-        state.on_proposal(&block2).is_ok(),
-        "extensión honesta debe aceptarse"
-    );
-
-    // Fork a la altura de high_qc: block height = tip + 1 = 3,
-    // pero parent = genesis (height 0 <= qc.height = 1) y parent != qc.block
-    let fork_block = Block {
-        height: 3, // tip + 1 después de block2
-        parent: genesis_hash, // height 0 <= qc.height, y != qc.block
-        payload_hash: [3; 32],
+        parent: genesis,
+        payload_hash: [2; HASH_LEN],
         proposer: NodeId(3),
     };
-    let result = state.on_proposal(&fork_block);
-    assert!(
-        result.is_err(),
-        "fork a la altura de high_qc con padre != qc.block debe rechazarse"
-    );
-    assert!(
-        matches!(result.unwrap_err(), ConsensusError::InvalidProposal),
-        "error debe ser InvalidProposal"
-    );
-}
+    c.state.blocks.insert(fork.hash(), fork.clone());
 
-// ── P1-3: on_vote rechaza votos duplicados por altura (mapa `voted` persistente) ─
-
-#[test]
-fn p13_rejects_duplicate_vote_same_height() {
-    let committee = make_committee(4);
-    let config = ConsensusConfig { n: 4, f: 1 };
-    config.validate().unwrap();
-    let local = NodeId(0);
-    let key = signing_key_for(2);
-    let mut state = HotStuffState::new(config, committee, local, key).unwrap();
-
-    // Génesis y bloque 1
-    let genesis_hash = state.install_genesis([0; 32]);
-    let block1 = Block {
-        height: 1,
-        parent: genesis_hash,
-        payload_hash: [1; 32],
-        proposer: NodeId(1),
-    };
-    let hash1 = block1.hash();
-    state.blocks.insert(hash1, block1);
-
-    // Votar por block1 como NodeId 1 (su clave es la seed 1 del comité)
-    let key1 = signing_key_for(1);
-    let vote1 = sign_vote(&hash1, 1, NodeId(1), &key1);
-    let result1 = state.on_vote(&vote1);
-    assert!(result1.is_ok(), "primer voto válido debe aceptarse");
-
-    // Segundo voto del mismo votante, misma altura → debe rechazarse
-    let vote1_dup = sign_vote(&hash1, 1, NodeId(1), &key1);
-    let result2 = state.on_vote(&vote1_dup);
-    assert!(
-        result2.is_err(),
-        "voto duplicado por misma altura debe rechazarse (P1-3)"
-    );
-    assert!(
-        matches!(result2.unwrap_err(), ConsensusError::BadVoter),
-        "error debe ser BadVoter"
-    );
-}
-
-// ── P0-2 (documentado): one-chain — no hay dos cadenas concurrentes ────────
-
-#[test]
-fn p02_one_chain_no_fork_concurrent() {
-    let committee = make_committee(4);
-    let config = ConsensusConfig { n: 4, f: 1 };
-    config.validate().unwrap();
-    let local = NodeId(0);
-    let key = signing_key_for(4);
-    let mut state = HotStuffState::new(config, committee, local, key).unwrap();
-
-    let genesis_hash = state.install_genesis([0; 32]);
-
-    // Crear dos bloques a la misma altura con el mismo padre (fork)
-    let block_a = Block {
-        height: 1,
-        parent: genesis_hash,
-        payload_hash: [5; 32],
-        proposer: NodeId(1),
-    };
-    let block_b = Block {
+    // C(2, parent=A'): extiende el fork a la altura del high_qc → RECHAZADA.
+    let c2 = Block {
         height: 2,
-        parent: block_a.hash(),
-        payload_hash: [6; 32],
-        proposer: NodeId(2),
-    };
-
-    // block_a se acepta (extiende génesis)
-    state.on_proposal(&block_a).unwrap();
-    // block_b se acepta (extiende block_a)
-    state.on_proposal(&block_b).unwrap();
-
-    // Ahora intentar un fork: block_c a la altura de block_a (1) con padre
-    // diferente a block_a.hash() → debería rechazarse por P0-1
-    let qc_block_a = QC {
-        block: block_a.hash(),
-        height: 1,
-        votes: vec![],
-    };
-    state.high_qc = Some(qc_block_a);
-
-    let fork_block = Block {
-        height: 3, // tip + 1 después de block_b
-        parent: genesis_hash, // height 0 <= qc.height = 1, y != qc.block
-        payload_hash: [7; 32],
+        parent: fork.hash(),
+        payload_hash: [3; HASH_LEN],
         proposer: NodeId(3),
     };
-    let result = state.on_proposal(&fork_block);
+    let err = c
+        .state
+        .on_proposal(&c2)
+        .expect_err("el fork a high_qc.height se rechaza");
+    assert_eq!(err, ConsensusError::InvalidProposal);
+
+    // Sanidad liveness: extender el bloque CERTIFICADO sí se acepta.
+    let ok = Block {
+        height: 2,
+        parent: hash_a,
+        payload_hash: [4; HASH_LEN],
+        proposer: NodeId(0),
+    };
     assert!(
-        result.is_err(),
-        "fork a la altura de high_qc con padre != qc.block debe rechazarse"
+        c.state.on_proposal(&ok).is_ok(),
+        "la cadena honesta sigue viva"
     );
 }
 
-// ── P1-1 (relacionado): coherencia de votos por node_id ────────────────────
+/// P1-3 (iter-37 B6): tras formar QC a la altura h, un votante que ya votó
+/// NO puede votar de nuevo a esa misma altura (fork). SIN el `voted` map este
+/// test FALLA (el bucket `pending` se vacía al formar QC y el re-voto entraba
+/// en un bucket nuevo).
 #[test]
-fn p11_voter_coherence_by_node_id() {
-    let committee = make_committee(4);
-    let config = ConsensusConfig { n: 4, f: 1 };
-    config.validate().unwrap();
-    let local = NodeId(0);
-    let key = signing_key_for(6);
-    let mut state = HotStuffState::new(config, committee, local, key).unwrap();
+fn no_doble_voto_misma_altura_tras_qc() {
+    let mut c = comite(NodeId(0));
+    let hash_a = c.qc_de_altura1([1; HASH_LEN]); // pending[1] se vació al formar QC
 
-    let genesis_hash = state.install_genesis([0; 32]);
-    let block1 = Block {
+    // El bloque fork A'(1): hash distinto (payload distinto), misma altura.
+    let genesis = c
+        .state
+        .blocks
+        .values()
+        .find(|b| b.height == 0)
+        .expect("génesis")
+        .hash();
+    let fork = Block {
         height: 1,
-        parent: genesis_hash,
-        payload_hash: [7; 32],
+        parent: genesis,
+        payload_hash: [9; HASH_LEN],
         proposer: NodeId(1),
     };
-    let hash1 = block1.hash();
-    state.blocks.insert(hash1, block1);
 
-    // Votante válido: NodeId 2, clave seed 2 (coincide con comité)
-    let key_valid = signing_key_for(2);
-    let vote_valid = sign_vote(&hash1, 1, NodeId(2), &key_valid);
-    assert!(state.on_vote(&vote_valid).is_ok());
+    // R1 (que ya votó A en el QC) emite voto para A'(1) con firma VÁLIDA.
+    let re_voto = c.vote_from(1, &fork.hash(), 1);
+    let err = c
+        .state
+        .on_vote(&re_voto)
+        .expect_err("doble voto a la misma altura");
+    assert_eq!(err, ConsensusError::BadVoter);
 
-    // Votante NO en el comité
-    let key_evil = signing_key_for(8);
-    let vote_evil = sign_vote(&hash1, 1, NodeId(99), &key_evil);
-    let result = state.on_vote(&vote_evil);
+    // Sanidad: el hash del fork difiere del certificado (el voto apunta al fork).
+    assert_ne!(fork.hash(), hash_a);
+}
+
+/// P0-2 (iter-37 B2): la regla de commit documentada es one-chain (ADR-020).
+/// El test falla si alguien cambia el comentario/código a two-chain sin
+/// actualizar el ADR, o si el ADR desaparece.
+#[test]
+fn commit_rule_one_chain_asunciones_documentadas() {
+    // 1. El ADR existe y declara one-chain + las 3 asunciones.
+    let adr = include_str!("../../../docs/ADR-020-commit-rule.md");
+    assert!(adr.contains("ADR-020"), "el ADR-020 debe existir en docs/");
     assert!(
-        result.is_err(),
-        "votante no en comité debe rechazarse"
+        adr.contains("one-chain"),
+        "el ADR declara la regla one-chain"
     );
     assert!(
-        matches!(result.unwrap_err(), ConsensusError::BadVoter),
-        "error debe ser BadVoter"
+        adr.contains("two-chain"),
+        "el ADR deja two-chain como trabajo futuro"
+    );
+    for asuncion in [
+        "no votan dos veces",
+        "No hay QC para forks",
+        "no particiona en dos ramas",
+    ] {
+        assert!(
+            adr.contains(asuncion),
+            "asunción ausente en el ADR-020: {asuncion}"
+        );
+    }
+
+    // 2. El comentario de `apply_qc_commit` cita ADR-020 y one-chain.
+    let src = include_str!("../src/lib.rs");
+    assert!(
+        src.contains("one-chain (ADR-020)"),
+        "el comentario de apply_qc_commit debe documentar one-chain (ADR-020)"
+    );
+    assert!(
+        !src.contains("dos-cadenas"),
+        "la referencia a 'dos-cadenas' debe estar retirada (P0-2)"
+    );
+}
+
+/// ISS-5 sanity (iter-26): `insert_block_from_peer` rechaza justificaciones
+/// sin quórum o con firma inválida. Si esto fallara, la barrera de sync
+/// habría desaparecido.
+#[test]
+fn insert_block_from_peer_qc_invalido_rechazado() {
+    let mut c = comite(NodeId(0));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let a = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [1; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let hash_a = a.hash();
+
+    // (a) QC con solo 2 votos (< quórum 3) → NoQuorum.
+    let qc_corto = QC {
+        block: hash_a,
+        height: 1,
+        votes: vec![c.vote_from(0, &hash_a, 1), c.vote_from(1, &hash_a, 1)],
+    };
+    let b = Block {
+        height: 2,
+        parent: hash_a,
+        payload_hash: [5; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let err = c
+        .state
+        .insert_block_from_peer(&b, &qc_corto)
+        .expect_err("QC sin quórum se rechaza");
+    assert_eq!(err, ConsensusError::NoQuorum);
+
+    // (b) QC con quórum pero UNA firma inválida → BadSignature.
+    let mut voto_falso = c.vote_from(2, &hash_a, 1);
+    voto_falso.sig[0] ^= 0xFF;
+    let qc_falso = QC {
+        block: hash_a,
+        height: 1,
+        votes: vec![
+            c.vote_from(0, &hash_a, 1),
+            c.vote_from(1, &hash_a, 1),
+            voto_falso,
+        ],
+    };
+    let err = c
+        .state
+        .insert_block_from_peer(&b, &qc_falso)
+        .expect_err("firma inválida en el QC se rechaza");
+    assert_eq!(err, ConsensusError::BadSignature);
+}
+
+/// iter-42: un único votante bizantino que emite un voto válido por un fork
+/// a la altura `h` NO puede paralizar la formación de QC de los honestos
+/// (antes `pending` estaba indexado solo por `height` y no por `(height, block)`).
+#[test]
+fn byzantine_single_fork_vote_does_not_stall_liveness() {
+    let mut c = comite(NodeId(0));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let honest = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x11; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let fork = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x22; HASH_LEN],
+        proposer: NodeId(3),
+    };
+    assert_ne!(honest.hash(), fork.hash());
+
+    // El bizantino (R3) vota primero por el fork (firma válida).
+    let byz_vote = c.vote_from(3, &fork.hash(), 1);
+    assert_eq!(c.state.on_vote(&byz_vote), Ok(None));
+
+    // Ahora los 3 honestos (R0, R1, R2) votan por `honest` → debe formar QC.
+    let v0 = c.state.on_proposal(&honest).expect("propuesta honesta");
+    assert_eq!(c.state.on_vote(&v0), Ok(None));
+    let v1 = c.vote_from(1, &honest.hash(), 1);
+    assert_eq!(c.state.on_vote(&v1), Ok(None));
+    let v2 = c.vote_from(2, &honest.hash(), 1);
+    let qc = c
+        .state
+        .on_vote(&v2)
+        .expect("liveness preservada con 1 voto bizantino de fork")
+        .expect("se alcanza quórum 3/4 para el bloque honesto");
+    assert_eq!(qc.block, honest.hash());
+    assert_eq!(qc.height, 1);
+    assert_eq!(qc.votes.len(), 3);
+}
+
+/// iter-42: incluso cuando el padre está por encima de `high_qc.height`,
+/// una propuesta cuya ascendencia desciende de un fork en `high_qc.height`
+/// se rechaza.
+#[test]
+fn proposal_descendant_of_fork_above_high_qc_rejected() {
+    let mut c = comite(NodeId(0));
+    let _hash_a = c.qc_de_altura1([1; HASH_LEN]); // high_qc en (A, 1)
+    let genesis = c
+        .state
+        .blocks
+        .values()
+        .find(|b| b.height == 0)
+        .expect("génesis")
+        .hash();
+    let fork1 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0xFA; HASH_LEN],
+        proposer: NodeId(3),
+    };
+    let fork2 = Block {
+        height: 2,
+        parent: fork1.hash(),
+        payload_hash: [0xFB; HASH_LEN],
+        proposer: NodeId(3),
+    };
+    c.state.blocks.insert(fork1.hash(), fork1);
+    c.state.blocks.insert(fork2.hash(), fork2.clone());
+
+    let tip3 = Block {
+        height: 3,
+        parent: fork2.hash(),
+        payload_hash: [0xFC; HASH_LEN],
+        proposer: NodeId(3),
+    };
+    assert_eq!(
+        c.state.on_proposal(&tip3),
+        Err(ConsensusError::InvalidProposal)
     );
 }

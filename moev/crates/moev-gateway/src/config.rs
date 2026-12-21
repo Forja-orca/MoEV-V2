@@ -8,7 +8,43 @@
 use crate::error::GatewayError;
 use serde::Deserialize;
 use std::net::IpAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Modo de cuota (B8): de dónde sale el saldo.
+///
+/// Default `session-log` (producción): el saldo vive en el ledger de
+/// sesión en disco y sobrevive reinicios. `volatile` queda para tests y
+/// modo caja-de-arena: el saldo desaparece al cerrar (la UI F2/B12 muestra
+/// banner explícito).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QuotaMode {
+    /// Saldo persistente sobre `moev_core::storage::SessionLog`.
+    #[default]
+    SessionLog,
+    /// Saldo volátil en memoria (tests / sandbox).
+    Volatile,
+}
+
+impl QuotaMode {
+    /// Nombre TOML/`/health` del modo.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SessionLog => "session-log",
+            Self::Volatile => "volatile",
+        }
+    }
+
+    fn parse(s: &str) -> Result<Self, GatewayError> {
+        match s {
+            "session-log" => Ok(Self::SessionLog),
+            "volatile" => Ok(Self::Volatile),
+            _ => Err(GatewayError::Config(format!(
+                "quota.mode inválido: {s:?} (valores: \"session-log\" | \"volatile\")"
+            ))),
+        }
+    }
+}
 
 /// Clase de modelo del operador → peso §8.1 de `moev-core::credit`.
 ///
@@ -33,13 +69,15 @@ impl ModelClass {
         }
     }
 
-    /// Resuelve el nombre de modelo del operador.
+    /// Resuelve el nombre de modelo del operador (alias heredados y catálogo
+    /// real Apache-2.0 de `config/models.toml`).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
-            "tiny" => Some(Self::Tiny),
-            "standard" => Some(Self::Standard),
-            "high" => Some(Self::High),
+            "tiny" | "olmoe-7b" | "allenai/OLMoE-1B-7B-0125-Instruct" => Some(Self::Tiny),
+            "standard" | "gpt-oss-20b" | "openai/gpt-oss-20b" | "qwen3-30b-a3b"
+            | "Qwen/Qwen3-30B-A3B" => Some(Self::Standard),
+            "high" | "qwen3-235b-a22b" | "Qwen/Qwen3-235B-A22B" => Some(Self::High),
             _ => None,
         }
     }
@@ -82,6 +120,12 @@ pub struct GatewayConfig {
     pub rate_limit_per_min: u32,
     /// Saldo inicial de cuota volátil, en mCU (1 CU = 1000 mCU). Default 1_000_000.
     pub quota_initial_milli: u64,
+    /// Modo de cuota (B8). Default `session-log` (persistente).
+    pub quota_mode: QuotaMode,
+    /// Ruta del ledger de sesión para `quota_mode = "session-log"`.
+    /// Default `moev-session.moevlog` (relativo al cwd; la app de escritorio
+    /// lo ubica en su data-dir).
+    pub quota_log_path: PathBuf,
     /// URL de llama-server (`http://127.0.0.1:8080`). `None` ⇒
     /// `BackendUnavailable` (503) en las peticiones de chat.
     pub backend_url: Option<String>,
@@ -100,6 +144,8 @@ impl Default for GatewayConfig {
             allow_remote_bind: false,
             rate_limit_per_min: 60,
             quota_initial_milli: 1_000_000,
+            quota_mode: QuotaMode::SessionLog,
+            quota_log_path: PathBuf::from("moev-session.moevlog"),
             backend_url: None,
             max_tokens_cap: 2048,
         }
@@ -134,8 +180,9 @@ impl GatewayConfig {
     /// Lectura/parseo TOML, presencia de claves de secreto (rechazo
     /// fail-closed) o validación fallida.
     pub fn load(path: &Path) -> Result<Self, GatewayError> {
-        let raw = std::fs::read_to_string(path)
-            .map_err(|e| GatewayError::Config(format!("no se pudo leer {}: {e}", path.display())))?;
+        let raw = std::fs::read_to_string(path).map_err(|e| {
+            GatewayError::Config(format!("no se pudo leer {}: {e}", path.display()))
+        })?;
         Self::load_from_str(&raw)
     }
 
@@ -153,7 +200,8 @@ impl GatewayConfig {
             .map_err(|e| GatewayError::Config(format!("campos de config inválidos: {e}")))?;
         let mut c = Self::default();
         if let Some(b) = f.bind {
-            c.bind = b.parse()
+            c.bind = b
+                .parse()
                 .map_err(|_| GatewayError::Config(format!("bind inválido: {b}")))?;
         }
         if let Some(p) = f.port {
@@ -177,6 +225,12 @@ impl GatewayConfig {
         if let Some(q) = f.quota {
             if let Some(v) = q.initial_milli {
                 c.quota_initial_milli = v;
+            }
+            if let Some(m) = q.mode {
+                c.quota_mode = QuotaMode::parse(&m)?;
+            }
+            if let Some(p) = q.path {
+                c.quota_log_path = PathBuf::from(p);
             }
         }
         if let Some(b) = f.backend_url {
@@ -234,4 +288,6 @@ struct ConfigFile {
 #[derive(Debug, Deserialize)]
 struct QuotaSection {
     initial_milli: Option<u64>,
+    mode: Option<String>,
+    path: Option<String>,
 }
