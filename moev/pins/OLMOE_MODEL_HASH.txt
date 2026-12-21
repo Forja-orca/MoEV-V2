@@ -1,0 +1,11 @@
+f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14  olmoe-1b-7b-0924-q4_k_m.gguf  4213511776 bytes
+# fuentes:
+#   repo:    allenai/OLMoE-1B-7B-0924-GGUF (Apache-2.0, catálogo config/models.toml -> olmoe-7b)
+#   url:     https://huggingface.co/allenai/OLMoE-1B-7B-0924-GGUF/resolve/main/olmoe-1b-7b-0924-q4_k_m.gguf
+#   LFS oid: f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14
+# verificación: descargado el 2026-12-21 y comprobado con `sha256sum` en la
+# estación local (coincide con el LFS oid y con el tamaño del repo HF).
+#   evidence/iter43-olmoe-download.log
+# servicio real: llama-server (llama.cpp pin 7de1119fa) detrás de moev-gateway
+#   evidence/iter43-olmoe-gateway-real.log
+#   hash de ese log: pins/OLMOE_GATEWAY_PROOF.sha256

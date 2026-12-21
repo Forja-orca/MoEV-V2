@@ -94,6 +94,13 @@ Este proyecto declara explícitamente qué está verificado y qué no.
 - Canonicidad de receipts entre x86_64 y aarch64 (Q5, bajo qemu en CI).
 - CI (`.github/workflows/ci-raiz.yml`): formato, clippy, tests del workspace
   y cadena de suministro (`cargo audit`).
+- **iter-43**: `olmoe-7b` Q4_K_M fijado por SHA-256 (`pins/OLMOE_MODEL_HASH.txt`)
+  y servido de verdad por `llama-server` (pin `7de1119fa`) detrás del binario
+  standalone `moev-gateway` en loopback: 401 sin key / 200 con key, descuento
+  real de cuota `session-log` (19 mCU), SSE que cierra con `[DONE]`, 24,63
+  tok/s de eval en CPU (`evidence/iter43-olmoe-gateway-real.log`, hash en
+  `pins/OLMOE_GATEWAY_PROOF.sha256`; script `scripts/smoke-olmoe-gateway.sh`).
+  Solo una máquina; el backend F1 aplana los prompts (aún sin chat template).
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

@@ -94,6 +94,13 @@ This project states explicitly what is verified and what is not.
 - Receipt canonicity between x86_64 and aarch64 (Q5, under qemu in CI).
 - CI (`.github/workflows/ci-raiz.yml`): formatting, clippy, workspace tests
   and supply chain (`cargo audit`).
+- **iter-43**: `olmoe-7b` Q4_K_M pinned by SHA-256 (`pins/OLMOE_MODEL_HASH.txt`)
+  and served for real by `llama-server` (pin `7de1119fa`) behind the standalone
+  `moev-gateway` binary on loopback: 401 without key / 200 with key, real
+  `session-log` quota debit (19 mCU), SSE ending in `[DONE]`, 24.63 tok/s CPU
+  eval (`evidence/iter43-olmoe-gateway-real.log`, hash in
+  `pins/OLMOE_GATEWAY_PROOF.sha256`; script `scripts/smoke-olmoe-gateway.sh`).
+  Single machine only; the F1 backend flattens prompts (no chat template yet).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

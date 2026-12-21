@@ -1,0 +1,10 @@
+=== descarga real OLMoE Q4_K_M (extracto de olmoe-download.log) ===
+START 2026-12-21T23:41:51Z
+(curl progreso omitido: ~32 KB de barras de progreso; fichero original en D:/moev-prueba-20261213/models/olmoe-download.log)
+CURL_EXIT=0
+f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14 *olmoe-1b-7b-0924-q4_k_m.gguf
+4213511776
+END 2026-12-21T23:49:29Z
+=== verificación independiente ===
+f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14 *olmoe-1b-7b-0924-q4_k_m.gguf
+4213511776 bytes  olmoe-1b-7b-0924-q4_k_m.gguf

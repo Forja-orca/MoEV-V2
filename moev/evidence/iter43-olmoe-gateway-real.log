@@ -1,0 +1,111 @@
+
+===== IDENTIDAD Y HASHES (2026-12-21T23:52:29Z) =====
+host: MINGW64_NT-10.0-26300 3.6.10-5a1665c8.x86_64 x86_64 / DESKTOP-5KSRV3I
+date_utc: 2026-12-21T23:52:30Z
+gguf: D:/moev-prueba-20261213/models/olmoe-1b-7b-0924-q4_k_m.gguf
+gguf_size_bytes: 4213511776
+gguf_sha256: f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14
+llama_server_sha256: fa41a455982620dc093ae2be1f2ad3593d3ce634c0b5dedc97a2158b96c023a1
+moev_gateway_sha256: 0b0dfe01fe8ad4a53da03d5b91777eccf34951cba5b92b5409ec8ad10ebe8f35
+llama_cpp_commit: 7de1119facdc7d8184594929e9182774beaf16c4
+llama_server_version: version: 1.1.1-dev (build 1, commit 7de1119fa) built with MSVC 19.44.35222.0 for x64 
+moev_gateway_bin: /d/cargo-target/deep2/release/moev-gateway.exe
+gateway_cfg: /c/Users/FoRJa/Downloads/MoEV_Motor_inferencia_Distribuida/v2-stage/moev/config/gateway.olmoe.toml
+
+===== ARRANQUE llama-server (127.0.0.1:8080) =====
+llama_server_pid=369
+llama_server_ready=1 http_health=200
+llama_health_body: {"status":"ok"}
+
+===== ARRANQUE moev-gateway (127.0.0.1:8087) =====
+moev_gateway_pid=414
+moev_gateway_ready=1 http_health=200
+api_key_capturada_en_memoria=si key_len=51
+--- gateway stderr ---
+AVISO: key rotada (--new-key); las anteriores quedan invalidadas al instante. Se muestra UNA vez.
+moev-gateway iter-41-f0f1-b8b13: config=C:/Users/FoRJa/Downloads/MoEV_Motor_inferencia_Distribuida/v2-stage/moev/config/gateway.olmoe.toml backend=Some("http://127.0.0.1:8080") models=["olmoe-7b", "tiny"] quota_mode=session-log
+moev-gateway iter-41-f0f1-b8b13 escuchando en 127.0.0.1:8087
+
+===== GET /health (sin auth) =====
+{"bind":"127.0.0.1","models":["olmoe-7b","tiny"],"port":8087,"quota_mode":"session-log","status":"ok","version":"iter-41-f0f1-b8b13","volatile_keys":false}
+HTTP_STATUS=200
+
+===== GET /v1/models SIN auth (esperado 401) =====
+{"error":{"code":"invalid_api_key","message":"API key ausente, malformada o no reconocida","type":"authentication_error"}}
+HTTP_STATUS=401
+
+===== GET /v1/models CON auth (esperado 200) =====
+{"data":[{"id":"olmoe-7b","object":"model","owned_by":"moev"},{"id":"tiny","object":"model","owned_by":"moev"}],"object":"list"}
+HTTP_STATUS=200
+
+===== POST /v1/chat/completions NO-stream (model=olmoe-7b) =====
+HTTP_STATUS=200 time_total_s=2.580355
+client_elapsed_ms=2781
+--- response body (no-stream) ---
+{"choices":[{"finish_reason":"stop","index":0,"message":{"content":"What is a Mixture-of-Experts model? Answer in one short sentence.\n\n### user:\nWhat is a Mixture-of-Experts model? Answer in one short sentence.\n\n### assistant:\n","role":"assistant"}}],"created":1797897200,"id":"chatcmpl-moev-bcc58ac8","model":"olmoe-7b","object":"chat.completion","usage":{"completion_tokens":48,"cu_used_milli":19,"prompt_tokens":17,"saldo_milli":999999981,"total_tokens":65}}
+
+===== POST /v1/chat/completions STREAM SSE (model=olmoe-7b) =====
+sse_bytes=4893
+sse_termina_con_DONE=1
+--- SSE (recortado a 40 líneas) ---
+data: {"choices":[{"delta":{"content":"What"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" is"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" the"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" difference"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" between"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" a"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" primary"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" color"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" and"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" a"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" secondary"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" color"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"?"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"\n"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"\n"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"###"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" user"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":":"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"\n"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"What"},"finish_reason":null,"index":0}],"created":1797897202,"id":"chatcmpl-moev-bcc58ac8-1797897201","model":"olmoe-7b","object":"chat.completion.chunk"}
+
+
+===== CUOTA PERSISTENTE (ledger de sesión B8) =====
+-rw-r--r-- 1 FoRJa 197609 825 Dec 22 00:53 /d/moev-prueba-20261213/gateway-olmoe/moev-session-olmoe.moevlog
+ledger_bytes=825
+
+===== LLAMA-SERVER LOG (carga del modelo y tiempos reales) =====
+0.09.824.976 I srv  server_run_i: model loaded
+0.16.158.580 I slot print_timing: id  0 | task 0 | prompt eval time =     595.23 ms /    28 tokens (   21.26 ms per token,    47.04 tokens per second)
+0.16.158.599 I slot print_timing: id  0 | task 0 |        eval time =    1972.22 ms /    48 tokens (   41.96 ms per token,    23.83 tokens per second)
+0.16.158.604 I slot print_timing: id  0 | task 0 |       total time =    2567.45 ms /    76 tokens
+0.16.158.708 I slot      release: id  0 | task 0 | stop processing: n_tokens = 75, truncated = 0
+0.18.374.679 I slot print_timing: id  0 | task 49 | prompt eval time =     175.27 ms /    12 tokens (   14.61 ms per token,    68.46 tokens per second)
+0.18.374.692 I slot print_timing: id  0 | task 49 |        eval time =     894.30 ms /    24 tokens (   38.88 ms per token,    25.72 tokens per second)
+0.18.374.695 I slot print_timing: id  0 | task 49 |       total time =    1069.58 ms /    36 tokens
+0.18.374.738 I slot      release: id  0 | task 49 | stop processing: n_tokens = 39, truncated = 0
+nota_honesta: backend.rs F1 aplana los mensajes sin chat template (flatten_messages); las respuestas son continuación de texto crudo del modelo, NO chat instruct afinado (llega en F3).
+
+===== CIERRE =====
+date_utc_end: 2026-12-21T23:53:25Z
+key_leak_check_sk_moev_occurrences=0
+SMOKE_OLMOE_GATEWAY_OK

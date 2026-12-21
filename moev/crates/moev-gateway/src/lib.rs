@@ -64,12 +64,23 @@ pub const GATEWAY_VERSION: &str = "iter-41-f0f1-b8b13";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///
-/// Uso standalone: `cargo run -p moev-gateway-example` o embebido desde
-/// código con `tokio::spawn(moev_gateway::run(config))`.
+/// Uso standalone: `moev-gateway --config gateway.toml` (binario del crate)
+/// o embebido desde código con `tokio::spawn(moev_gateway::run(config))`.
 pub async fn run(config: GatewayConfig) -> Result<(), GatewayError> {
     config.validate()?;
-    let addr = std::net::SocketAddr::new(config.bind, config.port);
     let state = routes::AppState::from_config(&config)?;
+    run_with_state(config, state).await
+}
+
+/// Igual que [`run`] pero con un [`routes::AppState`] ya construido: el
+/// binario standalone genera/muestra la key inicial ANTES de servir y luego
+/// delega aquí (misma validación, mismo aviso de bind no-loopback).
+pub async fn run_with_state(
+    config: GatewayConfig,
+    state: routes::AppState,
+) -> Result<(), GatewayError> {
+    config.validate()?;
+    let addr = std::net::SocketAddr::new(config.bind, config.port);
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr)
         .await

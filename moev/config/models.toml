@@ -7,7 +7,11 @@
 # Nota honesta: los tamaños GGUF indicados son rangos de cuantización publicados
 # por sus mantenedores/comunidad; los hashes exactos se fijan en `pins/` una vez
 # descargado y verificado cada artefacto en hardware destino.
-# El único GGUF pineado y verificado byte-a-byte en CI hoy es `qwen2.5-0.5b-q2_k`.
+# GGUF pineados y verificados byte-a-byte en disco real:
+#   - qwen2.5-0.5b-q2_k (CI/smoke determinista)
+#   - olmoe-7b Q4_K_M (pins/OLMOE_MODEL_HASH.txt; servido por llama-server tras
+#     moev-gateway en estación local — evidence/iter43-olmoe-gateway-real.log)
+# Los otros 2 MoE principales siguen sin descargar/verificar en hardware real.
 
 schema_version = 1
 
@@ -21,12 +25,14 @@ license = "Apache-2.0"
 total_params_b = 7.0
 active_params_b = 1.0
 recommended_quant = "Q4_K_M"
-approx_size_gb = 4.5
+approx_size_gb = 4.2
+sha256_pinned = "f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14"
+gguf_file = "olmoe-1b-7b-0924-q4_k_m.gguf"
 min_cluster_ram_gb = 6
 recommended_nodes_2gb = 4
 recommended_nodes_8gb = 1
 credit_weight = "M8B"
-verified_on_local_disk = false
+verified_on_local_disk = true
 
 [[model]]
 id = "gpt-oss-20b"

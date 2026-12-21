@@ -41,6 +41,8 @@ Configured in [`moev/config/models.toml`](moev/config/models.toml) — details i
 
 Local CI smoke-test model (pinned and verified on real hardware): `Qwen/Qwen2.5-0.5B-Instruct-GGUF` (`Q2_K`, 395.8 MiB, SHA-256 `9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8`).
 
+First MoE verified end-to-end on local disk (2026-12-21): `olmoe-7b` `Q4_K_M` (`olmoe-1b-7b-0924-q4_k_m.gguf`, 4,213,511,776 B, SHA-256 `f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14` → `moev/pins/OLMOE_MODEL_HASH.txt`), served by `llama-server` behind `moev-gateway` with Bearer auth, session-log quota and SSE streaming (`moev/evidence/iter43-olmoe-gateway-real.log`, proof hash in `moev/pins/OLMOE_GATEWAY_PROOF.sha256`). Single machine only, and the F1 gateway flattens prompts without a chat template, so output is raw completion, not tuned instruct chat.
+
 Plan a safe multi-machine `llama.cpp` RPC cluster (refuses unauthenticated public IPs by default):
 
 ```bash
@@ -79,6 +81,7 @@ python scripts/verify_physics.py
 **Verified in this repository (logs in `moev/evidence/`):**
 - Full 11-crate workspace: `moev-core`, `moev-consensus`, `moev-dht`, `moev-net`, `moev-node`, `moev-prefill`, `moev-agent`, `moev-relay`, `moev-ffi`, `moev-gateway` (B8 `SessionLogQuota` CRC32 + B13 SSE streaming), `moev-desktop` (F2 `egui` ViewModels + one-time key modal + volatile banner).
 - Real LLM execution on real silicon (`llama.cpp` `7de1119fa` + `Qwen2.5-0.5B-Instruct Q2_K`, `threads=1`, greedy): bit-for-bit identical receipts (`moev/evidence/B1-modelo-real-comite.log`, `moev/evidence/real-win-s1-20261213.log`).
+- **iter-43**: real `llama-server` serving `olmoe-7b` Q4_K_M behind `moev-gateway` on loopback (401 without key / 200 with key, real quota debit, SSE `[DONE]`, 24.6 tok/s CPU eval; `moev/evidence/iter43-olmoe-gateway-real.log`).
 - Byzantine consensus fixes (iter-37 + **iter-42**): `pending` keyed by `(height, block)` (1 Byzantine fork vote cannot stall liveness) + full ancestry check above `high_qc.height`.
 - Reed–Solomon Cauchy GF(2⁸) fix (**iter-42**): `y = r + j` makes `(x, y)` strictly disjoint for all `k + r ≤ 255`, unlocking `RS(30,10)` (`r > k`).
 - Physics & math audit (**iter-42**): fixed the 8× MB/s-vs-Mbps error in `PREFILL_LIMITS.md §1`, reconciled `HANDOFF_CONTRACT.md §8.1`, aligned `ROTACION_FRACTAL.md` and `scaling_model.py`, verified by `python moev/scripts/verify_physics.py`.
@@ -86,7 +89,8 @@ python scripts/verify_physics.py
 - Safe RPC cluster planner (`moev/scripts/cluster_llama_rpc.py`): fails closed on unauthenticated public IPs.
 
 **Not yet verified (explicitly open):**
-- Running the 3 Apache-2.0 MoE models (`olmoe-7b`, `gpt-oss-20b`, `qwen3-30b-a3b`) end-to-end across **two or more physically separate machines** over LAN/WAN (no GGUF downloaded/pinned on this host yet).
+- Running `gpt-oss-20b` and `qwen3-30b-a3b` end-to-end (no GGUF downloaded/pinned on this host yet), and running `olmoe-7b` across **two or more physically separate machines** over LAN/WAN (so far only single-machine loopback).
+- Chat-template-aware gateway prompts (F3): the F1 backend flattens messages, so OLMoE output is raw completion, not tuned instruct chat.
 - Replacing the `moev-prefill` cost simulator with a real distributed Ring-Attention / `prima.cpp` PRP executor.
 - Upgrading `moev-consensus` from documented one-chain (`ADR-020`) to two-chain **HotStuff-2** (Malkhi & Nayak, 2023).
 - Hardware/ASN attestation against Sybil spoofing (ASNs are currently self-declared).

@@ -1,0 +1,19 @@
+# Configuración de referencia de moev-gateway delante de llama-server
+# sirviendo OLMoE-1B-7B-0924-Instruct Q4_K_M (Apache-2.0, catálogo
+# config/models.toml). Puerto 8787 (gateway) -> 8080 (llama-server).
+#
+# Sin claves de secreto aquí por diseño (el gateway rechaza el arranque si
+# aparecen). La API key se genera al arrancar y se muestra UNA vez.
+
+bind = "127.0.0.1"
+port = 8087
+models = ["olmoe-7b", "tiny"]
+backend_url = "http://127.0.0.1:8080"
+max_tokens_cap = 512
+rate_limit_per_min = 60
+
+# Cuota persistente sobre ledger de sesión append-only con CRC32 (B8).
+[quota]
+mode = "session-log"
+path = "moev-session-olmoe.moevlog"
+initial_milli = 1000000000
