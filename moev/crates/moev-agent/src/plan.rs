@@ -24,17 +24,17 @@ pub enum PlanStep {
     EscalateTicket { action: AgentAction, attempts: u32 },
 }
 
-/// Estado interno del FSM (transiciones según el §5 del diseño).
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum FsmState {
-    Idle,
-    Cooldown { action: AgentAction, until_ms: u64 },
-    CircuitOpen { action: AgentAction },
+/// Estado interno del FSM por acción (iter-55a): un cooldown o breaker
+/// abierto en la acción A no bloquea una acción independiente B.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActionFsm {
+    Cooldown { until_ms: u64 },
+    CircuitOpen,
 }
 
 #[derive(Debug, Clone)]
 pub struct Planner {
-    state: FsmState,
+    action_states: BTreeMap<AgentAction, ActionFsm>,
     /// (acción) → (intentos, inicio de ventana ms)
     attempts: BTreeMap<AgentAction, (u32, u64)>,
     pub breaker_max_attempts: u32,
@@ -46,16 +46,24 @@ impl Planner {
     #[must_use]
     pub const fn new(rules: &RuleSet) -> Self {
         Self {
-            state: FsmState::Idle,
+            action_states: BTreeMap::new(),
             attempts: BTreeMap::new(),
             breaker_max_attempts: rules.budget.breaker_max_attempts,
-            breaker_window_ms: rules.budget.breaker_window_s * 1_000,
+            breaker_window_ms: rules.budget.breaker_window_s.saturating_mul(1_000),
             backoff_base_s: rules.budget.backoff_base_s,
         }
     }
 
+    /// Calcula el backoff exponencial en ms (`base * 2^(count-1)`, acotado).
+    fn backoff_ms_for(&self, count: u32) -> u64 {
+        let exp = count.saturating_sub(1).min(10);
+        self.backoff_base_s
+            .saturating_mul(1_000)
+            .saturating_mul(1_u64 << exp)
+    }
+
     /// Propone el siguiente paso ante una decisión. Determinista dada la
-    /// historia (attempts) y `now_ms` monotónico.
+    /// historia por acción (`action_states`, `attempts`) y `now_ms` monotónico.
     pub fn propose(
         &mut self,
         decision: &crate::rules::Decision,
@@ -63,25 +71,6 @@ impl Planner {
         stage: u8,
         now_ms: u64,
     ) -> PlanStep {
-        // Circuit abierto por escalado previo: solo ticket hasta fin de ventana.
-        if let FsmState::CircuitOpen { action } = self.state {
-            let (count, started) = self.attempts.get(&action).copied().unwrap_or((0, now_ms));
-            if now_ms.saturating_sub(started) < self.breaker_window_ms {
-                return PlanStep::EscalateTicket {
-                    action,
-                    attempts: count,
-                };
-            }
-            self.state = FsmState::Idle;
-            self.attempts.remove(&action);
-        }
-        // Cooldown: esperar hasta fin de backoff.
-        if let FsmState::Cooldown { action, until_ms } = self.state {
-            if now_ms < until_ms {
-                return PlanStep::Cooldown { action, until_ms };
-            }
-            self.state = FsmState::Idle;
-        }
         let Some(outcome) = decision.primary.clone() else {
             return PlanStep::NoCause;
         };
@@ -91,6 +80,29 @@ impl Planner {
                 reason: format!("acción sugerida no declarada: {}", outcome.suggest),
             };
         };
+        // Estado FSM aislado por acción: solo bloquea `action`, no otras.
+        if let Some(st) = self.action_states.get(&action).copied() {
+            match st {
+                ActionFsm::CircuitOpen => {
+                    let (count, started) =
+                        self.attempts.get(&action).copied().unwrap_or((0, now_ms));
+                    if now_ms.saturating_sub(started) < self.breaker_window_ms {
+                        return PlanStep::EscalateTicket {
+                            action,
+                            attempts: count,
+                        };
+                    }
+                    self.action_states.remove(&action);
+                    self.attempts.remove(&action);
+                }
+                ActionFsm::Cooldown { until_ms } => {
+                    if now_ms < until_ms {
+                        return PlanStep::Cooldown { action, until_ms };
+                    }
+                    self.action_states.remove(&action);
+                }
+            }
+        }
         // Stage 1 (observe-only): registra lo que HARÍA antes de las guardas
         // de ejecución (el registro es el propósito del modo).
         if stage == 1 {
@@ -111,19 +123,18 @@ impl Planner {
         let in_window = now_ms.saturating_sub(started) < self.breaker_window_ms;
         let count = if in_window { count } else { 0 };
         if count >= self.breaker_max_attempts {
-            self.state = FsmState::CircuitOpen { action };
+            self.action_states.insert(action, ActionFsm::CircuitOpen);
             return PlanStep::EscalateTicket {
                 action,
                 attempts: count,
             };
         }
-        // Guarda 3: backoff por intento previo fallido (exponencial
-        // 30→60→120 s; el cooldown real lo fija el Verificador al revertir).
-        let _backoff_ms = self.backoff_base_s * 1_000 * u64::from(count.max(1));
-        self.state = FsmState::Idle;
         self.attempts.insert(
             action,
-            (count + 1, if in_window { started } else { now_ms }),
+            (
+                count.saturating_add(1),
+                if in_window { started } else { now_ms },
+            ),
         );
         PlanStep::Execute {
             action,
@@ -131,22 +142,52 @@ impl Planner {
         }
     }
 
-    /// El Verificador revirtió: fijar cooldown exponencial 30→60→120 s.
+    /// El Verificador aceptó la reparación: reinicia intentos y cooldown de esa acción.
+    pub fn register_accept(&mut self, action: AgentAction) {
+        self.attempts.remove(&action);
+        if matches!(
+            self.action_states.get(&action),
+            Some(ActionFsm::Cooldown { .. })
+        ) {
+            self.action_states.remove(&action);
+        }
+    }
+
+    /// El Verificador revirtió: fija cooldown exponencial `30→60→120 s` sin
+    /// degradar nunca un `CircuitOpen` ya abierto.
     pub fn register_rollback(&mut self, action: AgentAction, now_ms: u64) {
+        if matches!(
+            self.action_states.get(&action),
+            Some(ActionFsm::CircuitOpen)
+        ) {
+            return;
+        }
         let (count, _) = self.attempts.get(&action).copied().unwrap_or((1, now_ms));
-        let backoff_ms = self.backoff_base_s * 1_000 * u64::from(count);
-        self.state = FsmState::Cooldown {
+        let backoff_ms = self.backoff_ms_for(count);
+        self.action_states.insert(
             action,
-            until_ms: now_ms + backoff_ms,
-        };
+            ActionFsm::Cooldown {
+                until_ms: now_ms.saturating_add(backoff_ms),
+            },
+        );
     }
 
     #[must_use]
-    pub const fn state_name(&self) -> &'static str {
-        match self.state {
-            FsmState::Idle => "IDLE",
-            FsmState::Cooldown { .. } => "COOLDOWN",
-            FsmState::CircuitOpen { .. } => "CIRCUIT_OPEN",
+    pub fn state_name(&self) -> &'static str {
+        if self
+            .action_states
+            .values()
+            .any(|s| matches!(s, ActionFsm::CircuitOpen))
+        {
+            "CIRCUIT_OPEN"
+        } else if self
+            .action_states
+            .values()
+            .any(|s| matches!(s, ActionFsm::Cooldown { .. }))
+        {
+            "COOLDOWN"
+        } else {
+            "IDLE"
         }
     }
 }
@@ -154,11 +195,68 @@ impl Planner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::{Confidence, Decision, Outcome, RootCause};
 
     #[test]
     fn fsm_estados_nombres() {
         let rules = crate::testcfg::rules();
         let p = Planner::new(&rules);
         assert_eq!(p.state_name(), "IDLE");
+    }
+
+    #[test]
+    fn backoff_exponencial_y_fsm_por_accion() {
+        let mut rules = crate::testcfg::rules();
+        rules.budget.backoff_base_s = 30;
+        let actions = crate::testcfg::actions();
+        let mut p = Planner::new(&rules);
+        assert_eq!(p.backoff_ms_for(1), 30_000);
+        assert_eq!(p.backoff_ms_for(2), 60_000);
+        assert_eq!(p.backoff_ms_for(3), 120_000);
+
+        let dec_a = Decision {
+            primary: Some(Outcome {
+                rule_id: "R-A".into(),
+                root_cause: RootCause::ResourceExhaustion,
+                confidence: Confidence::High,
+                suggest: AgentAction::ClearCache.name().into(),
+                fallback_suggest: None,
+            }),
+            secondary: Vec::new(),
+        };
+        let dec_b = Decision {
+            primary: Some(Outcome {
+                rule_id: "R-B".into(),
+                root_cause: RootCause::UpdateBroken,
+                confidence: Confidence::High,
+                suggest: AgentAction::OpenDiagnosticTicket.name().into(),
+                fallback_suggest: None,
+            }),
+            secondary: Vec::new(),
+        };
+
+        // Agotar breaker en A y verificar que B NO queda bloqueada.
+        for _ in 0..p.breaker_max_attempts {
+            assert!(matches!(
+                p.propose(&dec_a, &actions, 2, 1_000),
+                PlanStep::Execute { .. }
+            ));
+        }
+        assert!(matches!(
+            p.propose(&dec_a, &actions, 2, 1_000),
+            PlanStep::EscalateTicket { .. }
+        ));
+        assert_eq!(p.state_name(), "CIRCUIT_OPEN");
+        // register_rollback no debe degradar CircuitOpen → Cooldown.
+        p.register_rollback(AgentAction::ClearCache, 1_000);
+        assert_eq!(p.state_name(), "CIRCUIT_OPEN");
+        // Acción independiente B sigue ejecutándose (no bloqueada por A).
+        assert!(matches!(
+            p.propose(&dec_b, &actions, 2, 1_000),
+            PlanStep::Execute { .. }
+        ));
+        // register_accept limpia intentos de B.
+        p.register_accept(AgentAction::OpenDiagnosticTicket);
+        assert!(!p.attempts.contains_key(&AgentAction::OpenDiagnosticTicket));
     }
 }

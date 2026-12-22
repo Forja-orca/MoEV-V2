@@ -1,0 +1,34 @@
+# Auditoría y endurecimiento — iter-55a (2026-12-22): flecos, `moev-node`, `moev-agent`, `soak_cluster.py` y docs `N1–N4`
+
+Rama `iter-55a` (PR contra `main`, **no mergear sin CI 5/5 + revisión**). Cierra los flecos de `iter-54b`/`iter-55b`, responde **P1** (pasando `log_capped` a **fail-closed**) y **P2** (`?tree_size=N` histórico ya soportado), documenta **N1–N4** en [`docs/TRANSPARENCY.md`](TRANSPARENCY.md) y `SECURITY.md`, y aplica los endurecimientos de `moev-node`, `moev-agent` y `scripts/soak_cluster.py`.
+
+## 1. Respuestas P1/P2 (sobre `iter-55b` → `iter-55a`)
+
+- **P1 (`log_capped: true`)**: en `iter-55b` (`7cfe2f2`) era *fail-open* (seguía firmando receipts sin añadirlos al log). En **`iter-55a` pasa a fail-closed**: `ReceiptSigner::try_issue()` devuelve `Err` al alcanzar `MAX_TRANSPARENCY_LEAVES = 65_536`, y `chat_completions` / `/message` responden `503` antes de reservar cuota (el stream también aborta con `503`). Verificado por `log_capped_rechaza_fail_closed_503`.
+- **P2 (`?tree_size=N`)**: **sí acepta `N` histórico** (`leaf_index < N <= tree_size_actual`), probado en `transparency_rfc6962_consistencia_y_negativos_http` y en `evidence/iter55b-olmoe-transparency-real.log` (`?tree_size=1` cuando `tree_size = 3`).
+
+## 2. Cambios aplicados
+
+| # | Archivo(s) | Hallazgo | Fix aplicado | Verificación |
+| --- | --- | --- | --- | --- |
+| 1 | `crates/moev-gateway/src/ratelimit.rs` | `Retry-After` conservador (`rem`). *(Durante la implementación, el test nuevo detectó un off-by-one IEEE-754: `60.0 * (1.0 - 8.0/10.0) = 11.999999999999998` → `Some(2)` en vez de `Some(3)`.)* | Cálculo **racional exacto `u128`** sin flotantes ni `#[allow]`: `max_rem = (allowed_prev * W - 1) / prev`, `min_t = W - max_rem`. | `sliding_window_bloquea_rafaga_2x_en_frontera` (`Some(1)`), `retry_after_analitico_coincide_con_primer_segundo_permitido` (`Some(3)`, `Some(5)`). |
+| 2 | `crates/moev-gateway/src/receipts.rs`, `routes.rs`, `lib.rs` | `log_capped` *fail-open* (`P1`); ventana de pánico entre `hold_guard.disarm()` y `spawn_blocking(settle)`; versión `iter-55a-hardened`. | `try_issue()` fail-closed + `from_seed_with_cap` + guarda `is_log_capped()` previa a `reserve()`; `hold_guard` movido **dentro** del cierre `spawn_blocking` en `chat_completions` y `message`. | `log_capped_rechaza_fail_closed_503`, `gateway_tests` **59/59**. |
+| 3 | `crates/moev-gateway/src/auth.rs`, `config.rs` | `OsKeychainStore::parse_hex32` aceptaba mayúsculas y `digest_of` tragaba digestos corruptos como `Ok(None)`; `validate()` no validaba URL ni modelos vacíos. | Hex minúsculo estricto + `Err(GatewayError::KeyStore("digesto corrupto en keychain"))`; validación `models` no vacíos y `backend_url` `http(s)://` sin espacios ni control. *(Nota: `bridge.rs` ya era fail-closed en `SessionLogQuota::open` y no contenía parseo hex.)* | `clippy` + suite `moev-gateway`. |
+| 4 | `crates/moev-node/src/main.rs` | `saldo` tragaba cualquier error de `SessionLog::open` como `"log local vacío"` (`exit 0`); `saturating_sub` ocultaba déficit; doc de `profile` desplazado. | Comprueba `!path.exists()` para vacío (`RC=0`); si existe y falla la apertura, error a `stderr` + `exit(1)`. Saldo `i128` con signo. Doc movido sobre `profile`. | `SALDO_MISSING_RC=0`, `SALDO_CORRUPT_RC=1` (`cabecera mágica inválida`). |
+| 5 | `crates/moev-agent/src/{plan,lib,rules}.rs` | Backoff lineal (`30→60→90 s`), FSM global bloqueando acciones independientes, `register_rollback` degradando `CircuitOpen`, `verify_repair` saltándose `try_append`, `Cond::parse` admitiendo `NaN`/`inf`. | `action_states: BTreeMap<AgentAction, ActionFsm>`, backoff exponencial saturante (`30→60→120 s`), `register_accept` limpia intentos, `register_rollback` respeta `CircuitOpen`, `try_append` en `verify_repair`, filtro `is_finite()` en `Cond::parse`. *(Nota: `moev-agent` no usa `Mutex`/`RwLock`.)* | `moev-agent` `ci-debug` **18/18** (`backoff_exponencial_y_fsm_por_accion`). |
+| 6 | `scripts/join-rpc-worker.sh` | Dependencia rígida de `python3` en Windows Git Bash. | Autodetecta `python3` → `python` → fail-closed `exit 1`. | Git Bash nativo **sin shim**: `bash -n` OK; rechaza `::`, `192.0.2.1`, `--threads 0`. |
+| 7 | `scripts/soak_cluster.py` | Interpolación de `filter_substr` en `-Command` de PowerShell; verificación solo estructural de receipts. | `filter_substr` pasado por `$env:MOEV_PROC_FILTER`; verificación real Ed25519 con `cryptography` (si falta, reporta `structural-only` con `receipt_sig_verified: false`). | Soak real 10 s `OLMoE-1B` (`5/5`, `sig_check_mode: "ed25519"`). |
+| 8 | `docs/TRANSPARENCY.md`, `SECURITY.md`, `README*` | Notas no bloqueantes **N1–N4** (`log_persisted: false`, preimagen sin firma / 3 pasos, `pubkey_hex` pineada, `auth_mw` vs público) y `SECURITY.md` desactualizado (`iter-53`). | Nueva guía `docs/TRANSPARENCY.md`; `SECURITY.md` actualizado a `iter-55a`; READMEs actualizados. | Revisión `git diff` + `CR=0`. |
+
+## 3. Verificación real
+
+- **Gates locales** ([`evidence/iter55a-workspace-gates.log`](../evidence/iter55a-workspace-gates.log), `CR=0`, `LEAKS=0`): `FMT_EXIT=0 FMT_CHK_EXIT=0`, `CLIPPY_RERUN_EXIT=0`, `ci-debug` **69 suites / 326 passed / 0 failed / 2 ignored** (`325` en pasada previa + `retry_after_analitico` en rerun `25/25`), `release` **45 suites / 267 passed / 0 failed** (`moev-gateway --lib` `25/25`, `gateway_tests` `59/59`, `moev-prefill` + `moev-relay` `33/33`), `BUILD_GW_NODE_EXIT=0`, `PHYSICS_EXIT=0`, `RPC_SIM_EXIT=0`.
+- **Soak real 10 s `OLMoE-1B` + verificación Ed25519 en Python** ([`evidence/iter55a-olmoe-soak-real.jsonl`](../evidence/iter55a-olmoe-soak-real.jsonl), `1872 B`, `CR=0`, `LEAKS=0`, `SHA-256 d5dbefa6c19acf4fdc50c284f9b38093b91c9cf1a27f4479d1f8a2aa1aa12888`, **pin #16** `pins/ITER55A_OLMOE_SOAK_ED25519_PROOF.sha256` cableado en `ci-raiz.yml`): `gateway_version = "iter-55a-hardened"`, `5/5` HTTP `200`, `5/5` `"receipt_sig_verified": true, "sig_check_mode": "ed25519"`, `saldo_monotonic_non_increasing: true`, `full_24h_completed: false`.
+  - *(Nota honesta: `procs_final: []` porque `process_filter="build-rpc"` no coincide con el `llama-server` de `build-server`.)*
+
+## 4. Pendiente (`iter-55c`, `iter-55d`, `iter-56`)
+
+- **`55c`**: `H-05` spot-check verifier con beacon + test adversarial de mismatch.
+- **`55d`**: `ADR-022` (`high_qc` ligado a `view_bytes`, voto bloqueado por vista/lock, `verify_strict`, `FUTURE_HEIGHT_WINDOW`) + Dependabot `actions/checkout` / `upload-artifact` 4→7 tras revisar changelogs.
+- **`56`**: persistencia del log de transparencia en `.moevlog` + marca alta monotónica de STH (`N1`).
+- *(Separados vs fusionados: recomiendo mantener **`55c` y `55d` separados** para que el cambio de contrato criptográfico `ADR-022` en consenso tenga su propia revisión limpia sin mezclarse con `H-05` ni con bumps de GitHub Actions.)*

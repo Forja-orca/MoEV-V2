@@ -121,7 +121,8 @@ pub struct MapeKAgent {
 impl MapeKAgent {
     #[must_use]
     pub const fn new(rules: RuleSet, actions: ActionSet, ledger: Ledger) -> Self {
-        let verifier = DeterministicVerifier::new(rules.budget.verifier_timeout_s * 1_000);
+        let verifier =
+            DeterministicVerifier::new(rules.budget.verifier_timeout_s.saturating_mul(1_000));
         let planner = Planner::new(&rules);
         Self {
             rules,
@@ -246,7 +247,7 @@ impl MapeKAgent {
             Verdict::Accept => "golden".to_string(),
             Verdict::Rollback { reason } => format!("{reason:?}"),
         };
-        self.ledger.append(
+        let _ = self.ledger.try_append(
             now_ms,
             LedgerKind::Verdict {
                 action: report.action.name().to_string(),
@@ -256,6 +257,8 @@ impl MapeKAgent {
         );
         if verdict.is_rollback() {
             self.planner.register_rollback(report.action, now_ms);
+        } else {
+            self.planner.register_accept(report.action);
         }
         verdict
     }
