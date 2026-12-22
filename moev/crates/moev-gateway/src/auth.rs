@@ -246,6 +246,9 @@ impl OsKeychainStore {
 pub struct AuthService {
     digests: RwLock<HashMap<KeyId, [u8; 32]>>,
     store: Arc<dyn KeyStore>,
+    /// Serializa mutaciones (`generate_and_store` / `rotate`) para impedir
+    /// carreras que dejen keys zombis en el keychain tras `map.clear()`.
+    mutate_lock: std::sync::Mutex<()>,
 }
 
 impl fmt::Debug for AuthService {
@@ -271,6 +274,7 @@ impl AuthService {
         Ok(Self {
             digests: RwLock::new(map),
             store,
+            mutate_lock: std::sync::Mutex::new(()),
         })
     }
 
@@ -280,6 +284,10 @@ impl AuthService {
     /// # Errors
     /// Fallo del almacén.
     pub fn generate_and_store(&self) -> Result<String, GatewayError> {
+        let _mut_guard = self
+            .mutate_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let raw = generate_key();
         let d = digest(&raw);
         let id = key_id_of(&d);
@@ -300,6 +308,10 @@ impl AuthService {
     /// # Errors
     /// Fallo del almacén.
     pub fn rotate(&self) -> Result<String, GatewayError> {
+        let _mut_guard = self
+            .mutate_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let raw = generate_key();
         let d = digest(&raw);
         let id = key_id_of(&d);

@@ -276,6 +276,13 @@ impl InferenceBackend for LlamaServerBackend {
         let v: serde_json::Value = resp
             .into_json()
             .map_err(|e| GatewayError::Backend(format!("respuesta no-JSON: {e}")))?;
+        if let Some(err) = v.get("error") {
+            let msg = err
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("error devuelto por llama-server");
+            return Err(GatewayError::Backend(format!("llama-server: {msg}")));
+        }
         let raw_text = v
             .get("content")
             .and_then(serde_json::Value::as_str)
@@ -284,7 +291,9 @@ impl InferenceBackend for LlamaServerBackend {
             ChatOutput::Raw => raw_text.to_string(),
             ChatOutput::Harmony => extract_final(raw_text),
         };
-        let tokens = extract_tokens_predicted(&v).unwrap_or_else(|| estimacion_tokens(&text));
+        // H-03 (`iter-54b`): el fallback sin `tokens_predicted` estima sobre
+        // `raw_text` (incluye razonamiento Harmony oculto, no `text` vacío).
+        let tokens = extract_tokens_predicted(&v).unwrap_or_else(|| estimacion_tokens(raw_text));
         let prompt_tokens = extract_tokens_evaluated(&v);
         Ok(BackendOutput {
             text,
@@ -329,6 +338,7 @@ impl InferenceBackend for LlamaServerBackend {
             reported_tokens: None,
             reported_prompt_tokens: None,
             pending_usage: None,
+            raw_bytes: 0,
         }))
     }
 }
@@ -337,7 +347,7 @@ impl InferenceBackend for LlamaServerBackend {
 /// `stream: true`): cada línea `data: {...}` con campo `content` es un
 /// delta; `stop: true` o `data: [DONE]` cierra drenando Harmony (iter-48) y
 /// emitiendo además `Usage` si el servidor reportó `tokens_predicted` o
-/// `timings.predicted_n`.
+/// `timings.predicted_n` (o la estimación sobre bytes crudos upstream si no).
 struct LlamaStreamIter {
     lines: std::io::Lines<std::io::BufReader<Box<dyn std::io::Read + Send>>>,
     done: bool,
@@ -346,6 +356,7 @@ struct LlamaStreamIter {
     reported_tokens: Option<u64>,
     reported_prompt_tokens: Option<u64>,
     pending_usage: Option<(u64, Option<u64>)>,
+    raw_bytes: usize,
 }
 
 /// Extrae el conteo real de tokens generados de un evento JSON de llama-server.
@@ -372,14 +383,25 @@ fn extract_tokens_evaluated(v: &serde_json::Value) -> Option<u64> {
 }
 
 impl LlamaStreamIter {
+    fn take_final_usage(&mut self) -> Option<(u64, Option<u64>)> {
+        let prompt = self.reported_prompt_tokens.take();
+        if let Some(n) = self.reported_tokens.take() {
+            return Some((n, prompt));
+        }
+        // H-03 (`iter-54b`): si upstream omitió `tokens_predicted` y filtramos
+        // Harmony, emitimos la estimación sobre `raw_bytes` (no solo `final`).
+        if self.output == ChatOutput::Harmony && self.raw_bytes > 0 {
+            let est = u64::try_from(self.raw_bytes.div_ceil(4)).unwrap_or(u64::MAX);
+            return Some((est, prompt));
+        }
+        None
+    }
+
     /// Cierra el filtro Harmony (si aplica), encola `Usage` si se reportó y
     /// devuelve el primer evento pendiente.
     fn finish_stream(&mut self) -> Option<Result<StreamChunk, GatewayError>> {
         self.done = true;
-        self.pending_usage = self
-            .reported_tokens
-            .take()
-            .map(|n| (n, self.reported_prompt_tokens.take()));
+        self.pending_usage = self.take_final_usage();
         if self.output == ChatOutput::Harmony {
             let tail = self.harmony.finish();
             if !tail.is_empty() {
@@ -422,10 +444,10 @@ impl Iterator for LlamaStreamIter {
                 None => return self.finish_stream(),
             };
             let data = line.trim();
-            if data.is_empty() || !data.starts_with("data: ") {
+            let Some(rest) = data.strip_prefix("data:") else {
                 continue;
-            }
-            let data = &data["data: ".len()..];
+            };
+            let data = rest.trim_start();
             if data == "[DONE]" {
                 return self.finish_stream();
             }
@@ -444,16 +466,27 @@ impl Iterator for LlamaStreamIter {
             if let Some(p) = extract_tokens_evaluated(&v) {
                 self.reported_prompt_tokens = Some(p);
             }
+            if let Some(err) = v.get("error") {
+                self.done = true;
+                let msg = err
+                    .get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("error devuelto por llama-server");
+                return Some(Err(GatewayError::Backend(format!("llama-server: {msg}"))));
+            }
             let is_stop = v.get("stop").and_then(serde_json::Value::as_bool) == Some(true);
             let visible = v
                 .get("content")
                 .and_then(serde_json::Value::as_str)
                 .filter(|c| !c.is_empty())
-                .and_then(|content| match self.output {
-                    ChatOutput::Raw => Some(content.to_string()),
-                    ChatOutput::Harmony => {
-                        let out = self.harmony.push(content);
-                        (!out.is_empty()).then_some(out)
+                .and_then(|content| {
+                    self.raw_bytes = self.raw_bytes.saturating_add(content.len());
+                    match self.output {
+                        ChatOutput::Raw => Some(content.to_string()),
+                        ChatOutput::Harmony => {
+                            let out = self.harmony.push(content);
+                            (!out.is_empty()).then_some(out)
+                        }
                     }
                 });
             if is_stop {
@@ -467,10 +500,7 @@ impl Iterator for LlamaStreamIter {
                     }
                 }
                 self.done = true;
-                self.pending_usage = self
-                    .reported_tokens
-                    .take()
-                    .map(|n| (n, self.reported_prompt_tokens.take()));
+                self.pending_usage = self.take_final_usage();
                 if !combined.is_empty() {
                     return Some(Ok(StreamChunk::Delta(combined)));
                 }
@@ -512,4 +542,51 @@ pub fn flatten_messages(msgs: &[ChatMessage]) -> String {
 #[must_use]
 pub fn estimacion_tokens(text: &str) -> u64 {
     u64::try_from(text.len().div_ceil(4)).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn make_iter(sse: &str, output: ChatOutput) -> LlamaStreamIter {
+        let reader: Box<dyn std::io::Read + Send> = Box::new(Cursor::new(sse.as_bytes().to_vec()));
+        LlamaStreamIter {
+            lines: std::io::BufReader::new(reader).lines(),
+            done: false,
+            output,
+            harmony: HarmonyStream::default(),
+            reported_tokens: None,
+            reported_prompt_tokens: None,
+            pending_usage: None,
+            raw_bytes: 0,
+        }
+    }
+
+    #[test]
+    fn stream_acepta_data_sin_espacio_y_estima_raw_bytes_en_harmony() {
+        let raw = "<|channel|>analysis<|message|>0123456789012345678901234567890123456789";
+        let sse = format!("data:{{\"content\":\"{raw}\",\"stop\":true}}\n");
+        let items: Vec<_> = make_iter(&sse, ChatOutput::Harmony).collect();
+        assert_eq!(items.len(), 1);
+        match &items[0] {
+            Ok(StreamChunk::Usage {
+                tokens_generated, ..
+            }) => {
+                assert_eq!(
+                    *tokens_generated,
+                    u64::try_from(raw.len().div_ceil(4)).unwrap_or(0)
+                );
+            }
+            other => panic!("esperado Usage por raw_bytes, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn stream_superficie_error_json_en_http_200() {
+        let sse = "data: {\"error\":{\"message\":\"boom\"}}\n";
+        let mut it = make_iter(sse, ChatOutput::Raw);
+        let err = it.next().expect("un elemento").expect_err("error backend");
+        assert!(matches!(err, GatewayError::Backend(_)));
+    }
 }

@@ -154,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-52-rc-hardened");
+    assert_eq!(v["version"], "iter-54b-hardened");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -1806,4 +1806,19 @@ async fn m8b_minimo_1_mcu_rechazo_saldo_cero_y_receipt_id_invalido() {
         .await
         .unwrap();
     assert_eq!(res_zero.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn peticion_sin_auth_con_cuerpo_gigante_devuelve_401_antes_de_buffer() {
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 1 }));
+    let oversized = vec![b'a'; moev_gateway::routes::MAX_HTTP_BODY_BYTES + 64];
+    let req = Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .body(Body::from(oversized))
+        .unwrap();
+    let res = app(st).oneshot(req).await.unwrap();
+    // auth_mw corre antes de OpenAiJson / buffering → 401, no 413 ni 400.
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }

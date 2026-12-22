@@ -133,6 +133,11 @@ impl IntoResponse for GatewayError {
                 saldo_milli,
                 necesario_milli,
             } => (
+                // 429 TOO_MANY_REQUESTS con code="insufficient_quota" (no 402)
+                // por compatibilidad con clientes OpenAI (Continue, Cursor,
+                // Cline). 402 Payment Required sería semánticamente válido
+                // (RFC 7231), pero esos clientes no lo manejan como cuota
+                // agotada.
                 StatusCode::TOO_MANY_REQUESTS,
                 "insufficient_quota",
                 "insufficient_quota",

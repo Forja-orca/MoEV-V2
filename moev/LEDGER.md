@@ -1720,4 +1720,20 @@ Las actas detalladas de `iter-36..iter-53` viven en `docs/historial/`.
 | Frame único `[len][crc][kind][payload]` + rollback `set_len(old_len)` + `sync_all()` en error | `crates/moev-core/src/storage.rs` | `evidence/iter54a-workspace-gates.log` (`append_frame_unico_layout_y_reapertura`) |
 | Smoke real aislado `OLMoE-1B-7B-0924-Instruct` (`127.0.0.1:8090/8091`) + pin #12 | `evidence/iter54a-olmoe-gateway-real.log`, `pins/ITER54A_OLMOE_GATEWAY_PROOF.sha256`, `.github/workflows/ci-raiz.yml` | `SMOKE_OLMOE_GATEWAY_OK`, `SHA-256 3a5f3c10…8c27`, `12/12` pins |
 
-- **Acta y detalle**: [`docs/AUDIT_ITER54A.md`](docs/AUDIT_ITER54A.md) · [`docs/historial/LEDGER-iter54a-entrada-20261222.md`](docs/historial/LEDGER-iter54a-entrada-20261222.md).
+- **Acta y detalle**: [`docs/AUDIT_ITER54A.md`](docs/AUDIT_ITER54A.md) · [`docs/historial/LEDGER-iter54a-entrada-20261222.md`](docs/historial/LEDGER-iter54a-entrada-20261222.md) · PR [#8](https://github.com/Forja-orca/MoEV-V2/pull/8) mergeado (`830ec6c`, CI run [`51166302276`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51166302276) 5/5 `success`, 12/12 pins).
+
+---
+
+## Iteración 54b — 2026-12-22 (P1 moderados + P2: `gateway`, `desktop`, `scripts`)
+
+| Cambio | Archivo(s) | Evidencia |
+| --- | --- | --- |
+| `auth_mw` antes de `OpenAiJson`, `try_acquire_owned()` antes de `reserve()`, `HoldGuard` inmediato, `spawn_blocking`, `billed_stream_tokens` al desconectar, comentario `429` vs `402`, `iter-54b-hardened` | `crates/moev-gateway/src/{routes,error,lib}.rs`, `tests/gateway_tests.rs` | `evidence/iter54b-workspace-gates.log` (`stream_overloaded_503_no_fuga_hold_de_cuota`, `peticion_sin_auth_con_cuerpo_gigante_devuelve_401_antes_de_buffer`) |
+| FSM Harmony: frontera `at_boundary` + `rfind("<|")` en `InFinal` | `crates/moev-gateway/src/harmony.rs` | `evidence/iter54b-workspace-gates.log` + `evidence/iter54b-gptoss-harmony-real.log` |
+| HTTP 200 JSON `"error"`, `data:` sin espacio y fallback `H-03` sobre `raw_text`/`raw_bytes` | `crates/moev-gateway/src/backend.rs` | `evidence/iter54b-workspace-gates.log` |
+| `mutate_lock` (`generate_and_store`/`rotate`) y limpieza rama muerta | `crates/moev-gateway/src/{auth,ratelimit}.rs` | `evidence/iter54b-workspace-gates.log` |
+| `KeyModal::empty_saved()`, limpieza key en memoria y backdrop bloqueante | `crates/moev-desktop/src/{key_modal,main}.rs` | `evidence/iter54b-workspace-gates.log` (`moev-desktop` 8/8) |
+| Allowlist IP privada explícita, `math.isfinite`, `shlex.quote`/`ps_quote`, `--ssh-tunnel` (IPv6 sin corchetes en destino OpenSSH), guards `.sh` | `scripts/{cluster_llama_rpc.py,join-rpc-worker.sh}` | matriz fail-closed `RC=1/2` + `bash -n` |
+| Smokes reales `OLMoE-1B` y `gpt-oss-20b` Harmony (`127.0.0.1:8090/8091`) + pins #13 y #14 | `evidence/iter54b-{olmoe-gateway,gptoss-harmony}-real.log`, `pins/ITER54B_*.sha256`, `.github/workflows/ci-raiz.yml` | `SMOKE_OLMOE_GATEWAY_OK` (`999999973`), `SMOKE_MOE_GATEWAY_OK` (`999999936`, `gguf_original_unchanged=1`), `14/14` pins |
+
+- **Acta y detalle**: [`docs/AUDIT_ITER54B.md`](docs/AUDIT_ITER54B.md) · [`docs/historial/LEDGER-iter54b-entrada-20261222.md`](docs/historial/LEDGER-iter54b-entrada-20261222.md).

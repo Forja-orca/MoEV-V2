@@ -14,8 +14,9 @@ use crate::ratelimit::RateLimiter;
 use crate::receipts::ReceiptSigner;
 use crate::GATEWAY_VERSION;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{DefaultBodyLimit, FromRequest, Path, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, FromRequest, Path, Request, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
+use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -174,14 +175,34 @@ impl AppState {
     }
 }
 
+/// Middleware de autenticación aplicado solo a las rutas protegidas
+/// (`iter-54b`): se ejecuta ANTES de `OpenAiJson<T>` para rechazar con `401`
+/// peticiones sin key antes de almacenar o deserializar cuerpos de hasta 2 MiB.
+async fn auth_mw(
+    State(st): State<Arc<AppState>>,
+    mut req: Request,
+    next: Next,
+) -> Result<Response, GatewayError> {
+    let kid = authorize(&st, req.headers())?;
+    req.extensions_mut().insert(kid);
+    Ok(next.run(req).await)
+}
+
 /// Router completo (sin bind: `run`/`moev-desktop` deciden el transporte).
 pub fn build_router(state: AppState) -> Router {
-    Router::new()
-        .route("/health", get(health))
+    let shared = Arc::new(state);
+    let protected = Router::new()
         .route("/v1/models", get(models))
         .route("/v1/receipts/{id}", get(get_receipt))
         .route("/v1/chat/completions", post(chat_completions))
         .route("/message", post(message))
+        .route_layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&shared),
+            auth_mw,
+        ));
+    Router::new()
+        .route("/health", get(health))
+        .merge(protected)
         .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
         .layer(axum::middleware::from_fn(crate::audit::audit_mw))
         // CORS CERRADO por diseño (revisión P7, 2026-12-17): `CorsLayer::new()`
@@ -191,7 +212,7 @@ pub fn build_router(state: AppState) -> Router {
         // futura UI web lo necesitara, se abre EXPLÍCITAMENTE aquí — nunca
         // por defecto.
         .layer(tower_http::cors::CorsLayer::new())
-        .with_state(Arc::new(state))
+        .with_state(shared)
 }
 
 /// Guardia común: Bearer → tiempo constante → rate limit por key.
@@ -258,10 +279,8 @@ fn is_valid_receipt_id(id: &str) -> bool {
 /// `GET /v1/receipts/{id}` — auth + rate limit; devuelve el receipt firmado.
 async fn get_receipt(
     State(st): State<Arc<AppState>>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, GatewayError> {
-    authorize(&st, &headers)?;
     if !is_valid_receipt_id(&id) {
         return Err(GatewayError::NotFound(format!("receipt {id}")));
     }
@@ -279,19 +298,15 @@ async fn get_receipt(
     Ok(Json(serde_json::to_value(rcpt).unwrap_or(Value::Null)))
 }
 
-/// `GET /v1/models` — auth + rate limit.
-async fn models(
-    State(st): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, GatewayError> {
-    authorize(&st, &headers)?;
+/// `GET /v1/models` — auth + rate limit (vía `auth_mw`).
+async fn models(State(st): State<Arc<AppState>>) -> Json<Value> {
     let data: Vec<Value> = st
         .config
         .models
         .iter()
         .map(|m| json!({"id": m, "object": "model", "owned_by": "moev"}))
         .collect();
-    Ok(Json(json!({"object": "list", "data": data})))
+    Json(json!({"object": "list", "data": data}))
 }
 
 /// Validación de entrada (iter-49): límites explícitos para no pasar
@@ -346,35 +361,51 @@ fn validar_peticion(req: &ChatRequest, cap: u32) -> Result<(), GatewayError> {
 
 async fn chat_completions(
     State(st): State<Arc<AppState>>,
-    headers: HeaderMap,
+    Extension(kid): Extension<KeyId>,
     OpenAiJson(req): OpenAiJson<ChatRequest>,
 ) -> Result<Response, GatewayError> {
-    let kid = authorize(&st, &headers)?;
     let cap = st.config.max_tokens_cap;
     validar_peticion(&req, cap)?;
     let class = ModelClass::from_name(&req.model)
         .filter(|_| st.config.models.contains(&req.model))
         .ok_or_else(|| GatewayError::ModelNotFound(req.model.clone()))?;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
-    // Guard pre-petición ATÓMICO: reserva (hold) de la ESTIMACIÓN máxima
-    // (max_tokens) bajo el mutex de cuota. Dos peticiones concurrentes ya no
-    // pueden superar el saldo con la misma foto del snapshot.
     let estimado = billable_milli(u64::from(n_solicitado), class);
-    st.quota.reserve(estimado)?;
     if req.stream == Some(true) {
-        return chat_stream_sse(&st, &kid, &req, class, cap, estimado);
+        // iter-54b: adquirir el permiso de concurrencia ANTES de reservar cuota
+        // para que un 503 Overloaded nunca fugue un hold de cuota.
+        let permit = stream_semaphore()
+            .try_acquire_owned()
+            .map_err(|_| GatewayError::Overloaded)?;
+        st.quota.reserve(estimado)?;
+        let hold_guard = HoldGuard {
+            quota: Arc::clone(&st.quota),
+            held_milli: estimado,
+            active: true,
+        };
+        return chat_stream_sse(st, &kid, req, class, cap, estimado, permit, hold_guard).await;
     }
-    let out = match st.backend.complete(&req, cap) {
-        Ok(out) => out,
-        Err(e) => {
-            st.quota.release(estimado);
-            return Err(e);
-        }
+    // Guard pre-petición ATÓMICO + HoldGuard RAII inmediato (`iter-54b`).
+    st.quota.reserve(estimado)?;
+    let mut hold_guard = HoldGuard {
+        quota: Arc::clone(&st.quota),
+        held_milli: estimado,
+        active: true,
     };
+    let backend = Arc::clone(&st.backend);
+    let req_bg = req.clone();
+    let out = tokio::task::spawn_blocking(move || backend.complete(&req_bg, cap))
+        .await
+        .map_err(|e| GatewayError::Backend(format!("worker de inferencia abortó: {e}")))??;
     // Cargo con los tokens REALES del backend (mínimo 1 mCU si generó >= 1) y
-    // liquidación del hold en una sola operación.
+    // liquidación del hold en una sola operación (el hilo de disco tampoco bloquea Tokio).
     let real = billable_milli(out.tokens_generated, class);
-    let after = st.quota.settle(estimado, out.tokens_generated, real)?;
+    let quota_bg = Arc::clone(&st.quota);
+    let tokens_gen = out.tokens_generated;
+    hold_guard.disarm();
+    let after = tokio::task::spawn_blocking(move || quota_bg.settle(estimado, tokens_gen, real))
+        .await
+        .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
     let prompt_tokens: u64 = out.prompt_tokens.unwrap_or_else(|| {
         req.messages
             .iter()
@@ -391,12 +422,14 @@ async fn chat_completions(
         unix_now(),
     );
     if let Ok(bytes) = serde_json::to_vec(&receipt) {
-        if let Err(e) = st.quota.record_receipt_json(&bytes) {
-            eprintln!(
-                "AVISO receipt {} no persistido en el ledger: {e}",
-                receipt.receipt_id
-            );
-        }
+        let quota_rec = Arc::clone(&st.quota);
+        let rid = receipt.receipt_id.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(e) = quota_rec.record_receipt_json(&bytes) {
+                eprintln!("AVISO receipt {rid} no persistido en el ledger: {e}");
+            }
+        })
+        .await;
     }
     let _ = kid;
     Ok(Json(json!({
@@ -535,12 +568,8 @@ fn pump_stream_events(
     footer: &StreamFooter,
     estimado: u64,
     est_prompt_tokens: u64,
+    mut hold_guard: HoldGuard,
 ) {
-    let mut hold_guard = HoldGuard {
-        quota: Arc::clone(&footer.quota),
-        held_milli: estimado,
-        active: true,
-    };
     let mut visible_bytes = 0usize;
     let mut est_tokens = 0u64;
     let mut actual_usage_tokens: Option<u64> = None;
@@ -562,11 +591,12 @@ fn pump_stream_events(
                 });
                 let s = serde_json::to_string(&ev).unwrap_or_default();
                 if tx.blocking_send(Ok(Event::default().data(s))).is_err() {
+                    let billed = billed_stream_tokens(actual_usage_tokens, est_tokens);
                     let _ = liquidar_stream(
                         &footer.quota,
                         footer.class,
                         estimado,
-                        est_tokens,
+                        billed,
                         &mut settled,
                         &mut hold_guard,
                     );
@@ -612,25 +642,24 @@ fn pump_stream_events(
     footer.emit(tx, &emitted_chunks, billed_tokens, prompt_tokens);
 }
 
-fn chat_stream_sse(
-    st: &AppState,
+#[allow(clippy::too_many_arguments)]
+async fn chat_stream_sse(
+    st: Arc<AppState>,
     kid: &str,
-    req: &ChatRequest,
+    req: ChatRequest,
     class: ModelClass,
     cap: u32,
     estimado: u64,
+    permit: tokio::sync::OwnedSemaphorePermit,
+    hold_guard: HoldGuard,
 ) -> Result<Response, GatewayError> {
-    // Tope de concurrencia: el permiso vive mientras vive el hilo emisor.
-    let permit = stream_semaphore()
-        .try_acquire_owned()
-        .map_err(|_| GatewayError::Overloaded)?;
-    let deltas = match st.backend.stream(req, cap) {
-        Ok(d) => d,
-        Err(e) => {
-            st.quota.release(estimado);
-            return Err(e);
-        }
-    };
+    let backend = Arc::clone(&st.backend);
+    let req_bg = req.clone();
+    // iter-54b: `st.backend.stream()` ejecuta `/apply-template` + espera de
+    // prefill HTTP síncrono; moverlo a `spawn_blocking` evita congelar Tokio.
+    let deltas = tokio::task::spawn_blocking(move || backend.stream(&req_bg, cap))
+        .await
+        .map_err(|e| GatewayError::Backend(format!("worker de stream abortó: {e}")))??;
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, GatewayError>>(64);
     let est_prompt_tokens: u64 = req
         .messages
@@ -639,17 +668,27 @@ fn chat_stream_sse(
         .sum();
     let footer = StreamFooter {
         id: format!("chatcmpl-moev-{kid}-{}-{}", unix_now(), next_stream_seq()),
-        model: req.model.clone(),
+        model: req.model,
         prompt_joined: join_prompt_messages(&req.messages),
         class,
         include_usage: req.stream_options.as_ref().is_some_and(|o| o.include_usage),
         quota: Arc::clone(&st.quota),
         receipts: Arc::clone(&st.receipts),
     };
-    std::thread::spawn(move || {
-        let _permit = permit;
-        pump_stream_events(deltas, &tx, &footer, estimado, est_prompt_tokens);
-    });
+    std::thread::Builder::new()
+        .name("moev-sse".into())
+        .spawn(move || {
+            let _permit = permit;
+            pump_stream_events(
+                deltas,
+                &tx,
+                &footer,
+                estimado,
+                est_prompt_tokens,
+                hold_guard,
+            );
+        })
+        .map_err(|_| GatewayError::Overloaded)?;
     let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
     Ok(Sse::new(stream)
         .keep_alive(KeepAlive::default())
@@ -669,12 +708,8 @@ struct MessageRequest {
 
 async fn message(
     State(st): State<Arc<AppState>>,
-    headers: HeaderMap,
     OpenAiJson(req): OpenAiJson<MessageRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    // El KeyId entra solo en la guardia (rate limit); la respuesta /message
-    // no lo expone (el binding de receipts F3 decidirá la forma final).
-    authorize(&st, &headers)?;
     // Mismos límites de entrada que /v1/chat/completions (iter-51): /message
     // no tenía tope de prompt ni rechazaba max_tokens = 0.
     if req.prompt.len() > 1_048_576 {
@@ -692,6 +727,11 @@ async fn message(
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
     let estimado = billable_milli(u64::from(n_solicitado), class);
     st.quota.reserve(estimado)?;
+    let mut hold_guard = HoldGuard {
+        quota: Arc::clone(&st.quota),
+        held_milli: estimado,
+        active: true,
+    };
     let creq = ChatRequest {
         model: req.model.clone(),
         messages: vec![ChatMessage {
@@ -705,15 +745,17 @@ async fn message(
         stop: None,
         seed: None,
     };
-    let out = match st.backend.complete(&creq, cap) {
-        Ok(out) => out,
-        Err(e) => {
-            st.quota.release(estimado);
-            return Err(e);
-        }
-    };
+    let backend = Arc::clone(&st.backend);
+    let out = tokio::task::spawn_blocking(move || backend.complete(&creq, cap))
+        .await
+        .map_err(|e| GatewayError::Backend(format!("worker de inferencia abortó: {e}")))??;
     let real = billable_milli(out.tokens_generated, class);
-    let after = st.quota.settle(estimado, out.tokens_generated, real)?;
+    let quota_bg = Arc::clone(&st.quota);
+    let tokens_gen = out.tokens_generated;
+    hold_guard.disarm();
+    let after = tokio::task::spawn_blocking(move || quota_bg.settle(estimado, tokens_gen, real))
+        .await
+        .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
     let receipt = st.receipts.issue(
         &req.model,
         &req.prompt,
@@ -723,12 +765,14 @@ async fn message(
         unix_now(),
     );
     if let Ok(bytes) = serde_json::to_vec(&receipt) {
-        if let Err(e) = st.quota.record_receipt_json(&bytes) {
-            eprintln!(
-                "AVISO receipt {} no persistido en el ledger: {e}",
-                receipt.receipt_id
-            );
-        }
+        let quota_rec = Arc::clone(&st.quota);
+        let rid = receipt.receipt_id.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(e) = quota_rec.record_receipt_json(&bytes) {
+                eprintln!("AVISO receipt {rid} no persistido en el ledger: {e}");
+            }
+        })
+        .await;
     }
     Ok(Json(json!({
         "text": out.text,
@@ -755,4 +799,55 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::{AuthService, VolatileKeyStore};
+    use crate::backend::DisabledBackend;
+    use crate::bridge::VolatileQuota;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn stream_overloaded_503_no_fuga_hold_de_cuota() {
+        let mut permits = Vec::new();
+        while let Ok(p) = stream_semaphore().try_acquire_owned() {
+            permits.push(p);
+        }
+        let quota = Arc::new(VolatileQuota::new(1_000));
+        let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).expect("auth"));
+        let key = auth.generate_and_store().expect("key");
+        let cfg = GatewayConfig {
+            models: vec!["tiny".into()],
+            volatile_keys: true,
+            ..GatewayConfig::default()
+        };
+        let st = AppState {
+            auth,
+            config: Arc::new(cfg),
+            quota: Arc::clone(&quota) as Arc<dyn QuotaReader>,
+            backend: Arc::new(DisabledBackend),
+            limiter: Arc::new(RateLimiter::new(60)),
+            receipts: Arc::new(ReceiptSigner::from_seed([0x77; 32])),
+        };
+        let req = Request::builder()
+            .method("POST")
+            .uri("/v1/chat/completions")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {key}"))
+            .body(Body::from(
+                r#"{"model":"tiny","messages":[{"role":"user","content":"hi"}],"stream":true,"max_tokens":10}"#,
+            ))
+            .expect("req");
+        let res = build_router(st).oneshot(req).await.expect("res");
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            quota.snapshot().saldo_milli,
+            1_000,
+            "503 Overloaded no debe fugar ningún hold de cuota"
+        );
+        drop(permits);
+    }
 }
