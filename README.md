@@ -82,7 +82,16 @@ python scripts/verify_physics.py
   - `olmoe-7b` Instruct (`iter-44`): `moev/evidence/iter44-olmoe-instruct-chat-template-real.log`.
   - `gpt-oss-20b` MXFP4 with Harmony channel filter (`iter-45`): `moev/evidence/iter45-gptoss-20b-real.log`.
   - `qwen3-30b-a3b` Q4_K_M with ChatML + `chat_template_kwargs.enable_thinking=false` (`iter-45`): `moev/evidence/iter45-qwen3-30b-a3b-real.log`.
-- **Real `llama.cpp` `GGML_RPC=ON` multi-worker split (`iter-46`)**: 2 `ggml-rpc-server` workers + `llama-server --rpc --split-mode layer` + `moev-gateway` serving `olmoe-7b` Instruct (loopback multi-process — `moev/evidence/iter46-olmoe-rpc-distributed-real.log`).
+- **Real `llama.cpp` `GGML_RPC=ON` multi-worker split (`iter-46` & `iter-47`)**:
+  - `olmoe-7b` Instruct (4.21 GB, `iter-46`): 2 `ggml-rpc-server` workers + `llama-server --rpc --split-mode layer`, **17/17 layers** offloaded (`moev/evidence/iter46-olmoe-rpc-distributed-real.log`).
+  - `gpt-oss-20b` MXFP4 (**12.11 GB**, read-only, `iter-47`): 2 `ggml-rpc-server` workers + Harmony filter, **25/25 layers** offloaded (5,613.03 MiB + 5,336.32 MiB, eval 5.83–6.62 tok/s, `moev/evidence/iter47-gptoss-20b-rpc-distributed-real.log`).
+- **Turnkey LAN/WAN RPC tooling & physics simulator (`iter-47`)**: `scripts/cluster_llama_rpc.py` (`lan`/`wireguard`/`tailscale`, MTU/BBR, `--kv-type`, `--cache-dir`, `--tensor-split`, `--ssh-tunnel`), `scripts/join-rpc-worker.{sh,ps1}` (fail-closed), `scripts/simulate_rpc_network.py`, and `docs/LAN_WAN_RPC_GUIDE.md`.
+- **Signed per-token Merkle receipts (`iter-47`)**: `/v1/chat/completions`, final SSE event, and `/message` emit Ed25519-signed receipts over BLAKE3 Merkle roots (`moev_core::merkle::root_from_leaf_hashes`), exposed at `GET /v1/receipts/{id}` and persisted in `.moevlog` (`kind = 0`).
+- **Real Ring-Attention TCP executor (`iter-47`)**: `moev-prefill::executor` runs exact online-softmax attention over loopback TCP rings (with optional `Int8` KV compression) + `PrimaSchedulePlan` PRP layer scheduler, verified against monolithic exact attention (`max_err < 1e-5` f32).
+- **HotStuff-2 two-chain (`iter-47`)**: `CommitRule::TwoChain` / `HotStuffState::new_hotstuff2` (`docs/ADR-021-hotstuff2-two-chain.md`), preserving `ADR-020` `OneChain` default for backward compatibility.
+- **Hardware + BGP/ASN attestation (`iter-47`)**: `HardwareFingerprint`, `HardwareAttestation`, `HardwareQuoteVerifier`, `whois.cymru.com:43` lookup parser/client, and `RoutingTable::insert_attested` (PoW + S-57 dual ASN + challenge nonce).
+- **Short real soak & desktop visual review (`iter-47`)**: `scripts/soak_cluster.py` ran a real 60 s loopback RPC + receipts soak (`15/15` OK, `15/15` receipts verified, flat RSS/PM, `moev-gateway` 4.2 MB PM — `moev/evidence/iter47-soak-short-real.jsonl`). `moev-desktop` was launched, screenshotted, and refined (centered modal with backdrop dimming, key card frame, wider sidebar, Grid spacing).
+- **New candidate model research (`iter-47`)**: verified `Qwen/Qwen4-35B-A3B` (`apache-2.0`, 40 layers, GDN+QSA+PLE) vs non-Apache licenses (`Qwen/Qwen3.8-Flash-Next`, `NemoChonk-Nano/Flash`) in `moev/docs/OPEN_MOE_MODELS.md` (none downloaded).
 - Bit-for-bit committee receipts via `moev-ffi` + `Qwen2.5-0.5B-Instruct Q2_K` (`threads=1`, greedy): `moev/evidence/B1-modelo-real-comite.log`, `moev/evidence/real-win-s1-20261213.log`.
 - Byzantine consensus hardening (`iter-37`, `iter-42`, **`iter-46`**): `pending` keyed by `(height, block)`, ancestry walk above `high_qc.height`, and cryptographic `verify_qc` enforced on `on_qc`, `insert_block_from_peer`, **and** `apply_view_change`.
 - Reed–Solomon Cauchy GF(2⁸) fix (`iter-42`): `y = r + j` makes `(x, y)` strictly disjoint for all `k + r ≤ 255`, unlocking `RS(30,10)`.
@@ -90,13 +99,11 @@ python scripts/verify_physics.py
 - Physics & math audit (`iter-42`): fixed 8× MB/s-vs-Mbps error in `PREFILL_LIMITS.md §1`, reconciled `HANDOFF_CONTRACT.md §8.1`, verified by `python moev/scripts/verify_physics.py`.
 
 **Not yet verified (explicitly open):**
-- Multi-machine execution across **two or more physically separate machines** over real LAN/WAN (so far multi-process loopback only).
-- Federated tier `qwen3-235b-a22b` (not downloaded or measured on this host).
-- Replacing the `moev-prefill` cost simulator with a real distributed Ring-Attention / `prima.cpp` PRP executor.
-- Signed per-token receipts bound into `/v1/chat/completions` and `/message` (`receipt_id` is still `null`).
-- Upgrading `moev-consensus` from documented one-chain (`ADR-020`) to two-chain **HotStuff-2** (Malkhi & Nayak, 2023).
-- Hardware/ASN attestation against Sybil spoofing (ASNs are currently self-declared).
-- 24-hour continuous multi-node soak testing and visual display review of `moev-desktop`.
+- Multi-machine execution across **two or more physically separate machines** over real LAN/WAN (so far multi-process loopback only; turnkey scripts & simulator ready in `moev/docs/LAN_WAN_RPC_GUIDE.md`).
+- Federated tier `qwen3-235b-a22b` and next-gen candidate `Qwen/Qwen4-35B-A3B` (not downloaded or measured on this host).
+- Full **24-hour wall-clock** continuous multi-node soak (only a real 60 s loopback soak ran in `iter-47`; `full_24h_completed = false`).
+- Hardware TPM2/SEV/TDX quote verification (software Ed25519 verifier shipped behind `HardwareQuoteVerifier` trait).
+- Wiring real GPU/GGUF kernels into `moev-prefill::executor` (`prima.cpp` C++ engine itself is not linked).
 
 ## Community & License
 

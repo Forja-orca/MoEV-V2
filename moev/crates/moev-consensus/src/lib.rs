@@ -211,6 +211,18 @@ pub enum ConsensusError {
     StaleView,
 }
 
+/// Regla de commit de `HotStuffState` (ADR-020 / ADR-021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CommitRule {
+    /// Regla one-chain (ADR-020): el padre se compromete al obtener el hijo QC.
+    #[default]
+    OneChain,
+    /// Regla two-chain de HotStuff-2 (Malkhi & Nayak, 2023, ePrint 2023/397,
+    /// ADR-021): el abuelo se compromete solo tras dos QCs consecutivos
+    /// (`QC(parent)` y `QC(child)`).
+    TwoChain,
+}
+
 /// Máquina de estados de una réplica `HotStuff`.
 #[derive(Debug, Clone)]
 pub struct HotStuffState {
@@ -220,6 +232,10 @@ pub struct HotStuffState {
     pub committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey>,
     /// Bloques conocidos por hash.
     pub blocks: BTreeMap<[u8; HASH_LEN], Block>,
+    /// QCs verificados indexados por hash del bloque certificado (HotStuff-2, ADR-021).
+    pub qcs: BTreeMap<[u8; HASH_LEN], QC>,
+    /// Regla de commit activa (default `OneChain` por compatibilidad ADR-020).
+    pub commit_rule: CommitRule,
     /// QC más alto visto.
     pub high_qc: Option<QC>,
     /// Bloque bloqueado (hash, altura) tras el primer QC consecutivo.
@@ -267,6 +283,8 @@ impl HotStuffState {
             config,
             committee,
             blocks: BTreeMap::new(),
+            qcs: BTreeMap::new(),
+            commit_rule: CommitRule::OneChain,
             high_qc: None,
             locked: None,
             committed_height: 0,
@@ -277,6 +295,27 @@ impl HotStuffState {
             local,
             local_key,
         })
+    }
+
+    /// Crea una réplica configurada con la regla **two-chain** de HotStuff-2
+    /// (Malkhi & Nayak 2023, ADR-021).
+    ///
+    /// # Errors
+    /// Igual que [`Self::new`].
+    pub fn new_hotstuff2(
+        config: ConsensusConfig,
+        committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey>,
+        local: NodeId,
+        local_key: ed25519_dalek::SigningKey,
+    ) -> Result<Self, ConsensusError> {
+        Ok(Self::new(config, committee, local, local_key)?.with_commit_rule(CommitRule::TwoChain))
+    }
+
+    /// Selecciona explícitamente la regla de commit (`OneChain` / `TwoChain`).
+    #[must_use]
+    pub const fn with_commit_rule(mut self, rule: CommitRule) -> Self {
+        self.commit_rule = rule;
+        self
     }
 
     /// Registra el bloque génesis (altura 0, sin padre).
@@ -402,15 +441,46 @@ impl HotStuffState {
 
     /// Regla de commit one-chain (ADR-020): el padre del bloque
     /// certificado se compromete al obtener el hijo QC. NO exige
-    /// QC consecutivo en el padre. Asunciones y opción two-chain
-    /// en docs/ADR-020-commit-rule.md.
+    /// QC consecutivo en el padre. Con `CommitRule::TwoChain` (HotStuff-2,
+    /// ADR-021), exige dos QCs consecutivos (`QC(parent)` y `QC(child)`) para
+    /// comprometer al abuelo.
     fn apply_qc_commit(&mut self, qc: &QC) {
-        if let Some(block) = self.blocks.get(&qc.block).cloned() {
-            if let Some(parent) = self.blocks.get(&block.parent).cloned() {
-                if parent.height + 1 == block.height && parent.height > self.committed_height {
+        self.qcs.entry(qc.block).or_insert_with(|| qc.clone());
+        let Some(block) = self.blocks.get(&qc.block).cloned() else {
+            return;
+        };
+        let Some(parent) = self.blocks.get(&block.parent).cloned() else {
+            return;
+        };
+        if parent.height + 1 != block.height {
+            return;
+        }
+        match self.commit_rule {
+            CommitRule::OneChain => {
+                if parent.height > self.committed_height {
                     self.locked = Some((parent.hash(), parent.height));
                     self.committed.insert(parent.height, parent.hash());
                     self.committed_height = parent.height;
+                }
+            }
+            CommitRule::TwoChain => {
+                // HotStuff-2 (Malkhi & Nayak 2023, ePrint 2023/397): lock en parent
+                // al ver QC(child); commit en grandparent SOLO si existe QC(parent)
+                // consecutivo.
+                match self.locked {
+                    Some((_, lh)) if lh >= parent.height => {}
+                    _ => self.locked = Some((parent.hash(), parent.height)),
+                }
+                if self.qcs.contains_key(&parent.hash()) {
+                    if let Some(grandparent) = self.blocks.get(&parent.parent).cloned() {
+                        if grandparent.height + 1 == parent.height
+                            && grandparent.height > self.committed_height
+                        {
+                            self.committed
+                                .insert(grandparent.height, grandparent.hash());
+                            self.committed_height = grandparent.height;
+                        }
+                    }
                 }
             }
         }
@@ -502,6 +572,9 @@ impl HotStuffState {
         }
         self.blocks.insert(hash, block.clone());
         // 5. el high_qc avanza si la justificación es más alta.
+        self.qcs
+            .entry(justify.block)
+            .or_insert_with(|| justify.clone());
         match &self.high_qc {
             Some(current) if current.height >= justify.height => {}
             _ => self.high_qc = Some(justify.clone()),

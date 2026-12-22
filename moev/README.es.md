@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--46-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--47-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -165,6 +165,40 @@ Este proyecto declara explícitamente qué está verificado y qué no.
     el probe `/apply-template` (solo verificado con `bash -n`);
     `cluster_llama_rpc.py` actualizado `rpc-server` → `ggml-rpc-server`;
     `docs/OPEN_MOE_MODELS.md` reconciliado.
+- **iter-47**:
+  - **Prueba real de 12,11 GB `gpt-oss-20b` en 2 workers `GGML_RPC=ON`**
+    (original en solo lectura, `gguf_original_unchanged=1`): **25/25 capas**
+    descargadas (`5.613,03 MiB` + `5.336,32 MiB`), `reasoning_effort=low`
+    verificado en `/apply-template`, Harmony sin fugas de `<|channel|>`,
+    eval `5,83–6,62 tok/s`, SSE `[DONE]`
+    (`evidence/iter47-gptoss-20b-rpc-distributed-real.log`,
+    `pins/GPTOSS_RPC_PROOF.sha256`).
+  - **Kit LAN/WAN RPC y simulador**: `scripts/cluster_llama_rpc.py` mejorado,
+    `scripts/join-rpc-worker.{sh,ps1}` *fail-closed*,
+    `scripts/simulate_rpc_network.py` (`RPC_NET_SIM_ASSERT_PASS`) y
+    `docs/LAN_WAN_RPC_GUIDE.md`.
+  - **Receipts firmados Merkle por token** (`moev-gateway`): Ed25519 sobre raíz
+    Merkle BLAKE3 (`moev_core::merkle::root_from_leaf_hashes`) en
+    `/v1/chat/completions`, chunk final SSE y `/message`, consulta en
+    `GET /v1/receipts/{id}` y persistencia en `.moevlog` (`kind = 0`).
+  - **Ejecutor real Ring-Attention TCP** (`moev-prefill::executor`): softmax en
+    línea exacto sobre anillos TCP loopback + compresión `Int8` + planificador
+    PRP `PrimaSchedulePlan`.
+  - **HotStuff-2 two-chain** (`moev-consensus`): `CommitRule::TwoChain` /
+    `HotStuffState::new_hotstuff2` (`docs/ADR-021-hotstuff2-two-chain.md`).
+  - **Attestación hardware y BGP/ASN** (`moev-dht`): `HardwareFingerprint`,
+    `HardwareAttestation`, `HardwareQuoteVerifier`, parser/lookup
+    `whois.cymru.com:43` y `RoutingTable::insert_attested`.
+  - **Harness soak y soak real corto**: `scripts/soak_cluster.py` (60 s RPC +
+    receipts: `15/15` OK, `15/15` receipts verificados, `moev-gateway` `4,2 MB`
+    PM, `full_24h_completed: false` en
+    `evidence/iter47-soak-short-real.jsonl`).
+  - **Revisión visual y mejoras de `moev-desktop`**: captura real analizada;
+    modal centrado con fondo atenuado, tarjeta para la API key, barra lateral
+    más ancha y mejor espaciado en `Grid`.
+  - **Investigación HF**: licencias y arquitecturas verificadas para
+    `Qwen/Qwen4-35B-A3B` (`apache-2.0`), `Qwen/Qwen3.8-Flash-Next` y
+    `mistralai/NemoChonk-{Nano,Flash}` en `docs/OPEN_MOE_MODELS.md`.
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

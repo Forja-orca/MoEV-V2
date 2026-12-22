@@ -1,0 +1,267 @@
+//! Receipts firmados por token (raíz Merkle BLAKE3 + firma Ed25519) para
+//! `/v1/chat/completions`, SSE streaming y `/message` (iter-47).
+//!
+//! Cada respuesta construye una hoja por chunk/token:
+//! `H("MOEV-TOK-1" || index_u64_le || token_bytes)` y calcula la raíz Merkle
+//! usando [`moev_core::merkle::root_from_leaf_hashes`] (sin límite `u8`).
+//! Después firma `(MOEV-GW-RECEIPT-1 || receipt_id || model || prompt_hash ||
+//! completion_merkle_root || token_count || cu_used_milli || ts_secs)` con la
+//! clave Ed25519 del gateway (generada vía CSPRNG `getrandom` al arrancar; nunca
+//! viaja por TOML ni logs). La clave pública se publica en `/health`
+//! (`receipt_pubkey`) y cada receipt puede consultarse en `GET /v1/receipts/{id}`.
+
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Mutex;
+
+/// Máximo de receipts retenidos en el índice en memoria (`GET /v1/receipts/{id}`).
+pub const MAX_RECEIPTS_IN_MEMORY: usize = 4096;
+
+/// Receipt firmado verificable por cualquier cliente con `pubkey_hex`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedReceipt {
+    pub receipt_id: String,
+    pub model: String,
+    pub prompt_hash_hex: String,
+    pub completion_merkle_root_hex: String,
+    pub token_count: u64,
+    pub cu_used_milli: u64,
+    pub ts_secs: u64,
+    pub pubkey_hex: String,
+    pub sig_hex: String,
+}
+
+impl SignedReceipt {
+    /// Bytes canónicos cubiertos por la firma Ed25519.
+    #[must_use]
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(256);
+        out.extend_from_slice(b"MOEV-GW-RECEIPT-1");
+        out.extend_from_slice(
+            &u32::try_from(self.receipt_id.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        out.extend_from_slice(self.receipt_id.as_bytes());
+        out.extend_from_slice(
+            &u32::try_from(self.model.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        out.extend_from_slice(self.model.as_bytes());
+        out.extend_from_slice(self.prompt_hash_hex.as_bytes());
+        out.extend_from_slice(self.completion_merkle_root_hex.as_bytes());
+        out.extend_from_slice(&self.token_count.to_le_bytes());
+        out.extend_from_slice(&self.cu_used_milli.to_le_bytes());
+        out.extend_from_slice(&self.ts_secs.to_le_bytes());
+        out
+    }
+
+    /// Verifica la firma Ed25519 y que `pubkey_hex` corresponda al firmante.
+    #[must_use]
+    pub fn verify(&self) -> bool {
+        let (Some(pk_bytes), Some(sig_bytes)) = (
+            decode_hex::<32>(&self.pubkey_hex),
+            decode_hex::<64>(&self.sig_hex),
+        ) else {
+            return false;
+        };
+        let Ok(vk) = VerifyingKey::from_bytes(&pk_bytes) else {
+            return false;
+        };
+        let sig = Signature::from_bytes(&sig_bytes);
+        vk.verify(&self.canonical_bytes(), &sig).is_ok()
+    }
+}
+
+/// Firmante y registro acotado de receipts del gateway.
+pub struct ReceiptSigner {
+    signing_key: SigningKey,
+    pubkey_hex: String,
+    store: Mutex<ReceiptStore>,
+}
+
+#[derive(Default)]
+struct ReceiptStore {
+    by_id: BTreeMap<String, SignedReceipt>,
+    order: VecDeque<String>,
+}
+
+impl ReceiptSigner {
+    /// Genera un par Ed25519 fresco con `getrandom`.
+    #[must_use]
+    pub fn generate() -> Self {
+        let mut seed = [0_u8; 32];
+        let _ = getrandom::getrandom(&mut seed);
+        Self::from_seed(seed)
+    }
+
+    /// Constructor determinista (tests).
+    #[must_use]
+    pub fn from_seed(seed: [u8; 32]) -> Self {
+        let signing_key = SigningKey::from_bytes(&seed);
+        let pubkey_hex = encode_hex(signing_key.verifying_key().as_bytes());
+        Self {
+            signing_key,
+            pubkey_hex,
+            store: Mutex::new(ReceiptStore::default()),
+        }
+    }
+
+    /// Clave pública hexadecimal (32 B -> 64 hex) expuesta en `/health`.
+    #[must_use]
+    pub fn pubkey_hex(&self) -> &str {
+        &self.pubkey_hex
+    }
+
+    /// Firma un receipt a partir de los chunks/tokens emitidos y lo indexa.
+    #[must_use]
+    pub fn issue(
+        &self,
+        model: &str,
+        prompt_text: &str,
+        token_chunks: &[String],
+        token_count: u64,
+        cu_used_milli: u64,
+        ts_secs: u64,
+    ) -> SignedReceipt {
+        let prompt_hash = *blake3::hash(prompt_text.as_bytes()).as_bytes();
+        let merkle_root = merkle_root_for_tokens(token_chunks);
+        let mut id_hasher = blake3::Hasher::new();
+        id_hasher.update(b"MOEV-GW-RID-1");
+        id_hasher.update(&prompt_hash);
+        id_hasher.update(&merkle_root);
+        id_hasher.update(&token_count.to_le_bytes());
+        id_hasher.update(&ts_secs.to_le_bytes());
+        let id_bytes = id_hasher.finalize();
+        let receipt_id = format!("rcpt-{}", &encode_hex(id_bytes.as_bytes())[..16]);
+
+        let mut receipt = SignedReceipt {
+            receipt_id: receipt_id.clone(),
+            model: model.to_string(),
+            prompt_hash_hex: encode_hex(&prompt_hash),
+            completion_merkle_root_hex: encode_hex(&merkle_root),
+            token_count,
+            cu_used_milli,
+            ts_secs,
+            pubkey_hex: self.pubkey_hex.clone(),
+            sig_hex: String::new(),
+        };
+        let sig = self.signing_key.sign(&receipt.canonical_bytes());
+        receipt.sig_hex = encode_hex(&sig.to_bytes());
+
+        let mut guard = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !guard.by_id.contains_key(&receipt_id) {
+            guard.order.push_back(receipt_id.clone());
+            while guard.order.len() > MAX_RECEIPTS_IN_MEMORY {
+                if let Some(old) = guard.order.pop_front() {
+                    guard.by_id.remove(&old);
+                }
+            }
+        }
+        guard.by_id.insert(receipt_id, receipt.clone());
+        receipt
+    }
+
+    /// Recupera un receipt previamente emitido por su ID.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<SignedReceipt> {
+        self.store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .by_id
+            .get(id)
+            .cloned()
+    }
+}
+
+/// Calcula la raíz Merkle BLAKE3 de los tokens emitidos (vacío -> hash dominio).
+#[must_use]
+pub fn merkle_root_for_tokens(token_chunks: &[String]) -> [u8; 32] {
+    if token_chunks.is_empty() {
+        return *blake3::hash(b"MOEV-EMPTY-COMPLETION-1").as_bytes();
+    }
+    let leaves: Vec<[u8; 32]> = token_chunks
+        .iter()
+        .enumerate()
+        .map(|(idx, tok)| {
+            let mut h = blake3::Hasher::new();
+            h.update(b"MOEV-TOK-1");
+            h.update(&(idx as u64).to_le_bytes());
+            h.update(tok.as_bytes());
+            *h.finalize().as_bytes()
+        })
+        .collect();
+    moev_core::merkle::root_from_leaf_hashes(&leaves)
+        .unwrap_or_else(|_| *blake3::hash(b"MOEV-EMPTY-COMPLETION-1").as_bytes())
+}
+
+/// Codifica bytes en hexadecimal minúscula sin dependencias extra.
+#[must_use]
+pub fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push(char::from(HEX[usize::from(b >> 4)]));
+        s.push(char::from(HEX[usize::from(b & 0x0f)]));
+    }
+    s
+}
+
+/// Decodifica una cadena hex exacta de longitud `N * 2`.
+#[must_use]
+pub fn decode_hex<const N: usize>(hex: &str) -> Option<[u8; N]> {
+    if hex.len() != N * 2 {
+        return None;
+    }
+    let bytes = hex.as_bytes();
+    let mut out = [0_u8; N];
+    for i in 0..N {
+        let hi = hex_val(bytes[i * 2])?;
+        let lo = hex_val(bytes[i * 2 + 1])?;
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+const fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receipt_ed25519_verifica_y_detecta_alteracion() {
+        let signer = ReceiptSigner::from_seed([0x42; 32]);
+        let chunks = vec!["Red".into(), ", ".into(), "blue".into()];
+        let rcpt = signer.issue("olmoe-7b", "primary colors?", &chunks, 3, 1, 1_700_000_000);
+        assert!(rcpt.receipt_id.starts_with("rcpt-"));
+        assert!(rcpt.verify());
+        assert_eq!(signer.get(&rcpt.receipt_id), Some(rcpt.clone()));
+
+        let mut tampered = rcpt;
+        tampered.cu_used_milli += 1;
+        assert!(!tampered.verify());
+    }
+
+    #[test]
+    fn merkle_tokens_soporta_mas_de_255_hojas() {
+        let chunks: Vec<String> = (0..320).map(|i| format!("t{i}")).collect();
+        let r1 = merkle_root_for_tokens(&chunks);
+        let mut altered = chunks;
+        altered[300] = "evil".into();
+        let r2 = merkle_root_for_tokens(&altered);
+        assert_ne!(r1, r2);
+    }
+}

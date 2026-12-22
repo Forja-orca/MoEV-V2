@@ -1,0 +1,24 @@
+# Configuración de referencia de moev-gateway delante de llama-server
+# conectado a 2 workers REALES ggml-rpc-server (--split-mode layer)
+# sirviendo gpt-oss-20b MXFP4 (12,11 GB, Apache-2.0, iter-47).
+#
+# Flujo: cliente -> moev-gateway (127.0.0.1:8087)
+#                -> llama-server --rpc 127.0.0.1:50052,127.0.0.1:50053 (127.0.0.1:8080)
+#                -> ggml-rpc-server worker 1 (127.0.0.1:50052) + worker 2 (127.0.0.1:50053)
+#
+# Original en D:/Models se abre en SOLO LECTURA (sin copias ni modificaciones).
+
+bind = "127.0.0.1"
+port = 8087
+models = ["gpt-oss-20b", "standard"]
+backend_url = "http://127.0.0.1:8080"
+chat_template = "llama-server"
+chat_output = "harmony"
+reasoning_effort = "low"
+max_tokens_cap = 256
+rate_limit_per_min = 60
+
+[quota]
+mode = "session-log"
+path = "moev-session-gptoss-rpc.moevlog"
+initial_milli = 1000000000

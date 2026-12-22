@@ -52,6 +52,7 @@ pub mod config;
 pub mod error;
 pub mod harmony;
 pub mod ratelimit;
+pub mod receipts;
 pub mod routes;
 
 pub use auth::{AuthService, KeyId, KeyStore, VolatileKeyStore};
@@ -61,10 +62,11 @@ pub use chat_template::ChatTemplate;
 pub use config::{GatewayConfig, QuotaMode};
 pub use error::GatewayError;
 pub use harmony::ChatOutput;
+pub use receipts::{ReceiptSigner, SignedReceipt};
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-46-rpc-stream-usage";
+pub const GATEWAY_VERSION: &str = "iter-47-receipts-rpc-lan";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///

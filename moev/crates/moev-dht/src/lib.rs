@@ -172,6 +172,50 @@ impl RoutingTable {
         Ok(self.insert(profile))
     }
 
+    /// Admisión endurecida (iter-47): exige `PoW` + attestación firmada de ASN
+    /// (verificada contra fuente externa única o consenso dual S-57) +
+    /// attestación de hardware + tope anti-Sybil por ASN.
+    ///
+    /// # Errors
+    /// Devuelve [`admission::AdmissionError`] si falla la `PoW` o el tope/coherencia
+    /// de ASN, o un mensaje de attestación si falla ASN/hardware.
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_attested(
+        &mut self,
+        profile: NodeProfile,
+        nonce: u64,
+        policy: &admission::AdmissionPolicy,
+        vk: &ed25519_dalek::VerifyingKey,
+        asn_att: &attestation::AsnAttestation,
+        hw_att: &attestation::HardwareAttestation,
+        hw_verifier: &impl attestation::HardwareQuoteVerifier,
+        expected_nonce: [u8; 16],
+        now_ms: u64,
+        lookup_a: impl Fn([u8; 4]) -> Option<u32>,
+        lookup_b: Option<&dyn Fn([u8; 4]) -> Option<u32>>,
+    ) -> Result<attestation::AttestationTier, String> {
+        if asn_att.asn != profile.asn {
+            return Err("ASN del perfil no coincide con el ASN firmado".into());
+        }
+        let tier = if let Some(lb) = lookup_b {
+            asn_att
+                .verify_dual(vk, now_ms, lookup_a, lb)
+                .map_err(|e| e.to_string())?;
+            attestation::AttestationTier::DualConsensusAsn
+        } else {
+            asn_att
+                .verify(vk, now_ms, lookup_a)
+                .map_err(|e| e.to_string())?;
+            attestation::AttestationTier::SingleSourceAsn
+        };
+        hw_verifier
+            .verify_hw(hw_att, vk, expected_nonce, now_ms)
+            .map_err(|e| e.to_string())?;
+        self.insert_admitted(profile, nonce, policy)
+            .map_err(|e| e.to_string())?;
+        Ok(tier)
+    }
+
     /// ISS-3 (iter-10): los `k` más cercanos al objetivo CON diversidad de
     /// ASN (no más de `max_per_asn_per_bucket` del mismo ASN en la selección;
     /// si no se llenan `k` con diversidad, se relaja el tope en una segunda

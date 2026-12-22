@@ -93,6 +93,7 @@ fn state(initial_milli: u64, per_min: u32, backend: Arc<dyn InferenceBackend>) -
         quota: Arc::new(VolatileQuota::new(initial_milli)),
         backend,
         limiter: Arc::new(RateLimiter::new(per_min)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x11; 32])),
     }
 }
 
@@ -150,7 +151,8 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-46-rpc-stream-usage");
+    assert_eq!(v["version"], "iter-47-receipts-rpc-lan");
+    assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
     assert_eq!(v["chat_output"], "raw");
@@ -374,6 +376,7 @@ async fn gateway_quota_persiste_tras_reinicio() {
         quota: Arc::new(SessionLogQuota::open(&log_path, 1_000_000).unwrap()),
         backend: Arc::new(FakeBackend { tokens: 100 }),
         limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x12; 32])),
     };
     let key = generar_key(&st);
     let body = serde_json::json!({
@@ -515,7 +518,11 @@ async fn message_fluye_y_reporta_saldo() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["text"], "ok motor");
-    assert!(v["receipt_id"].is_null(), "binding de receipts es F3");
+    assert!(v["receipt_id"]
+        .as_str()
+        .is_some_and(|s| s.starts_with("rcpt-")));
+    let rcpt: moev_gateway::SignedReceipt = serde_json::from_value(v["receipt"].clone()).unwrap();
+    assert!(rcpt.verify());
     // standard = M20B (w=1,0) → 50*1000/1000 = 50 mCU.
     assert_eq!(v["cu_used_milli"], 50);
     assert_eq!(v["saldo_milli"], 499_950);
@@ -792,6 +799,7 @@ async fn chat_backend_olmo_envia_prompt_con_plantilla() {
         quota: Arc::new(VolatileQuota::new(1_000_000)),
         backend: Arc::new(LlamaServerBackend::new(&url, ChatTemplate::Olmo)),
         limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x13; 32])),
     };
     let key = generar_key(&st);
     let body = serde_json::json!({
@@ -1035,4 +1043,92 @@ async fn chat_stream_raw_un_byte_no_sobrecobra() {
         .await
         .unwrap();
     assert_eq!(quota.snapshot().consumo_milli, 1);
+}
+
+#[tokio::test]
+async fn chat_y_sse_y_message_emiten_receipt_firmado_verificable() {
+    use moev_gateway::SignedReceipt;
+
+    let st = state(
+        1_000_000,
+        60,
+        Arc::new(FakeStreamBackend {
+            chunks: vec!["Red", ", ", "blue"],
+            tokens: 3,
+        }),
+    );
+    let key = generar_key(&st);
+    let pubkey = st.receipts.pubkey_hex().to_string();
+    let router = app(st);
+
+    // 1. /v1/chat/completions no-stream
+    let body = serde_json::json!({
+        "model": "standard",
+        "messages": [{"role": "user", "content": "colors"}],
+        "max_tokens": 16,
+    });
+    let res = router
+        .clone()
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = body_json(res).await;
+    let rid = v["receipt_id"].as_str().expect("receipt_id");
+    let rcpt: SignedReceipt = serde_json::from_value(v["receipt"].clone()).expect("receipt");
+    assert_eq!(rcpt.pubkey_hex, pubkey);
+    assert_eq!(rcpt.token_count, 3);
+    assert!(rcpt.verify());
+
+    // 2. GET /v1/receipts/{id} -> 200 y desconocido -> 404
+    let res = router
+        .clone()
+        .oneshot(req_get(&format!("/v1/receipts/{rid}"), Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let fetched: SignedReceipt = serde_json::from_value(body_json(res).await).unwrap();
+    assert_eq!(fetched, rcpt);
+
+    let res404 = router
+        .clone()
+        .oneshot(req_get("/v1/receipts/rcpt-0000000000000000", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(res404.status(), StatusCode::NOT_FOUND);
+
+    // 3. /v1/chat/completions SSE incluye receipt firmado en el chunk final
+    let sbody = serde_json::json!({
+        "model": "standard",
+        "messages": [{"role": "user", "content": "colors"}],
+        "stream": true,
+        "max_tokens": 16,
+    });
+    let sres = router
+        .clone()
+        .oneshot(req_post("/v1/chat/completions", &key, &sbody))
+        .await
+        .unwrap();
+    assert_eq!(sres.status(), StatusCode::OK);
+    let evs = sse_body(sres).await;
+    assert_eq!(evs.last().map(String::as_str), Some("[DONE]"));
+    let fin: serde_json::Value = serde_json::from_str(&evs[evs.len() - 2]).unwrap();
+    let sse_rcpt: SignedReceipt = serde_json::from_value(fin["receipt"].clone()).unwrap();
+    assert!(sse_rcpt.verify());
+    assert_eq!(sse_rcpt.token_count, 3);
+
+    // 4. /message también emite receipt firmado
+    let mbody = serde_json::json!({
+        "model": "standard",
+        "prompt": "colors",
+        "max_tokens": 16,
+    });
+    let mres = router
+        .oneshot(req_post("/message", &key, &mbody))
+        .await
+        .unwrap();
+    assert_eq!(mres.status(), StatusCode::OK);
+    let mv = body_json(mres).await;
+    let mrcpt: SignedReceipt = serde_json::from_value(mv["receipt"].clone()).unwrap();
+    assert!(mrcpt.verify());
 }

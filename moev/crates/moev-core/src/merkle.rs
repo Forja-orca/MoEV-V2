@@ -159,6 +159,33 @@ impl MerkleProof {
     }
 }
 
+/// Raíz de Merkle sobre un número arbitrario (`usize`) de hashes de hoja, con
+/// la misma regla de promoción en niveles impares que [`tree_from_leaf_hashes`].
+///
+/// Útil cuando el número de hojas supera el límite `u8` (p. ej. receipts por
+/// token de respuestas largas en `moev-gateway`).
+///
+/// # Errors
+/// Devuelve [`CoreError::BadLength`] si `leaves` está vacío.
+pub fn root_from_leaf_hashes(leaves: &[[u8; 32]]) -> Result<[u8; 32], CoreError> {
+    if leaves.is_empty() {
+        return Err(CoreError::BadLength(1, 0));
+    }
+    let mut cur = leaves.to_vec();
+    while cur.len() > 1 {
+        let mut next = Vec::with_capacity(cur.len().div_ceil(2));
+        for pair in cur.chunks(2) {
+            if pair.len() == 2 {
+                next.push(hash_pair(&pair[0], &pair[1]));
+            } else {
+                next.push(pair[0]);
+            }
+        }
+        cur = next;
+    }
+    Ok(cur[0])
+}
+
 /// Constructor compartido (usado también por los tests con hojas pequeñas).
 ///
 /// # Errors

@@ -11,8 +11,9 @@ use crate::bridge::{QuotaReader, SessionLogQuota, VolatileQuota};
 use crate::config::{GatewayConfig, ModelClass, QuotaMode};
 use crate::error::GatewayError;
 use crate::ratelimit::RateLimiter;
+use crate::receipts::ReceiptSigner;
 use crate::{QuotaSnapshot, GATEWAY_VERSION};
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -29,6 +30,7 @@ pub struct AppState {
     pub quota: Arc<dyn QuotaReader>,
     pub backend: Arc<dyn InferenceBackend>,
     pub limiter: Arc<RateLimiter>,
+    pub receipts: Arc<ReceiptSigner>,
 }
 
 impl AppState {
@@ -81,6 +83,7 @@ impl AppState {
             quota,
             backend,
             limiter: Arc::new(RateLimiter::new(cfg.rate_limit_per_min)),
+            receipts: Arc::new(ReceiptSigner::generate()),
         })
     }
 }
@@ -90,6 +93,7 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/v1/models", get(models))
+        .route("/v1/receipts/{id}", get(get_receipt))
         .route("/v1/chat/completions", post(chat_completions))
         .route("/message", post(message))
         .layer(axum::middleware::from_fn(crate::audit::audit_mw))
@@ -133,7 +137,22 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "enable_thinking": st.config.enable_thinking,
         "bind": st.config.bind.to_string(),
         "port": st.config.port,
+        "receipt_pubkey": st.receipts.pubkey_hex(),
     }))
+}
+
+/// `GET /v1/receipts/{id}` — auth + rate limit; devuelve el receipt firmado.
+async fn get_receipt(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, GatewayError> {
+    authorize(&st, &headers)?;
+    let rcpt = st
+        .receipts
+        .get(&id)
+        .ok_or_else(|| GatewayError::NotFound(format!("receipt {id}")))?;
+    Ok(Json(serde_json::to_value(rcpt).unwrap_or(Value::Null)))
 }
 
 /// `GET /v1/models` — auth + rate limit.
@@ -183,11 +202,25 @@ async fn chat_completions(
         .iter()
         .map(|m| crate::backend::estimacion_tokens(&m.content))
         .sum();
+    let prompt_joined = join_prompt_messages(&req.messages);
+    let receipt = st.receipts.issue(
+        &req.model,
+        &prompt_joined,
+        std::slice::from_ref(&out.text),
+        out.tokens_generated,
+        real,
+        unix_now(),
+    );
+    if let Ok(bytes) = serde_json::to_vec(&receipt) {
+        let _ = st.quota.record_receipt_json(&bytes);
+    }
     Ok(Json(json!({
         "id": format!("chatcmpl-moev-{kid}"),
         "object": "chat.completion",
         "created": unix_now(),
         "model": req.model,
+        "receipt_id": receipt.receipt_id,
+        "receipt": receipt,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": out.text}, "finish_reason": "stop"}],
         "usage": {
             "prompt_tokens": prompt_tokens,
@@ -220,10 +253,14 @@ fn chat_stream_sse(
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, GatewayError>>(64);
     let model = req.model.clone();
     let quota = Arc::clone(&st.quota);
+    let receipts = Arc::clone(&st.receipts);
+    let prompt_joined = join_prompt_messages(&req.messages);
     std::thread::spawn(move || {
         let id = format!("chatcmpl-moev-{kid}-{}", unix_now());
         let mut visible_bytes = 0usize;
         let mut charged_tokens = 0u64;
+        let mut actual_usage_tokens: Option<u64> = None;
+        let mut emitted_chunks: Vec<String> = Vec::new();
         for chunk in deltas {
             match chunk {
                 Ok(StreamChunk::Delta(text)) => {
@@ -238,6 +275,7 @@ fn chat_stream_sse(
                         }
                         charged_tokens = charged_tokens.saturating_add(delta_tokens);
                     }
+                    emitted_chunks.push(text.clone());
                     let ev = json!({
                         "id": id,
                         "object": "chat.completion.chunk",
@@ -251,6 +289,7 @@ fn chat_stream_sse(
                     }
                 }
                 Ok(StreamChunk::Usage { tokens_generated }) => {
+                    actual_usage_tokens = Some(tokens_generated);
                     let remainder = tokens_generated.saturating_sub(charged_tokens);
                     if remainder > 0 {
                         let milli = crate::bridge::cu_consumido_milli_de(remainder, class);
@@ -267,11 +306,26 @@ fn chat_stream_sse(
                 }
             }
         }
+        let billed_tokens = actual_usage_tokens.unwrap_or(charged_tokens);
+        let billed_milli = crate::bridge::cu_consumido_milli_de(billed_tokens, class);
+        let receipt = receipts.issue(
+            &model,
+            &prompt_joined,
+            &emitted_chunks,
+            billed_tokens,
+            billed_milli,
+            unix_now(),
+        );
+        if let Ok(bytes) = serde_json::to_vec(&receipt) {
+            let _ = quota.record_receipt_json(&bytes);
+        }
         let fin = json!({
             "id": id,
             "object": "chat.completion.chunk",
             "created": unix_now(),
             "model": model,
+            "receipt_id": receipt.receipt_id,
+            "receipt": receipt,
             "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
         });
         let s = serde_json::to_string(&fin).unwrap_or_default();
@@ -329,14 +383,36 @@ async fn message(
     let out = st.backend.complete(&creq, cap)?;
     let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);
     let after = st.quota.consume_tokens(out.tokens_generated, real)?;
+    let receipt = st.receipts.issue(
+        &req.model,
+        &req.prompt,
+        std::slice::from_ref(&out.text),
+        out.tokens_generated,
+        real,
+        unix_now(),
+    );
+    if let Ok(bytes) = serde_json::to_vec(&receipt) {
+        let _ = st.quota.record_receipt_json(&bytes);
+    }
     Ok(Json(json!({
         "text": out.text,
-        // Binding de receipts firmados: F3 (contrato DESKTOP_APP.md).
-        "receipt_id": Value::Null,
+        "receipt_id": receipt.receipt_id,
+        "receipt": receipt,
         "cu_used_milli": real,
         "saldo_milli": after.saldo_milli,
         "model": req.model,
     })))
+}
+
+fn join_prompt_messages(messages: &[ChatMessage]) -> String {
+    let mut out = String::new();
+    for m in messages {
+        out.push_str(&m.role);
+        out.push(':');
+        out.push_str(&m.content);
+        out.push('\n');
+    }
+    out
 }
 
 fn unix_now() -> u64 {

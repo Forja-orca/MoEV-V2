@@ -83,11 +83,26 @@ licencia permisiva (Apache-2.0)** sin depender de una GPU de centro de datos.
   eval 16,71 tok/s), multi-turno «4», SSE (`[DONE]`, 2.538 B), ledger 391 B,
   `sk_moev_occurrences=0`. Evidencia: `evidence/iter46-olmoe-rpc-distributed-real.log`
   (`pins/OLMOE_RPC_PROOF.sha256`).
-- **Límite honesto**: todas las pruebas anteriores corrieron en UNA estación física
-  (loopback TCP, CPU sin GPU). El streaming SSE ya concilia `tokens_predicted` real
-  al cierre (`StreamChunk::Usage`, `iter-46`), eliminando la infra-facturación de
-  Harmony con razonamiento oculto. "Los 3 modelos MoE principales del catálogo están
-  verificados" = ya hay GGUF real, hash cotejado y servicio medido para los 3; el tier
+- **iter-47 — Prueba real de 12,11 GB (`gpt-oss-20b` MXFP4) repartida en 2 workers `GGML_RPC=ON` + receipts firmados**:
+  El GGUF original `D:/Models/lmstudio-community/gpt-oss-20b-GGUF/gpt-oss-20b-MXFP4.gguf`
+  (solo lectura, `mtime 1756766331` intacto, `gguf_original_unchanged=1`) se repartió
+  en 2 procesos `ggml-rpc-server` (`scripts/smoke-rpc-gptoss.sh`,
+  `config/gateway.gptoss-rpc.toml`): **`25/25` capas** descargadas (`RPC0[127.0.0.1:50052]`:
+  `5.613,03 MiB` modelo / `38 MiB` KV / `164,28 MiB` compute, PM `5.855,1 MB`, CPU `106,09 s`;
+  `RPC0[127.0.0.1:50053]`: `5.336,32 MiB` modelo / `34 MiB` KV / `113,64 MiB` compute,
+  PM `5.520,5 MB`, CPU `96,44 s`; coordinador `llama-server`: PM `317,2 MB`, CPU `21,42 s`;
+  `graph: nodes = 1353, splits = 3`). `/apply-template` confirmó
+  `gptoss_reasoning_effort_low_applied: 1`; auth 401/200, no-stream `'4'` (`16` tokens,
+  `16 mCU`, eval `5,83 tok/s`), multi-turno `'4'` (`16` tokens, `16 mCU`, eval `6,62 tok/s`),
+  SSE `'Red, blue, and yellow.'` (`1.578 B`, `[DONE]`, `eval 6,40 tok/s`), cero fugas
+  `<|channel|>`, `sk_moev_occurrences=0`. Evidencia:
+  `evidence/iter47-gptoss-20b-rpc-distributed-real.log` (`pins/GPTOSS_RPC_PROOF.sha256`).
+- **Límite honesto**: todas las pruebas corrieron en UNA estación física
+  (loopback TCP, CPU sin GPU). El streaming SSE concilia `tokens_predicted` real
+  al cierre (`StreamChunk::Usage`, `iter-46`) y desde `iter-47` todas las respuestas
+  (`/v1/chat/completions`, chunk final SSE y `/message`) incluyen **receipts
+  firmados Ed25519 con raíz Merkle BLAKE3 por token** consultables en
+  `GET /v1/receipts/{id}` y persistidos en `.moevlog` (`kind = 0`). El tier
   federado `qwen3-235b-a22b` **no está descargado ni medido**.
 
 ## 3. Física real de RAM vs cómputo en MoE
@@ -140,3 +155,14 @@ Opciones nuevas del TOML/`/health`: `chat_output` (`raw` | `harmony`),
 `reasoning_effort` (kwarg de plantilla, p. ej. gpt-oss) y `enable_thinking`
 (kwarg booleano, p. ej. Qwen3). Todos se envían en
 `chat_template_kwargs` de `/apply-template`.
+
+## 5. Candidatos MoE de nueva generación evaluados (verificados en Hugging Face API, **no descargados**)
+
+Según la API pública de Hugging Face consultada el `2026-12-22` (no se ha descargado ninguno):
+
+| Repositorio HF | Licencia real (HF) | Arquitectura / aptitud para reparto de capas | Estado en MoEV |
+|---|---|---|---|
+| `Qwen/Qwen4-35B-A3B` | **`apache-2.0`** (abierta, sin gate) | `qwen4_moe_text`, **40 capas**, 256 expertos (`8` activos/token, ~3,8B activos), **56,8B** params safetensors (~35B principales + ~20,5B n-gram `PLE` descargables a RAM/CPU), atención híbrida 3:1 Gated DeltaNet (estado fijo, KV mínimo) + QSA, contexto 1M. Excelente candidato para reparto por capas; el pin de `llama.cpp` `7de1119fa` incluye `LLM_ARCH_QWEN4EXP` (`qwen4exp`). | **Candidato Apache-2.0 recomendado** (no descargado). |
+| `Qwen/Qwen3.8-Flash-Next` | `other` (**Qwen Community License 1.0**) | Preview experimental híbrida (~125B–180B con tablas n-gram). Restricciones comerciales (>100M MAU o >20M USD/mes y cláusula MaaS). | Solo referencia arquitectónica (**no** entra en el catálogo Apache-2.0). |
+| `mistralai/NemoChonk-Nano-95B-A7B-Preview` | `other` (**`mistral-5-ecosystem-open-weight-license`**) | Preview multimodal (~95,2B total / ~6,7–7B activos), atención lineal+dispersa, MTP, 1M contexto. `config.json` no publicado (404). | Solo referencia arquitectónica (**no** Apache-2.0). |
+| `mistralai/NemoChonk-Flash-422B-A24B-Preview` | `other` (**`mistral-5-ecosystem-open-weight-license`**) | Preview multimodal (~422B total / ~24B activos), GDP mixers, atención dispersa, torre Pixtral. `config.json` no publicado (404). | Solo referencia arquitectónica (**no** Apache-2.0). |

@@ -1,0 +1,112 @@
+
+===== IDENTIDAD Y HASHES (2026-12-22T14:32:02Z) =====
+scope: multi-process loopback TCP RPC (NOT separate physical machines)
+host: MINGW64_NT-10.0-26300 3.6.7-fb42d713.x86_64 x86_64 / DESKTOP-5KSRV3I
+gguf: D:/Models/lmstudio-community/gpt-oss-20b-GGUF/gpt-oss-20b-MXFP4.gguf (read-only original)
+gguf_size_bytes: 12109565632
+gguf_mtime_before: 1756766331
+gguf_sha256: 65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab
+rpc_server_sha256: 2aca711c97a3d8f969c7aa56706601c83f40547071630d2bd9610a98ba170691
+llama_server_sha256: 6c972668e48decdc2372a2b65bdec649910aa4e40f36ac1683564688e93d59d2
+moev_gateway_sha256: 91d71db9ad73712b6140f8893a32ab5e598cfeb7292e3f461e70e4084ea912cb
+llama_cpp_commit: 7de1119facdc7d8184594929e9182774beaf16c4
+
+===== ARRANQUE 2 WORKERS ggml-rpc-server (127.0.0.1:50052, 127.0.0.1:50053) =====
+w1_pid=1148592 alive=1
+w2_pid=1148593 alive=1
+Starting RPC server v11.0.0
+  endpoint       : 127.0.0.1:50052
+  local cache    : n/a
+Devices:
+  CPU: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (229255 MiB, 97512 MiB free)
+  transport      : TCP
+Starting RPC server v11.0.0
+  endpoint       : 127.0.0.1:50053
+  local cache    : n/a
+Devices:
+  CPU: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (229255 MiB, 97510 MiB free)
+  transport      : TCP
+
+===== ARRANQUE llama-server --rpc 127.0.0.1:50052,127.0.0.1:50053 --split-mode layer -ngl 99 -lv 4 =====
+llama_rpc_ready=1 http_health=200
+--- llama-rpc.log (RPC offload evidence, -lv 4) ---
+0.00.031.001 I cmn  common_param: device_info:
+0.00.032.681 I cmn  common_param:   - RPC0    : 127.0.0.1:50052 (229255 MiB, 97528 MiB free)
+0.00.034.284 I cmn  common_param:   - RPC1    : 127.0.0.1:50053 (229255 MiB, 97528 MiB free)
+0.01.214.923 I common_memory_breakdown_print: |   - RPC0 (127.0.0.1:50052) | 229255 = 97389 + (5815 =  5613 +      38 +     164) +      126050 |
+0.01.214.924 I common_memory_breakdown_print: |   - RPC1 (127.0.0.1:50053) | 229255 = 97388 + (5506 =  5336 +      34 +     136) +      126360 |
+0.01.427.038 I common_params_fit_impl:   - RPC0 (127.0.0.1:50052): 229255 total,   5815 used,  91573 free vs. target of   1024
+0.01.427.039 I common_params_fit_impl:   - RPC1 (127.0.0.1:50053): 229255 total,   5506 used,  91883 free vs. target of   1024
+0.01.427.290 I common_fit_params: successfully fit params to free device memory
+0.01.629.576 I llama_prepare_model_devices: using device RPC0 (127.0.0.1:50052) (unknown id) - 97467 MiB free
+0.01.631.417 I llama_prepare_model_devices: using device RPC1 (127.0.0.1:50053) (unknown id) - 97467 MiB free
+0.04.559.781 I load_tensors: offloading output layer to GPU
+0.04.559.795 I load_tensors: offloading 23 repeating layers to GPU
+0.04.559.796 I load_tensors: offloaded 25/25 layers to GPU
+0.04.559.801 I load_tensors:   CPU_Mapped model buffer size =   586.82 MiB
+0.04.559.804 I load_tensors: RPC0[127.0.0.1:50052] model buffer size =  5613.03 MiB
+0.04.559.806 I load_tensors: RPC0[127.0.0.1:50053] model buffer size =  5336.32 MiB
+1.13.066.401 I llama_kv_cache: RPC0[127.0.0.1:50052] KV buffer size =    24.00 MiB
+1.13.067.427 I llama_kv_cache: RPC0[127.0.0.1:50053] KV buffer size =    24.00 MiB
+1.13.082.653 I llama_kv_cache: RPC0[127.0.0.1:50052] KV buffer size =    14.00 MiB
+1.13.083.599 I llama_kv_cache: RPC0[127.0.0.1:50053] KV buffer size =    10.00 MiB
+1.13.230.110 I sched_reserve: RPC0[127.0.0.1:50052] compute buffer size =   164.28 MiB
+1.13.230.126 I sched_reserve: RPC0[127.0.0.1:50053] compute buffer size =   113.64 MiB
+1.13.230.128 I sched_reserve:        CPU compute buffer size =    68.54 MiB
+1.13.230.135 I sched_reserve: graph: nodes = 1353, splits = 3, input objects = 4, input tensors = 14
+rpc_worker1_model_buffer_lines=1 rpc_worker2_model_buffer_lines=1
+
+===== PROBE /apply-template CON chat_template_kwargs (reasoning_effort=low) =====
+apply_template_len: 311
+gptoss_reasoning_effort_low_applied: 1
+
+===== ARRANQUE moev-gateway (127.0.0.1:8087) =====
+moev_gateway_ready=1
+health: {"bind":"127.0.0.1","chat_output":"harmony","chat_template":"llama-server","enable_thinking":null,"models":["gpt-oss-20b","standard"],"port":8087,"quota_mode":"session-log","reasoning_effort":"low","status":"ok","version":"iter-46-rpc-stream-usage","volatile_keys":false}
+
+===== AUTH 401/200 Y CHAT HARMONY NO-STREAM SOBRE 2 WORKERS RPC (12 GB) =====
+auth_without_key_http=401
+chat_non_stream_http=200 elapsed_ms=7005
+content: '4'
+harmony_no_channel_leak: 1
+usage: {"completion_tokens": 16, "cu_used_milli": 16, "prompt_tokens": 10, "saldo_milli": 999999984, "total_tokens": 26}
+
+===== MULTI-TURNO HARMONY SOBRE 2 WORKERS RPC =====
+chat_multiturn_http=200
+mt_content: '4'
+mt_harmony_no_channel_leak: 1
+mt_usage: {"completion_tokens": 16, "cu_used_milli": 16, "prompt_tokens": 25, "saldo_milli": 999999968, "total_tokens": 41}
+
+===== STREAMING SSE HARMONY SOBRE 2 WORKERS RPC (CON CONCILIACION USAGE) =====
+sse_bytes: 1578
+sse_has_done: 1
+sse_harmony_no_channel_leak: 1
+sse_text: 'Red, blue, and yellow.'
+
+===== MEMORIA/CPU DE PROCESOS, INTEGRIDAD GGUF Y LEDGER =====
+--- process memory/cpu (ggml-rpc-server + llama-server) ---
+
+    Id ProcessName       WS_MB  PM_MB  CPU_s
+    -- -----------       -----  -----  -----
+121900 ggml-rpc-server  5421,9 5520,5  96,44
+199404 ggml-rpc-server  5702,8 5855,1 106,09
+123232 llama-server    11110,6  317,2  21,42
+
+
+gguf_mtime_after: 1756766331
+gguf_original_unchanged=1
+ledger_bytes=271
+llama_rpc_timings:
+1.23.493.226 I slot print_timing: id  0 | task 0 | prompt eval time =    4265.94 ms /    80 tokens (   53.32 ms per token,    18.75 tokens per second)
+1.23.493.242 I slot print_timing: id  0 | task 0 |        eval time =    2573.64 ms /    16 tokens (  171.58 ms per token,     5.83 tokens per second)
+1.23.493.244 I slot print_timing: id  0 | task 0 |       total time =    6839.58 ms /    96 tokens
+1.31.422.564 I slot print_timing: id  0 | task 18 | prompt eval time =    4990.22 ms /   103 tokens (   48.45 ms per token,    20.64 tokens per second)
+1.31.422.579 I slot print_timing: id  0 | task 18 |        eval time =    2264.41 ms /    16 tokens (  150.96 ms per token,     6.62 tokens per second)
+1.31.422.581 I slot print_timing: id  0 | task 18 |       total time =    7254.63 ms /   119 tokens
+1.38.816.066 I slot print_timing: id  0 | task 36 | prompt eval time =    3741.93 ms /    77 tokens (   48.60 ms per token,    20.58 tokens per second)
+1.38.816.077 I slot print_timing: id  0 | task 36 |        eval time =    3125.20 ms /    21 tokens (  156.26 ms per token,     6.40 tokens per second)
+1.38.816.079 I slot print_timing: id  0 | task 36 |       total time =    6867.13 ms /    98 tokens
+
+===== CHEQUEO DE FUGA DE KEY =====
+sk_moev_occurrences=0
+SMOKE_RPC_GPTOSS_OK

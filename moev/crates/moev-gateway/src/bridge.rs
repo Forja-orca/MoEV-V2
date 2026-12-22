@@ -57,6 +57,13 @@ pub trait QuotaReader: Send + Sync {
     fn flush_ledger(&self) -> Result<(), GatewayError> {
         Ok(())
     }
+
+    /// Persiste un receipt firmado (`kind = 0`, ignorado por la suma de cuota)
+    /// en el ledger de sesión cuando el backend es persistente (iter-47).
+    fn record_receipt_json(&self, payload_json: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload_json;
+        Ok(())
+    }
 }
 
 /// Escritura de registros de cuota (B8): el lado escribano del ledger
@@ -263,6 +270,15 @@ impl QuotaReader for SessionLogQuota {
     }
 
     fn flush_ledger(&self) -> Result<(), GatewayError> {
+        Ok(())
+    }
+
+    fn record_receipt_json(&self, payload_json: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log.append(0, payload_json)?;
         Ok(())
     }
 }

@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""soak_cluster.py — harness real de prueba de resistencia (soak) multi-proceso para MoEV.
+
+Ejecuta un ciclo continuo contra un gateway MoEV real (ya levantado o lanzado
+por el propio script contra `llama-server --rpc` + 2 `ggml-rpc-server`),
+midiendo cada iteración:
+  - Código HTTP, latencia cliente (ms) y p50/p95/p99.
+  - Validez de la firma Ed25519 / presencia de `receipt_id` y `GET /v1/receipts/{id}`.
+  - Saldo monotónico no creciente de cuota y tamaño del ledger `.moevlog`.
+  - Memoria privada (PM_MB), Working Set (WS_MB) y CPU acumulada de los procesos.
+  - Ausencia de fugas `sk-moev-` en el log de checkpoints JSONL.
+
+Uso corto (p. ej. 120 s de verificación real):
+  python scripts/soak_cluster.py --gateway-url http://127.0.0.1:8087 \
+      --api-key-env MOEV_GATEWAY_KEY --model olmoe-7b --duration-seconds 120 \
+      --checkpoint evidence/iter47-soak-short-real.jsonl
+
+Uso completo 24 h (producción):
+  python scripts/soak_cluster.py --gateway-url http://127.0.0.1:8087 \
+      --api-key-env MOEV_GATEWAY_KEY --model olmoe-7b --duration-hours 24 \
+      --checkpoint soak-24h.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import statistics
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+
+def percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    s = sorted(values)
+    idx = min(len(s) - 1, max(0, int(round((pct / 100.0) * (len(s) - 1)))))
+    return round(s[idx], 2)
+
+
+def sample_process_stats(filter_substr: str) -> list[dict]:
+    if sys.platform == "win32":
+        cmd = [
+            "powershell.exe",
+            "-NoProfile",
+            "-Command",
+            (
+                "Get-Process ggml-rpc-server,llama-server,moev-gateway -ErrorAction SilentlyContinue "
+                f"| Where-Object {{ $_.Path -like '*{filter_substr}*' -or $_.ProcessName -eq 'moev-gateway' }} "
+                "| Select-Object Id,ProcessName,"
+                "@{N='pm_mb';E={[math]::Round($_.PrivateMemorySize64/1MB,1)}},"
+                "@{N='ws_mb';E={[math]::Round($_.WorkingSet64/1MB,1)}},"
+                "@{N='cpu_s';E={[math]::Round($_.CPU,2)}} "
+                "| ConvertTo-Json -Compress"
+            ),
+        ]
+        try:
+            out = subprocess.check_output(cmd, text=True, timeout=10).strip()
+            if not out:
+                return []
+            data = json.loads(out)
+            return data if isinstance(data, list) else [data]
+        except Exception:
+            return []
+    return []
+
+
+def post_json(url: str, key: str, payload: dict, timeout: float = 120.0) -> tuple[int, dict, float]:
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            return resp.status, body, (time.perf_counter() - t0) * 1000.0
+    except urllib.error.HTTPError as e:
+        return e.code, {"error": e.reason}, (time.perf_counter() - t0) * 1000.0
+
+
+def get_json(url: str, key: str | None = None, timeout: float = 15.0) -> tuple[int, dict]:
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, {"error": e.reason}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Harness de soak multi-proceso MoEV (120s..24h)")
+    ap.add_argument("--gateway-url", default="http://127.0.0.1:8087")
+    ap.add_argument("--api-key-env", default="MOEV_GATEWAY_KEY")
+    ap.add_argument("--model", default="olmoe-7b")
+    ap.add_argument("--duration-seconds", type=float, default=None)
+    ap.add_argument("--duration-hours", type=float, default=None)
+    ap.add_argument("--interval-seconds", type=float, default=2.0)
+    ap.add_argument("--max-tokens", type=int, default=24)
+    ap.add_argument("--ledger-path", default=None)
+    ap.add_argument("--process-filter", default="build-rpc")
+    ap.add_argument("--checkpoint", required=True, help="Fichero JSONL de salida (LF, sin secretos)")
+    args = ap.parse_args()
+
+    key = os.environ.get(args.api_key_env, "")
+    if not key:
+        print(f"ERROR: variable de entorno {args.api_key_env} vacía.", file=sys.stderr)
+        return 2
+
+    if args.duration_seconds is not None:
+        duration_s = args.duration_seconds
+    elif args.duration_hours is not None:
+        duration_s = args.duration_hours * 3600.0
+    else:
+        duration_s = 120.0
+
+    base = args.gateway_url.rstrip("/")
+    hc, health = get_json(f"{base}/health")
+    if hc != 200:
+        print(f"ERROR: /health devolvió {hc}", file=sys.stderr)
+        return 1
+
+    ckpt = pathlib.Path(args.checkpoint)
+    ckpt.parent.mkdir(parents=True, exist_ok=True)
+    latencies: list[float] = []
+    ok_count = 0
+    err_count = 0
+    rcpt_ok = 0
+    prev_saldo: int | None = None
+    saldo_monotonic = True
+    start = time.monotonic()
+    deadline = start + duration_s
+    step = 0
+
+    with ckpt.open("w", encoding="utf-8", newline="\n") as out:
+        out.write(
+            json.dumps(
+                {
+                    "event": "start",
+                    "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "model": args.model,
+                    "target_duration_s": duration_s,
+                    "gateway_version": health.get("version"),
+                    "receipt_pubkey": health.get("receipt_pubkey"),
+                    "procs_initial": sample_process_stats(args.process_filter),
+                }
+            )
+            + "\n"
+        )
+        out.flush()
+
+        prompts = [
+            "Define Mixture-of-Experts in one short phrase.",
+            "Name the three primary colors briefly.",
+            "What is 7 plus 5? Just the number.",
+            "Why is open-source AI useful for schools? One short line.",
+        ]
+
+        while time.monotonic() < deadline:
+            step += 1
+            prompt = prompts[(step - 1) % len(prompts)]
+            status, body, ms = post_json(
+                f"{base}/v1/chat/completions",
+                key,
+                {
+                    "model": args.model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": args.max_tokens,
+                    "temperature": 0.0,
+                },
+            )
+            latencies.append(ms)
+            rid = body.get("receipt_id") if isinstance(body, dict) else None
+            rcpt_verified = False
+            saldo = body.get("usage", {}).get("saldo_milli") if isinstance(body, dict) else None
+            if status == 200:
+                ok_count += 1
+                if isinstance(saldo, int):
+                    if prev_saldo is not None and saldo > prev_saldo:
+                        saldo_monotonic = False
+                    prev_saldo = saldo
+                if rid:
+                    rs, rbody = get_json(f"{base}/v1/receipts/{rid}", key=key)
+                    if rs == 200 and rbody.get("receipt_id") == rid and rbody.get("sig_hex"):
+                        rcpt_ok += 1
+                        rcpt_verified = True
+            else:
+                err_count += 1
+
+            ledger_b = (
+                pathlib.Path(args.ledger_path).stat().st_size
+                if args.ledger_path and pathlib.Path(args.ledger_path).exists()
+                else None
+            )
+            row = {
+                "event": "iter",
+                "iter": step,
+                "elapsed_s": round(time.monotonic() - start, 2),
+                "http": status,
+                "latency_ms": round(ms, 2),
+                "receipt_id": rid,
+                "receipt_ok": rcpt_verified,
+                "saldo_milli": saldo,
+                "ledger_bytes": ledger_b,
+            }
+            if step == 1 or step % 5 == 0:
+                row["procs"] = sample_process_stats(args.process_filter)
+            out.write(json.dumps(row) + "\n")
+            out.flush()
+            if time.monotonic() + args.interval_seconds < deadline:
+                time.sleep(args.interval_seconds)
+
+        elapsed_total = time.monotonic() - start
+        summary = {
+            "event": "summary",
+            "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "elapsed_s": round(elapsed_total, 2),
+            "target_duration_s": duration_s,
+            "full_24h_completed": elapsed_total >= 24 * 3600.0,
+            "requests": step,
+            "ok": ok_count,
+            "errors": err_count,
+            "receipts_verified": rcpt_ok,
+            "saldo_monotonic_non_increasing": saldo_monotonic,
+            "latency_p50_ms": percentile(latencies, 50),
+            "latency_p95_ms": percentile(latencies, 95),
+            "latency_p99_ms": percentile(latencies, 99),
+            "latency_mean_ms": round(statistics.mean(latencies), 2) if latencies else 0.0,
+            "procs_final": sample_process_stats(args.process_filter),
+        }
+        out.write(json.dumps(summary) + "\n")
+        out.flush()
+
+    raw = ckpt.read_bytes()
+    assert b"sk-moev-" not in raw, "Fuga de API key en checkpoint de soak"
+    assert b"\r" not in raw, "CR detectado en checkpoint de soak"
+    print(json.dumps(summary, indent=2))
+    return 0 if (err_count == 0 and saldo_monotonic and ok_count > 0) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -130,10 +130,96 @@ struct MoevApp {
     guardada_check: bool,
 }
 
+impl MoevApp {
+    fn render_key_modal(&mut self, ctx: &egui::Context) {
+        // Modal de key de una sola vez (B11): centrado con fondo atenuado
+        // (iter-47: antes se superponía sobre la esquina del Dashboard).
+        egui::Area::new(egui::Id::new("modal-backdrop"))
+            .fixed_pos(egui::pos2(0.0, 0.0))
+            .order(egui::Order::Middle)
+            .show(ctx, |ui| {
+                let rect = ctx.screen_rect();
+                ui.painter()
+                    .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(150));
+            });
+
+        egui::Window::new("API key — guárdala AHORA, no se puede recuperar")
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .fixed_size([560.0, 0.0])
+            .collapsible(false)
+            .resizable(false)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.label(
+                    "Esta key NO se volverá a mostrar una vez guardada: el keychain \
+                     solo conserva su digest SHA-256. Si la pierdes, hay que rotar.",
+                );
+                ui.add_space(8.0);
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(10.0))
+                    .fill(egui::Color32::from_rgb(15, 17, 20))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.monospace(egui::RichText::new(self.modal.key()).size(14.5).strong());
+                    });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Copiar").clicked() {
+                        ctx.copy_text(self.modal.key().to_owned());
+                    }
+                    ui.add_space(12.0);
+                    ui.checkbox(&mut self.guardada_check, "He guardado la key");
+                });
+                if self.modal.aperturas_sin_guardar() > 0 {
+                    ui.add_space(4.0);
+                    ui.colored_label(
+                        egui::Color32::YELLOW,
+                        format!(
+                            "cierres sin guardar: {} de 3 (al tercero rota)",
+                            self.modal.aperturas_sin_guardar()
+                        ),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(self.guardada_check, |ui| {
+                        if ui.button("Cerrar").clicked() {
+                            self.modal.marcar_guardada();
+                            self.guardada_check = false;
+                        }
+                    });
+                    ui.add_space(8.0);
+                    if ui.button("Cerrar sin guardar").clicked() {
+                        match self.modal.cerrar(&self.auth) {
+                            Ok(true) => {
+                                self.guardada_check = false;
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                ui.colored_label(
+                                    egui::Color32::RED,
+                                    format!("rotación falló: {e}"),
+                                );
+                            }
+                        }
+                    }
+                });
+            });
+    }
+}
+
 impl eframe::App for MoevApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Tema oscuro por defecto (B10): sin emojis, sin animaciones.
-        ctx.set_visuals(egui::Visuals::dark());
+        // Tema oscuro por defecto (B10): sin emojis, sin animaciones,
+        // contraste legible y espaciado cómodo (revisión visual iter-47).
+        let mut visuals = egui::Visuals::dark();
+        visuals.panel_fill = egui::Color32::from_rgb(20, 22, 26);
+        visuals.window_fill = egui::Color32::from_rgb(26, 29, 35);
+        visuals.selection.bg_fill = egui::Color32::from_rgb(33, 118, 174);
+        ctx.set_visuals(visuals);
 
         // ViewModels puros, reconstruidos cada frame desde datos vivos
         // (constructores idempotentes — el estado NO vive en la UI).
@@ -164,72 +250,36 @@ impl eframe::App for MoevApp {
             GATEWAY_VERSION,
         );
 
-        egui::SidePanel::left("nav").show(ctx, |ui| {
-            ui.heading("MoEV");
-            ui.separator();
-            for (p, nombre) in [
-                (Pantalla::Dashboard, "Dashboard"),
-                (Pantalla::Cuota, "Cuota"),
-                (Pantalla::Conexiones, "Conexiones"),
-                (Pantalla::Seguridad, "Seguridad"),
-            ] {
-                if ui.selectable_label(self.pantalla == p, nombre).clicked() {
-                    self.pantalla = p;
-                }
-            }
-        });
-
-        // Modal de key de una sola vez (B11): obligatorio y bloqueante.
-        if self.modal.debe_mostrarse() {
-            egui::Window::new("API key — guárdala AHORA, no se puede recuperar")
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label(
-                        "Esta key NO se volverá a mostrar una vez guardada: el keychain \
-                         solo conserva su digest SHA-256. Si la pierdes, hay que rotar.",
+        egui::SidePanel::left("nav")
+            .default_width(180.0)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.add_space(8.0);
+                ui.heading(egui::RichText::new("MoEV").strong());
+                ui.label(
+                    egui::RichText::new("Inferencia MoE verificada")
+                        .weak()
+                        .small(),
+                );
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(4.0);
+                for (p, nombre) in [
+                    (Pantalla::Dashboard, "Dashboard"),
+                    (Pantalla::Cuota, "Cuota"),
+                    (Pantalla::Conexiones, "Conexiones"),
+                    (Pantalla::Seguridad, "Seguridad"),
+                ] {
+                    let selected = self.pantalla == p;
+                    let btn = ui.add_sized(
+                        [ui.available_width(), 28.0],
+                        egui::SelectableLabel::new(selected, nombre),
                     );
-                    ui.separator();
-                    ui.monospace(egui::RichText::new(self.modal.key()).heading());
-                    ui.horizontal(|ui| {
-                        if ui.button("Copiar").clicked() {
-                            ctx.copy_text(self.modal.key().to_owned());
-                        }
-                        ui.checkbox(&mut self.guardada_check, "He guardado la key");
-                        if self.modal.aperturas_sin_guardar() > 0 {
-                            ui.colored_label(
-                                egui::Color32::YELLOW,
-                                format!(
-                                    "cierres sin guardar: {} de 3 (al tercero rota)",
-                                    self.modal.aperturas_sin_guardar()
-                                ),
-                            );
-                        }
-                    });
-                    ui.add_enabled_ui(self.guardada_check, |ui| {
-                        if ui.button("Cerrar").clicked() {
-                            self.modal.marcar_guardada();
-                            self.guardada_check = false;
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        if ui.button("Cerrar sin guardar").clicked() {
-                            match self.modal.cerrar(&self.auth) {
-                                Ok(true) => {
-                                    self.guardada_check = false;
-                                }
-                                Ok(false) => {}
-                                Err(e) => {
-                                    ui.colored_label(
-                                        egui::Color32::RED,
-                                        format!("rotación falló: {e}"),
-                                    );
-                                }
-                            }
-                        }
-                    });
-                });
-        }
+                    if btn.clicked() {
+                        self.pantalla = p;
+                    }
+                }
+            });
 
         match self.pantalla {
             Pantalla::Dashboard => ui::dashboard::render(ctx, &dashboard_vm),
@@ -238,6 +288,10 @@ impl eframe::App for MoevApp {
                 ui::connections::render(ctx, &conexiones_vm, &mut self.modal, &self.auth);
             }
             Pantalla::Seguridad => ui::security::render(ctx, &seguridad_vm),
+        }
+
+        if self.modal.debe_mostrarse() {
+            self.render_key_modal(ctx);
         }
     }
 

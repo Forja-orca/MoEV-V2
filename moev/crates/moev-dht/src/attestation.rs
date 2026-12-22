@@ -279,6 +279,8 @@ mod s57_tests {
         ));
     }
 
+    /// Firma un `AsnAttestation`? No: extiende el módulo con attestación de
+    /// hardware, challenge anti-replay y lookup TCP real `whois.cymru.com:43`.
     #[test]
     fn consenso_contra_firmado_es_spoof() {
         let key = SigningKey::from_bytes(&[7_u8; 32]);
@@ -291,5 +293,239 @@ mod s57_tests {
                 actual: ASN
             })
         ));
+    }
+}
+
+/// Nivel de verificación del ASN de un peer en la DHT (iter-47).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AttestationTier {
+    /// ASN auto-declarado sin verificación externa.
+    SelfDeclared,
+    /// Verificado contra una fuente externa BGP/WHOIS.
+    SingleSourceAsn,
+    /// Confirmado por consenso de DOS fuentes independientes (S-57).
+    DualConsensusAsn,
+}
+
+/// Huella de hardware declarada por un nodo (para enlazar identidad a máquina
+/// y detectar clones idénticos tras NAT/ASN).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HardwareFingerprint {
+    pub cpu_brand: String,
+    pub logical_cores: u16,
+    pub ram_mib: u64,
+    pub arch: String,
+    pub os: String,
+}
+
+impl HardwareFingerprint {
+    /// Digest BLAKE3-256 determinista de la huella de hardware.
+    #[must_use]
+    pub fn digest(&self) -> [u8; 32] {
+        let mut h = blake3::Hasher::new();
+        h.update(b"MOEV-HW-FP-1");
+        h.update(
+            &u32::try_from(self.cpu_brand.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        h.update(self.cpu_brand.as_bytes());
+        h.update(&self.logical_cores.to_le_bytes());
+        h.update(&self.ram_mib.to_le_bytes());
+        h.update(
+            &u32::try_from(self.arch.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        h.update(self.arch.as_bytes());
+        h.update(
+            &u32::try_from(self.os.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        h.update(self.os.as_bytes());
+        *h.finalize().as_bytes()
+    }
+}
+
+/// Attestación hardware + challenge anti-replay firmada por el nodo.
+///
+/// Honestidad de alcance: el verificador por defecto
+/// ([`Ed25519SoftwareQuoteVerifier`]) verifica vínculo de clave y frescura
+/// del challenge; la verificación criptográfica de quotes TPM2/SEV/TDX se
+/// conecta implementando [`HardwareQuoteVerifier`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HardwareAttestation {
+    pub node_id: [u8; 32],
+    pub challenge_nonce: [u8; 16],
+    pub ts_ms: u64,
+    pub fingerprint_digest: [u8; 32],
+    pub quote_bytes: Vec<u8>,
+    pub sig: [u8; 64],
+}
+
+impl HardwareAttestation {
+    /// Bytes canónicos cubiertos por la firma Ed25519.
+    #[must_use]
+    pub fn to_be_signed(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(128 + self.quote_bytes.len());
+        b.extend_from_slice(b"MOEV-HW-ATTEST-1");
+        b.extend_from_slice(&self.node_id);
+        b.extend_from_slice(&self.challenge_nonce);
+        b.extend_from_slice(&self.ts_ms.to_le_bytes());
+        b.extend_from_slice(&self.fingerprint_digest);
+        b.extend_from_slice(
+            &u32::try_from(self.quote_bytes.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        b.extend_from_slice(&self.quote_bytes);
+        b
+    }
+
+    /// Emite una attestación de hardware firmada por `key`.
+    #[must_use]
+    pub fn issue(
+        fp: &HardwareFingerprint,
+        challenge_nonce: [u8; 16],
+        ts_ms: u64,
+        quote_bytes: Vec<u8>,
+        key: &SigningKey,
+    ) -> Self {
+        let node_id: [u8; 32] = blake3::hash(key.verifying_key().as_bytes()).into();
+        let mut a = Self {
+            node_id,
+            challenge_nonce,
+            ts_ms,
+            fingerprint_digest: fp.digest(),
+            quote_bytes,
+            sig: [0_u8; 64],
+        };
+        a.sig = key.sign(&a.to_be_signed()).to_bytes();
+        a
+    }
+}
+
+/// Trait enchufable para validar `quote_bytes` (software Ed25519, TPM2, SEV, TDX).
+pub trait HardwareQuoteVerifier {
+    /// Valida firma, challenge, frescura y quote hardware.
+    ///
+    /// # Errors
+    /// [`AttestationError`] si cualquier comprobación falla.
+    fn verify_hw(
+        &self,
+        att: &HardwareAttestation,
+        vk: &VerifyingKey,
+        expected_nonce: [u8; 16],
+        now_ms: u64,
+    ) -> Result<(), AttestationError>;
+}
+
+/// Verificador software Ed25519 + anti-replay nonce + frescura (sin TPM físico).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ed25519SoftwareQuoteVerifier;
+
+impl HardwareQuoteVerifier for Ed25519SoftwareQuoteVerifier {
+    fn verify_hw(
+        &self,
+        att: &HardwareAttestation,
+        vk: &VerifyingKey,
+        expected_nonce: [u8; 16],
+        now_ms: u64,
+    ) -> Result<(), AttestationError> {
+        if att.challenge_nonce != expected_nonce {
+            return Err(AttestationError::BadSignature);
+        }
+        vk.verify(&att.to_be_signed(), &Signature::from_bytes(&att.sig))
+            .map_err(|_| AttestationError::BadSignature)?;
+        let id: [u8; 32] = blake3::hash(vk.as_bytes()).into();
+        if att.node_id != id {
+            return Err(AttestationError::NodeIdMismatch);
+        }
+        let age = now_ms.saturating_sub(att.ts_ms);
+        if age > ATTESTATION_FRESH_MS {
+            return Err(AttestationError::Stale { age_ms: age });
+        }
+        Ok(())
+    }
+}
+
+/// Parsea una respuesta de `whois.cymru.com:43` (`AS | IP | AS Name`).
+#[must_use]
+pub fn parse_cymru_whois_response(resp: &str) -> Option<u32> {
+    for line in resp.lines().skip(1) {
+        let first = line.split('|').next()?.trim();
+        if first.eq_ignore_ascii_case("NA") || first.is_empty() {
+            continue;
+        }
+        if let Ok(asn) = first.parse::<u32>() {
+            if asn > 0 {
+                return Some(asn);
+            }
+        }
+    }
+    None
+}
+
+/// Lookup BGP/ASN real vía TCP `whois.cymru.com:43` (timeout 3 s, fail-closed).
+#[must_use]
+pub fn cymru_whois_lookup(ip: [u8; 4]) -> Option<u32> {
+    use std::io::{Read, Write};
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+
+    let addr = ("whois.cymru.com", 43_u16).to_socket_addrs().ok()?.next()?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+    let query = format!(" -v {}.{}.{}.{}\n", ip[0], ip[1], ip[2], ip[3]);
+    stream.write_all(query.as_bytes()).ok()?;
+    let mut buf = String::new();
+    stream.read_to_string(&mut buf).ok()?;
+    parse_cymru_whois_response(&buf)
+}
+
+#[cfg(test)]
+mod hw_tests {
+    use super::*;
+
+    #[test]
+    fn hardware_attestation_verifica_y_rechaza_replay_o_staleness() {
+        let key = SigningKey::from_bytes(&[9_u8; 32]);
+        let fp = HardwareFingerprint {
+            cpu_brand: "Xeon E5-2680 v4".into(),
+            logical_cores: 56,
+            ram_mib: 229_255,
+            arch: "x86_64".into(),
+            os: "windows".into(),
+        };
+        let nonce = [0x11_u8; 16];
+        let att = HardwareAttestation::issue(&fp, nonce, 10_000, b"sw-quote".to_vec(), &key);
+        let v = Ed25519SoftwareQuoteVerifier;
+        assert!(v
+            .verify_hw(&att, &key.verifying_key(), nonce, 15_000)
+            .is_ok());
+        assert_eq!(
+            v.verify_hw(&att, &key.verifying_key(), [0x22_u8; 16], 15_000),
+            Err(AttestationError::BadSignature)
+        );
+        assert!(matches!(
+            v.verify_hw(
+                &att,
+                &key.verifying_key(),
+                nonce,
+                10_000 + ATTESTATION_FRESH_MS + 1
+            ),
+            Err(AttestationError::Stale { .. })
+        ));
+    }
+
+    #[test]
+    fn parse_cymru_whois_real_format() {
+        let sample =
+            "AS      | IP               | AS Name\n15169   | 8.8.8.8          | GOOGLE, US\n";
+        assert_eq!(parse_cymru_whois_response(sample), Some(15_169));
+        let na = "AS      | IP               | AS Name\nNA      | 127.0.0.1        | NA\n";
+        assert_eq!(parse_cymru_whois_response(na), None);
     }
 }

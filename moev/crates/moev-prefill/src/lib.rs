@@ -23,6 +23,7 @@
 //! [KIVI, arXiv 2402.02750]: https://arxiv.org/abs/2402.02750
 
 pub mod chunk;
+pub mod executor;
 pub mod kv;
 pub mod ring;
 pub mod sched;
@@ -30,6 +31,10 @@ pub mod sim;
 pub mod transfer;
 
 pub use chunk::{ChunkError, ChunkPlan};
+pub use executor::{
+    monolithic_attention, run_tcp_ring_prefill, KvChunk, OnlineSoftmaxState, PrimaSchedulePlan,
+    RingExecReport, TensorChunk,
+};
 pub use kv::{KvBlob, KvCompressor, KvEncoding, KvLayout};
 pub use ring::{RingPlan, DEFAULT_D_KV, DEFAULT_D_MODEL, DEFAULT_LAYERS, DEFAULT_P_ACTIVE};
 pub use sched::{assign_lpt, NodeClass, NodeSpec};
