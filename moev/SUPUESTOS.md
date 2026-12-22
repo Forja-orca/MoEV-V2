@@ -286,3 +286,17 @@ Los procesos nohup setsid NO sobreviven al reciclaje del sandbox (R-27 confirmad
 - El pipeline T2 8/8 asume que el relay UART del firmware procesa chunks
   recibidos por UART0 exactamente como en el loopback de los tests host —
   sin verificar todavía (run interrumpido).
+
+## Supuestos iter-56a — Economía justa de clústeres (`ADR-023`)
+
+Estos supuestos superan la política token-plana de `iter-27 T6`
+(`docs/DESIGN_CREDIT_LEDGER.md §7.4`, que tenía un ratio Prefill/Decode de
+`133,95×` y no modelaba clústeres). Ver `docs/ITER56_DIAGNOSTICO.md` y
+`docs/ADR-023-fair-cluster-economics.md`.
+
+| ID | Supuesto | Valor | Dónde se usa | Justificación |
+|---|---|---|---|---|
+| S-60 | Unidad económica de emisión y reparto (`ADR-023`) | `resource-hour` (`RH`) derivada como `T_verificados / ρ_ref(modelo, rol, hw)`, `BASE_MCU_PER_RH = 14_400 mCU/RH` (`14,4 CU/RH`) | `ADR-023`, `moev-core::credit` (`iter-56b`) | Calibrado a `iter-27 T6` (`14,4 CU/h`); evita gaming por reloj de pared y elimina la asimetría `133,95×` (→ `1:1` bruto, `0,95 h/h` neto tras `τ_total = 5 %` de `S-18 + S-31`). **Supera** la emisión token-plana de `iter-27 T6`. |
+| S-61 | Multiplicadores de clase de hardware (`HardwareClass`) | `Coordinator = 1,0`, `Worker8GB = 1,5`, `Worker8GB_VRAM4 = 2,0`, `Worker16GB_VRAM8 = 3,0` `RH/h`; `TEE_TierA × 1,2` | `ADR-023`, `moev-core::credit` (`iter-56b`) | Reflejan RAM/VRAM útil residente y escasez TEE (`S-10`). Son valores iniciales auditables; se recalibrarán cuando haya clústeres físicos heterogéneos (`B-9`) y atestación hardware real. |
+| S-62 | Factores de rol bajo `ADR-023` | `Prefill = 1,0`, `Decode = 1,0`, `Coordinator = 1,0 (+0,15 si N≥2)`, `Frio = 0,6`, `Auditoria = 1,2` | `ADR-023`, `moev-core::credit` (`iter-56b/c`) | Paridad `1:1` entre prefill y decode; el bonus del coordinador está doblemente acotado (`≤ 25 %` del peso base **y** `≤ 25 %` del pool neto) y es `0` en single-node (`N=1`). **Supera** `w_rol` `Prefill=0,8` de `iter-27 T6`. |
+| S-63 | Clúster como unidad económica de primera clase | `SessionLog kind = 3` (`cluster_credit`), `cluster_id = BLAKE3("MOEV-CLUSTER-1" \|\| coord \|\| workers_ordenados \|\| model)`, dust entero `≤ N+1 mCU` al fondo `τ_arranque` | `ADR-023`, `moev-core::storage`, `moev-gateway` (`iter-56c`) | `kind = 0/1/2` ya están ocupados (`storage.rs`, `bridge.rs`, `moev-node`). Mantiene cero inflación y compatibilidad total con single-node sin cabecera `X-Cluster-Id`. |
