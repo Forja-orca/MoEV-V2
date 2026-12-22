@@ -199,6 +199,20 @@ impl GatewayConfig {
         if self.models.is_empty() {
             return Err(GatewayError::Config("models no puede estar vacío".into()));
         }
+        if self.models.iter().any(|m| m.trim().is_empty()) {
+            return Err(GatewayError::Config(
+                "models no admite entradas vacías".into(),
+            ));
+        }
+        if let Some(url) = &self.backend_url {
+            let ok_scheme = url.starts_with("http://") || url.starts_with("https://");
+            let has_ws = url.chars().any(|c| c.is_whitespace() || c.is_control());
+            if !ok_scheme || has_ws || url.len() <= "http://a".len() {
+                return Err(GatewayError::Config(format!(
+                    "backend_url inválida (exige http(s):// sin espacios): {url}"
+                )));
+            }
+        }
         if self.port == 0 {
             return Err(GatewayError::Config("port debe ser > 0".into()));
         }

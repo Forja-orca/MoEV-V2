@@ -475,6 +475,9 @@ async fn chat_completions(
     let class = ModelClass::from_name(&req.model)
         .filter(|_| st.config.models.contains(&req.model))
         .ok_or_else(|| GatewayError::ModelNotFound(req.model.clone()))?;
+    if st.receipts.is_log_capped() {
+        return Err(GatewayError::Overloaded);
+    }
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
     let estimado = billable_milli(u64::from(n_solicitado), class);
     if req.stream == Some(true) {
@@ -493,7 +496,7 @@ async fn chat_completions(
     }
     // Guard pre-petición ATÓMICO + HoldGuard RAII inmediato (`iter-54b`).
     st.quota.reserve(estimado)?;
-    let mut hold_guard = HoldGuard {
+    let hold_guard = HoldGuard {
         quota: Arc::clone(&st.quota),
         held_milli: estimado,
         active: true,
@@ -503,15 +506,19 @@ async fn chat_completions(
     let out = tokio::task::spawn_blocking(move || backend.complete(&req_bg, cap))
         .await
         .map_err(|e| GatewayError::Backend(format!("worker de inferencia abortó: {e}")))??;
-    // Cargo con los tokens REALES del backend (mínimo 1 mCU si generó >= 1) y
-    // liquidación del hold en una sola operación (el hilo de disco tampoco bloquea Tokio).
+    // Cargo con los tokens REALES del backend (mínimo 1 mCU si generó >= 1).
+    // iter-55a: mover `hold_guard` DENTRO del cierre `spawn_blocking` para que
+    // un pánico previo a ejecutar `settle` libere automáticamente el hold.
     let real = billable_milli(out.tokens_generated, class);
     let quota_bg = Arc::clone(&st.quota);
     let tokens_gen = out.tokens_generated;
-    hold_guard.disarm();
-    let after = tokio::task::spawn_blocking(move || quota_bg.settle(estimado, tokens_gen, real))
-        .await
-        .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
+    let after = tokio::task::spawn_blocking(move || {
+        let mut guard = hold_guard;
+        guard.disarm();
+        quota_bg.settle(estimado, tokens_gen, real)
+    })
+    .await
+    .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
     let prompt_tokens: u64 = out.prompt_tokens.unwrap_or_else(|| {
         req.messages
             .iter()
@@ -519,14 +526,17 @@ async fn chat_completions(
             .sum()
     });
     let prompt_joined = join_prompt_messages(&req.messages);
-    let receipt = st.receipts.issue(
-        &req.model,
-        &prompt_joined,
-        std::slice::from_ref(&out.text),
-        out.tokens_generated,
-        real,
-        unix_now(),
-    );
+    let receipt = st
+        .receipts
+        .try_issue(
+            &req.model,
+            &prompt_joined,
+            std::slice::from_ref(&out.text),
+            out.tokens_generated,
+            real,
+            unix_now(),
+        )
+        .map_err(|_| GatewayError::Overloaded)?;
     if let Ok(bytes) = serde_json::to_vec(&receipt) {
         let quota_rec = Arc::clone(&st.quota);
         let rid = receipt.receipt_id.clone();
@@ -585,14 +595,17 @@ impl StreamFooter {
         prompt_tokens: u64,
     ) {
         let billed_milli = billable_milli(billed_tokens, self.class);
-        let receipt = self.receipts.issue(
+        let Ok(receipt) = self.receipts.try_issue(
             &self.model,
             &self.prompt_joined,
             emitted_chunks,
             billed_tokens,
             billed_milli,
             unix_now(),
-        );
+        ) else {
+            let _ = tx.blocking_send(Err(GatewayError::Overloaded));
+            return;
+        };
         if let Ok(bytes) = serde_json::to_vec(&receipt) {
             if let Err(e) = self.quota.record_receipt_json(&bytes) {
                 eprintln!(
@@ -832,8 +845,11 @@ async fn message(
     let cap = st.config.max_tokens_cap;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
     let estimado = billable_milli(u64::from(n_solicitado), class);
+    if st.receipts.is_log_capped() {
+        return Err(GatewayError::Overloaded);
+    }
     st.quota.reserve(estimado)?;
-    let mut hold_guard = HoldGuard {
+    let hold_guard = HoldGuard {
         quota: Arc::clone(&st.quota),
         held_milli: estimado,
         active: true,
@@ -858,18 +874,24 @@ async fn message(
     let real = billable_milli(out.tokens_generated, class);
     let quota_bg = Arc::clone(&st.quota);
     let tokens_gen = out.tokens_generated;
-    hold_guard.disarm();
-    let after = tokio::task::spawn_blocking(move || quota_bg.settle(estimado, tokens_gen, real))
-        .await
-        .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
-    let receipt = st.receipts.issue(
-        &req.model,
-        &req.prompt,
-        std::slice::from_ref(&out.text),
-        out.tokens_generated,
-        real,
-        unix_now(),
-    );
+    let after = tokio::task::spawn_blocking(move || {
+        let mut guard = hold_guard;
+        guard.disarm();
+        quota_bg.settle(estimado, tokens_gen, real)
+    })
+    .await
+    .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
+    let receipt = st
+        .receipts
+        .try_issue(
+            &req.model,
+            &req.prompt,
+            std::slice::from_ref(&out.text),
+            out.tokens_generated,
+            real,
+            unix_now(),
+        )
+        .map_err(|_| GatewayError::Overloaded)?;
     if let Ok(bytes) = serde_json::to_vec(&receipt) {
         let quota_rec = Arc::clone(&st.quota);
         let rid = receipt.receipt_id.clone();

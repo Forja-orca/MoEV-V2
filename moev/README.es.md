@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--55b-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--55a-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -296,17 +296,26 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   `shlex.quote` / reescritura `--ssh-tunnel` en scripts RPC. Run CI
   [`51173631495`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51173631495)
   **5/5 `success`**, **14/14 pins**.
-- **iter-55b (`H-04`)** ([`docs/AUDIT_ITER55B.md`](docs/AUDIT_ITER55B.md), `evidence/iter55b-workspace-gates.log`):
-  log de transparencia append-only RFC 6962 §2.1 (`moev-core::transparency`:
-  `0x00`/`0x01`, `k < n - k`, frontera de picos `O(log n)`, `InclusionProof`,
-  `ConsistencyProof`, `SignedTreeHead` Ed25519) + endpoints
-  `GET /v1/receipts/{id}/proof`, `GET /v1/transparency/checkpoint` y
-  `GET /v1/transparency/consistency` (protegidos por `auth_mw`,
-  `spawn_blocking`, `OpenAiQuery<T>`, `MAX_TRANSPARENCY_LEAVES = 65_536`,
-  volátil en memoria `log_persisted = false`). Gates locales: **69 suites, 323
-  passed** ci-debug; **45 suites, 265 passed** release core; smoke real
-  `evidence/iter55b-olmoe-transparency-real.log`; **15/15 pins** en
-  `ci-raiz.yml` (pendiente de CI del PR y revisión).
+- **iter-55b (`H-04`)** ([`docs/AUDIT_ITER55B.md`](docs/AUDIT_ITER55B.md), [`docs/TRANSPARENCY.md`](docs/TRANSPARENCY.md), PR [#10](https://github.com/Forja-orca/MoEV-V2/pull/10) `7cfe2f2`):
+  log de transparencia append-only RFC 6962 §2.1 (`moev-core::transparency`) +
+  endpoints `GET /v1/receipts/{id}/proof` (acepta `?tree_size=N` histórico),
+  `GET /v1/transparency/checkpoint` y `GET /v1/transparency/consistency`
+  (`auth_mw`, `spawn_blocking`, `OpenAiQuery<T>`). **Volátil en memoria**
+  (`log_persisted = false`; persistencia en `iter-56`); los clientes deben fijar
+  `pubkey_hex` fuera del JSON y verificar firma, inclusión y STH por separado.
+  Run CI [`51180862836`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51180862836)
+  **5/5 `success`**, **15/15 pins**.
+- **iter-55a** ([`docs/AUDIT_ITER55A.md`](docs/AUDIT_ITER55A.md), `evidence/iter55a-workspace-gates.log`):
+  `Retry-After` racional exacto `u128`, `log_capped` **fail-closed (`503`)**,
+  `hold_guard` dentro de `spawn_blocking(settle)`, digesto de keychain y URL/modelos
+  fail-closed, `moev saldo` fail-closed (`RC=1` ante `.moevlog` corrupto), FSM
+  por acción + backoff exponencial + `try_append` + `is_finite()` en
+  `moev-agent`, autodetect `python3`/`python` en `join-rpc-worker.sh`, y filtro
+  PS por env var + verificación real Ed25519 en `soak_cluster.py`. Gates
+  locales: **69 suites, 326 passed** ci-debug; **45 suites, 267 passed**
+  release; soak real 10 s `OLMoE-1B` `evidence/iter55a-olmoe-soak-real.jsonl`
+  (`5/5` `ed25519`); **16/16 pins** en `ci-raiz.yml` (pendiente de CI del PR y
+  revisión).
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

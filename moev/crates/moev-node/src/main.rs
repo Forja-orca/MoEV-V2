@@ -30,12 +30,6 @@ fn main() {
 /// Roles de donación del nodo (mandato v1.2 C1: prefill-first).
 const ROLES: [&str; 3] = ["prefill", "decode", "both"];
 
-/// Perfil de donación del operador: `moev profile [set prefill|decode|both]`.
-///
-/// El rol por defecto es `prefill` (el prefill es compute-bound y paralelizable:
-/// aprovecha mejor el hardware heterogéneo); `decode` queda como servicio de
-/// continuación opcional. El rol se persiste en `<data-dir>/profile` para que
-/// arranques sucesivos lo reutilicen.
 /// Saldo de `CU` visible para el operador (mandato v1.2 3.4): lee el log
 /// local de sesión y muestra cuánto aporta y cuánto consume.
 ///
@@ -44,15 +38,26 @@ const ROLES: [&str; 3] = ["prefill", "decode", "both"];
 /// consumida (este modelo usa 1 byte por token, así que el payload de los
 /// registros de tipo 1 son tokens). El ledger de red con tasas reales de
 /// `CU` llega con el DHT de v1.3 — aquí se muestra el saldo LOCAL sin
-/// inventar conversiones.
+/// inventar conversiones. Fail-closed (`iter-55a`): si el fichero existe pero
+/// está corrupto o ilegible, sale con código `1` en vez de reportar saldo `0`.
 fn saldo(opts: &Opts) {
     use moev_core::storage::SessionLog;
     let path = opts.data_dir.join("selftest.moevlog");
-    let Ok(log) = SessionLog::open(&path) else {
+    if !path.exists() {
         println!("saldo CU: log local vacío en {}", path.display());
         println!("  aportado: 0 receipts · consumido: 0 tokens · saldo: 0");
         println!("  (ejecuta `moev bench` o `moev selftest` para generar aportación real)");
         return;
+    }
+    let log = match SessionLog::open(&path) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!(
+                "ERROR saldo CU: log corrupto o ilegible en {}: {e}",
+                path.display()
+            );
+            std::process::exit(1);
+        }
     };
     let records = log.records();
     let aportado = records.iter().filter(|r| r.kind == 0).count();
@@ -61,13 +66,19 @@ fn saldo(opts: &Opts) {
         .filter(|r| r.kind == 1)
         .map(|r| r.payload.len())
         .sum();
-    let saldo = aportado.saturating_sub(consumido);
+    let saldo = i128::from(aportado as u64) - i128::from(consumido as u64);
     println!(
         "saldo CU (log local {}): aportado {aportado} receipts · consumido {consumido} tokens · saldo {saldo}",
         path.display()
     );
 }
 
+/// Perfil de donación del operador: `moev profile [set prefill|decode|both]`.
+///
+/// El rol por defecto es `prefill` (el prefill es compute-bound y paralelizable:
+/// aprovecha mejor el hardware heterogéneo); `decode` queda como servicio de
+/// continuación opcional. El rol se persiste en `<data-dir>/profile` para que
+/// arranques sucesivos lo reutilicen.
 fn profile(opts: &Opts, args: &[String]) {
     let sub = args.get(2).map(String::as_str);
     let path = opts.data_dir.join("profile");

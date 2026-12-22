@@ -172,7 +172,11 @@ impl OsKeychainStore {
     }
 
     fn parse_hex32(s: &str) -> Option<[u8; 32]> {
-        if s.len() != 64 {
+        if s.len() != 64
+            || !s
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
             return None;
         }
         let mut out = [0u8; 32];
@@ -228,7 +232,9 @@ impl KeyStore for OsKeychainStore {
             .entry(&format!("moev-gateway-key-{id}"))?
             .get_password()
         {
-            Ok(s) => Ok(Self::parse_hex32(&s)),
+            Ok(s) => Self::parse_hex32(&s)
+                .map(Some)
+                .ok_or_else(|| GatewayError::KeyStore("digesto corrupto en keychain".into())),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(GatewayError::KeyStore(format!("keychain: {e}"))),
         }

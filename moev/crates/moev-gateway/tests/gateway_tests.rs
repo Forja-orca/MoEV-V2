@@ -154,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-55b-transparency");
+    assert_eq!(v["version"], "iter-55a-hardened");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -2024,4 +2024,58 @@ async fn transparency_rfc6962_consistencia_y_negativos_http() {
             .unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND, "{miss_uri}");
     }
+}
+
+#[tokio::test]
+async fn log_capped_rechaza_fail_closed_503() {
+    let mut st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 2 }));
+    st.receipts = Arc::new(moev_gateway::receipts::ReceiptSigner::from_seed_with_cap(
+        [0x88; 32], 1,
+    ));
+    let key = st.auth.generate_and_store().unwrap();
+    let router = app(st);
+    let body = r#"{"model":"tiny","messages":[{"role":"user","content":"one"}],"max_tokens":4}"#;
+    let r1 = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/chat/completions")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {key}"))
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
+    let saldo_after_1 = body_json(r1).await["usage"]["saldo_milli"]
+        .as_i64()
+        .unwrap();
+
+    let r2 = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/chat/completions")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {key}"))
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let ckpt = body_json(
+        router
+            .oneshot(req_get("/v1/transparency/checkpoint", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(ckpt["tree_size"], 1);
+    assert_eq!(ckpt["log_capped"], true);
+    assert!(saldo_after_1 < 1_000_000);
 }
