@@ -1681,3 +1681,28 @@ iter-32 (2026-12-13) — ISS-8b: ventana MBB en el motor (integrado 2026-12-14)
   (engine + test + informe + evidencia + MANIFEST); `review/v12` sellado
   intacto.
 ```
+
+---
+
+## Iteración 53 — 2026-12-22 (`TwoChain` por defecto, matriz CI ampliada y consolidación documental)
+
+Las actas detalladas de `iter-36..iter-53` viven en `docs/historial/`.
+
+| Cambio | ID | Archivo(s) | Evidencia |
+| --- | --- | --- | --- |
+| Default `CommitRule::TwoChain` (`ADR-021`, HotStuff-2) en `CommitRule::default()` y `HotStuffState::new(...)`; `OneChain` (`ADR-020`) solo opt-in (`HotStuffState::new_one_chain(...)`, advertido como no-BFT-completo bajo partición) | M53-01 (H-01) | `crates/moev-consensus/src/lib.rs`, `tests/{iter49_gc,coordinator_role,hotstuff_ledger_red,iss5_block_sync,hotstuff2_two_chain,adversarial_negative}.rs` | `evidence/iter53-workspace-gates.log` |
+| Tests release `moev-core` y `moev-consensus` bajo `qemu-aarch64-static` además de `selftest` + `Q5_RECEIPT_FINAL` | M53-02 (H-02) | `.github/workflows/ci-raiz.yml` | run CI `51152235524` + `51154802021` (pendiente run 5/5 final) |
+| Branch protection `enforce_admins: true` (se aplica por API tras CI 5/5 verde) | M53-03 (H-07) | GitHub API `branches/main/protection` | pendiente verificación post-CI |
+| Jobs `windows-msvc` (`ci-debug` workspace) y `miri` (`--lib` en `core`, `ffi`, `consensus`, `MIRIFLAGS=-Zmiri-disable-isolation`, `timeout-minutes: 15`, escalado `cfg(miri)` en `two_choices::tests`) | M53-04 (H-06) | `.github/workflows/ci-raiz.yml`, `crates/moev-core/src/rotation/two_choices.rs` | `windows-msvc` verde en `51152235524` y `51154802021`; `miri` pendiente run 5/5 |
+| Consolidación documental: `moev/SECURITY.md` → stub apuntando a `../SECURITY.md`; `moev/CONTRIBUTING.md` y `moev/CODE_OF_CONDUCT.md` eliminados (byte-idénticos a la raíz); `ADR-020` marcado superado; `ADR-021` marcado default; READMEs actualizados | Docs | `SECURITY.md`, `moev/SECURITY.md`, `README.md`, `moev/README.md`, `moev/README.es.md`, `docs/ADR-020-commit-rule.md`, `docs/ADR-021-hotstuff2-two-chain.md` | `git diff` + verificación `grep` sin `"one-chain default"` |
+
+### Afirmaciones verificadas en la iteración 53
+
+| Afirmación | Log / Fuente |
+| --- | --- |
+| `CommitRule::default() == TwoChain` y `HotStuffState::new(...).commit_rule == TwoChain`; `OneChain` solo vía `new_one_chain` | `evidence/iter53-workspace-gates.log` (`default_commit_rule_es_two_chain_y_one_chain_es_opt_in`, `commit_rule_default_two_chain_documentada`, `one_chain_sigue_siendo_opt_in_explicito`) |
+| `fmt`, `clippy` (`pedantic`+`nursery`), `ci-debug` (**69 suites, 305 passed, 0 failed, 2 ignored**), `release-core` (**45 suites, 247 passed, 0 failed**), física, simulador RPC, **11/11 pins** | `evidence/iter53-workspace-gates.log` |
+| `moev-consensus` + `gates` + `windows-msvc` + `linux-aarch64` (con tests release `moev-core` + `moev-consensus` bajo QEMU) verdes en GitHub Actions | runs `51152235524` y `51154802021` |
+| **Pendiente de confirmar**: job `miri` en run posterior al escalado de `two_choices::tests` y activación API `enforce_admins: true` (`M53-03`) | por verificar |
+
+- **Acta y detalle**: [`docs/AUDIT_ITER53.md`](docs/AUDIT_ITER53.md) · [`docs/historial/LEDGER-iter53-entrada-20261222.md`](docs/historial/LEDGER-iter53-entrada-20261222.md) · [`evidence/iter53-workspace-gates.log`](evidence/iter53-workspace-gates.log).

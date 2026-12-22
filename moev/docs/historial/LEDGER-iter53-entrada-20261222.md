@@ -10,7 +10,7 @@
    - `linux-aarch64`: añade tests release de `moev-core` y `moev-consensus` bajo `qemu-aarch64-static` (`--test-threads=1`, `timeout 900`), conservando `selftest` y `Q5_RECEIPT_FINAL`.
    - Nuevos jobs `windows-msvc` (`windows-latest`, `ci-debug` workspace) y `miri` (`nightly`, `--lib` en `moev-core`, `moev-ffi`, `moev-consensus`). Sin `continue-on-error`.
    - `permissions: contents: read` y los 3 nombres exactos de checks requeridos por branch protection conservados.
-3. **Higiene de docs**: sincronizado `moev/SECURITY.md` (de `iter-35` a `iter-53`), `SECURITY.md`, `README.md`, `moev/README.md` y `moev/README.es.md`.
+3. **Higiene y consolidación documental**: `moev/SECURITY.md` convertido en stub de 4 líneas hacia `../SECURITY.md`; eliminados duplicados `moev/CONTRIBUTING.md` y `moev/CODE_OF_CONDUCT.md` (enlaces actualizados a `../`); entrada completa `iter-53` añadida en `moev/LEDGER.md`, y actualizados `SECURITY.md`, `README.md`, `moev/README.md` y `moev/README.es.md`.
 4. **Verificación local en verde** (`evidence/iter53-workspace-gates.log`, `59.280 B`, LF, 0 CR, 0 fugas `sk-moev-`):
    - `FMT_CHK=0`, `CLIPPY=0` (`pedantic`+`nursery`), `TEST_CIDEBUG=0` (**69 suites, 305 passed, 0 failed, 2 ignored**), `TEST_RELEASE_CORE=0` (**45 suites, 247 passed, 0 failed, 0 ignored**), `PHYS=0` (`VERIFY_PHYSICS_PASS`), `SIM=0` (`RPC_NET_SIM_ASSERT_PASS`), `PINS_OK=11/11`.
 

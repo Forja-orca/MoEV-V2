@@ -273,7 +273,7 @@ This project states explicitly what is verified and what is not.
   **H-02** (`moev-core`/`moev-consensus` release tests under `qemu-aarch64-static`
   added to `linux-aarch64`), **H-06** (`windows-msvc` and `miri` jobs added to
   `.github/workflows/ci-raiz.yml`, pending remote CI confirmation), and
-  `moev/SECURITY.md` synced from `iter-35` to `iter-53`. Local gates:
+  `moev/SECURITY.md` replaced with a pointer stub to `../SECURITY.md`; duplicate `moev/{CONTRIBUTING,CODE_OF_CONDUCT}.md` removed. Local gates:
   **69 suites, 305 passed, 0 failed, 2 ignored** ci-debug; **45 suites,
   247 passed, 0 failed** release core; physics, RPC sim, and **11/11 pins**.
 
@@ -330,12 +330,12 @@ docs/                contracts and design: HANDOFF_CONTRACT,
 
 ## Contributing and security
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) — workflow, project rules (no `unsafe`
+- [CONTRIBUTING.md](../CONTRIBUTING.md) — workflow, project rules (no `unsafe`
   outside moev-ffi, bit-for-bit determinism, honest ledger) and how to send a
   PR.
-- [SECURITY.md](SECURITY.md) — private vulnerability reporting via GitHub
+- [SECURITY.md](../SECURITY.md) — private vulnerability reporting via GitHub
   Security Advisories.
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Contributor Covenant 2.1.
+- [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — Contributor Covenant 2.1.
 
 ## License
 
