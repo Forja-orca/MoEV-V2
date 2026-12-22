@@ -10,7 +10,7 @@
 
 use ed25519_dalek::SigningKey;
 use moev_consensus::{
-    Block, ConsensusConfig, ConsensusError, HotStuffState, NodeId, Vote, HASH_LEN, QC,
+    Block, CommitRule, ConsensusConfig, ConsensusError, HotStuffState, NodeId, Vote, HASH_LEN, QC,
 };
 use std::collections::BTreeMap;
 
@@ -162,21 +162,46 @@ fn no_doble_voto_misma_altura_tras_qc() {
     assert_ne!(fork.hash(), hash_a);
 }
 
-/// P0-2 (iter-37 B2): la regla de commit documentada es one-chain (ADR-020).
-/// El test falla si alguien cambia el comentario/código a two-chain sin
-/// actualizar el ADR, o si el ADR desaparece.
+/// H-01 / M53-01 (iter-53): la regla de commit por defecto es `TwoChain`
+/// (HotStuff-2, `ADR-021`). `OneChain` (`ADR-020`) queda solo como opt-in
+/// explícito con advertencia de que no es BFT completo bajo partición y sus 3
+/// asunciones históricas siguen documentadas.
 #[test]
-fn commit_rule_one_chain_asunciones_documentadas() {
-    // 1. El ADR existe y declara one-chain + las 3 asunciones.
-    let adr = include_str!("../../../docs/ADR-020-commit-rule.md");
-    assert!(adr.contains("ADR-020"), "el ADR-020 debe existir en docs/");
+fn commit_rule_default_two_chain_documentada() {
+    // 1. Coherencia de defaults en código (enum y estado).
+    assert_eq!(CommitRule::default(), CommitRule::TwoChain);
+    let c = comite(NodeId(0));
+    assert_eq!(c.state.commit_rule, CommitRule::TwoChain);
+
+    // 2. ADR-021 declara TwoChain como regla por defecto desde iter-53.
+    let adr21 = include_str!("../../../docs/ADR-021-hotstuff2-two-chain.md");
     assert!(
-        adr.contains("one-chain"),
-        "el ADR declara la regla one-chain"
+        adr21.contains("ADR-021"),
+        "el ADR-021 debe existir en docs/"
     );
     assert!(
-        adr.contains("two-chain"),
-        "el ADR deja two-chain como trabajo futuro"
+        adr21.contains("Valor por defecto desde `iter-53`"),
+        "el ADR-021 debe declarar TwoChain como default desde iter-53"
+    );
+    assert!(
+        adr21.contains("two-chain"),
+        "el ADR-021 debe documentar two-chain"
+    );
+
+    // 3. ADR-020 queda superado como default pero mantiene las 3 asunciones
+    //    del modo legacy opt-in OneChain y la advertencia explícita.
+    let adr20 = include_str!("../../../docs/ADR-020-commit-rule.md");
+    assert!(
+        adr20.contains("ADR-020"),
+        "el ADR-020 debe existir en docs/"
+    );
+    assert!(
+        adr20.contains("Superado como valor por defecto"),
+        "el ADR-020 debe marcarse como superado como default"
+    );
+    assert!(
+        adr20.contains("NO es BFT completo bajo partición"),
+        "el ADR-020 debe advertir que one-chain no es BFT completo bajo partición"
     );
     for asuncion in [
         "no votan dos veces",
@@ -184,21 +209,54 @@ fn commit_rule_one_chain_asunciones_documentadas() {
         "no particiona en dos ramas",
     ] {
         assert!(
-            adr.contains(asuncion),
-            "asunción ausente en el ADR-020: {asuncion}"
+            adr20.contains(asuncion),
+            "asunción legacy ausente en el ADR-020: {asuncion}"
         );
     }
 
-    // 2. El comentario de `apply_qc_commit` cita ADR-020 y one-chain.
+    // 4. `src/lib.rs` fija `TwoChain` como default y retira `dos-cadenas`.
     let src = include_str!("../src/lib.rs");
     assert!(
-        src.contains("one-chain (ADR-020)"),
-        "el comentario de apply_qc_commit debe documentar one-chain (ADR-020)"
+        src.contains("commit_rule: CommitRule::TwoChain"),
+        "HotStuffState::new debe fijar CommitRule::TwoChain por defecto"
+    );
+    assert!(
+        src.contains("NO es BFT completo bajo partición"),
+        "new_one_chain debe advertir que one-chain no es BFT completo bajo partición"
     );
     assert!(
         !src.contains("dos-cadenas"),
         "la referencia a 'dos-cadenas' debe estar retirada (P0-2)"
     );
+}
+
+/// H-01 / M53-01 (iter-53): `OneChain` (`ADR-020`) sigue accesible solo como
+/// opt-in explícito vía `HotStuffState::new_one_chain`.
+#[test]
+fn one_chain_sigue_siendo_opt_in_explicito() {
+    let keys: Vec<SigningKey> = (0..4)
+        .map(|i| {
+            let mut seed = [0u8; 32];
+            seed[..8].copy_from_slice(&(0xD0D_u64 + i).to_le_bytes());
+            SigningKey::from_bytes(&seed)
+        })
+        .collect();
+    let committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey> = (0..4)
+        .map(|i| {
+            (
+                NodeId(u64::try_from(i).expect("idx")),
+                keys[i].verifying_key(),
+            )
+        })
+        .collect();
+    let st = HotStuffState::new_one_chain(
+        ConsensusConfig { n: 4, f: 1 },
+        committee,
+        NodeId(0),
+        keys[0].clone(),
+    )
+    .expect("opt-in explícito OneChain");
+    assert_eq!(st.commit_rule, CommitRule::OneChain);
 }
 
 /// ISS-5 sanity (iter-26): `insert_block_from_peer` rechaza justificaciones
