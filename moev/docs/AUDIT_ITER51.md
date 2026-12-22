@@ -60,11 +60,26 @@ operador en `8080/8087`) y la ejecución real de CI tras el push.
 - Binario release usado en ambos logs: `moev-gateway.exe` sha256
   `ec520a1c62a90cf8f00492f7fe4bcc45d53d61b3aeaa97f1b1c2ab2d11685667`.
 
-## 4. Corrida CI real (hueco Q2)
+## 4. Corrida CI real (hueco Q2 cerrado)
 
-Pendiente de la primera ejecución del commit de iter-51 en GitHub Actions: se registra en
-`evidence/iter51-ci-aarch64-run.log` y en `LEDGER-iter51-entrada-20261222.md` (commit de
-evidencia posterior).
+- **Run `51129064331`** (workflow `ci-raiz`, push de
+  `c05d9efa482e0cfdb5e01f5cc4ab23bf6126125b` a `main`,
+  <https://github.com/Forja-orca/MoEV-V2/actions/runs/51129064331>):
+  `status=completed`, `conclusion=success` (2026-12-22T17:55:12Z → 18:05:16Z).
+  - `moev-consensus en perfil ci-debug`: **success** (11 suites, 28 passed, 0 failed).
+  - `gates`: **success** (114 suites, **542 passed, 0 failed**, 2 ignored;
+    `VERIFY_PHYSICS_PASS`, `RPC_NET_SIM_ASSERT_PASS`; **9/9 pins** OK en ese commit). Los
+    totales coinciden con la suma local: ci-debug (69 suites / 300 passed) + release core
+    (45 suites / 242 passed) = 114 suites / 542 passed.
+  - `linux-aarch64` (job nuevo, 2m03s): **success** —
+    `SELFTEST OK | k=4 rondas=10 tokens=40 α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3`
+    y `Q5_RECEIPT_FINAL=e0c7131d6594363fff5f3010fe07007a74a336a71ed9df914bed1973feeb0c86`
+    **idéntico** en `x86_64` y en `aarch64` bajo `qemu-aarch64-static`
+    (`Q5_RECEIPT_FINAL_MATCH=1`).
+- Evidencia capturada con `gh run view` y `gh api .../actions/jobs/<id>/logs`:
+  `evidence/iter51-ci-aarch64-run.log` (`2 620 B`, LF, 0 CR, 0 fugas, sha256
+  `ad66d8812243e38bb3d808715f84bbc4668f4d73d38eb6391c26ae1ca955f1cf`, pin
+  `pins/ITER51_CI_AARCH64_PROOF.sha256`); `ci-raiz.yml` verifica ya **10/10 pins**.
 
 ## 5. Límites honestos y backlog
 

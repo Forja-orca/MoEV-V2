@@ -51,9 +51,19 @@
      `2 243 B`, LF, 0 CR): config plana → exit 1; typo en `[quota]` → exit 1;
      `max_tokens=0` → 400 en chat y `/message`; prompt > 1 MiB → 400; petición válida con
      backend caído → 502; `GATEWAY_HARDENING_REAL_OK`.
-3. **CI real (Q2)**: primera corrida del workflow `ci-raiz` con el job `linux-aarch64`
-   añadido en este commit; el resultado se registra en el commit de evidencia siguiente
-   (`evidence/iter51-ci-aarch64-run.log`).
+3. **CI real (Q2 cerrado)**: run **`51129064331`** (workflow `ci-raiz`, push `c05d9ef…` a
+   `main`, <https://github.com/Forja-orca/MoEV-V2/actions/runs/51129064331>):
+   `conclusion=success` (17:55:12Z → 18:05:16Z).
+   - `moev-consensus en perfil ci-debug`: success (11 suites, 28 passed, 0 failed).
+   - `gates`: success (114 suites, **542 passed, 0 failed**, 2 ignored; `VERIFY_PHYSICS_PASS`,
+     `RPC_NET_SIM_ASSERT_PASS`; **9/9 pins** OK en ese commit).
+   - `linux-aarch64` (job nuevo, 2m03s): success — `SELFTEST OK | k=4 rondas=10 tokens=40
+     α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3` bajo
+     `qemu-aarch64-static` y `Q5_RECEIPT_FINAL=e0c7131d6594363fff5f3010fe07007a74a336a71ed9df914bed1973feeb0c86`
+     **idéntico** en `x86_64` y `aarch64` (`Q5_RECEIPT_FINAL_MATCH=1`).
+   Evidencia: `evidence/iter51-ci-aarch64-run.log` (`2 620 B`, LF, 0 CR, 0 fugas, sha256
+   `ad66d881…55f1cf`, pin `pins/ITER51_CI_AARCH64_PROOF.sha256`); `ci-raiz.yml` verifica
+   **10/10 pins**.
 
 ## Límites honestos (abierto fuera de este host)
 

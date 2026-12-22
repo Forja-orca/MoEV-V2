@@ -249,7 +249,9 @@ This project states explicitly what is verified and what is not.
   `evidence/iter51-gateway-hardening-real.log`,
   `evidence/iter51-pentest-relay-timewait.log`; **69 suites, 300 passed,
   0 failed, 2 ignored** ci-debug and **45 suites, 242 passed, 0 failed**
-  release core, **9/9 pins**.
+  release core, **10/10 pins**; real CI run
+  [`51129064331`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51129064331) green
+  (`linux-aarch64` Q5 `e0c7131d…0c86` identical x86_64 vs aarch64, `SELFTEST OK`).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

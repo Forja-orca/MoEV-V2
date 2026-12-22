@@ -1,0 +1,53 @@
+===== ITER-51 REAL CI RUN (GitHub Actions, repo Forja-orca/MoEV-V2) =====
+run_id: 51129064331
+run_url: https://github.com/Forja-orca/MoEV-V2/actions/runs/51129064331
+workflow: ci-raiz (.github/workflows/ci-raiz.yml)
+event: push
+head_branch: main
+head_sha: c05d9efa482e0cfdb5e01f5cc4ab23bf6126125b
+run_created_at: 2026-12-22T17:55:12Z
+run_updated_at: 2026-12-22T18:05:16Z
+run_status: completed
+run_conclusion: success
+captured_from: gh run view / gh api repos/Forja-orca/MoEV-V2/actions/jobs/<id>/logs
+nota_honesta: ejecucion REAL en runners ubuntu-24.04 de GitHub Actions (no en este host Windows); lineas recortadas a la evidencia de cada job.
+
+===== JOBS =====
+moev-consensus en perfil ci-debug con timeout 900 s | status=completed | conclusion=success | started=2026-12-22T17:55:15Z | completed=2026-12-22T17:56:43Z
+gates duros del crate (build, fmt, clippy estricto, test, test release) | status=completed | conclusion=success | started=2026-12-22T17:55:15Z | completed=2026-12-22T18:05:15Z
+selftest aarch64 (QEMU) y canonicidad Q5 x86_64 vs aarch64 | status=completed | conclusion=success | started=2026-12-22T17:55:15Z | completed=2026-12-22T17:57:18Z
+
+===== linux-aarch64: SELFTEST MUSL BAJO QEMU + CANONICIDAD Q5 =====
+SELFTEST OK | k=4 rondas=10 tokens=40 α=1.000 b=4.00 receipts=40 recomputo=10 storage=ok ffi=ok root=eb66a86cc9321ed3
+x86_64: Q5_RECEIPT_FINAL=e0c7131d6594363fff5f3010fe07007a74a336a71ed9df914bed1973feeb0c86
+aarch64: Q5_RECEIPT_FINAL=e0c7131d6594363fff5f3010fe07007a74a336a71ed9df914bed1973feeb0c86
+Q5_RECEIPT_FINAL_MATCH=1
+Q5_RECEIPT_FINAL=e0c7131d6594363fff5f3010fe07007a74a336a71ed9df914bed1973feeb0c86
+
+===== gates: RESUMEN DEL LOG DEL JOB =====
+gates_test_result_suites=114
+gates_test_result_passed=542
+gates_test_result_failed=0
+gates_test_result_ignored=2
+gates_physics_verify_pass=1
+gates_rpc_sim_assert_pass=1
+gates_pins_ok=9/9
+pin_ok: evidence/iter43-olmoe-gateway-real.log
+pin_ok: evidence/iter44-olmoe-instruct-chat-template-real.log
+pin_ok: evidence/iter45-gptoss-20b-real.log
+pin_ok: evidence/iter45-qwen3-30b-a3b-real.log
+pin_ok: evidence/iter46-olmoe-rpc-distributed-real.log
+pin_ok: evidence/iter47-gptoss-20b-rpc-distributed-real.log
+pin_ok: evidence/iter49-olmoe-gateway-production-real.log
+pin_ok: evidence/iter50-olmoe-gateway-real.log
+pin_ok: evidence/iter51-olmoe-gateway-real.log
+
+===== consensus ci-debug: RESUMEN DEL LOG DEL JOB =====
+consensus_test_result_suites=11
+consensus_test_result_passed=28
+consensus_test_result_failed=0
+consensus_test_result_ignored=0
+
+date_utc_captured: 2026-12-22T18:07:21Z
+key_leak_check_sk_moev_occurrences=0
+CI_ITER51_AARCH64_Q5_PASS

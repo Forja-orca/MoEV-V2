@@ -248,7 +248,9 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   `sse_receipt_token_count: 32`, `sse_receipt_cu_used_milli: 12`),
   `evidence/iter51-gateway-hardening-real.log`,
   `evidence/iter51-pentest-relay-timewait.log`; **69 suites, 300 passed, 0 failed,
-  2 ignored** ci-debug y **45 suites, 242 passed, 0 failed** release core, **9/9 pins**.
+  2 ignored** ci-debug y **45 suites, 242 passed, 0 failed** release core, **10/10 pins**;
+  run CI real [`51129064331`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51129064331)
+  en verde (`linux-aarch64` Q5 `e0c7131d…0c86` idéntico en x86_64 y aarch64, `SELFTEST OK`).
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a
