@@ -24,10 +24,12 @@ use std::sync::Mutex;
 pub const TRANSPARENCY_SPEC: &str = "RFC-6962-BLAKE3";
 
 /// Tope duro de hojas (hashes de 32 B = 2 MiB) en el log de transparencia en
-/// memoria para impedir crecimiento ilimitado de RAM (`iter-55b`).
+/// memoria para impedir crecimiento ilimitado de RAM (`iter-55b` / `iter-55a`).
 ///
-/// Al alcanzar este tope los receipts firmados siguen emitiéndose, pero el log
-/// de transparencia deja de aceptar nuevas hojas y publica `log_capped = true`.
+/// Desde `iter-55a` el comportamiento al alcanzar este tope es **fail-closed**:
+/// `try_issue()` rechaza nuevos receipts (`Err`) y el gateway responde `503`
+/// antes de consumir cuota, garantizando que todo receipt emitido tiene prueba
+/// de inclusión en el log.
 pub const MAX_TRANSPARENCY_LEAVES: usize = 65_536;
 
 /// Checkpoint firmado (`SignedTreeHead`, RFC 6962 §3.5) en formato JSON.
@@ -200,6 +202,7 @@ pub struct ReceiptSigner {
     signing_key: SigningKey,
     pubkey_hex: String,
     next_seq: AtomicU64,
+    max_transparency_leaves: usize,
     store: Mutex<ReceiptStore>,
 }
 
@@ -268,17 +271,38 @@ impl ReceiptSigner {
         Ok(Self::from_seed(seed))
     }
 
-    /// Constructor determinista (tests).
+    /// Constructor determinista (tests y tope por defecto).
     #[must_use]
     pub fn from_seed(seed: [u8; 32]) -> Self {
+        Self::from_seed_with_cap(seed, MAX_TRANSPARENCY_LEAVES)
+    }
+
+    /// Constructor determinista con tope explícito de hojas del log de
+    /// transparencia (fail-closed al llenarse).
+    #[must_use]
+    pub fn from_seed_with_cap(seed: [u8; 32], max_transparency_leaves: usize) -> Self {
         let signing_key = SigningKey::from_bytes(&seed);
         let pubkey_hex = encode_hex(signing_key.verifying_key().as_bytes());
         Self {
             signing_key,
             pubkey_hex,
             next_seq: AtomicU64::new(0),
+            max_transparency_leaves,
             store: Mutex::new(ReceiptStore::default()),
         }
+    }
+
+    /// `true` cuando el log de transparencia alcanzó su capacidad máxima
+    /// (nuevos receipts se rechazan en modo fail-closed).
+    #[must_use]
+    pub fn is_log_capped(&self) -> bool {
+        let len = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .transparency
+            .len();
+        usize::try_from(len).unwrap_or(usize::MAX) >= self.max_transparency_leaves
     }
 
     /// Clave pública hexadecimal (32 B -> 64 hex) expuesta en `/health`.
@@ -287,9 +311,12 @@ impl ReceiptSigner {
         &self.pubkey_hex
     }
 
-    /// Firma un receipt a partir de los chunks/tokens emitidos y lo indexa.
-    #[must_use]
-    pub fn issue(
+    /// Firma un receipt e indexa en el log de transparencia (**fail-closed**:
+    /// rechaza con `Err` si el log alcanzó `max_transparency_leaves`).
+    ///
+    /// # Errors
+    /// Devuelve un error si el log de transparencia está lleno.
+    pub fn try_issue(
         &self,
         model: &str,
         prompt_text: &str,
@@ -297,7 +324,7 @@ impl ReceiptSigner {
         token_count: u64,
         cu_used_milli: u64,
         ts_secs: u64,
-    ) -> SignedReceipt {
+    ) -> Result<SignedReceipt, String> {
         let prompt_hash = *blake3::hash(prompt_text.as_bytes()).as_bytes();
         let merkle_root = merkle_root_for_tokens(token_chunks);
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
@@ -349,11 +376,13 @@ impl ReceiptSigner {
             let new_sig = self.signing_key.sign(&receipt.canonical_bytes());
             receipt.sig_hex = encode_hex(&new_sig.to_bytes());
         }
-        if usize::try_from(guard.transparency.len()).unwrap_or(usize::MAX) < MAX_TRANSPARENCY_LEAVES
+        if usize::try_from(guard.transparency.len()).unwrap_or(usize::MAX)
+            >= self.max_transparency_leaves
         {
-            let leaf_index = guard.transparency.append(&receipt.canonical_bytes()).0;
-            guard.index_by_id.insert(receipt_id.clone(), leaf_index);
+            return Err("log de transparencia lleno (fail-closed)".to_string());
         }
+        let leaf_index = guard.transparency.append(&receipt.canonical_bytes()).0;
+        guard.index_by_id.insert(receipt_id.clone(), leaf_index);
         guard.order.push_back(receipt_id.clone());
         while guard.order.len() > MAX_RECEIPTS_IN_MEMORY {
             if let Some(old) = guard.order.pop_front() {
@@ -362,7 +391,32 @@ impl ReceiptSigner {
             }
         }
         guard.by_id.insert(receipt_id, receipt.clone());
-        receipt
+        Ok(receipt)
+    }
+
+    /// Conveniencia para tests: llama a [`Self::try_issue`] esperando capacidad.
+    ///
+    /// # Panics
+    /// Hace panic si el log de transparencia alcanzó `max_transparency_leaves`.
+    #[must_use]
+    pub fn issue(
+        &self,
+        model: &str,
+        prompt_text: &str,
+        token_chunks: &[String],
+        token_count: u64,
+        cu_used_milli: u64,
+        ts_secs: u64,
+    ) -> SignedReceipt {
+        self.try_issue(
+            model,
+            prompt_text,
+            token_chunks,
+            token_count,
+            cu_used_milli,
+            ts_secs,
+        )
+        .expect("log de transparencia con capacidad")
     }
 
     /// Recupera un receipt previamente emitido por su ID.
@@ -396,7 +450,7 @@ impl ReceiptSigner {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let len = guard.transparency.len();
-            let capped = usize::try_from(len).unwrap_or(usize::MAX) >= MAX_TRANSPARENCY_LEAVES;
+            let capped = usize::try_from(len).unwrap_or(usize::MAX) >= self.max_transparency_leaves;
             (len, guard.transparency.root(), capped)
         };
         let sth = SignedTreeHead::sign(&self.signing_key, tree_size, root_hash, ts_secs);
@@ -443,7 +497,7 @@ impl ReceiptSigner {
                 .ok_or_else(|| "hoja ausente en el log".to_string())?;
             let head_root = guard.transparency.root();
             let capped =
-                usize::try_from(head_size).unwrap_or(usize::MAX) >= MAX_TRANSPARENCY_LEAVES;
+                usize::try_from(head_size).unwrap_or(usize::MAX) >= self.max_transparency_leaves;
             (
                 leaf_index, leaf_hash, req_size, req_root, proof, head_size, head_root, capped,
             )
@@ -499,7 +553,7 @@ impl ReceiptSigner {
                     .map_err(|e| format!("raíz inválida ({second}): {e}"))?
             };
             let capped =
-                usize::try_from(head_size).unwrap_or(usize::MAX) >= MAX_TRANSPARENCY_LEAVES;
+                usize::try_from(head_size).unwrap_or(usize::MAX) >= self.max_transparency_leaves;
             (
                 second,
                 cp,

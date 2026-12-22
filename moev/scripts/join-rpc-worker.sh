@@ -30,7 +30,17 @@ if [ -z "$HOST" ]; then
   exit 2
 fi
 
-python3 - "$HOST" "$PORT" "$THREADS" "$ALLOW_PUBLIC" <<'PY' || exit 1
+PY_BIN=""
+if command -v python3 >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python >/dev/null 2>&1; then
+  PY_BIN="python"
+else
+  echo "ERROR: se requiere python3 o python para validar --host/--port/--threads (fail-closed)." >&2
+  exit 1
+fi
+
+"$PY_BIN" - "$HOST" "$PORT" "$THREADS" "$ALLOW_PUBLIC" <<'PY' || exit 1
 import ipaddress, sys
 host, port_s, threads_s, allow = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
 port = int(port_s)

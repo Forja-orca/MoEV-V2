@@ -58,12 +58,28 @@ impl Cond {
     pub fn parse(s: &str) -> Option<Self> {
         let (op, val) = s.split_once(' ')?;
         match op {
-            "gt" => val.parse::<f64>().ok().map(Cond::Gt),
-            "lt" => val.parse::<f64>().ok().map(Cond::Lt),
-            "le" => val.parse::<f64>().ok().map(Cond::Le),
-            "eq" if val.parse::<f64>().is_ok() => val.parse::<f64>().ok().map(Cond::Eq),
+            "gt" => val
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(Cond::Gt),
+            "lt" => val
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(Cond::Lt),
+            "le" => val
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(Cond::Le),
             "eq" if val == "FAIL" => Some(Self::EqStr("FAIL")),
             "eq" if val == "PASS" => Some(Self::EqStr("PASS")),
+            "eq" => val
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(Cond::Eq),
             _ => None,
         }
     }

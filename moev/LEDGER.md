@@ -1748,4 +1748,20 @@ Las actas detalladas de `iter-36..iter-53` viven en `docs/historial/`.
 | `MAX_TRANSPARENCY_LEAVES = 65_536`, `log_persisted = false`, `log_capped`, anti-colisión `receipt_id`, `checkpoint` atómico en `/consistency`, `OpenAiQuery<T>`, `spawn_blocking` y 3 endpoints HTTP protegidos por `auth_mw` | `crates/moev-gateway/src/{receipts,routes,lib}.rs`, `tests/gateway_tests.rs` | `evidence/iter55b-workspace-gates.log` (`gateway_tests` 58/58) |
 | Smoke real `OLMoE-1B` RFC 6962 (`127.0.0.1:8090/8091`) + pin #15 | `evidence/iter55b-olmoe-transparency-real.log`, `pins/ITER55B_OLMOE_TRANSPARENCY_PROOF.sha256`, `.github/workflows/ci-raiz.yml` | `SMOKE_ITER55B_OLMOE_TRANSPARENCY_OK` (`b4ec1fc5…b8f2`, `15/15` pins) |
 
-- **Acta y detalle**: [`docs/AUDIT_ITER55B.md`](docs/AUDIT_ITER55B.md) · [`docs/historial/LEDGER-iter55b-entrada-20261222.md`](docs/historial/LEDGER-iter55b-entrada-20261222.md).
+- **Acta y detalle**: [`docs/AUDIT_ITER55B.md`](docs/AUDIT_ITER55B.md) · [`docs/historial/LEDGER-iter55b-entrada-20261222.md`](docs/historial/LEDGER-iter55b-entrada-20261222.md) · PR [#10](https://github.com/Forja-orca/MoEV-V2/pull/10) mergeado (`7cfe2f2`, CI run [`51180862836`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51180862836) 5/5 `success`, 15/15 pins; firmado).
+
+---
+
+## Iteración 55a — 2026-12-22 (flecos, `moev-node`, `moev-agent`, `soak_cluster.py` y `N1–N4`, PR abierto)
+
+| Cambio | Archivo(s) | Evidencia |
+| --- | --- | --- |
+| `Retry-After` analítico racional exacto (`u128`, sin flotantes ni `#[allow]`) | `crates/moev-gateway/src/ratelimit.rs` | `evidence/iter55a-workspace-gates.log` (`retry_after_analitico_coincide_con_primer_segundo_permitido`) |
+| `log_capped` **fail-closed (`503`, P1)** + `hold_guard` dentro de `spawn_blocking(settle)` + `iter-55a-hardened` | `crates/moev-gateway/src/{receipts,routes,lib}.rs`, `tests/gateway_tests.rs` | `evidence/iter55a-workspace-gates.log` (`log_capped_rechaza_fail_closed_503`, `gateway_tests` 59/59) |
+| `auth.rs` hex minúsculo y digesto corrupto fail-closed; `config.rs` valida `models` y `backend_url` | `crates/moev-gateway/src/{auth,config}.rs` | `evidence/iter55a-workspace-gates.log` (`CLIPPY_RERUN_EXIT=0`) |
+| `moev-node saldo` fail-closed (`RC=1` ante `.moevlog` corrupto) + saldo `i128` + doc `profile` | `crates/moev-node/src/main.rs` | `SALDO_MISSING_RC=0`, `SALDO_CORRUPT_RC=1` |
+| `moev-agent` FSM por acción, backoff exponencial (`30→60→120 s`), `register_accept`, `try_append`, `is_finite()` | `crates/moev-agent/src/{plan,lib,rules}.rs` | `evidence/iter55a-workspace-gates.log` (`moev-agent` 18/18) |
+| `join-rpc-worker.sh` autodetect `python3`/`python`; `soak_cluster.py` env var PS + firma real Ed25519 + pin #16 | `scripts/{join-rpc-worker.sh,soak_cluster.py}`, `evidence/iter55a-olmoe-soak-real.jsonl`, `pins/ITER55A_OLMOE_SOAK_ED25519_PROOF.sha256` | Git Bash sin shim OK; soak `5/5` `ed25519` (`d5dbefa6…2888`, `16/16` pins) |
+| Docs `N1–N4`: 3 pasos verificación, `pubkey_hex` pineada, log volátil, `auth_mw` vs público | `docs/TRANSPARENCY.md`, `SECURITY.md`, `README.md`, `moev/README*.md` | `git diff` + `CR=0` |
+
+- **Acta y detalle**: [`docs/AUDIT_ITER55A.md`](docs/AUDIT_ITER55A.md) · [`docs/historial/LEDGER-iter55a-entrada-20261222.md`](docs/historial/LEDGER-iter55a-entrada-20261222.md).

@@ -44,13 +44,18 @@ def percentile(values: list[float], pct: float) -> float:
 
 def sample_process_stats(filter_substr: str) -> list[dict]:
     if sys.platform == "win32":
+        # iter-55a: pasar `filter_substr` por variable de entorno en lugar de
+        # interpolarlo en `-Command` (elimina inyección en PowerShell).
+        env = os.environ.copy()
+        env["MOEV_PROC_FILTER"] = filter_substr
         cmd = [
             "powershell.exe",
             "-NoProfile",
             "-Command",
             (
+                "$f = $env:MOEV_PROC_FILTER; "
                 "Get-Process ggml-rpc-server,llama-server,moev-gateway -ErrorAction SilentlyContinue "
-                f"| Where-Object {{ $_.Path -like '*{filter_substr}*' -or $_.ProcessName -eq 'moev-gateway' }} "
+                "| Where-Object { $_.Path -like ('*' + $f + '*') -or $_.ProcessName -eq 'moev-gateway' } "
                 "| Select-Object Id,ProcessName,"
                 "@{N='pm_mb';E={[math]::Round($_.PrivateMemorySize64/1MB,1)}},"
                 "@{N='ws_mb';E={[math]::Round($_.WorkingSet64/1MB,1)}},"
@@ -59,7 +64,7 @@ def sample_process_stats(filter_substr: str) -> list[dict]:
             ),
         ]
         try:
-            out = subprocess.check_output(cmd, text=True, timeout=10).strip()
+            out = subprocess.check_output(cmd, text=True, timeout=10, env=env).strip()
             if not out:
                 return []
             data = json.loads(out)
@@ -67,6 +72,40 @@ def sample_process_stats(filter_substr: str) -> list[dict]:
         except Exception:
             return []
     return []
+
+
+def verify_receipt_honest(rbody: dict, rid: str) -> tuple[bool, bool, str]:
+    """Valida estructura del receipt y, si está disponible un backend Ed25519
+    (p. ej. `cryptography` o `nacl`), no afirma firma sin verificarla.
+    Nota: la firma del gateway usa BLAKE3 + prefijos u32 LE en canonical_bytes;
+    sin librería `blake3`/`ed25519` instalada se reporta `structural-only`."""
+    structural = (
+        rbody.get("receipt_id") == rid
+        and isinstance(rbody.get("sig_hex"), str)
+        and len(rbody["sig_hex"]) == 128
+        and isinstance(rbody.get("pubkey_hex"), str)
+        and len(rbody["pubkey_hex"]) == 64
+    )
+    if not structural:
+        return False, False, "invalid"
+    try:
+        import struct
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except ImportError:
+        return True, False, "structural-only"
+    try:
+        msg = bytearray(b"MOEV-GW-RECEIPT-1")
+        for field in ("receipt_id", "model", "prompt_hash_hex", "completion_merkle_root_hex"):
+            raw = str(rbody[field]).encode("utf-8")
+            msg.extend(struct.pack("<I", len(raw)))
+            msg.extend(raw)
+        for field in ("token_count", "cu_used_milli", "ts_secs"):
+            msg.extend(struct.pack("<Q", int(rbody[field])))
+        pk = Ed25519PublicKey.from_public_bytes(bytes.fromhex(rbody["pubkey_hex"]))
+        pk.verify(bytes.fromhex(rbody["sig_hex"]), bytes(msg))
+        return True, True, "ed25519"
+    except Exception:
+        return True, False, "ed25519-failed"
 
 
 def post_json(url: str, key: str, payload: dict, timeout: float = 120.0) -> tuple[int, dict, float]:
@@ -183,6 +222,8 @@ def main() -> int:
             latencies.append(ms)
             rid = body.get("receipt_id") if isinstance(body, dict) else None
             rcpt_verified = False
+            rcpt_sig_verified = False
+            sig_mode = "none"
             saldo = body.get("usage", {}).get("saldo_milli") if isinstance(body, dict) else None
             if status == 200:
                 ok_count += 1
@@ -192,9 +233,12 @@ def main() -> int:
                     prev_saldo = saldo
                 if rid:
                     rs, rbody = get_json(f"{base}/v1/receipts/{rid}", key=key)
-                    if rs == 200 and rbody.get("receipt_id") == rid and rbody.get("sig_hex"):
-                        rcpt_ok += 1
-                        rcpt_verified = True
+                    if rs == 200 and isinstance(rbody, dict):
+                        ok_s, ok_sig, sig_mode = verify_receipt_honest(rbody, rid)
+                        if ok_s and sig_mode != "ed25519-failed":
+                            rcpt_ok += 1
+                            rcpt_verified = True
+                            rcpt_sig_verified = ok_sig
             else:
                 err_count += 1
 
@@ -211,6 +255,8 @@ def main() -> int:
                 "latency_ms": round(ms, 2),
                 "receipt_id": rid,
                 "receipt_ok": rcpt_verified,
+                "receipt_sig_verified": rcpt_sig_verified,
+                "sig_check_mode": sig_mode,
                 "saldo_milli": saldo,
                 "ledger_bytes": ledger_b,
             }
