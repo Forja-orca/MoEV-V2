@@ -1736,4 +1736,16 @@ Las actas detalladas de `iter-36..iter-53` viven en `docs/historial/`.
 | Allowlist IP privada explícita, `math.isfinite`, `shlex.quote`/`ps_quote`, `--ssh-tunnel` (IPv6 sin corchetes en destino OpenSSH), guards `.sh` | `scripts/{cluster_llama_rpc.py,join-rpc-worker.sh}` | matriz fail-closed `RC=1/2` + `bash -n` |
 | Smokes reales `OLMoE-1B` y `gpt-oss-20b` Harmony (`127.0.0.1:8090/8091`) + pins #13 y #14 | `evidence/iter54b-{olmoe-gateway,gptoss-harmony}-real.log`, `pins/ITER54B_*.sha256`, `.github/workflows/ci-raiz.yml` | `SMOKE_OLMOE_GATEWAY_OK` (`999999973`), `SMOKE_MOE_GATEWAY_OK` (`999999936`, `gguf_original_unchanged=1`), `14/14` pins |
 
-- **Acta y detalle**: [`docs/AUDIT_ITER54B.md`](docs/AUDIT_ITER54B.md) · [`docs/historial/LEDGER-iter54b-entrada-20261222.md`](docs/historial/LEDGER-iter54b-entrada-20261222.md).
+- **Acta y detalle**: [`docs/AUDIT_ITER54B.md`](docs/AUDIT_ITER54B.md) · [`docs/historial/LEDGER-iter54b-entrada-20261222.md`](docs/historial/LEDGER-iter54b-entrada-20261222.md) · PR [#9](https://github.com/Forja-orca/MoEV-V2/pull/9) mergeado (`e8fb836`, CI run [`51173631495`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51173631495) 5/5 `success`, 14/14 pins; firmado retroactivamente).
+
+---
+
+## Iteración 55b — 2026-12-22 (`H-04` log de transparencia RFC 6962 completo, PR abierto)
+
+| Cambio | Archivo(s) | Evidencia |
+| --- | --- | --- |
+| `MTH` RFC 6962 §2.1 (`0x00`/`0x01`, `k < n - k`), frontera `peaks` `O(log n)`, `InclusionProof`, `ConsistencyProof`, `SignedTreeHead` (`MOEV-CT-STH-1`, `verify_strict`) | `crates/moev-core/src/{transparency,lib}.rs` | `evidence/iter55b-workspace-gates.log` (exhaustivo `1..=32` + negativos) |
+| `MAX_TRANSPARENCY_LEAVES = 65_536`, `log_persisted = false`, `log_capped`, anti-colisión `receipt_id`, `checkpoint` atómico en `/consistency`, `OpenAiQuery<T>`, `spawn_blocking` y 3 endpoints HTTP protegidos por `auth_mw` | `crates/moev-gateway/src/{receipts,routes,lib}.rs`, `tests/gateway_tests.rs` | `evidence/iter55b-workspace-gates.log` (`gateway_tests` 58/58) |
+| Smoke real `OLMoE-1B` RFC 6962 (`127.0.0.1:8090/8091`) + pin #15 | `evidence/iter55b-olmoe-transparency-real.log`, `pins/ITER55B_OLMOE_TRANSPARENCY_PROOF.sha256`, `.github/workflows/ci-raiz.yml` | `SMOKE_ITER55B_OLMOE_TRANSPARENCY_OK` (`b4ec1fc5…b8f2`, `15/15` pins) |
+
+- **Acta y detalle**: [`docs/AUDIT_ITER55B.md`](docs/AUDIT_ITER55B.md) · [`docs/historial/LEDGER-iter55b-entrada-20261222.md`](docs/historial/LEDGER-iter55b-entrada-20261222.md).

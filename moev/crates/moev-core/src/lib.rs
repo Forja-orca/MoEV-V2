@@ -46,6 +46,8 @@ pub mod platform {
 }
 /// Ledger de sesión `.moevlog`.
 pub mod storage;
+/// Log de transparencia append-only RFC 6962 (`H-04`, `iter-55b`).
+pub mod transparency;
 /// Sesión especulativa y referencia densa.
 pub mod verify;
 

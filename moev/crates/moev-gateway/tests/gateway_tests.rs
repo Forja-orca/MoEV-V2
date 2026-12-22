@@ -154,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-54b-hardened");
+    assert_eq!(v["version"], "iter-55b-transparency");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -1821,4 +1821,207 @@ async fn peticion_sin_auth_con_cuerpo_gigante_devuelve_401_antes_de_buffer() {
     let res = app(st).oneshot(req).await.unwrap();
     // auth_mw corre antes de OpenAiJson / buffering → 401, no 413 ni 400.
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+async fn issue_three_receipts(
+    router: &axum::Router,
+    key: &str,
+) -> Vec<moev_gateway::receipts::SignedReceipt> {
+    let mut receipts = Vec::new();
+    for i in 0..3 {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/v1/chat/completions")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {key}"))
+            .body(Body::from(format!(
+                r#"{{"model":"tiny","messages":[{{"role":"user","content":"msg-{i}"}}],"max_tokens":4}}"#
+            )))
+            .unwrap();
+        let res = router.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let v = body_json(res).await;
+        let rcpt: moev_gateway::receipts::SignedReceipt =
+            serde_json::from_value(v["receipt"].clone()).unwrap();
+        assert!(rcpt.verify());
+        receipts.push(rcpt);
+    }
+    receipts
+}
+
+#[tokio::test]
+async fn transparency_rfc6962_checkpoint_e_inclusion() {
+    use moev_core::transparency::InclusionProof;
+    use moev_gateway::receipts::{decode_hex, ReceiptInclusionBundle, SignedCheckpoint};
+
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 2 }));
+    let key = st.auth.generate_and_store().unwrap();
+    let router = app(st);
+    for path in [
+        "/v1/transparency/checkpoint",
+        "/v1/transparency/consistency?first=1",
+        "/v1/receipts/rcpt-0000000000000000/proof",
+    ] {
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(req_get(path, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    let res_empty = router
+        .clone()
+        .oneshot(req_get("/v1/transparency/checkpoint", Some(&key)))
+        .await
+        .unwrap();
+    let empty_ckpt: SignedCheckpoint = serde_json::from_value(body_json(res_empty).await).unwrap();
+    assert_eq!(empty_ckpt.tree_size, 0);
+    assert!(!empty_ckpt.log_persisted && !empty_ckpt.log_capped && empty_ckpt.verify());
+    assert_eq!(
+        decode_hex::<32>(&empty_ckpt.root_hash_hex).unwrap(),
+        moev_core::transparency::empty_root()
+    );
+    let receipts = issue_three_receipts(&router, &key).await;
+    let res_ckpt = router
+        .clone()
+        .oneshot(req_get("/v1/transparency/checkpoint", Some(&key)))
+        .await
+        .unwrap();
+    let ckpt: SignedCheckpoint = serde_json::from_value(body_json(res_ckpt).await).unwrap();
+    assert_eq!(ckpt.tree_size, 3);
+    assert!(ckpt.verify() && ckpt.pubkey_hex == receipts[0].pubkey_hex);
+    let root3 = decode_hex::<32>(&ckpt.root_hash_hex).unwrap();
+    for (idx, rcpt) in receipts.iter().enumerate() {
+        let uri = format!("/v1/receipts/{}/proof", rcpt.receipt_id);
+        let res = router
+            .clone()
+            .oneshot(req_get(&uri, Some(&key)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let b: ReceiptInclusionBundle = serde_json::from_value(body_json(res).await).unwrap();
+        assert_eq!(b.leaf_index, idx as u64);
+        assert_eq!(b.tree_size, 3);
+        assert!(b.root_hash_hex == ckpt.root_hash_hex && b.checkpoint.verify());
+        let proof = InclusionProof {
+            leaf_index: b.leaf_index,
+            tree_size: b.tree_size,
+            audit_path: b
+                .audit_path
+                .iter()
+                .map(|h| decode_hex::<32>(h).unwrap())
+                .collect(),
+        };
+        assert!(proof.verify(&rcpt.canonical_bytes(), &root3).is_ok());
+        assert!(proof.verify(b"forged-receipt", &root3).is_err());
+    }
+    let mut bad_spec = ckpt.clone();
+    bad_spec.spec = "LEGACY".into();
+    let mut bad_hex = ckpt;
+    bad_hex.root_hash_hex = bad_hex.root_hash_hex.to_ascii_uppercase();
+    assert!(!bad_spec.verify() && !bad_hex.verify());
+}
+
+#[tokio::test]
+async fn transparency_rfc6962_consistencia_y_negativos_http() {
+    use moev_core::transparency::ConsistencyProof;
+    use moev_gateway::receipts::{decode_hex, ConsistencyProofBundle, ReceiptInclusionBundle};
+
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 2 }));
+    let key = st.auth.generate_and_store().unwrap();
+    let router = app(st);
+    let receipts = issue_three_receipts(&router, &key).await;
+    let p1_uri = format!("/v1/receipts/{}/proof?tree_size=1", receipts[0].receipt_id);
+    let b1: ReceiptInclusionBundle = serde_json::from_value(
+        body_json(
+            router
+                .clone()
+                .oneshot(req_get(&p1_uri, Some(&key)))
+                .await
+                .unwrap(),
+        )
+        .await,
+    )
+    .unwrap();
+    let root1 = decode_hex::<32>(&b1.root_hash_hex).unwrap();
+    let cbundle: ConsistencyProofBundle = serde_json::from_value(
+        body_json(
+            router
+                .clone()
+                .oneshot(req_get(
+                    "/v1/transparency/consistency?first=1&second=3",
+                    Some(&key),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await,
+    )
+    .unwrap();
+    assert_eq!(cbundle.first_root_hex, b1.root_hash_hex);
+    assert!(cbundle.checkpoint.verify() && cbundle.checkpoint.tree_size == 3);
+    assert_eq!(cbundle.second_root_hex, cbundle.checkpoint.root_hash_hex);
+    let root3 = decode_hex::<32>(&cbundle.second_root_hex).unwrap();
+    let cproof = ConsistencyProof {
+        first_size: cbundle.first_size,
+        second_size: cbundle.second_size,
+        proof: cbundle
+            .proof
+            .iter()
+            .map(|h| decode_hex::<32>(h).unwrap())
+            .collect(),
+    };
+    assert!(cproof.verify(&root1, &root3).is_ok());
+    let same_b: ConsistencyProofBundle = serde_json::from_value(
+        body_json(
+            router
+                .clone()
+                .oneshot(req_get(
+                    "/v1/transparency/consistency?first=3&second=3",
+                    Some(&key),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await,
+    )
+    .unwrap();
+    assert_eq!(same_b.proof, Vec::<String>::new());
+    let bad_q = router
+        .clone()
+        .oneshot(req_get(
+            "/v1/transparency/consistency?first=abc",
+            Some(&key),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(bad_q.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(bad_q).await["error"]["code"], "invalid_request");
+    for bad_uri in [
+        format!("/v1/receipts/{}/proof?tree_size=0", receipts[0].receipt_id),
+        "/v1/transparency/consistency?first=0".to_string(),
+        "/v1/transparency/consistency?first=4&second=3".to_string(),
+        format!("/v1/receipts/{}/proof?tree_size=99", receipts[0].receipt_id),
+    ] {
+        let res = router
+            .clone()
+            .oneshot(req_get(&bad_uri, Some(&key)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad_uri}");
+    }
+    for miss_uri in [
+        "/v1/receipts/invalid-id/proof",
+        "/v1/receipts/rcpt-0000000000000000/proof",
+    ] {
+        let res = router
+            .clone()
+            .oneshot(req_get(miss_uri, Some(&key)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{miss_uri}");
+    }
 }

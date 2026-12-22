@@ -62,11 +62,13 @@ pub use chat_template::ChatTemplate;
 pub use config::{GatewayConfig, QuotaMode};
 pub use error::GatewayError;
 pub use harmony::ChatOutput;
-pub use receipts::{ReceiptSigner, SignedReceipt};
+pub use receipts::{
+    ConsistencyProofBundle, ReceiptInclusionBundle, ReceiptSigner, SignedCheckpoint, SignedReceipt,
+};
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-54b-hardened";
+pub const GATEWAY_VERSION: &str = "iter-55b-transparency";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///

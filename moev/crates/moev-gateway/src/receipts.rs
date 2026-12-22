@@ -14,10 +14,113 @@
 //! (`receipt_pubkey`) y cada receipt puede consultarse en `GET /v1/receipts/{id}`.
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use moev_core::transparency::{SignedTreeHead, TransparencyLog};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+
+/// Especificación del log de transparencia append-only del gateway (`H-04`).
+pub const TRANSPARENCY_SPEC: &str = "RFC-6962-BLAKE3";
+
+/// Tope duro de hojas (hashes de 32 B = 2 MiB) en el log de transparencia en
+/// memoria para impedir crecimiento ilimitado de RAM (`iter-55b`).
+///
+/// Al alcanzar este tope los receipts firmados siguen emitiéndose, pero el log
+/// de transparencia deja de aceptar nuevas hojas y publica `log_capped = true`.
+pub const MAX_TRANSPARENCY_LEAVES: usize = 65_536;
+
+/// Checkpoint firmado (`SignedTreeHead`, RFC 6962 §3.5) en formato JSON.
+///
+/// **Preimagen de hoja**: `BLAKE3(0x00 || receipt.canonical_bytes())` (no
+/// incluye `pubkey_hex` ni `sig_hex`).
+///
+/// **Aviso**: `verify()` comprueba la firma contra `self.pubkey_hex`; los
+/// clientes DEBEN fijar `pubkey_hex` desde `/health` o configuración confiable.
+/// `log_persisted` y `log_capped` son metadatos operativos no cubiertos por la
+/// firma: en `iter-55b` el log es volátil en memoria y un reinicio devuelve
+/// `tree_size = 0` incluso con `receipt_key_path` persistente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedCheckpoint {
+    pub spec: String,
+    pub tree_size: u64,
+    pub root_hash_hex: String,
+    pub ts_secs: u64,
+    pub pubkey_hex: String,
+    pub sig_hex: String,
+    pub log_persisted: bool,
+    pub log_capped: bool,
+}
+
+impl SignedCheckpoint {
+    fn from_sth(sth: &SignedTreeHead, log_capped: bool) -> Self {
+        Self {
+            spec: TRANSPARENCY_SPEC.to_string(),
+            tree_size: sth.tree_size,
+            root_hash_hex: encode_hex(&sth.root_hash),
+            ts_secs: sth.ts_secs,
+            pubkey_hex: encode_hex(&sth.pubkey),
+            sig_hex: encode_hex(&sth.sig),
+            log_persisted: false,
+            log_capped,
+        }
+    }
+
+    /// Verifica estrictamente la firma `Ed25519` y el formato hexadecimal
+    /// minúsculo del checkpoint.
+    #[must_use]
+    pub fn verify(&self) -> bool {
+        if self.spec != TRANSPARENCY_SPEC {
+            return false;
+        }
+        let (Some(root_hash), Some(pubkey), Some(sig)) = (
+            decode_hex::<32>(&self.root_hash_hex),
+            decode_hex::<32>(&self.pubkey_hex),
+            decode_hex::<64>(&self.sig_hex),
+        ) else {
+            return false;
+        };
+        SignedTreeHead {
+            tree_size: self.tree_size,
+            root_hash,
+            ts_secs: self.ts_secs,
+            pubkey,
+            sig,
+        }
+        .verify()
+    }
+}
+
+/// Respuesta de `GET /v1/receipts/{id}/proof` (inclusión RFC 6962 §2.1.1 +
+/// checkpoint firmado de la cabeza actual).
+///
+/// Nota: si el cliente pide `?tree_size=<checkpoint.tree_size`, debe verificar
+/// `audit_path` contra `root_hash_hex` y enlazarlo con `checkpoint.root_hash_hex`
+/// mediante `GET /v1/transparency/consistency`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReceiptInclusionBundle {
+    pub spec: String,
+    pub receipt_id: String,
+    pub leaf_index: u64,
+    pub leaf_hash_hex: String,
+    pub tree_size: u64,
+    pub root_hash_hex: String,
+    pub audit_path: Vec<String>,
+    pub checkpoint: SignedCheckpoint,
+}
+
+/// Respuesta de `GET /v1/transparency/consistency` (consistencia RFC 6962 §2.1.2
+/// acompañada de un checkpoint firmado atómico de la cabeza actual).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsistencyProofBundle {
+    pub spec: String,
+    pub first_size: u64,
+    pub second_size: u64,
+    pub first_root_hex: String,
+    pub second_root_hex: String,
+    pub proof: Vec<String>,
+    pub checkpoint: SignedCheckpoint,
+}
 
 /// Máximo de receipts retenidos en el índice en memoria (`GET /v1/receipts/{id}`).
 pub const MAX_RECEIPTS_IN_MEMORY: usize = 4096;
@@ -103,7 +206,9 @@ pub struct ReceiptSigner {
 #[derive(Default)]
 struct ReceiptStore {
     by_id: BTreeMap<String, SignedReceipt>,
+    index_by_id: BTreeMap<String, u64>,
     order: VecDeque<String>,
+    transparency: TransparencyLog,
 }
 
 impl ReceiptSigner {
@@ -207,7 +312,7 @@ impl ReceiptSigner {
         // con ids de receipts de un proceso anterior en el mismo segundo.
         id_hasher.update(self.pubkey_hex.as_bytes());
         let id_bytes = id_hasher.finalize();
-        let receipt_id = format!("rcpt-{}", &encode_hex(id_bytes.as_bytes())[..16]);
+        let mut receipt_id = format!("rcpt-{}", &encode_hex(id_bytes.as_bytes())[..16]);
 
         let mut receipt = SignedReceipt {
             receipt_id: receipt_id.clone(),
@@ -227,12 +332,33 @@ impl ReceiptSigner {
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !guard.by_id.contains_key(&receipt_id) {
-            guard.order.push_back(receipt_id.clone());
-            while guard.order.len() > MAX_RECEIPTS_IN_MEMORY {
-                if let Some(old) = guard.order.pop_front() {
-                    guard.by_id.remove(&old);
-                }
+        // Si hubiera colisión de 64 bits (improbable), derivar un ID nuevo en
+        // vez de sobrescribir un receipt ya indexado en transparencia.
+        while guard.by_id.contains_key(&receipt_id) {
+            let extra_seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
+            let mut h = blake3::Hasher::new();
+            h.update(b"MOEV-GW-RID-1");
+            h.update(&prompt_hash);
+            h.update(&merkle_root);
+            h.update(&token_count.to_le_bytes());
+            h.update(&ts_secs.to_le_bytes());
+            h.update(&extra_seq.to_le_bytes());
+            h.update(self.pubkey_hex.as_bytes());
+            receipt_id = format!("rcpt-{}", &encode_hex(h.finalize().as_bytes())[..16]);
+            receipt.receipt_id.clone_from(&receipt_id);
+            let new_sig = self.signing_key.sign(&receipt.canonical_bytes());
+            receipt.sig_hex = encode_hex(&new_sig.to_bytes());
+        }
+        if usize::try_from(guard.transparency.len()).unwrap_or(usize::MAX) < MAX_TRANSPARENCY_LEAVES
+        {
+            let leaf_index = guard.transparency.append(&receipt.canonical_bytes()).0;
+            guard.index_by_id.insert(receipt_id.clone(), leaf_index);
+        }
+        guard.order.push_back(receipt_id.clone());
+        while guard.order.len() > MAX_RECEIPTS_IN_MEMORY {
+            if let Some(old) = guard.order.pop_front() {
+                guard.by_id.remove(&old);
+                guard.index_by_id.remove(&old);
             }
         }
         guard.by_id.insert(receipt_id, receipt.clone());
@@ -248,6 +374,152 @@ impl ReceiptSigner {
             .by_id
             .get(id)
             .cloned()
+    }
+
+    /// Tamaño actual del log de transparencia en memoria (`O(1)`).
+    #[must_use]
+    pub fn tree_size(&self) -> u64 {
+        self.store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .transparency
+            .len()
+    }
+
+    /// Devuelve el checkpoint firmado (`SignedTreeHead`) de la cabeza actual
+    /// del log de transparencia append-only (`O(log n)` gracias a picos binarios).
+    #[must_use]
+    pub fn checkpoint(&self, ts_secs: u64) -> SignedCheckpoint {
+        let (tree_size, root_hash, capped) = {
+            let guard = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let len = guard.transparency.len();
+            let capped = usize::try_from(len).unwrap_or(usize::MAX) >= MAX_TRANSPARENCY_LEAVES;
+            (len, guard.transparency.root(), capped)
+        };
+        let sth = SignedTreeHead::sign(&self.signing_key, tree_size, root_hash, ts_secs);
+        SignedCheckpoint::from_sth(&sth, capped)
+    }
+
+    /// Devuelve la prueba de inclusión RFC 6962 §2.1.1 para `id` (si sigue
+    /// indexado en el log en memoria) junto con el checkpoint firmado actual.
+    ///
+    /// # Errors
+    /// Devuelve un mensaje de error si `tree_size` es inválido (`0`, `< leaf_index + 1`
+    /// o mayor que el tamaño actual del log).
+    pub fn inclusion_proof(
+        &self,
+        id: &str,
+        tree_size: Option<u64>,
+        ts_secs: u64,
+    ) -> Result<Option<ReceiptInclusionBundle>, String> {
+        let (leaf_index, leaf_hash, req_size, req_root, proof, head_size, head_root, capped) = {
+            let guard = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(&leaf_index) = guard.index_by_id.get(id) else {
+                return Ok(None);
+            };
+            let head_size = guard.transparency.len();
+            let req_size = tree_size.unwrap_or(head_size);
+            let proof = guard
+                .transparency
+                .inclusion_proof(leaf_index, req_size)
+                .map_err(|e| format!("tree_size inválido ({req_size}): {e}"))?;
+            let req_root = if req_size == head_size {
+                guard.transparency.root()
+            } else {
+                guard
+                    .transparency
+                    .root_at(req_size)
+                    .map_err(|e| format!("raíz inválida ({req_size}): {e}"))?
+            };
+            let leaf_hash = guard
+                .transparency
+                .leaf(leaf_index)
+                .ok_or_else(|| "hoja ausente en el log".to_string())?;
+            let head_root = guard.transparency.root();
+            let capped =
+                usize::try_from(head_size).unwrap_or(usize::MAX) >= MAX_TRANSPARENCY_LEAVES;
+            (
+                leaf_index, leaf_hash, req_size, req_root, proof, head_size, head_root, capped,
+            )
+        };
+        let sth = SignedTreeHead::sign(&self.signing_key, head_size, head_root, ts_secs);
+        Ok(Some(ReceiptInclusionBundle {
+            spec: TRANSPARENCY_SPEC.to_string(),
+            receipt_id: id.to_string(),
+            leaf_index,
+            leaf_hash_hex: encode_hex(&leaf_hash),
+            tree_size: req_size,
+            root_hash_hex: encode_hex(&req_root),
+            audit_path: proof.audit_path.iter().map(|h| encode_hex(h)).collect(),
+            checkpoint: SignedCheckpoint::from_sth(&sth, capped),
+        }))
+    }
+
+    /// Devuelve la prueba de consistencia RFC 6962 §2.1.2 entre `first_size` y
+    /// `second_size` (por defecto la cabeza actual), junto con un checkpoint
+    /// firmado atómico de la cabeza actual.
+    ///
+    /// # Errors
+    /// Devuelve un mensaje de error si los tamaños no cumplen
+    /// `1 <= first_size <= second_size <= tree_size`.
+    pub fn consistency_proof(
+        &self,
+        first_size: u64,
+        second_size: Option<u64>,
+        ts_secs: u64,
+    ) -> Result<ConsistencyProofBundle, String> {
+        let (second, cp, first_root, second_root, head_size, head_root, capped) = {
+            let guard = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let head_size = guard.transparency.len();
+            let second = second_size.unwrap_or(head_size);
+            let cp = guard
+                .transparency
+                .consistency_proof(first_size, second)
+                .map_err(|e| format!("rango inválido ({first_size}..={second}): {e}"))?;
+            let first_root = guard
+                .transparency
+                .root_at(first_size)
+                .map_err(|e| format!("raíz inválida ({first_size}): {e}"))?;
+            let head_root = guard.transparency.root();
+            let second_root = if second == head_size {
+                head_root
+            } else {
+                guard
+                    .transparency
+                    .root_at(second)
+                    .map_err(|e| format!("raíz inválida ({second}): {e}"))?
+            };
+            let capped =
+                usize::try_from(head_size).unwrap_or(usize::MAX) >= MAX_TRANSPARENCY_LEAVES;
+            (
+                second,
+                cp,
+                first_root,
+                second_root,
+                head_size,
+                head_root,
+                capped,
+            )
+        };
+        let sth = SignedTreeHead::sign(&self.signing_key, head_size, head_root, ts_secs);
+        Ok(ConsistencyProofBundle {
+            spec: TRANSPARENCY_SPEC.to_string(),
+            first_size,
+            second_size: second,
+            first_root_hex: encode_hex(&first_root),
+            second_root_hex: encode_hex(&second_root),
+            proof: cp.proof.iter().map(|h| encode_hex(h)).collect(),
+            checkpoint: SignedCheckpoint::from_sth(&sth, capped),
+        })
     }
 }
 
