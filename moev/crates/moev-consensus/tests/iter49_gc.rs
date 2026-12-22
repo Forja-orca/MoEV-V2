@@ -31,7 +31,7 @@ fn prune_committed_conserva_ancla_y_descarta_historial() {
     let mut st = HotStuffState::new(cfg, pks, NodeId(0), keys[0].clone()).expect("config");
     let mut parent = st.install_genesis([1u8; 32]);
     let mut hashes = vec![parent];
-    for h in 1_u64..=4 {
+    for h in 1_u64..=5 {
         let b = Block {
             height: h,
             parent,
@@ -47,7 +47,7 @@ fn prune_committed_conserva_ancla_y_descarta_historial() {
         parent = hb;
         hashes.push(hb);
     }
-    // OneChain: QC(B4) compromete B3.
+    // TwoChain (HotStuff-2, ADR-021, default desde iter-53): QC(B4)+QC(B5) comprometen B3.
     assert_eq!(st.committed_height, 3);
     // keep_depth = 1 → ancla en altura 2.
     let removed = st.prune_committed(1);
@@ -55,12 +55,12 @@ fn prune_committed_conserva_ancla_y_descarta_historial() {
     assert!(!st.blocks.contains_key(&hashes[0]));
     assert!(!st.blocks.contains_key(&hashes[1]));
     assert!(st.blocks.contains_key(&hashes[2]));
-    assert!(st.blocks.contains_key(&hashes[4]));
+    assert!(st.blocks.contains_key(&hashes[5]));
     assert_eq!(st.committed.keys().copied().collect::<Vec<_>>(), vec![2, 3]);
     // QCs de bloques podados también desaparecen; los vivos se conservan.
     assert!(!st.qcs.contains_key(&hashes[0]));
     assert!(!st.qcs.contains_key(&hashes[1]));
-    assert!(st.qcs.contains_key(&hashes[4]));
+    assert!(st.qcs.contains_key(&hashes[5]));
     // Ancla inexistente (profundidad mayor que lo comprometido): no poda nada.
     assert_eq!(st.prune_committed(10), 0);
 }

@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--52-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--53-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -19,8 +19,9 @@ receipt canonicity verified between x86_64 and aarch64.
 **It is**: an MoE inference engine where each node's work is verified with
 signed receipts (Ed25519 + Merkle/BLAKE3), a local committee validates them
 before settling integer credit (CU), coordination between nodes uses HotStuff
-BFT consensus (**default: one-chain per `ADR-020`**; optional **HotStuff-2
-two-chain per `ADR-021`** via `HotStuffState::new_hotstuff2`) with checkpoints
+BFT consensus (**default since `iter-53`: HotStuff-2 two-chain per `ADR-021`**;
+legacy **one-chain per `ADR-020`** only via explicit opt-in
+`HotStuffState::new_one_chain` — **not full BFT under partition**) with checkpoints
 and view-change, load is distributed through
 fractal rotation (ADR-019), and node discovery uses a DHT with admission.
 
@@ -265,6 +266,16 @@ This project states explicitly what is verified and what is not.
   wired in `ci-raiz.yml`; live HTTP smoke
   `evidence/iter52-gateway-hardening-real.log`
   (`pins/ITER52_GATEWAY_HARDENING_PROOF.sha256`).
+- **iter-53** ([`docs/AUDIT_ITER53.md`](docs/AUDIT_ITER53.md), `evidence/iter53-workspace-gates.log`):
+  **H-01** (`CommitRule::TwoChain`, HotStuff-2 `ADR-021`, promoted to default in
+  `CommitRule::default()` and `HotStuffState::new`; `OneChain` `ADR-020` kept as
+  explicit opt-in `new_one_chain`, warned as not full BFT under partition),
+  **H-02** (`moev-core`/`moev-consensus` release tests under `qemu-aarch64-static`
+  added to `linux-aarch64`), **H-06** (`windows-msvc` and `miri` jobs added to
+  `.github/workflows/ci-raiz.yml`, pending remote CI confirmation), and
+  `moev/SECURITY.md` synced from `iter-35` to `iter-53`. Local gates:
+  **69 suites, 305 passed, 0 failed, 2 ignored** ci-debug; **45 suites,
+  247 passed, 0 failed** release core; physics, RPC sim, and **11/11 pins**.
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

@@ -11,7 +11,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 ## Qué incluir en el reporte
 
 - Componente afectado (crate, binario o script) y versión/iteración
-  (versión soportada actualmente: **iter-52**).
+  (versión soportada actualmente: **iter-53**).
 - Reproducción paso a paso: comando, entrada, salida observada.
 - Plataforma: SO, arquitectura (x86_64/aarch64/otra), y si hubo modelo real
   o mock.
@@ -24,7 +24,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 
 | Versión | Soportada |
 | --- | --- |
-| iter-52 (actual) | Sí |
+| iter-53 (actual) | Sí |
 | Iteraciones anteriores | No |
 
 Los arreglos de seguridad entran en la iteración actual; no hay ramas de

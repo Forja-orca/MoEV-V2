@@ -150,3 +150,34 @@ fn hotstuff2_rechaza_high_qc_fabricado_en_view_change() {
     );
     assert_eq!(c.states[0].view, 0);
 }
+
+#[test]
+fn default_commit_rule_es_two_chain_y_one_chain_es_opt_in() {
+    let keys: Vec<SigningKey> = (0..4)
+        .map(|i| {
+            let mut seed = [0_u8; 32];
+            seed[..8].copy_from_slice(&(0xC0C_u64 + i).to_le_bytes());
+            SigningKey::from_bytes(&seed)
+        })
+        .collect();
+    let committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey> = (0..4)
+        .map(|i| (NodeId(i as u64), keys[i].verifying_key()))
+        .collect();
+    assert_eq!(CommitRule::default(), CommitRule::TwoChain);
+    let st_default = HotStuffState::new(
+        ConsensusConfig { n: 4, f: 1 },
+        committee.clone(),
+        NodeId(0),
+        keys[0].clone(),
+    )
+    .expect("default HotStuffState");
+    assert_eq!(st_default.commit_rule, CommitRule::TwoChain);
+    let st_legacy = HotStuffState::new_one_chain(
+        ConsensusConfig { n: 4, f: 1 },
+        committee,
+        NodeId(0),
+        keys[0].clone(),
+    )
+    .expect("opt-in legacy OneChain");
+    assert_eq!(st_legacy.commit_rule, CommitRule::OneChain);
+}

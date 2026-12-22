@@ -11,7 +11,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 ## Qué incluir en el reporte
 
 - Componente afectado (crate, binario o script) y versión/iteración
-  (versión soportada actualmente: **iter-35**).
+  (versión soportada actualmente: **iter-53**; ver también `../SECURITY.md`).
 - Reproducción paso a paso: comando, entrada, salida observada.
 - Plataforma: SO, arquitectura (x86_64/aarch64/otra), y si hubo modelo real
   o mock.
@@ -24,7 +24,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 
 | Versión | Soportada |
 | --- | --- |
-| iter-35 (actual) | Sí |
+| iter-53 (actual) | Sí |
 | Iteraciones anteriores | No |
 
 Los arreglos de seguridad entran en la iteración actual; no hay ramas de
@@ -48,6 +48,16 @@ del trabajo:
 
 Una vulnerabilidad en cualquiera de estos cuatro puntos es crítica por
 defecto.
+
+## Higiene de repositorio público
+
+- Nunca hagas commit de claves API, tokens, `receipt-key.bin` ni ficheros
+  `.moevlog` de sesión (ver `../.gitignore`).
+- El gateway almacena únicamente digestos SHA-256 en el keychain del SO,
+  valida cuerpos JSON con tope de `2 MiB` (`413 Content Too Large`) y
+  rechaza por defecto cualquier bind no-loopback.
+- GitHub secret scanning, push protection y Dependabot están activos en
+  `Forja-orca/MoEV-V2`.
 
 ## Notas de alcance
 

@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--52-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--53-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -19,7 +19,9 @@ declarada y canonicidad de receipts verificada entre x86_64 y aarch64.
 **Es**: un motor de inferencia MoE donde el trabajo de cada nodo se verifica
 con receipts firmados (Ed25519 + Merkle/BLAKE3), un comité local los valida
 antes de liquidar crédito entero (CU), la coordinación entre nodos usa
-consenso HotStuff BFT (**one-chain por defecto según `ADR-020`**; modo opcional **HotStuff-2 two-chain según `ADR-021`** vía `HotStuffState::new_hotstuff2`) con checkpoints y view-change, la carga se reparte con
+consenso HotStuff BFT (**HotStuff-2 two-chain por defecto desde `iter-53` según
+`ADR-021`**; **one-chain según `ADR-020`** solo como opt-in explícito vía
+`HotStuffState::new_one_chain` — **no es BFT completo bajo partición**) con checkpoints y view-change, la carga se reparte con
 rotación fractal (ADR-019) y el descubrimiento de nodos usa una DHT con
 admisión.
 
@@ -262,6 +264,17 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   ci-debug; **45 suites, 246 passed, 0 failed** release core; **11/11 pins** en
   `ci-raiz.yml`; smoke HTTP real `evidence/iter52-gateway-hardening-real.log`
   (`pins/ITER52_GATEWAY_HARDENING_PROOF.sha256`).
+- **iter-53** ([`docs/AUDIT_ITER53.md`](docs/AUDIT_ITER53.md), `evidence/iter53-workspace-gates.log`):
+  **H-01** (`CommitRule::TwoChain`, HotStuff-2 `ADR-021`, promovido a valor por
+  defecto en `CommitRule::default()` y `HotStuffState::new`; `OneChain` `ADR-020`
+  queda como opt-in explícito `new_one_chain`, advertido como no-BFT-completo
+  bajo partición), **H-02** (tests release de `moev-core` y `moev-consensus`
+  bajo `qemu-aarch64-static` añadidos a `linux-aarch64`), **H-06** (jobs
+  `windows-msvc` y `miri` añadidos a `.github/workflows/ci-raiz.yml`, pendientes
+  de confirmación en CI remoto) y `moev/SECURITY.md` sincronizado de `iter-35` a
+  `iter-53`. Gates locales: **69 suites, 305 passed, 0 failed, 2 ignored**
+  ci-debug; **45 suites, 247 passed, 0 failed** release core; física, simulador
+  RPC y **11/11 pins**.
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

@@ -3,7 +3,9 @@
 //!
 //! Alcance de este primer corte: bloques con cadena de justificaciones, votos
 //! con quórum `2f+1` de `n = 3f+1`, formación de QCs, regla de commit
-//! one-chain (ADR-020 — `docs/ADR-020-commit-rule.md`), view-change con
+//! two-chain HotStuff-2 por defecto (ADR-021 —
+//! `docs/ADR-021-hotstuff2-two-chain.md`; `one-chain` ADR-020 queda solo como
+//! opt-in explícito, no es BFT completo bajo partición), view-change con
 //! arrastre del `high_qc` y
 //! checkpoints cada `L = 100`. La agregación BLS12-381 umbral (beacon por ronda,
 //! §9.3) entra en el siguiente corte de F2 con el crate `moev-net`; mientras,
@@ -217,11 +219,12 @@ pub enum ConsensusError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CommitRule {
     /// Regla one-chain (ADR-020): el padre se compromete al obtener el hijo QC.
-    #[default]
+    /// Advertencia: NO es BFT completo bajo partición con dos QCs simultáneos.
     OneChain,
     /// Regla two-chain de HotStuff-2 (Malkhi & Nayak, 2023, ePrint 2023/397,
     /// ADR-021): el abuelo se compromete solo tras dos QCs consecutivos
-    /// (`QC(parent)` y `QC(child)`).
+    /// (`QC(parent)` y `QC(child)`). Valor por defecto desde `iter-53`.
+    #[default]
     TwoChain,
 }
 
@@ -236,7 +239,8 @@ pub struct HotStuffState {
     pub blocks: BTreeMap<[u8; HASH_LEN], Block>,
     /// QCs verificados indexados por hash del bloque certificado (HotStuff-2, ADR-021).
     pub qcs: BTreeMap<[u8; HASH_LEN], QC>,
-    /// Regla de commit activa (default `OneChain` por compatibilidad ADR-020).
+    /// Regla de commit activa (default `TwoChain` HotStuff-2, ADR-021, desde iter-53;
+    /// `OneChain` ADR-020 queda como opt-in explícito no-BFT-completo bajo partición).
     pub commit_rule: CommitRule,
     /// QC más alto visto.
     pub high_qc: Option<QC>,
@@ -271,6 +275,13 @@ pub struct HotStuffState {
 impl HotStuffState {
     /// Crea el estado de una réplica con el comité y SU clave local inyectada.
     ///
+    /// Desde `iter-53` (H-01 / ADR-021), el valor por defecto es
+    /// [`CommitRule::TwoChain`] (HotStuff-2, Malkhi & Nayak 2023): exige dos
+    /// QCs consecutivos para comprometer un bloque abuelo. Para optar
+    /// explícitamente a la regla histórica `OneChain` (`ADR-020`, **NO es BFT
+    /// completo bajo partición con dos QCs simultáneos**), usa
+    /// [`Self::new_one_chain`] o `.with_commit_rule(CommitRule::OneChain)`.
+    ///
     /// # Errors
     /// Devuelve [`ConsensusError::Config`] si `n ≠ 3f+1`, el comité no tiene
     /// exactamente n réplicas o la réplica local no está en el comité.
@@ -289,7 +300,7 @@ impl HotStuffState {
             committee,
             blocks: BTreeMap::new(),
             qcs: BTreeMap::new(),
-            commit_rule: CommitRule::OneChain,
+            commit_rule: CommitRule::TwoChain,
             high_qc: None,
             locked: None,
             committed_height: 0,
@@ -304,7 +315,8 @@ impl HotStuffState {
     }
 
     /// Crea una réplica configurada con la regla **two-chain** de HotStuff-2
-    /// (Malkhi & Nayak 2023, ADR-021).
+    /// (Malkhi & Nayak 2023, ADR-021; equivalente al default de [`Self::new`]
+    /// desde `iter-53`).
     ///
     /// # Errors
     /// Igual que [`Self::new`].
@@ -314,7 +326,24 @@ impl HotStuffState {
         local: NodeId,
         local_key: ed25519_dalek::SigningKey,
     ) -> Result<Self, ConsensusError> {
-        Ok(Self::new(config, committee, local, local_key)?.with_commit_rule(CommitRule::TwoChain))
+        Self::new(config, committee, local, local_key)
+    }
+
+    /// Crea una réplica con la regla histórica **one-chain** (`ADR-020`).
+    ///
+    /// Advertencia: `one-chain` (-1 RTT) **NO es BFT completo bajo partición**
+    /// con dos QCs simultáneos; se conserva solo para opt-in explícito y tests
+    /// de compatibilidad histórica.
+    ///
+    /// # Errors
+    /// Igual que [`Self::new`].
+    pub fn new_one_chain(
+        config: ConsensusConfig,
+        committee: BTreeMap<NodeId, ed25519_dalek::VerifyingKey>,
+        local: NodeId,
+        local_key: ed25519_dalek::SigningKey,
+    ) -> Result<Self, ConsensusError> {
+        Ok(Self::new(config, committee, local, local_key)?.with_commit_rule(CommitRule::OneChain))
     }
 
     /// Selecciona explícitamente la regla de commit (`OneChain` / `TwoChain`).
@@ -445,11 +474,11 @@ impl HotStuffState {
         Ok(Some(qc))
     }
 
-    /// Regla de commit one-chain (ADR-020): el padre del bloque
-    /// certificado se compromete al obtener el hijo QC. NO exige
-    /// QC consecutivo en el padre. Con `CommitRule::TwoChain` (HotStuff-2,
-    /// ADR-021), exige dos QCs consecutivos (`QC(parent)` y `QC(child)`) para
-    /// comprometer al abuelo.
+    /// Regla de commit por defecto: **`CommitRule::TwoChain`** (HotStuff-2,
+    /// ADR-021, desde `iter-53`), exige dos QCs consecutivos (`QC(parent)` y
+    /// `QC(child)`) para comprometer al abuelo. El modo opt-in **one-chain
+    /// (ADR-020)** compromete al padre con un solo QC hijo (NO exige QC
+    /// consecutivo en el padre; no es BFT completo bajo partición).
     fn apply_qc_commit(&mut self, qc: &QC) {
         self.qcs.entry(qc.block).or_insert_with(|| qc.clone());
         let Some(block) = self.blocks.get(&qc.block).cloned() else {
@@ -519,8 +548,9 @@ impl HotStuffState {
     ///
     /// Los réplica que no son líder no ven los votos individuales, ven el `QC`.
     /// Verifica quórum `2f+1` de votos firmados, distintos y del mismo bloque y
-    /// altura, aplica la regla de commit one-chain (ADR-020) y adopta el
-    /// `high_qc`.
+    /// altura, aplica la regla de commit configurada (por defecto two-chain
+    /// HotStuff-2, ADR-021; one-chain ADR-020 solo bajo opt-in explícito) y
+    /// adopta el `high_qc`.
     ///
     /// # Errors
     /// Devuelve [`ConsensusError::BadVoter`] si un votante no está en el

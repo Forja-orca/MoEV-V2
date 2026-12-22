@@ -530,10 +530,23 @@ fn hotstuff_red_chaos_view_change_ledger() {
         t0.elapsed().as_millis()
     );
 
-    // ── paso 3: h=2 → QC2 → dos-cadenas COMMIT h=1 en los 4 Ledgers ────────
+    // ── paso 3: h=2 → QC2; h=3 → QC3 → TwoChain COMMIT h=1 en los 4 Ledgers ─
     ctrl_tx[0]
         .send(Ctrl::Propose {
             payload: payload("moev-t2-bloque-h2"),
+        })
+        .expect("ctrl líder");
+    assert!(
+        wait_progress(
+            &progress_rx[0],
+            &|p| matches!(p, Progress::Quorum { height: 2 }),
+            10
+        ),
+        "QC2 no se formó"
+    );
+    ctrl_tx[0]
+        .send(Ctrl::Propose {
+            payload: payload("moev-t2-bloque-h3"),
         })
         .expect("ctrl líder");
     let commits1 = (0..N)
@@ -555,7 +568,7 @@ fn hotstuff_red_chaos_view_change_ledger() {
         .count();
     assert_eq!(commits1, N, "commits h=1 esperados en las 4 réplicas");
     println!(
-        "T2 paso=3 commit_h1 replicas={commits1} regla=dos_cadenas ledger=ConsensusCommit qc_signers=3 (2f+1) ms={}",
+        "T2 paso=3 commit_h1 replicas={commits1} regla=two_chain ledger=ConsensusCommit qc_signers=3 (2f+1) ms={}",
         t0.elapsed().as_millis()
     );
 
@@ -593,10 +606,10 @@ fn hotstuff_red_chaos_view_change_ledger() {
         t0.elapsed().as_millis()
     );
 
-    // ── paso 6: el líder 1 propone h=3 → QC3 (3 firmas) → commit h=2 ───────
+    // ── paso 6: el líder 1 propone h=4 → QC4 (3 firmas) → commit h=2 ───────
     ctrl_tx[1]
         .send(Ctrl::Propose {
-            payload: payload("moev-t2-bloque-h3"),
+            payload: payload("moev-t2-bloque-h4"),
         })
         .expect("ctrl nuevo líder");
     let commits2 = (1..N)

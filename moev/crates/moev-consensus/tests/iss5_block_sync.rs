@@ -165,7 +165,9 @@ fn iss5_block_sync_tras_view_change() {
     println!("  [4] SYNC: insert_block_from_peer(h2, QC(h1)) → R3 ya vota h3");
 
     // [5] h3: quórum FRESCO (R1 líder + R2 + R3 votan h3 — NO se reutilizan
-    // los votos de h2) → QC(h3) → dos-cadenas COMMITTEA h2 (liveness).
+    // los votos de h2) → QC(h3). Bajo TwoChain (HotStuff-2, ADR-021, default
+    // desde iter-53), h2 NO tuvo QC propio, así que QC(h3) aún no compromete
+    // h2; hace falta QC(h4) consecutivo para comprometer h2.
     let h3 = Block {
         height: 3,
         parent: h2.hash(),
@@ -185,6 +187,31 @@ fn iss5_block_sync_tras_view_change() {
     for s in &mut st {
         s.on_qc(&qc_h3).expect("todas adoptan QC(h3)");
     }
+    assert_eq!(
+        st[3].committed_height, 0,
+        "TwoChain: sin QC(h2) propio, QC(h3) no compromete h2 aún"
+    );
+    // [5b] h4 sobre h3: QC(h3)+QC(h4) → TwoChain compromete h2 en TODAS.
+    let h4 = Block {
+        height: 4,
+        parent: h3_hash,
+        payload_hash: blake3::hash(b"moev-iss5-h4").into(),
+        proposer: NodeId(1),
+    };
+    let h4_hash = h4.hash();
+    let v4_1 = st[1].on_proposal(&h4).expect("R1 propone h4");
+    let v4_2 = st[2].on_proposal(&h4).expect("R2 vota h4");
+    let v4_3 = st[3].on_proposal(&h4).expect("R3 vota h4");
+    let mut qc_h4 = None;
+    for v in [v4_1, v4_2, v4_3] {
+        if let Some(qc) = st[1].on_vote(&v).expect("acumula votos h4") {
+            qc_h4 = Some(qc);
+        }
+    }
+    let qc_h4 = qc_h4.expect("quórum h4");
+    for s in &mut st {
+        s.on_qc(&qc_h4).expect("todas adoptan QC(h4)");
+    }
     assert_eq!(st[3].committed_height, 2, "committed_height AVANZA a h2");
     assert_eq!(
         st[3].committed.get(&2).copied(),
@@ -192,39 +219,40 @@ fn iss5_block_sync_tras_view_change() {
         "h2 comprometida en R3 (la réplica que estaba SIN el bloque)"
     );
     println!(
-        "  [5] ISS5 liveness: QC(h3) → dos-cadenas committea h2 en TODAS (committed_height={})",
+        "  [5] ISS5 liveness: QC(h3)+QC(h4) → TwoChain committea h2 en TODAS (committed_height={})",
         st[3].committed_height
     );
     assert_eq!(st[1].blocks[&h3_hash].height, 3);
+    assert_eq!(st[1].blocks[&h4_hash].height, 4);
 
     // [6] negativos del entry point de sync:
     // (a) QC con firma falsificada → BadSignature
     let mut qc_forjado = qc_h1.clone();
     qc_forjado.votes[0].sig = [0_u8; 64];
-    let h4 = Block {
-        height: 4,
-        parent: h3_hash,
-        payload_hash: blake3::hash(b"moev-iss5-h4").into(),
+    let h5 = Block {
+        height: 5,
+        parent: h4_hash,
+        payload_hash: blake3::hash(b"moev-iss5-h5").into(),
         proposer: NodeId(1),
     };
-    let qc_h3_c = qc_h3.clone();
+    let qc_h4_c = qc_h4.clone();
     assert!(
         matches!(
-            st[2].insert_block_from_peer(&h4, &qc_forjado),
+            st[2].insert_block_from_peer(&h5, &qc_forjado),
             Err(moev_consensus::ConsensusError::BadSignature)
         ) || {
-            // el forjado usa el QC(h1) (no encadena con h4) — si el encadenado
+            // el forjado usa el QC(h1) (no encadena con h5) — si el encadenado
             // se evalúa primero, el error esperado es InvalidProposal; ambos
             // rechazos cierran el caso (la firma falsa jamás inserta).
             matches!(
-                st[2].insert_block_from_peer(&h4, &qc_h3_c),
+                st[2].insert_block_from_peer(&h5, &qc_h4_c),
                 Err(moev_consensus::ConsensusError::InvalidProposal)
             )
         }
     );
     // (b) QC que NO certifica al padre del bloque → InvalidProposal
     assert!(matches!(
-        st[2].insert_block_from_peer(&h4, &qc_h1),
+        st[2].insert_block_from_peer(&h5, &qc_h1),
         Err(moev_consensus::ConsensusError::InvalidProposal)
     ));
     // (c) re-inserción idempotente de h2 → Ok sin efecto

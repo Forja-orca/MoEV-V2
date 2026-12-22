@@ -1,6 +1,6 @@
 # ADR-020 — Regla de commit del consenso: one-chain documentado
 
-- **Estado**: Aceptado (iter-37, 2026-12-19)
+- **Estado**: Superado como valor por defecto en `iter-53` (2026-12-22, H-01) por [`ADR-021-hotstuff2-two-chain.md`](ADR-021-hotstuff2-two-chain.md) (`CommitRule::TwoChain`). Conservado únicamente como opt-in explícito legacy (`HotStuffState::new_one_chain`). **Advertencia: `one-chain` NO es BFT completo bajo partición con dos QCs simultáneos.**
 - **Alcance**: `crates/moev-consensus/src/lib.rs` — `HotStuffState::apply_qc_commit`
 - **Referencias**: §9.1 de la v1.1; P0-2 de la auditoría externa (iter-37);
   dependencias: P0-1 (rechazo de forks a la altura del `high_qc`) y
@@ -47,10 +47,12 @@ Las tres asunciones explícitas bajo las que one-chain es seguro:
 - **Neutral**: el `locked` (bloque bloqueado tras el primer QC consecutivo)
   se mantiene como está; el checkpoint cada `L = 100` no cambia.
 
-## Opción two-chain (trabajo futuro, NO implementada)
+## Opción two-chain (implementada en iter-47; valor por defecto desde iter-53)
 
-Si se requiere robustez estándar HotStuff (commit del ABUELO cuando el hijo
-obtiene QC y el padre tenía QC propio):
+Implementada en [`ADR-021-hotstuff2-two-chain.md`](ADR-021-hotstuff2-two-chain.md)
+y activada como valor por defecto de `HotStuffState::new` y
+`CommitRule::default()` desde `iter-53` (H-01). La descripción original del
+plan de migración se conserva como referencia histórica:
 
 - Añadir `qcs: BTreeMap<[u8; 32], QC>` al estado.
 - En `apply_qc_commit`: commitear `grandparent` solo si

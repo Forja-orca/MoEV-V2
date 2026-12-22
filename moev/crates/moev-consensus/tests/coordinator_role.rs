@@ -587,7 +587,7 @@ fn coordinator_participa_y_verifica_sin_modelo() {
         t0.elapsed().as_millis()
     );
 
-    // entrega el KV canónico y ancla h=1 (receipts) y h=2 (kv)
+    // entrega el KV canónico y ancla h=1 (receipts), h=2 (kv) y h=3 (cierre TwoChain para commit h=1)
     for tx in &ctrl_tx {
         tx.send(Ctrl::DeliverKv(kv_state.clone())).expect("ctrl");
     }
@@ -604,6 +604,19 @@ fn coordinator_participa_y_verifica_sin_modelo() {
         ),
         "QC h=1 no se formó"
     );
+    ctrl_tx[0]
+        .send(Ctrl::Propose { payload: h2 })
+        .expect("ctrl líder");
+    assert!(
+        wait_progress(
+            &progress_rx[0],
+            &|p| matches!(p, Progress::Quorum { height: 2 }),
+            10
+        ),
+        "QC h=2 no se formó"
+    );
+    // Ancla h=3 con el payload KV ya verificado por las 4 réplicas para
+    // cerrar la regla TwoChain (HotStuff-2, ADR-021): QC(h2)+QC(h3) → commit h=1.
     ctrl_tx[0]
         .send(Ctrl::Propose { payload: h2 })
         .expect("ctrl líder");

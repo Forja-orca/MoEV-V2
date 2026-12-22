@@ -1,6 +1,6 @@
-# ADR-021 — Upgrade opcional a HotStuff-2 (two-chain commit rule)
+# ADR-021 — HotStuff-2 (two-chain commit rule) como regla por defecto
 
-- **Estado**: Aceptado (iter-47, 2026-12-22)
+- **Estado**: Aceptado (iter-47, 2026-12-22) — **Valor por defecto desde `iter-53` (2026-12-22, H-01)**
 - **Alcance**: `crates/moev-consensus/src/lib.rs` — `CommitRule::{OneChain, TwoChain}` y `HotStuffState::qcs`
 - **Referencias**: Malkhi & Nayak (2023), *"HotStuff-2: Optimal Two-Phase Responsive BFT"*, IACR ePrint 2023/397; complementa a `ADR-020-commit-rule.md`.
 
@@ -22,10 +22,12 @@ HotStuff-2 establece la regla **two-chain**:
 
 ## Decisión
 
-Se mantiene `CommitRule::OneChain` como valor por defecto en
-`HotStuffState::new(...)` para preservar compatibilidad total con los tests e
-invariantes de `ADR-020`, y se introduce **`CommitRule::TwoChain`** mediante
-`HotStuffState::new_hotstuff2(...)` / `.with_commit_rule(CommitRule::TwoChain)`.
+Desde **`iter-53` (H-01)**, **`CommitRule::TwoChain`** es el **valor por
+defecto** de `CommitRule::default()`, `HotStuffState::new(...)` y
+`HotStuffState::new_hotstuff2(...)` (que delega en `new`). La regla histórica
+`CommitRule::OneChain` (`ADR-020`) se conserva únicamente como opt-in explícito
+vía `HotStuffState::new_one_chain(...)` o `.with_commit_rule(CommitRule::OneChain)`
+con advertencia expresa de que **no es BFT completo bajo partición**.
 
 - Cada `QC` verificado (vía `on_vote`, `on_qc` o `insert_block_from_peer`) se
   registra en `qcs: BTreeMap<[u8; HASH_LEN], QC>`.
