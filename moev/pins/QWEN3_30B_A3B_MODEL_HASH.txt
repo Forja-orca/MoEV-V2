@@ -1,0 +1,18 @@
+0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5  Qwen3-30B-A3B-Q4_K_M.gguf  18556685824 bytes
+# fuentes:
+#   modelo:  Qwen/Qwen3-30B-A3B (Apache-2.0, catálogo config/models.toml -> qwen3-30b-a3b)
+#   gguf:    Qwen/Qwen3-30B-A3B-GGUF
+#            revisión HF: e4d4bafdfb96a411a163846265362aceb0b9c63a
+#   url:     https://huggingface.co/Qwen/Qwen3-30B-A3B-GGUF/resolve/main/Qwen3-30B-A3B-Q4_K_M.gguf
+#   LFS oid: 0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5
+# verificación: descargado el 2026-12-22 en la estación local (D:/Models no
+# tenía un GGUF completo de Qwen3-30B-A3B; se descargó a
+# D:/moev-prueba-20261213/models/ sin tocar originales) y comprobado con
+# `sha256sum` (coincide byte a byte con el LFS oid y con el tamaño del repo):
+#   evidence/iter45-qwen3-30b-a3b-download.log
+#   evidence/iter45-qwen3-30b-a3b-real.log (gguf_sha256 en la cabecera)
+# servicio real (iter-45, F3 chat_template="llama-server" + enable_thinking=false):
+#   llama-server (llama.cpp pin 7de1119fa, arquitectura qwen3moe, Q4_K - Medium)
+#   -> moev-gateway (chat_output="raw", chat_template_kwargs.enable_thinking=false)
+#   evidence/iter45-qwen3-30b-a3b-real.log
+#   hash de ese log: pins/QWEN3_GATEWAY_PROOF.sha256

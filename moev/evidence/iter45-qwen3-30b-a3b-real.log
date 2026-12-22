@@ -1,0 +1,143 @@
+
+===== IDENTIDAD Y HASHES (2026-12-22T11:56:28Z) =====
+profile: qwen3
+model_id: qwen3-30b-a3b
+host: MINGW64_NT-10.0-26300 3.6.10-5a1665c8.x86_64 x86_64 / DESKTOP-5KSRV3I
+date_utc: 2026-12-22T11:56:28Z
+gguf: D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf
+gguf_size_bytes: 18556685824
+gguf_mtime_epoch_before: 1797940000
+gguf_sha256: 0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5
+llama_server_sha256: fa41a455982620dc093ae2be1f2ad3593d3ce634c0b5dedc97a2158b96c023a1
+moev_gateway_sha256: 80b211b29766aaa1e98a5c2a38d8a03d384360fac4f257b8f356a0e8b8bf7c11
+llama_cpp_commit: 7de1119facdc7d8184594929e9182774beaf16c4
+llama_server_version: version: 1.1.1-dev (build 1, commit 7de1119fa) built with MSVC 19.44.35222.0 for x64 
+gateway_cfg: /c/Users/FoRJa/Downloads/MoEV_Motor_inferencia_Distribuida/v2-stage/moev/config/gateway.qwen3.toml
+gateway_cfg_chat_template: chat_template = "llama-server"
+gateway_cfg_chat_output: chat_output = "raw"
+gateway_cfg_reasoning_effort: (no definido)
+gateway_cfg_enable_thinking: enable_thinking = false
+
+===== ARRANQUE llama-server (127.0.0.1:8080) =====
+llama_server_pid=516
+llama_server_ready=1 http_health=200
+llama_health_body: {"status":"ok"}
+
+===== PLANTILLA DEL GGUF (/props y /apply-template del propio llama-server) =====
+gguf_model_alias: D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf
+gguf_model_ftype: Q4_K - Medium
+gguf_chat_template_len: 4100
+gguf_chat_template_head: '{%- if tools %}\n    {{- \'<|im_start|>system\\n\' }}\n    {%- if messages[0].role == \'system\' %}\n        {{- messages[0].content + \'\\n\\n\' }}\n    {%- endif %}\n    {{- "# Tools\\n\\nYou may call one or more functions to assist with the user query.\\n\\nYou are provided '
+gguf_chat_template_caps: {"supports_object_arguments": true, "supports_parallel_tool_calls": true, "supports_preserve_reasoning": false, "supports_reasoning_effort": false, "supports_string_content": true, "supports_system_role": true, "supports_tool_calls": true, "supports_tools": true, "supports_typed_content": false, "reasoning_effort_levels": [], "reasoning_effort_rejected": []}
+llama_apply_template_prompt_len: 115
+llama_apply_template_prompt_escaped: <|im_start|>user\nWhat is a Mixture-of-Experts model? Answer in one short sentence.<|im_end|>\n<|im_start|>assistant\n
+llama_apply_template_prompt_sha256: 71df9f7d388ad701f0824d8999d0c1dd95cf654d2a78f0227f685362d11274f3
+
+===== ARRANQUE moev-gateway (127.0.0.1:8087) =====
+moev_gateway_pid=704
+moev_gateway_ready=1 http_health=200
+api_key_capturada_en_memoria=si key_len=51
+--- gateway stderr ---
+AVISO: key rotada (--new-key); las anteriores quedan invalidadas al instante. Se muestra UNA vez.
+moev-gateway iter-45-multi-moe-chat-output: config=C:/Users/FoRJa/Downloads/MoEV_Motor_inferencia_Distribuida/v2-stage/moev/config/gateway.qwen3.toml backend=Some("http://127.0.0.1:8080") chat_template=llama-server chat_output=raw reasoning_effort=None enable_thinking=Some(false) models=["qwen3-30b-a3b", "standard"] quota_mode=session-log
+moev-gateway iter-45-multi-moe-chat-output escuchando en 127.0.0.1:8087
+
+===== GET /health (sin auth) =====
+{"bind":"127.0.0.1","chat_output":"raw","chat_template":"llama-server","enable_thinking":false,"models":["qwen3-30b-a3b","standard"],"port":8087,"quota_mode":"session-log","reasoning_effort":null,"status":"ok","version":"iter-45-multi-moe-chat-output","volatile_keys":false}
+HTTP_STATUS=200
+
+===== GET /v1/models SIN auth (esperado 401) =====
+{"error":{"code":"invalid_api_key","message":"API key ausente, malformada o no reconocida","type":"authentication_error"}}
+HTTP_STATUS=401
+
+===== GET /v1/models CON auth (esperado 200) =====
+{"data":[{"id":"qwen3-30b-a3b","object":"model","owned_by":"moev"},{"id":"standard","object":"model","owned_by":"moev"}],"object":"list"}
+HTTP_STATUS=200
+
+===== POST /v1/chat/completions NO-stream INSTRUCT (model=qwen3-30b-a3b, 1 turno) =====
+HTTP_STATUS=200 time_total_s=2.460722
+client_elapsed_ms=2752
+--- response body (no-stream) ---
+{"choices":[{"finish_reason":"stop","index":0,"message":{"content":"Four","role":"assistant"}}],"created":1797940857,"id":"chatcmpl-moev-a6e169c6","model":"qwen3-30b-a3b","object":"chat.completion","usage":{"completion_tokens":2,"cu_used_milli":2,"prompt_tokens":9,"saldo_milli":999999998,"total_tokens":11}}
+assistant_content_repr: 'Four'
+assistant_content_sha256: 12f5aedc5d39035cfd80b4569a521de7b4b577cf206326a6fced1572006c4b04
+assistant_len_chars: 4
+finish_reason: stop
+assistant_tokens_completion: 2
+assistant_tokens_prompt: 9
+assistant_cu_used_milli: 2
+assistant_saldo_milli: 999999998
+instruct_check_non_empty=1
+instruct_check_answer_is_four=1
+instruct_check_no_harmony_leak=1
+instruct_check_no_role_leak=1
+instruct_check_no_special_leak=1
+instruct_check_no_prompt_echo=1
+instruct_check_finish_stop=1
+instruct_check_all=1
+
+===== POST /v1/chat/completions STREAM SSE (model=qwen3-30b-a3b) =====
+sse_bytes=1394
+sse_termina_con_DONE=1
+--- SSE (recortado a 40 líneas) ---
+data: {"choices":[{"delta":{"content":"Red"},"finish_reason":null,"index":0}],"created":1797940860,"id":"chatcmpl-moev-a6e169c6-1797940859","model":"qwen3-30b-a3b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":","},"finish_reason":null,"index":0}],"created":1797940860,"id":"chatcmpl-moev-a6e169c6-1797940859","model":"qwen3-30b-a3b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" Blue"},"finish_reason":null,"index":0}],"created":1797940861,"id":"chatcmpl-moev-a6e169c6-1797940859","model":"qwen3-30b-a3b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":","},"finish_reason":null,"index":0}],"created":1797940861,"id":"chatcmpl-moev-a6e169c6-1797940859","model":"qwen3-30b-a3b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" Yellow"},"finish_reason":null,"index":0}],"created":1797940862,"id":"chatcmpl-moev-a6e169c6-1797940859","model":"qwen3-30b-a3b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"."},"finish_reason":null,"index":0}],"created":1797940862,"id":"chatcmpl-moev-a6e169c6-1797940859","model":"qwen3-30b-a3b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"created":1797940862,"id":"chatcmpl-moev-a6e169c6-1797940859","model":"qwen3-30b-a3b","object":"chat.completion.chunk"}
+
+data: [DONE]
+
+
+sse_text_concat (primeros 400 caracteres):
+sse_text_repr: 'Red, Blue, Yellow.'
+sse_check_non_empty=1
+sse_check_no_harmony_leak=1
+sse_check_no_think_leak=1
+sse_check_no_special_leak=1
+sse_check_all=1
+
+===== POST /v1/chat/completions NO-stream MULTI-TURNO (system + user + assistant + user) =====
+HTTP_STATUS=200 time_total_s=2.008413
+--- response body (multi-turno) ---
+{"choices":[{"finish_reason":"stop","index":0,"message":{"content":"4","role":"assistant"}}],"created":1797940866,"id":"chatcmpl-moev-a6e169c6","model":"qwen3-30b-a3b","object":"chat.completion","usage":{"completion_tokens":2,"cu_used_milli":2,"prompt_tokens":19,"saldo_milli":999999988,"total_tokens":21}}
+
+===== CUOTA PERSISTENTE (ledger de sesión B8) =====
+-rw-r--r-- 1 FoRJa 197609 296 Dec 22 13:01 /d/moev-prueba-20261213/gateway-qwen3/moev-session-qwen3.moevlog
+ledger_bytes=296
+
+===== LLAMA-SERVER LOG (carga del modelo y tiempos reales) =====
+0.59.901.117 I srv  server_run_i: model loaded
+1.41.067.851 I slot print_timing: id  0 | task 0 | prompt eval time =    1902.36 ms /    24 tokens (   79.27 ms per token,    12.62 tokens per second)
+1.41.067.874 I slot print_timing: id  0 | task 0 |        eval time =     150.99 ms /     2 tokens (  150.99 ms per token,     6.62 tokens per second)
+1.41.067.878 I slot print_timing: id  0 | task 0 |       total time =    2053.35 ms /    26 tokens
+1.41.067.982 I slot      release: id  0 | task 0 | stop processing: n_tokens = 25, truncated = 0
+1.45.108.441 I slot print_timing: id  0 | task 3 | prompt eval time =     947.33 ms /    18 tokens (   52.63 ms per token,    19.00 tokens per second)
+1.45.108.454 I slot print_timing: id  0 | task 3 |        eval time =     930.28 ms /     7 tokens (  155.05 ms per token,     6.45 tokens per second)
+1.45.108.456 I slot print_timing: id  0 | task 3 |       total time =    1877.61 ms /    25 tokens
+1.45.108.486 I slot      release: id  0 | task 3 | stop processing: n_tokens = 27, truncated = 0
+1.50.355.088 I slot print_timing: id  1 | task 11 | prompt eval time =    1730.83 ms /    48 tokens (   36.06 ms per token,    27.73 tokens per second)
+1.50.355.115 I slot print_timing: id  1 | task 11 |        eval time =     155.91 ms /     2 tokens (  155.91 ms per token,     6.41 tokens per second)
+1.50.355.118 I slot print_timing: id  1 | task 11 |       total time =    1886.73 ms /    50 tokens
+1.50.355.198 I slot      release: id  1 | task 11 | stop processing: n_tokens = 49, truncated = 0
+
+===== INTEGRIDAD DEL GGUF ORIGINAL (solo lectura) =====
+gguf_size_bytes_after: 18556685824
+gguf_mtime_epoch_after: 1797940000
+gguf_original_unchanged=1
+nota_honesta_1: prueba en UNA sola máquina por loopback (no multi-máquina LAN/WAN).
+nota_honesta_2: chat_template="llama-server" renderiza con /apply-template del GGUF; chat_output="harmony" oculta analysis y entrega solo el canal final (gpt-oss). El streaming sigue cargando cuota por estimación ~4 B/token por chunk (los receipts firmados por token son posteriores).
+nota_honesta_3: el GGUF original se abrió en solo lectura; el script no escribe en su carpeta.
+
+===== CIERRE =====
+date_utc_end: 2026-12-22T12:01:09Z
+key_leak_check_sk_moev_occurrences=0
+SMOKE_MOE_GATEWAY_OK profile=qwen3 model=qwen3-30b-a3b

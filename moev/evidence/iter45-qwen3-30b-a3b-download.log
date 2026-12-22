@@ -1,0 +1,15 @@
+Qwen3-30B-A3B Q4_K_M — descarga y verificación (2026-12-22, estación local)
+==========================================================================
+repo:        Qwen/Qwen3-30B-A3B-GGUF (Apache-2.0, base Qwen/Qwen3-30B-A3B)
+revisión HF: e4d4bafdfb96a411a163846265362aceb0b9c63a
+url:         https://huggingface.co/Qwen/Qwen3-30B-A3B-GGUF/resolve/main/Qwen3-30B-A3B-Q4_K_M.gguf
+destino:     D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf
+tamaño:      18556685824 bytes (coincide con el tamaño publicado en HF)
+LFS oid:     0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5
+sha256 local: 0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5
+coincide:    sha256 local == LFS oid == gguf_sha256 de evidence/iter45-qwen3-30b-a3b-real.log
+nota:        D:/Models no contenía un GGUF completo de Qwen3-30B-A3B
+             (Qwen/Qwen3-Coder-30B-A3B-Instruct-GGUF vacío; Qwen4-35B-A3B
+             solo parte 1 de 2, incompleta). No se modificó ningún archivo
+             original de D:/Models. La descarga se reanudó con `curl -C -`
+             tras un corte de red y terminó con exit 0.

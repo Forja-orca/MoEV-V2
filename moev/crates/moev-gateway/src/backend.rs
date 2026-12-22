@@ -9,6 +9,8 @@
 //!   configurada ([`ChatTemplate`]): `llama-server` (`/apply-template` con la
 //!   plantilla del GGUF), `olmo` (plantilla OLMo Instruct nativa) o
 //!   `flatten` (F1, solo diagnóstico).
+//!   F3b (iter-45): `chat_output = "harmony"` filtra la salida de gpt-oss
+//!   ([`crate::harmony`]) y `reasoning_effort` se pasa a `/apply-template`.
 //!
 //! B13 (iter-41): el trait tiene `complete` (respuesta única) y `stream`
 //! (deltas de TEXTO plano). El formato de cable SSE lo construye `routes`
@@ -17,6 +19,7 @@
 
 use crate::chat_template::{render_olmo, ChatTemplate};
 use crate::error::GatewayError;
+use crate::harmony::{extract_final, ChatOutput, HarmonyStream};
 use serde::{Deserialize, Serialize};
 use std::io::BufRead;
 
@@ -90,6 +93,9 @@ impl InferenceBackend for DisabledBackend {
 pub struct LlamaServerBackend {
     url: String,
     chat_template: ChatTemplate,
+    chat_output: ChatOutput,
+    reasoning_effort: Option<String>,
+    enable_thinking: Option<bool>,
 }
 
 impl LlamaServerBackend {
@@ -98,7 +104,33 @@ impl LlamaServerBackend {
         Self {
             url: url.trim_end_matches('/').to_string(),
             chat_template,
+            chat_output: ChatOutput::Raw,
+            reasoning_effort: None,
+            enable_thinking: None,
         }
+    }
+
+    /// Configura el filtro de salida (F3b): `raw` o `harmony`.
+    #[must_use]
+    pub const fn with_output(mut self, chat_output: ChatOutput) -> Self {
+        self.chat_output = chat_output;
+        self
+    }
+
+    /// Nivel de esfuerzo de razonamiento que se envía a `/apply-template`
+    /// (kwarg de plantilla; p. ej. gpt-oss: `low`, `medium`, `high`).
+    #[must_use]
+    pub fn with_reasoning_effort(mut self, reasoning_effort: Option<String>) -> Self {
+        self.reasoning_effort = reasoning_effort;
+        self
+    }
+
+    /// Kwarg de plantilla `enable_thinking` para `/apply-template`
+    /// (Qwen3: `false` responde directo sin bloque de razonamiento).
+    #[must_use]
+    pub const fn with_enable_thinking(mut self, enable_thinking: Option<bool>) -> Self {
+        self.enable_thinking = enable_thinking;
+        self
     }
 
     /// Construye el prompt que se envía a `/completion` según la plantilla
@@ -116,7 +148,20 @@ impl LlamaServerBackend {
     /// Fail-closed: si el backend no expone la ruta o responde sin `prompt`,
     /// devuelve error en vez de degradar a un prompt aplanado.
     fn apply_template(&self, msgs: &[ChatMessage]) -> Result<String, GatewayError> {
-        let body = serde_json::json!({"messages": msgs, "add_generation_prompt": true});
+        let mut body = serde_json::json!({"messages": msgs, "add_generation_prompt": true});
+        // llama-server solo reenvía a la plantilla los kwargs de plantilla que
+        // van en `chat_template_kwargs` (p. ej. `enable_thinking` de Qwen3;
+        // `reasoning_effort` de gpt-oss también se acepta ahí).
+        let mut kwargs = serde_json::Map::new();
+        if let Some(effort) = &self.reasoning_effort {
+            kwargs.insert("reasoning_effort".into(), serde_json::json!(effort));
+        }
+        if let Some(enable) = self.enable_thinking {
+            kwargs.insert("enable_thinking".into(), serde_json::json!(enable));
+        }
+        if !kwargs.is_empty() {
+            body["chat_template_kwargs"] = serde_json::Value::Object(kwargs);
+        }
         let resp = ureq::post(&format!("{}/apply-template", self.url))
             .timeout(std::time::Duration::from_secs(30))
             .send_json(body)
@@ -154,11 +199,14 @@ impl InferenceBackend for LlamaServerBackend {
         let v: serde_json::Value = resp
             .into_json()
             .map_err(|e| GatewayError::Backend(format!("respuesta no-JSON: {e}")))?;
-        let text = v
+        let raw_text = v
             .get("content")
             .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_string();
+            .unwrap_or("");
+        let text = match self.chat_output {
+            ChatOutput::Raw => raw_text.to_string(),
+            ChatOutput::Harmony => extract_final(raw_text),
+        };
         let tokens = v
             .get("tokens_predicted")
             .and_then(serde_json::Value::as_u64)
@@ -189,6 +237,8 @@ impl InferenceBackend for LlamaServerBackend {
         Ok(Box::new(LlamaStreamIter {
             lines: std::io::BufReader::new(reader).lines(),
             done: false,
+            output: self.chat_output,
+            harmony: HarmonyStream::default(),
         }))
     }
 }
@@ -200,6 +250,21 @@ impl InferenceBackend for LlamaServerBackend {
 struct LlamaStreamIter {
     lines: std::io::Lines<std::io::BufReader<Box<dyn std::io::Read + Send>>>,
     done: bool,
+    output: ChatOutput,
+    harmony: HarmonyStream,
+}
+
+impl LlamaStreamIter {
+    /// Cierra el filtro Harmony (si aplica) y devuelve el resto visible.
+    fn flush(&mut self) -> Option<Result<String, GatewayError>> {
+        if self.output == ChatOutput::Harmony {
+            let tail = self.harmony.finish();
+            if !tail.is_empty() {
+                return Some(Ok(tail));
+            }
+        }
+        None
+    }
 }
 
 impl Iterator for LlamaStreamIter {
@@ -216,7 +281,10 @@ impl Iterator for LlamaStreamIter {
                     self.done = true;
                     return Some(Err(GatewayError::Backend(format!("stream upstream: {e}"))));
                 }
-                None => return None,
+                None => {
+                    self.done = true;
+                    return self.flush();
+                }
             };
             let data = line.trim();
             if data.is_empty() || !data.starts_with("data: ") {
@@ -225,7 +293,7 @@ impl Iterator for LlamaStreamIter {
             let data = &data["data: ".len()..];
             if data == "[DONE]" {
                 self.done = true;
-                return None;
+                return self.flush();
             }
             let v: serde_json::Value = match serde_json::from_str(data) {
                 Ok(v) => v,
@@ -238,11 +306,19 @@ impl Iterator for LlamaStreamIter {
             };
             if v.get("stop").and_then(serde_json::Value::as_bool) == Some(true) {
                 self.done = true;
-                return None;
+                return self.flush();
             }
             if let Some(content) = v.get("content").and_then(serde_json::Value::as_str) {
                 if !content.is_empty() {
-                    return Some(Ok(content.to_string()));
+                    match self.output {
+                        ChatOutput::Raw => return Some(Ok(content.to_string())),
+                        ChatOutput::Harmony => {
+                            let visible = self.harmony.push(content);
+                            if !visible.is_empty() {
+                                return Some(Ok(visible));
+                            }
+                        }
+                    }
                 }
             }
         }

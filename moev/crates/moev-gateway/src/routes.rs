@@ -67,7 +67,12 @@ impl AppState {
             )?),
         };
         let backend: Arc<dyn InferenceBackend> = match &cfg.backend_url {
-            Some(url) => Arc::new(LlamaServerBackend::new(url, cfg.chat_template)),
+            Some(url) => Arc::new(
+                LlamaServerBackend::new(url, cfg.chat_template)
+                    .with_output(cfg.chat_output)
+                    .with_reasoning_effort(cfg.reasoning_effort.clone())
+                    .with_enable_thinking(cfg.enable_thinking),
+            ),
             None => Arc::new(crate::backend::DisabledBackend),
         };
         Ok(Self {
@@ -123,6 +128,9 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "volatile_keys": st.config.volatile_keys,
         "quota_mode": st.config.quota_mode.as_str(),
         "chat_template": st.config.chat_template.as_str(),
+        "chat_output": st.config.chat_output.as_str(),
+        "reasoning_effort": st.config.reasoning_effort,
+        "enable_thinking": st.config.enable_thinking,
         "bind": st.config.bind.to_string(),
         "port": st.config.port,
     }))

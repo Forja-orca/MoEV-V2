@@ -50,6 +50,7 @@ pub mod bridge;
 pub mod chat_template;
 pub mod config;
 pub mod error;
+pub mod harmony;
 pub mod ratelimit;
 pub mod routes;
 
@@ -59,10 +60,11 @@ pub use bridge::{QuotaReader, QuotaSnapshot, QuotaWriter, SessionLogQuota, Volat
 pub use chat_template::ChatTemplate;
 pub use config::{GatewayConfig, QuotaMode};
 pub use error::GatewayError;
+pub use harmony::ChatOutput;
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-44-f3-chat-template";
+pub const GATEWAY_VERSION: &str = "iter-45-multi-moe-chat-output";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///

@@ -13,7 +13,13 @@
 #     llama-server tras moev-gateway con chat template OLMo en estación local —
 #     evidence/iter44-olmoe-instruct-chat-template-real.log). El GGUF base de
 #     iter-43 quedó documentado en pins/OLMOE_MODEL_HASH.txt.
-# Los otros 2 MoE principales siguen sin descargar/verificar en hardware real.
+#   - gpt-oss-20b MXFP4 (pins/GPTOSS_MODEL_HASH.txt; chat_template="llama-server"
+#     + chat_output="harmony" — evidence/iter45-gptoss-20b-real.log).
+#   - qwen3-30b-a3b Q4_K_M (pins/QWEN3_30B_A3B_MODEL_HASH.txt; chat_template=
+#     "llama-server" + enable_thinking=false — evidence/iter45-qwen3-30b-a3b-real.log).
+# Los 3 modelos MoE principales del catálogo están verificados en disco local y
+# servidos en una sola máquina (loopback); el tier federado qwen3-235b-a22b
+# sigue sin descargar/verificar.
 
 schema_version = 1
 
@@ -40,17 +46,20 @@ verified_on_local_disk = true
 id = "gpt-oss-20b"
 gateway_alias = "standard"
 repo = "openai/gpt-oss-20b"
+gguf_repo = "lmstudio-community/gpt-oss-20b-GGUF"
 architecture = "MoE"
 license = "Apache-2.0"
 total_params_b = 21.0
 active_params_b = 3.6
 recommended_quant = "MXFP4 / Q4_K_M"
 approx_size_gb = 14.0
+sha256_pinned = "65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab"
+gguf_file = "gpt-oss-20b-MXFP4.gguf"
 min_cluster_ram_gb = 16
 recommended_nodes_2gb = 12
 recommended_nodes_8gb = 3
 credit_weight = "M20B"
-verified_on_local_disk = false
+verified_on_local_disk = true
 
 [[model]]
 id = "qwen3-30b-a3b"
@@ -63,11 +72,13 @@ total_params_b = 30.5
 active_params_b = 3.3
 recommended_quant = "Q4_K_M"
 approx_size_gb = 19.0
+sha256_pinned = "0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5"
+gguf_file = "Qwen3-30B-A3B-Q4_K_M.gguf"
 min_cluster_ram_gb = 24
 recommended_nodes_2gb = 16
 recommended_nodes_8gb = 4
 credit_weight = "M20B"
-verified_on_local_disk = false
+verified_on_local_disk = true
 
 [[model]]
 id = "qwen3-235b-a22b"

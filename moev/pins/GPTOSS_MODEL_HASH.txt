@@ -1,0 +1,17 @@
+65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab  gpt-oss-20b-MXFP4.gguf  12109565632 bytes
+# fuentes:
+#   modelo:  openai/gpt-oss-20b (Apache-2.0, catálogo config/models.toml -> gpt-oss-20b)
+#   gguf:    lmstudio-community/gpt-oss-20b-GGUF (base openai/gpt-oss-20b)
+#            revisión HF: 21f8a86825e36be34d24601e6d5ab45e2d366f4b
+#   url:     https://huggingface.co/lmstudio-community/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf
+#   LFS oid: 65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab
+# verificación: archivo YA PRESENTE en la estación local (solo lectura, no se
+# modificó), comprobado con `sha256sum` el 2026-12-22 (coincide byte a byte con
+# el LFS oid y el tamaño del repo):
+#   ruta original:  D:/Models/lmstudio-community/gpt-oss-20b-GGUF/gpt-oss-20b-MXFP4.gguf
+#   mtime_epoch:    1756766331 (igual antes y después de la prueba)
+# servicio real (iter-45, F3 chat_template="llama-server" + chat_output="harmony"):
+#   llama-server (llama.cpp pin 7de1119fa, arquitectura gpt-oss, 32 expertos,
+#   4 activos) -> moev-gateway (reasoning_effort="low", entrega solo el canal final)
+#   evidence/iter45-gptoss-20b-real.log
+#   hash de ese log: pins/GPTOSS_GATEWAY_PROOF.sha256

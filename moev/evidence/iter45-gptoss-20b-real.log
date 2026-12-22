@@ -1,0 +1,145 @@
+
+===== IDENTIDAD Y HASHES (2026-12-22T12:01:22Z) =====
+profile: gptoss
+model_id: gpt-oss-20b
+host: MINGW64_NT-10.0-26300 3.6.10-5a1665c8.x86_64 x86_64 / DESKTOP-5KSRV3I
+date_utc: 2026-12-22T12:01:23Z
+gguf: D:/Models/lmstudio-community/gpt-oss-20b-GGUF/gpt-oss-20b-MXFP4.gguf
+gguf_size_bytes: 12109565632
+gguf_mtime_epoch_before: 1756766331
+gguf_sha256: 65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab
+llama_server_sha256: fa41a455982620dc093ae2be1f2ad3593d3ce634c0b5dedc97a2158b96c023a1
+moev_gateway_sha256: 80b211b29766aaa1e98a5c2a38d8a03d384360fac4f257b8f356a0e8b8bf7c11
+llama_cpp_commit: 7de1119facdc7d8184594929e9182774beaf16c4
+llama_server_version: version: 1.1.1-dev (build 1, commit 7de1119fa) built with MSVC 19.44.35222.0 for x64 
+gateway_cfg: /c/Users/FoRJa/Downloads/MoEV_Motor_inferencia_Distribuida/v2-stage/moev/config/gateway.gptoss.toml
+gateway_cfg_chat_template: chat_template = "llama-server"
+gateway_cfg_chat_output: chat_output = "harmony"
+gateway_cfg_reasoning_effort: reasoning_effort = "low"
+gateway_cfg_enable_thinking: (no definido)
+
+===== ARRANQUE llama-server (127.0.0.1:8080) =====
+llama_server_pid=1041
+llama_server_ready=1 http_health=200
+llama_health_body: {"status":"ok"}
+
+===== PLANTILLA DEL GGUF (/props y /apply-template del propio llama-server) =====
+gguf_model_alias: D:/Models/lmstudio-community/gpt-oss-20b-GGUF/gpt-oss-20b-MXFP4.gguf
+gguf_model_ftype: MXFP4 MoE
+gguf_chat_template_len: 15812
+gguf_chat_template_head: '{#-\n  In addition to the normal inputs of `messages` and `tools`, this template also accepts the\n  following kwargs:\n  - "builtin_tools": A list, can contain "browser" and/or "python".\n  - "model_identity": A string that optionally describes the model identity'
+gguf_chat_template_caps: {"supports_object_arguments": true, "supports_parallel_tool_calls": false, "supports_preserve_reasoning": false, "supports_reasoning_effort": true, "supports_string_content": true, "supports_system_role": true, "supports_tool_calls": true, "supports_tools": true, "supports_typed_content": false, "reasoning_effort_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"], "reasoning_effort_rejected": []}
+llama_apply_template_prompt_len: 367
+llama_apply_template_prompt_escaped: <|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-12-22\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>user<|message|>What is a Mixture-of-Experts model? Answer in one short sentence.<|end|><|start|>assistant
+llama_apply_template_prompt_sha256: 2296bbc965c2cd307d00cadf8af2a45ea24cb26824bcee09125ab8ec00997661
+
+===== ARRANQUE moev-gateway (127.0.0.1:8087) =====
+moev_gateway_pid=1160
+moev_gateway_ready=1 http_health=200
+api_key_capturada_en_memoria=si key_len=51
+--- gateway stderr ---
+AVISO: key rotada (--new-key); las anteriores quedan invalidadas al instante. Se muestra UNA vez.
+moev-gateway iter-45-multi-moe-chat-output: config=C:/Users/FoRJa/Downloads/MoEV_Motor_inferencia_Distribuida/v2-stage/moev/config/gateway.gptoss.toml backend=Some("http://127.0.0.1:8080") chat_template=llama-server chat_output=harmony reasoning_effort=Some("low") enable_thinking=None models=["gpt-oss-20b", "standard"] quota_mode=session-log
+moev-gateway iter-45-multi-moe-chat-output escuchando en 127.0.0.1:8087
+
+===== GET /health (sin auth) =====
+{"bind":"127.0.0.1","chat_output":"harmony","chat_template":"llama-server","enable_thinking":null,"models":["gpt-oss-20b","standard"],"port":8087,"quota_mode":"session-log","reasoning_effort":"low","status":"ok","version":"iter-45-multi-moe-chat-output","volatile_keys":false}
+HTTP_STATUS=200
+
+===== GET /v1/models SIN auth (esperado 401) =====
+{"error":{"code":"invalid_api_key","message":"API key ausente, malformada o no reconocida","type":"authentication_error"}}
+HTTP_STATUS=401
+
+===== GET /v1/models CON auth (esperado 200) =====
+{"data":[{"id":"gpt-oss-20b","object":"model","owned_by":"moev"},{"id":"standard","object":"model","owned_by":"moev"}],"object":"list"}
+HTTP_STATUS=200
+
+===== POST /v1/chat/completions NO-stream INSTRUCT (model=gpt-oss-20b, 1 turno) =====
+HTTP_STATUS=200 time_total_s=6.476810
+client_elapsed_ms=6781
+--- response body (no-stream) ---
+{"choices":[{"finish_reason":"stop","index":0,"message":{"content":"Four","role":"assistant"}}],"created":1797941036,"id":"chatcmpl-moev-0b868f64","model":"gpt-oss-20b","object":"chat.completion","usage":{"completion_tokens":16,"cu_used_milli":16,"prompt_tokens":9,"saldo_milli":999999984,"total_tokens":25}}
+assistant_content_repr: 'Four'
+assistant_content_sha256: 12f5aedc5d39035cfd80b4569a521de7b4b577cf206326a6fced1572006c4b04
+assistant_len_chars: 4
+finish_reason: stop
+assistant_tokens_completion: 16
+assistant_tokens_prompt: 9
+assistant_cu_used_milli: 16
+assistant_saldo_milli: 999999984
+instruct_check_non_empty=1
+instruct_check_answer_is_four=1
+instruct_check_no_harmony_leak=1
+instruct_check_no_role_leak=1
+instruct_check_no_special_leak=1
+instruct_check_no_prompt_echo=1
+instruct_check_finish_stop=1
+instruct_check_all=1
+
+===== POST /v1/chat/completions STREAM SSE (model=gpt-oss-20b) =====
+sse_bytes=1578
+sse_termina_con_DONE=1
+--- SSE (recortado a 40 líneas) ---
+data: {"choices":[{"delta":{"content":"Red"},"finish_reason":null,"index":0}],"created":1797941042,"id":"chatcmpl-moev-0b868f64-1797941037","model":"gpt-oss-20b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":","},"finish_reason":null,"index":0}],"created":1797941042,"id":"chatcmpl-moev-0b868f64-1797941037","model":"gpt-oss-20b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" blue"},"finish_reason":null,"index":0}],"created":1797941042,"id":"chatcmpl-moev-0b868f64-1797941037","model":"gpt-oss-20b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":","},"finish_reason":null,"index":0}],"created":1797941043,"id":"chatcmpl-moev-0b868f64-1797941037","model":"gpt-oss-20b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" and"},"finish_reason":null,"index":0}],"created":1797941043,"id":"chatcmpl-moev-0b868f64-1797941037","model":"gpt-oss-20b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" yellow"},"finish_reason":null,"index":0}],"created":1797941043,"id":"chatcmpl-moev-0b868f64-1797941037","model":"gpt-oss-20b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"."},"finish_reason":null,"index":0}],"created":1797941043,"id":"chatcmpl-moev-0b868f64-1797941037","model":"gpt-oss-20b","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"created":1797941043,"id":"chatcmpl-moev-0b868f64-1797941037","model":"gpt-oss-20b","object":"chat.completion.chunk"}
+
+data: [DONE]
+
+
+sse_text_concat (primeros 400 caracteres):
+sse_text_repr: 'Red, blue, and yellow.'
+sse_check_non_empty=1
+sse_check_no_harmony_leak=1
+sse_check_no_think_leak=1
+sse_check_no_special_leak=1
+sse_check_all=1
+
+===== POST /v1/chat/completions NO-stream MULTI-TURNO (system + user + assistant + user) =====
+HTTP_STATUS=200 time_total_s=6.553508
+--- response body (multi-turno) ---
+{"choices":[{"finish_reason":"stop","index":0,"message":{"content":"Four.","role":"assistant"}}],"created":1797941052,"id":"chatcmpl-moev-0b868f64","model":"gpt-oss-20b","object":"chat.completion","usage":{"completion_tokens":19,"cu_used_milli":19,"prompt_tokens":19,"saldo_milli":999999956,"total_tokens":38}}
+
+===== CUOTA PERSISTENTE (ledger de sesión B8) =====
+-rw-r--r-- 1 FoRJa 197609 331 Dec 22 13:04 /d/moev-prueba-20261213/gateway-gptoss/moev-session-gptoss.moevlog
+ledger_bytes=331
+
+===== LLAMA-SERVER LOG (carga del modelo y tiempos reales) =====
+0.33.694.714 I srv  server_run_i: model loaded
+0.46.604.609 I slot print_timing: id  0 | task 0 | prompt eval time =    3297.47 ms /    79 tokens (   41.74 ms per token,    23.96 tokens per second)
+0.46.604.640 I slot print_timing: id  0 | task 0 |        eval time =    3143.13 ms /    16 tokens (  209.54 ms per token,     4.77 tokens per second)
+0.46.604.646 I slot print_timing: id  0 | task 0 |       total time =    6440.60 ms /    95 tokens
+0.46.604.853 I slot      release: id  0 | task 0 | stop processing: n_tokens = 94, truncated = 0
+0.54.116.096 I slot print_timing: id  0 | task 18 | prompt eval time =    2390.03 ms /    76 tokens (   31.45 ms per token,    31.80 tokens per second)
+0.54.116.113 I slot print_timing: id  0 | task 18 |        eval time =    3298.87 ms /    22 tokens (  157.09 ms per token,     6.37 tokens per second)
+0.54.116.116 I slot print_timing: id  0 | task 18 |       total time =    5688.90 ms /    98 tokens
+0.54.116.181 I slot      release: id  0 | task 18 | stop processing: n_tokens = 97, truncated = 0
+1.03.068.634 I slot print_timing: id  0 | task 42 | prompt eval time =    3534.52 ms /   105 tokens (   33.66 ms per token,    29.71 tokens per second)
+1.03.068.658 I slot print_timing: id  0 | task 42 |        eval time =    2996.77 ms /    19 tokens (  166.49 ms per token,     6.01 tokens per second)
+1.03.068.662 I slot print_timing: id  0 | task 42 |       total time =    6531.29 ms /   124 tokens
+1.03.068.751 I slot      release: id  0 | task 42 | stop processing: n_tokens = 123, truncated = 0
+
+===== INTEGRIDAD DEL GGUF ORIGINAL (solo lectura) =====
+gguf_size_bytes_after: 12109565632
+gguf_mtime_epoch_after: 1756766331
+gguf_original_unchanged=1
+nota_honesta_1: prueba en UNA sola máquina por loopback (no multi-máquina LAN/WAN).
+nota_honesta_2: chat_template="llama-server" renderiza con /apply-template del GGUF; chat_output="harmony" oculta analysis y entrega solo el canal final (gpt-oss). El streaming sigue cargando cuota por estimación ~4 B/token por chunk (los receipts firmados por token son posteriores).
+nota_honesta_3: el GGUF original se abrió en solo lectura; el script no escribe en su carpeta.
+
+===== CIERRE =====
+date_utc_end: 2026-12-22T12:04:16Z
+key_leak_check_sk_moev_occurrences=0
+SMOKE_MOE_GATEWAY_OK profile=gptoss model=gpt-oss-20b

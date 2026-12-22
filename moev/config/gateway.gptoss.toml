@@ -1,0 +1,29 @@
+# Configuración de referencia de moev-gateway delante de llama-server
+# sirviendo gpt-oss-20b MXFP4 (Apache-2.0, catálogo config/models.toml).
+# Puerto 8087 (gateway) -> 8080 (llama-server).
+#
+# Plantilla: `llama-server` usa la plantilla Harmony incrustada en el GGUF
+# (`/apply-template`). `chat_output = "harmony"` filtra la salida de
+# `/completion` y entrega solo el canal `final` (el razonamiento `analysis`
+# se oculta al cliente; los tokens contabilizados son los reales).
+# `reasoning_effort` se pasa como kwarg a `/apply-template` (low reduce
+# latencia en CPU).
+#
+# Sin claves de secreto aquí por diseño (el gateway rechaza el arranque si
+# aparecen). La API key se genera al arrancar y se muestra UNA vez.
+
+bind = "127.0.0.1"
+port = 8087
+models = ["gpt-oss-20b", "standard"]
+backend_url = "http://127.0.0.1:8080"
+chat_template = "llama-server"
+chat_output = "harmony"
+reasoning_effort = "low"
+max_tokens_cap = 512
+rate_limit_per_min = 60
+
+# Cuota persistente sobre ledger de sesión append-only con CRC32 (B8).
+[quota]
+mode = "session-log"
+path = "moev-session-gptoss.moevlog"
+initial_milli = 1000000000

@@ -141,9 +141,12 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-44-f3-chat-template");
+    assert_eq!(v["version"], "iter-45-multi-moe-chat-output");
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
+    assert_eq!(v["chat_output"], "raw");
+    assert_eq!(v["reasoning_effort"], serde_json::Value::Null);
+    assert_eq!(v["enable_thinking"], serde_json::Value::Null);
 }
 
 #[tokio::test]
@@ -857,4 +860,97 @@ async fn chat_backend_olmo_rol_invalido_400() {
         backend.complete(&req, 64),
         Err(GatewayError::InvalidRequest(_))
     ));
+}
+
+// ─── F3b: salida Harmony de gpt-oss y reasoning_effort ───────────────────
+
+#[test]
+fn config_parsea_chat_output_y_reasoning_effort() {
+    use moev_gateway::ChatOutput;
+    let c = GatewayConfig::load_from_str("chat_output = \"harmony\"\nreasoning_effort = \"low\"\n")
+        .unwrap();
+    assert_eq!(c.chat_output, ChatOutput::Harmony);
+    assert_eq!(c.reasoning_effort.as_deref(), Some("low"));
+    let d = GatewayConfig::load_from_str("port = 8087\n").unwrap();
+    assert_eq!(d.chat_output, ChatOutput::Raw);
+    assert_eq!(d.reasoning_effort, None);
+    assert_eq!(d.enable_thinking, None);
+    let e = GatewayConfig::load_from_str("enable_thinking = false\n").unwrap();
+    assert_eq!(e.enable_thinking, Some(false));
+    let err = GatewayConfig::load_from_str("chat_output = \"xml\"\n").unwrap_err();
+    assert!(format!("{err}").contains("chat_output inválido"));
+    assert!(GatewayConfig::load_from_str("reasoning_effort = \"  \"\n").is_err());
+}
+
+#[tokio::test]
+async fn chat_backend_harmony_filtra_solo_canal_final() {
+    use moev_gateway::backend::LlamaServerBackend;
+    use moev_gateway::{ChatOutput, ChatTemplate};
+    let (url, captured) = mock_http(&[
+        "{\"prompt\":\"HARMONY\"}",
+        "{\"content\":\"<|channel|>analysis<|message|>pienso<|end|><|start|>assistant<|channel|>final<|message|>four\",\"tokens_predicted\":44}",
+    ]);
+    let backend = LlamaServerBackend::new(&url, ChatTemplate::LlamaServer)
+        .with_output(ChatOutput::Harmony)
+        .with_reasoning_effort(Some("low".into()))
+        .with_enable_thinking(Some(false));
+    let req = ChatRequest {
+        model: "gpt-oss-20b".into(),
+        messages: vec![moev_gateway::ChatMessage {
+            role: "user".into(),
+            content: "What is 2+2?".into(),
+        }],
+        stream: Some(false),
+        max_tokens: Some(64),
+        temperature: None,
+    };
+    let out = backend.complete(&req, 256).unwrap();
+    assert_eq!(out.text, "four");
+    // Los tokens contabilizados son los REALES (incluye el razonamiento oculto).
+    assert_eq!(out.tokens_generated, 44);
+    let tpl: serde_json::Value = {
+        let bodies = captured.lock().unwrap();
+        serde_json::from_str(&bodies[0]).expect("cuerpo /apply-template JSON")
+    };
+    assert_eq!(tpl["chat_template_kwargs"]["reasoning_effort"], "low");
+    assert_eq!(tpl["chat_template_kwargs"]["enable_thinking"], false);
+    assert!(tpl.get("reasoning_effort").is_none());
+}
+
+#[tokio::test]
+async fn chat_backend_harmony_stream_filtra_analysis() {
+    use moev_gateway::backend::LlamaServerBackend;
+    use moev_gateway::{ChatOutput, ChatTemplate};
+    let sse = concat!(
+        "data: {\"content\":\"<|channel|>\"}\n\n",
+        "data: {\"content\":\"analysis\"}\n\n",
+        "data: {\"content\":\"<|message|>\"}\n\n",
+        "data: {\"content\":\"pienso\"}\n\n",
+        "data: {\"content\":\"<|end|>\"}\n\n",
+        "data: {\"content\":\"<|start|>\"}\n\n",
+        "data: {\"content\":\"assistant\"}\n\n",
+        "data: {\"content\":\"<|channel|>\"}\n\n",
+        "data: {\"content\":\"final\"}\n\n",
+        "data: {\"content\":\"<|message|>\"}\n\n",
+        "data: {\"content\":\"four\"}\n\n",
+        "data: {\"content\":\"\",\"stop\":true}\n\n"
+    );
+    let (url, _captured) = mock_http(&["{\"prompt\":\"HARMONY\"}", sse]);
+    let backend =
+        LlamaServerBackend::new(&url, ChatTemplate::LlamaServer).with_output(ChatOutput::Harmony);
+    let req = ChatRequest {
+        model: "gpt-oss-20b".into(),
+        messages: vec![moev_gateway::ChatMessage {
+            role: "user".into(),
+            content: "What is 2+2?".into(),
+        }],
+        stream: Some(true),
+        max_tokens: Some(64),
+        temperature: None,
+    };
+    let mut text = String::new();
+    for chunk in backend.stream(&req, 256).unwrap() {
+        text.push_str(&chunk.unwrap());
+    }
+    assert_eq!(text, "four");
 }

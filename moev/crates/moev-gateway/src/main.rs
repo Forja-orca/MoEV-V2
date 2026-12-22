@@ -71,11 +71,14 @@ async fn main() -> Result<(), moev_gateway::GatewayError> {
     }
 
     eprintln!(
-        "moev-gateway {GATEWAY_VERSION}: config={} backend={:?} chat_template={} models={:?} \
-         quota_mode={}",
+        "moev-gateway {GATEWAY_VERSION}: config={} backend={:?} chat_template={} chat_output={} \
+         reasoning_effort={:?} enable_thinking={:?} models={:?} quota_mode={}",
         path.display(),
         cfg.backend_url,
         cfg.chat_template.as_str(),
+        cfg.chat_output.as_str(),
+        cfg.reasoning_effort,
+        cfg.enable_thinking,
         cfg.models,
         cfg.quota_mode.as_str()
     );

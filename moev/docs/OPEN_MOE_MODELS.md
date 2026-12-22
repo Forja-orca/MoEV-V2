@@ -9,8 +9,8 @@ licencia permisiva (Apache-2.0)** sin depender de una GPU de centro de datos.
 | ID en gateway | Repositorio oficial | Licencia | Total / Activos | Tamaño GGUF aprox. | Nodos 2 GB (útil 1,25 GB) | Nodos 8 GB (útil 4,8 GB) | Rol en MoEV |
 |---|---|---|---:|---:|---:|---:|---|
 | `olmoe-7b` (`tiny`) | `allenai/OLMoE-1B-7B-0924-Instruct` | **Apache-2.0** | 7B / **1B** | 4,21 GB reales (`Q4_K_M`) | 4 | 1 | **Borde / entrada**: portátiles antiguos, 4–6 GB RAM. Pesos, código y datos abiertos (Ai2). **Verificado en disco local y servido como chat instruct por llama-server tras moev-gateway con chat template (2026-12-22)**. |
-| `gpt-oss-20b` (`standard`) | `openai/gpt-oss-20b` | **Apache-2.0** | 21B / **3,6B** | ~12–14 GB (4-bit) / ~16 GB (MXFP4) | 12 | 3 | **Cluster doméstico rápido**: excelente relación calidad/RAM en 3 nodos de 8 GB. |
-| `qwen3-30b-a3b` (`standard`) | `Qwen/Qwen3-30B-A3B` | **Apache-2.0** | 30,5B / **3,3B** | ~18–20 GB (Q4_K_M) | 16 | 4 | **Razonamiento / código**: 3,3B activos → inferencia ágil en 4 PCs reciclados de 8 GB. |
+| `gpt-oss-20b` (`standard`) | `openai/gpt-oss-20b` | **Apache-2.0** | 21B / **3,6B** | 12,11 GB reales (`MXFP4`) | 12 | 3 | **Cluster doméstico rápido**: excelente relación calidad/RAM en 3 nodos de 8 GB. **Verificado en disco local (original de `D:/Models`, solo lectura) y servido con plantilla Harmony por llama-server tras moev-gateway (2026-12-22)**. |
+| `qwen3-30b-a3b` (`standard`) | `Qwen/Qwen3-30B-A3B` | **Apache-2.0** | 30,5B / **3,3B** | 18,56 GB reales (`Q4_K_M`) | 16 | 4 | **Razonamiento / código**: 3,3B activos → inferencia ágil en 4 PCs reciclados de 8 GB. **Verificado en disco local y servido con plantilla ChatML (sin thinking) por llama-server tras moev-gateway (2026-12-22)**. |
 | `qwen3-235b-a22b` (`high`, bonus) | `Qwen/Qwen3-235B-A22B` | **Apache-2.0** | 235B / **22B** | ~80–130 GB (3–4 bit) | 96 | 24 | **Federación comunitaria**: inteligencia frontera repartida en 24 nodos de 8 GB. |
 
 ## 2. Modelo de verificación local (CI / smoke-test determinista)
@@ -36,9 +36,46 @@ licencia permisiva (Apache-2.0)** sin depender de una GPU de centro de datos.
   `pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256`). **Límite honesto**: prueba en UNA
   máquina (loopback); el GGUF base de iter-43 (`pins/OLMOE_MODEL_HASH.txt`) se
   conserva solo como histórico: no es instruct.
-- Honestidad: `gpt-oss-20b` y `qwen3-30b-a3b` **no están descargados ni
-  medidos** en este host. Sus hashes exactos se añaden a `pins/` cuando se
-  ejecuten en silicio real.
+- **`gpt-oss-20b` MXFP4 (verificado 2026-12-22, iter-45)**:
+  `gpt-oss-20b-MXFP4.gguf`, 12.109.565.632 B, SHA-256
+  `65d06d31a3977d553cb3af137b5c26b5f1e9297a6aaa29ae7caa98788cde53ab` (coincide
+  con el LFS oid de `lmstudio-community/gpt-oss-20b-GGUF`, base
+  `openai/gpt-oss-20b`). Pin: `pins/GPTOSS_MODEL_HASH.txt`. El archivo YA estaba
+  en `D:/Models/lmstudio-community/gpt-oss-20b-GGUF/` y se abrió en **solo
+  lectura**: tamaño y mtime (`1756766331`) iguales antes y después. Plantilla
+  Harmony incrustada en el GGUF (`/apply-template`, 15.812 caracteres; admite
+  `reasoning_effort`), `chat_output = "harmony"` (F3b: el gateway oculta los
+  canales internos `analysis`/`commentary` y entrega solo `final`; los tokens
+  contabilizados siguen siendo los reales de llama-server, con razonamiento
+  oculto incluido) y `reasoning_effort = "low"` (en `chat_template_kwargs`).
+  No-stream: «Four» (16 tokens reales, 6,48 s, 16 mCU descontados, eval
+  4,77–6,01 tok/s CPU, prompt eval 24–32 tok/s); SSE: `Red, blue, and yellow.`
+  (1.5 KB, cierra con `[DONE]`, sin fugas de `<|channel|>`); multi-turno:
+  «Four.» (19 tokens). Evidencia real: `evidence/iter45-gptoss-20b-real.log`
+  (hash en `pins/GPTOSS_GATEWAY_PROOF.sha256`).
+- **`qwen3-30b-a3b` Q4_K_M (verificado 2026-12-22, iter-45)**:
+  `Qwen3-30B-A3B-Q4_K_M.gguf`, 18.556.685.824 B, SHA-256
+  `0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5` (coincide
+  con el LFS oid de `Qwen/Qwen3-30B-A3B-GGUF`, revisión
+  `e4d4bafdfb96a411a163846265362aceb0b9c63a`). Pin:
+  `pins/QWEN3_30B_A3B_MODEL_HASH.txt`. `D:/Models` no tenía un GGUF completo de
+  Qwen3-30B-A3B, así que se descargó a `D:/moev-prueba-20261213/models/`
+  (`evidence/iter45-qwen3-30b-a3b-download.log`); no se tocó ningún original de
+  `D:/Models`. Plantilla ChatML del GGUF (`/apply-template`, 4.100 caracteres).
+  Hallazgo real: `enable_thinking` **solo** llega a la plantilla si va dentro de
+  `chat_template_kwargs` (en top-level llama-server lo ignora y Qwen3 razona en
+  ` thinking…` hasta agotar `max_tokens`); el gateway envía ahora los kwargs de
+  plantilla en `chat_template_kwargs` y `enable_thinking = false` produce
+  `<|im_start|>assistant\n thinking\n\n</think>\n\n…`. No-stream: «Four» (2 tokens, 2,46 s,
+  2 mCU descontados, eval 6,62 tok/s CPU, prompt eval 12,6 tok/s); SSE:
+  `Red, Blue, Yellow.` (cierra con `[DONE]`); multi-turno: «4» (2 tokens,
+  2,01 s). Evidencia real: `evidence/iter45-qwen3-30b-a3b-real.log` (hash en
+  `pins/QWEN3_GATEWAY_PROOF.sha256`).
+- **Límite honesto (ambos)**: prueba en UNA máquina (loopback), en CPU sin GPU
+  (`-ngl 0`, 16 hilos); la cuota en streaming sigue siendo estimada (~4 B/token
+  por chunk). "Los 3 modelos MoE principales del catálogo están verificados" =
+  ya hay GGUF real, hash cotejado y servicio medido para los 3; el tier federado
+  `qwen3-235b-a22b` **no está descargado ni medido**.
 
 ## 3. Física real de RAM vs cómputo en MoE
 
@@ -75,3 +112,18 @@ bash scripts/smoke-olmoe-gateway.sh
 `llama-server` (por defecto: `/apply-template` con la plantilla del GGUF) y
 `flatten` (F1, solo diagnóstico). Los alias `tiny`, `standard` y `high` siguen
 funcionando para compatibilidad con clientes y tests existentes.
+
+Para gpt-oss-20b y qwen3-30b-a3b (iter-45, ambos con `chat_template =
+"llama-server"` y dos plantillas GGUF distintas):
+
+```bash
+# gpt-oss-20b (config/gateway.gptoss.toml: chat_output="harmony", reasoning_effort="low")
+bash scripts/smoke-moe-gateway.sh gptoss
+# qwen3-30b-a3b (config/gateway.qwen3.toml: chat_output="raw", enable_thinking=false)
+bash scripts/smoke-moe-gateway.sh qwen3
+```
+
+Opciones nuevas del TOML/`/health`: `chat_output` (`raw` | `harmony`),
+`reasoning_effort` (kwarg de plantilla, p. ej. gpt-oss) y `enable_thinking`
+(kwarg booleano, p. ej. Qwen3). Todos se envían en
+`chat_template_kwargs` de `/apply-template`.

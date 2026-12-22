@@ -1,0 +1,70 @@
+   Compiling moev-gateway v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-gateway)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.57s
+     Running unittests src\lib.rs (D:/cargo-target/moev-iter45\debug\build\moev-gateway/aa7798addc89fc4a\out\moev_gateway-aa7798addc89fc4a.exe)
+
+running 11 tests
+test chat_template::tests::olmo_multiturno_con_sistema ... ok
+test chat_template::tests::parse_modos ... ok
+test chat_template::tests::olmo_un_turno_usuario ... ok
+test chat_template::tests::olmo_vacio_y_rol_desconocido_fallan ... ok
+test harmony::tests::harmony_extrae_solo_final ... ok
+test harmony::tests::harmony_stream_igual_que_entero_con_cualquier_troceo ... ok
+test harmony::tests::harmony_sin_final_es_vacio ... ok
+test harmony::tests::harmony_stream_final_directo_sin_start ... ok
+test chat_template::tests::olmo_ultimo_assistant_sin_prompt_generacion ... ok
+test harmony::tests::parse_chat_output ... ok
+test harmony::tests::harmony_respuesta_plana_pasa_tal_cual ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (D:/cargo-target/moev-iter45\debug\build\moev-gateway/4a37193e90fd6f6b\out\moev_gateway-4a37193e90fd6f6b.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\gateway_tests.rs (D:/cargo-target/moev-iter45\debug\build\moev-gateway/ae4e9ead073af454\out\gateway_tests-ae4e9ead073af454.exe)
+
+running 33 tests
+test audit_line_sin_secretos ... ok
+test catalogo_moe_apache2_resuelve_alias_y_ids_reales ... ok
+test chat_backend_olmo_rol_invalido_400 ... ok
+test config_rechaza_bind_no_loopback_sin_flag ... ok
+test auth_esquema_no_bearer_401 ... ok
+test auth_key_invalida_401 ... ok
+test chat_backend_no_configurado_503 ... ok
+test cuota_agotada_429_insufficient_quota ... ok
+test chat_campos_openai_desconocidos_ignorados ... ok
+test config_default_es_loopback_8787 ... ok
+test chat_stream_sin_backend_devuelve_503 ... ok
+test config_rechaza_seccion_auth ... ok
+test config_parsea_chat_template ... ok
+test config_rechaza_secretos_en_toml ... ok
+test config_parsea_chat_output_y_reasoning_effort ... ok
+test chat_model_desconocido_404 ... ok
+test chat_fluye_y_descuenta_cu_real ... ok
+test message_fluye_y_reporta_saldo ... ok
+test rotate_invalida_la_anterior ... ok
+test volatile_store_no_persiste ... ok
+test models_sin_auth_401 ... ok
+test models_con_auth_200_y_formato_key ... ok
+test rate_limit_429_y_retry_after ... ok
+test chat_stream_cierra_con_done ... ok
+test chat_stream_devuelve_sse_valido ... ok
+test health_sin_auth_200 ... ok
+test chat_backend_olmo_envia_prompt_con_plantilla ... ok
+test chat_backend_harmony_filtra_solo_canal_final ... ok
+test chat_backend_modo_llama_server_usa_apply_template ... ok
+test chat_backend_harmony_stream_filtra_analysis ... ok
+test gateway_quota_persiste_tras_reinicio ... ok
+test gateway_quota_session_log_corrupto_se_rechaza ... ok
+test rate_limit_map_acotado ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+   Doc-tests moev_gateway
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

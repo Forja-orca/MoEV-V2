@@ -1,0 +1,28 @@
+# Configuración de referencia de moev-gateway delante de llama-server
+# sirviendo Qwen3-30B-A3B Q4_K_M (Apache-2.0, catálogo config/models.toml).
+# Puerto 8087 (gateway) -> 8080 (llama-server).
+#
+# Plantilla: `llama-server` usa la plantilla ChatML de Qwen3 incrustada en el
+# GGUF (`/apply-template`, fail-closed). `enable_thinking = false` se pasa
+# como kwarg a `/apply-template`: Qwen3 responde directo, sin bloque de
+# razonamiento. La salida se entrega tal cual (`chat_output = "raw"`): Qwen3
+# no usa canales Harmony.
+#
+# Sin claves de secreto aquí por diseño (el gateway rechaza el arranque si
+# aparecen). La API key se genera al arrancar y se muestra UNA vez.
+
+bind = "127.0.0.1"
+port = 8087
+models = ["qwen3-30b-a3b", "standard"]
+backend_url = "http://127.0.0.1:8080"
+chat_template = "llama-server"
+chat_output = "raw"
+enable_thinking = false
+max_tokens_cap = 512
+rate_limit_per_min = 60
+
+# Cuota persistente sobre ledger de sesión append-only con CRC32 (B8).
+[quota]
+mode = "session-log"
+path = "moev-session-qwen3.moevlog"
+initial_milli = 1000000000

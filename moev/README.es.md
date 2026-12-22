@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--44-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--45-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -111,6 +111,29 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   13 mCU descontados), SSE que cierra con `[DONE]`, multi-turno «4»
   (`evidence/iter44-olmoe-instruct-chat-template-real.log`, hash en
   `pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256`). Solo una máquina.
+- **iter-45**: los otros dos modelos MoE principales ya se sirven de verdad tras
+  `moev-gateway` con `chat_template = "llama-server"` (dos plantillas GGUF
+  distintas, `/apply-template`):
+  - `gpt-oss-20b` MXFP4 (12.109.565.632 B, SHA-256 `65d06d31…cde53ab`, fijado en
+    `pins/GPTOSS_MODEL_HASH.txt`; original en `D:/Models` en solo lectura,
+    `gguf_original_unchanged=1`). Plantilla Harmony más `chat_output = "harmony"`
+    (F3b): el gateway oculta el canal `analysis` y entrega solo `final`;
+    `reasoning_effort = "low"` va en `chat_template_kwargs`. Respuesta no-stream
+    «Four» (16 tokens de completion reales, con razonamiento, 6,48 s, 16 mCU
+    descontados, eval 4,77–6,01 tok/s CPU), SSE `Red, blue, and yellow.` que
+    cierra con `[DONE]`, multi-turno «Four.» (`evidence/iter45-gptoss-20b-real.log`,
+    hash en `pins/GPTOSS_GATEWAY_PROOF.sha256`).
+  - `qwen3-30b-a3b` Q4_K_M (18.556.685.824 B, SHA-256 `0d003f66…1aa8f5` = LFS oid
+    de HF, fijado en `pins/QWEN3_30B_A3B_MODEL_HASH.txt`; descargado a
+    `D:/moev-prueba-20261213/models/` porque `D:/Models` no tenía un GGUF
+    completo de Qwen3-30B-A3B). Plantilla ChatML más
+    `chat_template_kwargs.enable_thinking = false`. Respuesta no-stream «Four»
+    (2 tokens, 2,46 s, 2 mCU descontados), SSE `Red, Blue, Yellow.` que cierra
+    con `[DONE]`, multi-turno «4» (`evidence/iter45-qwen3-30b-a3b-real.log`, hash
+    en `pins/QWEN3_GATEWAY_PROOF.sha256`).
+  Ambos con 401 sin key / 200 con key, ledger `session-log` persistente y
+  `key_leak_check=0`. Solo una máquina (loopback); la cuota en streaming sigue
+  estimándose (~4 B/token por chunk).
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

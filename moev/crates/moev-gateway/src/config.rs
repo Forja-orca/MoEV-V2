@@ -7,6 +7,7 @@
 
 use crate::chat_template::ChatTemplate;
 use crate::error::GatewayError;
+use crate::harmony::ChatOutput;
 use serde::Deserialize;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -133,6 +134,15 @@ pub struct GatewayConfig {
     /// Plantilla de chat (F3) para construir el prompt del backend.
     /// Default `llama-server` (`/apply-template` con la plantilla del GGUF).
     pub chat_template: ChatTemplate,
+    /// Filtro de la salida del backend (F3b): `raw` (default) o `harmony`
+    /// (devuelve solo el canal `final` de gpt-oss).
+    pub chat_output: ChatOutput,
+    /// Nivel de esfuerzo de razonamiento que se pasa a `/apply-template`
+    /// (kwarg de plantilla; `None` = el default del modelo).
+    pub reasoning_effort: Option<String>,
+    /// Kwarg de plantilla `enable_thinking` para `/apply-template` (Qwen3:
+    /// `false` responde sin bloque de razonamiento).
+    pub enable_thinking: Option<bool>,
     /// Tope duro de `max_tokens` por petición. Default `2048`.
     pub max_tokens_cap: u32,
 }
@@ -152,6 +162,9 @@ impl Default for GatewayConfig {
             quota_log_path: PathBuf::from("moev-session.moevlog"),
             backend_url: None,
             chat_template: ChatTemplate::LlamaServer,
+            chat_output: ChatOutput::Raw,
+            reasoning_effort: None,
+            enable_thinking: None,
             max_tokens_cap: 2048,
         }
     }
@@ -244,6 +257,21 @@ impl GatewayConfig {
         if let Some(t) = f.chat_template {
             c.chat_template = ChatTemplate::parse(&t)?;
         }
+        if let Some(o) = f.chat_output {
+            c.chat_output = ChatOutput::parse(&o)?;
+        }
+        if let Some(e) = f.reasoning_effort {
+            let e = e.trim();
+            if e.is_empty() || e.len() > 32 {
+                return Err(GatewayError::Config(
+                    "reasoning_effort debe ser un nivel no vacío (máx. 32 caracteres)".into(),
+                ));
+            }
+            c.reasoning_effort = Some(e.to_string());
+        }
+        if let Some(b) = f.enable_thinking {
+            c.enable_thinking = Some(b);
+        }
         if let Some(v) = f.max_tokens_cap {
             c.max_tokens_cap = v;
         }
@@ -291,6 +319,9 @@ struct ConfigFile {
     quota: Option<QuotaSection>,
     backend_url: Option<String>,
     chat_template: Option<String>,
+    chat_output: Option<String>,
+    reasoning_effort: Option<String>,
+    enable_thinking: Option<bool>,
     max_tokens_cap: Option<u32>,
 }
 
