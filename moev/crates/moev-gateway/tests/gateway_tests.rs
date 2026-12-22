@@ -1768,3 +1768,42 @@ async fn cuerpo_mayor_a_2mib_devuelve_413_openai() {
         assert_eq!(v["error"]["type"], "invalid_request_error");
     }
 }
+
+#[tokio::test]
+async fn m8b_minimo_1_mcu_rechazo_saldo_cero_y_receipt_id_invalido() {
+    // 1. 1 token en M8B (tiny) truncaba a 0 mCU; ahora factura mínimo 1 mCU.
+    let st = state(10, 60, Arc::new(FakeBackend { tokens: 1 }));
+    let key = generar_key(&st);
+    let quota = Arc::clone(&st.quota);
+    let router = app(st);
+    let body = serde_json::json!({
+        "model": "tiny",
+        "messages": [{"role": "user", "content": "hi"}],
+        "max_tokens": 2,
+    });
+    let res = router
+        .clone()
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = body_json(res).await;
+    assert_eq!(v["usage"]["cu_used_milli"], 1);
+    assert_eq!(quota.snapshot().saldo_milli, 9);
+
+    // 2. ID de receipt inválido se rechaza antes de consultar el ledger.
+    let res_bad = router
+        .oneshot(req_get("/v1/receipts/no-es-receipt", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(res_bad.status(), StatusCode::NOT_FOUND);
+
+    // 3. Con saldo 0, max_tokens=2 en tiny se rechaza (hold mínimo = 1 mCU).
+    let st_zero = state(0, 60, Arc::new(FakeBackend { tokens: 2 }));
+    let key_zero = generar_key(&st_zero);
+    let res_zero = app(st_zero)
+        .oneshot(req_post("/v1/chat/completions", &key_zero, &body))
+        .await
+        .unwrap();
+    assert_eq!(res_zero.status(), StatusCode::TOO_MANY_REQUESTS);
+}

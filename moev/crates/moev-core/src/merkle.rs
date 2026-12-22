@@ -3,6 +3,13 @@
 //! Promoción en niveles impares: el ÚLTIMO nodo de un nivel de longitud impar
 //! sube sin cambiar; su entrada en la prueba es `None` (bug F1-2 corregido:
 //! el verificador debe avanzar el índice igualmente).
+//!
+//! Separación de dominio RFC 6962 §2.1 (`iter-54a`, cierre de segunda
+//! preimagen): las hojas se hashean con prefijo `0x00` (`H(0x00 || hoja)`) y
+//! los nodos internos con prefijo `0x01` (`H(0x01 || izq || der)`), impidiendo
+//! confundir una hoja de 64 bytes con un nodo interno. El log de transparencia
+//! append-only completo (pruebas de consistencia + endpoint HTTP) entra en
+//! `iter-55` (`H-04`).
 
 use crate::error::CoreError;
 
@@ -55,10 +62,7 @@ impl MerkleTree {
         if data.is_empty() {
             return Err(CoreError::BadLength(1, 0));
         }
-        let leaves: Vec<[u8; 32]> = data
-            .chunks(LEAF_SIZE)
-            .map(|c| blake3::hash(c).as_bytes().to_owned())
-            .collect();
+        let leaves: Vec<[u8; 32]> = data.chunks(LEAF_SIZE).map(hash_leaf).collect();
         let n_leaves =
             u8::try_from(leaves.len()).map_err(|_| CoreError::BadLength(255, leaves.len()))?;
         tree_from_leaf_hashes(leaves, n_leaves)
@@ -120,7 +124,7 @@ impl MerkleProof {
         if leaf.is_empty() || leaf.len() > LEAF_SIZE {
             return Err(CoreError::BadLength(LEAF_SIZE, leaf.len()));
         }
-        let mut cur = blake3::hash(leaf).as_bytes().to_owned();
+        let mut cur = hash_leaf(leaf);
         let mut idx = self.leaf_index;
         let mut n = usize::from(self.n_leaves);
         for entry in &self.siblings {
@@ -198,6 +202,9 @@ pub fn tree_from_leaf_hashes(leaves: Vec<[u8; 32]>, n_leaves: u8) -> Result<Merk
     if leaves.is_empty() {
         return Err(CoreError::BadLength(1, 0));
     }
+    if leaves.len() != usize::from(n_leaves) {
+        return Err(CoreError::BadLength(usize::from(n_leaves), leaves.len()));
+    }
     let mut levels = vec![leaves];
     while levels.last().is_some_and(|l| l.len() > 1) {
         let cur = levels.last().expect("nivel presente");
@@ -219,11 +226,21 @@ pub fn tree_from_leaf_hashes(leaves: Vec<[u8; 32]>, n_leaves: u8) -> Result<Merk
     })
 }
 
-/// Hash de un par de nodos (izquierda || derecha).
+/// Hash de una hoja con separación de dominio RFC 6962 §2.1 (`0x00 || hoja`).
+fn hash_leaf(data: &[u8]) -> [u8; 32] {
+    let mut h = blake3::Hasher::new();
+    h.update(&[0x00]);
+    h.update(data);
+    *h.finalize().as_bytes()
+}
+
+/// Hash de un par de nodos internos con separación de dominio RFC 6962 §2.1
+/// (`0x01 || izquierda || derecha`).
 fn hash_pair(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
-    let mut input = [0u8; 64];
-    input[..32].copy_from_slice(left);
-    input[32..].copy_from_slice(right);
+    let mut input = [0u8; 65];
+    input[0] = 0x01;
+    input[1..33].copy_from_slice(left);
+    input[33..].copy_from_slice(right);
     blake3::hash(&input).as_bytes().to_owned()
 }
 
@@ -252,7 +269,7 @@ mod tests {
             let data: Vec<u8> = (0..n_leaves * 64).map(|i| (i % 251) as u8).collect();
             let leaves: Vec<[u8; 32]> = data
                 .chunks(64)
-                .map(|c| blake3::hash(c).as_bytes().to_owned())
+                .map(super::hash_leaf)
                 .collect();
             let n = leaves.len();
             let tree = tree_from_leaf_hashes(
@@ -306,5 +323,23 @@ mod tests {
         let proof = tree.proof(0).expect("prueba");
         let big = vec![7_u8; LEAF_SIZE + 1];
         assert!(proof.verify(&tree.root(), &big).is_err());
+    }
+
+    #[test]
+    fn rfc6962_separacion_dominio_bloquea_segunda_preimagen_y_valida_n_leaves() {
+        let left = [0x11_u8; 32];
+        let right = [0x22_u8; 32];
+        let mut concat = [0_u8; 64];
+        concat[..32].copy_from_slice(&left);
+        concat[32..].copy_from_slice(&right);
+        assert_ne!(
+            super::hash_leaf(&concat),
+            super::hash_pair(&left, &right),
+            "0x00 || (L||R) nunca debe colisionar con 0x01 || L || R"
+        );
+        assert!(
+            tree_from_leaf_hashes(vec![left, right], 1).is_err(),
+            "leaves.len() != n_leaves debe rechazarse"
+        );
     }
 }

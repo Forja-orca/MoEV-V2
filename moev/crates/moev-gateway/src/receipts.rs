@@ -13,7 +13,7 @@
 //! viaja por TOML ni logs). La clave pública se publica en `/health`
 //! (`receipt_pubkey`) y cada receipt puede consultarse en `GET /v1/receipts/{id}`.
 
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,7 +54,17 @@ impl SignedReceipt {
                 .to_le_bytes(),
         );
         out.extend_from_slice(self.model.as_bytes());
+        out.extend_from_slice(
+            &u32::try_from(self.prompt_hash_hex.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
         out.extend_from_slice(self.prompt_hash_hex.as_bytes());
+        out.extend_from_slice(
+            &u32::try_from(self.completion_merkle_root_hex.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
         out.extend_from_slice(self.completion_merkle_root_hex.as_bytes());
         out.extend_from_slice(&self.token_count.to_le_bytes());
         out.extend_from_slice(&self.cu_used_milli.to_le_bytes());
@@ -62,10 +72,13 @@ impl SignedReceipt {
         out
     }
 
-    /// Verifica la firma Ed25519 y que `pubkey_hex` corresponda al firmante.
+    /// Verifica estrictamente (`verify_strict`) la firma Ed25519 y que los
+    /// hashes/pubkey/firma sean hexadecimal minúsculo de longitud exacta.
     #[must_use]
     pub fn verify(&self) -> bool {
-        let (Some(pk_bytes), Some(sig_bytes)) = (
+        let (Some(_), Some(_), Some(pk_bytes), Some(sig_bytes)) = (
+            decode_hex::<32>(&self.prompt_hash_hex),
+            decode_hex::<32>(&self.completion_merkle_root_hex),
             decode_hex::<32>(&self.pubkey_hex),
             decode_hex::<64>(&self.sig_hex),
         ) else {
@@ -75,7 +88,7 @@ impl SignedReceipt {
             return false;
         };
         let sig = Signature::from_bytes(&sig_bytes);
-        vk.verify(&self.canonical_bytes(), &sig).is_ok()
+        vk.verify_strict(&self.canonical_bytes(), &sig).is_ok()
     }
 }
 
@@ -94,11 +107,15 @@ struct ReceiptStore {
 }
 
 impl ReceiptSigner {
-    /// Genera un par Ed25519 fresco con `getrandom`.
+    /// Genera un par Ed25519 fresco con `getrandom` (fail-closed: nunca
+    /// cae silenciosamente a semilla nula).
+    ///
+    /// # Panics
+    /// Hace panic si el CSPRNG del sistema falla.
     #[must_use]
     pub fn generate() -> Self {
         let mut seed = [0_u8; 32];
-        let _ = getrandom::getrandom(&mut seed);
+        getrandom::getrandom(&mut seed).expect("CSPRNG del sistema no disponible");
         Self::from_seed(seed)
     }
 
@@ -287,7 +304,6 @@ const fn hex_val(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
         b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
         _ => None,
     }
 }
@@ -329,5 +345,26 @@ mod tests {
         altered[300] = "evil".into();
         let r2 = merkle_root_for_tokens(&altered);
         assert_ne!(r1, r2);
+    }
+
+    #[test]
+    fn canonical_bytes_delimita_hashes_y_rechaza_hex_mayusculas() {
+        let signer = ReceiptSigner::generate();
+        let chunks = vec!["hola".into()];
+        let rcpt = signer.issue("olmoe-7b", "prompt", &chunks, 1, 1, 1_700_000_000);
+        assert!(rcpt.verify());
+
+        // Mover caracteres entre prompt_hash_hex y completion_merkle_root_hex
+        // no conserva los bytes canónicos ni el decode de 32 B exactos.
+        let mut shifted = rcpt.clone();
+        let moved = shifted.prompt_hash_hex.pop().expect("hex no vacío");
+        shifted.completion_merkle_root_hex.insert(0, moved);
+        assert_ne!(shifted.canonical_bytes(), rcpt.canonical_bytes());
+        assert!(!shifted.verify());
+
+        // Hex en mayúsculas se rechaza (sin maleabilidad).
+        let mut upper = rcpt;
+        upper.prompt_hash_hex = upper.prompt_hash_hex.to_ascii_uppercase();
+        assert!(!upper.verify());
     }
 }

@@ -230,6 +230,31 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
     }))
 }
 
+/// Cobro mínimo de 1 mCU por generación no vacía (`iter-54a`): evita el abuso
+/// de inferencia gratuita en `M8B` (`1–2` tokens * 400 / 1000 == `0 mCU`) con
+/// `saldo_milli == 0`, manteniendo intacta la aritmética entera de
+/// `moev_core::credit::cu_consumido_milli` para valores >= 1 mCU.
+fn billable_milli(tokens: u64, class: ModelClass) -> u64 {
+    let raw = crate::bridge::cu_consumido_milli_de(tokens, class);
+    if tokens > 0 {
+        raw.max(1)
+    } else {
+        0
+    }
+}
+
+/// Rechaza IDs que no siguen el formato `rcpt-<hex minúsculo>` antes de
+/// escanear el ledger en disco (`iter-54a`).
+fn is_valid_receipt_id(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix("rcpt-") else {
+        return false;
+    };
+    (8..=59).contains(&rest.len())
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 /// `GET /v1/receipts/{id}` — auth + rate limit; devuelve el receipt firmado.
 async fn get_receipt(
     State(st): State<Arc<AppState>>,
@@ -237,6 +262,9 @@ async fn get_receipt(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, GatewayError> {
     authorize(&st, &headers)?;
+    if !is_valid_receipt_id(&id) {
+        return Err(GatewayError::NotFound(format!("receipt {id}")));
+    }
     let rcpt = match st.receipts.get(&id) {
         Some(r) => r,
         // Receipts de un proceso anterior: caen fuera del índice en memoria
@@ -245,6 +273,7 @@ async fn get_receipt(
             .quota
             .find_receipt_json(&id)
             .and_then(|bytes| serde_json::from_slice::<crate::receipts::SignedReceipt>(&bytes).ok())
+            .filter(crate::receipts::SignedReceipt::verify)
             .ok_or_else(|| GatewayError::NotFound(format!("receipt {id}")))?,
     };
     Ok(Json(serde_json::to_value(rcpt).unwrap_or(Value::Null)))
@@ -330,7 +359,7 @@ async fn chat_completions(
     // Guard pre-petición ATÓMICO: reserva (hold) de la ESTIMACIÓN máxima
     // (max_tokens) bajo el mutex de cuota. Dos peticiones concurrentes ya no
     // pueden superar el saldo con la misma foto del snapshot.
-    let estimado = crate::bridge::cu_consumido_milli_de(u64::from(n_solicitado), class);
+    let estimado = billable_milli(u64::from(n_solicitado), class);
     st.quota.reserve(estimado)?;
     if req.stream == Some(true) {
         return chat_stream_sse(&st, &kid, &req, class, cap, estimado);
@@ -342,9 +371,9 @@ async fn chat_completions(
             return Err(e);
         }
     };
-    // Cargo con los tokens REALES del backend (no la estimación) y
+    // Cargo con los tokens REALES del backend (mínimo 1 mCU si generó >= 1) y
     // liquidación del hold en una sola operación.
-    let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);
+    let real = billable_milli(out.tokens_generated, class);
     let after = st.quota.settle(estimado, out.tokens_generated, real)?;
     let prompt_tokens: u64 = out.prompt_tokens.unwrap_or_else(|| {
         req.messages
@@ -416,7 +445,7 @@ impl StreamFooter {
         billed_tokens: u64,
         prompt_tokens: u64,
     ) {
-        let billed_milli = crate::bridge::cu_consumido_milli_de(billed_tokens, self.class);
+        let billed_milli = billable_milli(billed_tokens, self.class);
         let receipt = self.receipts.issue(
             &self.model,
             &self.prompt_joined,
@@ -481,7 +510,7 @@ fn liquidar_stream(
     if *settled {
         return Ok(());
     }
-    let milli = crate::bridge::cu_consumido_milli_de(tokens, class);
+    let milli = billable_milli(tokens, class);
     // Ambas implementaciones reales (`VolatileQuota`, `SessionLogQuota`)
     // liberan `held_milli` incluso si `append` falla en disco.
     hold_guard.disarm();
@@ -661,7 +690,7 @@ async fn message(
         .ok_or_else(|| GatewayError::ModelNotFound(req.model.clone()))?;
     let cap = st.config.max_tokens_cap;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
-    let estimado = crate::bridge::cu_consumido_milli_de(u64::from(n_solicitado), class);
+    let estimado = billable_milli(u64::from(n_solicitado), class);
     st.quota.reserve(estimado)?;
     let creq = ChatRequest {
         model: req.model.clone(),
@@ -683,7 +712,7 @@ async fn message(
             return Err(e);
         }
     };
-    let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);
+    let real = billable_milli(out.tokens_generated, class);
     let after = st.quota.settle(estimado, out.tokens_generated, real)?;
     let receipt = st.receipts.issue(
         &req.model,
