@@ -154,13 +154,47 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-55a-hardened");
+    assert_eq!(v["version"], "iter-56b-resource-hour");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
     assert_eq!(v["chat_output"], "raw");
     assert_eq!(v["reasoning_effort"], serde_json::Value::Null);
     assert_eq!(v["enable_thinking"], serde_json::Value::Null);
+    assert_eq!(v["economics_spec"], "ADR-023");
+    assert_eq!(v["resource_unit"], "resource-hour");
+    assert_eq!(v["base_mcu_per_rh"], 14_400);
+    assert_eq!(v["fee_total_mille"], 50);
+    assert_eq!(v["hardware_class"], "worker-8gb");
+    assert_eq!(v["tee_tier_a"], false);
+    assert_eq!(v["active_nodes"], 1);
+    assert_eq!(v["cluster_rh_per_hour_mille"], 1_500);
+}
+
+#[test]
+fn config_adr023_cluster_fields_y_validacion_fail_closed() {
+    let ok = moev_gateway::GatewayConfig::load_from_str(
+        r#"
+hardware_class = "worker-16gb-vram8"
+tee_tier_a = true
+cluster_id = "cluster-alpha-01"
+cluster_active_nodes = 9
+cluster_rh_per_hour_mille = 13000
+"#,
+    )
+    .expect("config válida");
+    assert_eq!(
+        ok.hardware_class,
+        moev_core::credit::HardwareClass::Worker16GBVram8
+    );
+    assert!(ok.tee_tier_a);
+    assert_eq!(ok.cluster_active_nodes, 9);
+    assert_eq!(ok.cluster_rh_per_hour_mille, Some(13_000));
+
+    assert!(moev_gateway::GatewayConfig::load_from_str(r#"hardware_class = "gpu-h100""#).is_err());
+    assert!(moev_gateway::GatewayConfig::load_from_str("cluster_active_nodes = 0").is_err());
+    assert!(moev_gateway::GatewayConfig::load_from_str(r#"cluster_id = "   ""#).is_err());
+    assert!(moev_gateway::GatewayConfig::load_from_str("cluster_rh_per_hour_mille = 0").is_err());
 }
 
 #[tokio::test]

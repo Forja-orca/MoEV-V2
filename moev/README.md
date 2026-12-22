@@ -332,6 +332,37 @@ does not trace to a log in `evidence/`.
 real-model tests are skipped with a clear message. Without a model NOTHING is
 claimed.
 
+## Cluster economics (`ADR-023`, `iter-56b`)
+
+MoEV aligns the economic layer (`crates/moev-core/src/credit.rs`) with the
+distributed inference engine (`ggml-rpc-server --split-mode layer`) under the
+principle *"nobody loads the model alone"*:
+
+- **Unit**: `CU` (`1 CU = 1,000 mCU`), now calibrated by **resource-hour
+  (`RH`)** derived from verified tokens divided by calibrated reference
+  throughput `ρ_ref(model, role, hardware_class)` (never self-reported
+  wall-clock time). All arithmetic is pure integer (`u128`, truncating down).
+- **Rate & fees**: `BASE_MCU_PER_RH = 14,400 mCU/RH` (`14.4 CU/RH`, calibrated
+  to `iter-27 T6`); protocol security fees `τ_total = 5 %` (`3 %` `τ_audit` +
+  `2 %` `τ_arranque` → `95 %` net pool).
+- **Hardware classes (CPU baseline)**: `coordinator` (`1.0 RH/h`),
+  `worker-8gb` (`1.5`), `worker-8gb-vram4` (`2.0`), `worker-16gb-vram8` (`3.0`),
+  `tee_tier_a` (`× 1.2`). GPU classes calibrated on real GPUs (e.g., Colab Pro
+  with `-ngl`) belong to future **`ADR-024` (`iter-57`)**.
+- **Role parity**: `Prefill = 1.0`, `Decode = 1.0` (**1:1 gross / `0.95 h/h`
+  net**, fixing the legacy `133.95×` skew from `iter-27 T6`),
+  `Coordinator = 1.0` (`+15 %` only when `N ≥ 2` workers, double hard cap at
+  `25 %`), `Frio = 0.6`, `Auditoria = 1.2`.
+- **Zero inflation**: `Σ shares + dust + fee == gross` (`dust ≤ N mCU` sent to
+  `τ_arranque`). An `8×8 GB + Coord` cluster (`13.0 RH`) serves `M20B`
+  (`177.84 CU/h` net); `16×8 GB + Coord` (`25.0 RH`) serves `M230B`
+  (`342.00 CU/h` net).
+- **Gateway `/health`**: now exposes `economics_spec`, `resource_unit`,
+  `base_mcu_per_rh`, `fee_total_mille`, `hardware_class`, `tee_tier_a`,
+  `cluster_id`, `active_nodes`, and `cluster_rh_per_hour_mille`. Full
+  `SessionLog kind = 3`, Merkle `ClusterReceipt`, and `X-Cluster-Id` routing
+  follow in `iter-56c`.
+
 ## Repository layout
 
 ```text

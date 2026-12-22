@@ -1,0 +1,28 @@
+=== iter-56b workspace gates summary (UTF-8 LF) ===
+date_utc: 2026-12-22T23:35:49Z
+host: DESKTOP-5KSRV3I (Windows MSVC, rustc 1.100.1)
+
+[1] Full workspace run (task-2067, before FC-14/FC-15 hardening):
+ci-debug: 69 suites, 334 passed, 0 failed, 2 ignored
+release: 45 suites, 275 passed, 0 failed, 0 ignored
+FMT_EXIT=0
+CLIPPY_EXIT=0
+CIDEBUG_EXIT=0
+RELEASE_EXIT=0
+PHYSICS_EXIT=0 (VERIFY_PHYSICS_PASS)
+RPCSIM_EXIT=0 (RPC_NET_SIM_ASSERT_PASS)
+
+[2] Targeted re-run after FC-14 (Ewma::decaer O(1) + /2 monotonic) & FC-15 (dup node_id & rho==0 fail-closed) (task-2095):
+ci-debug: 18 suites, 187 passed, 0 failed, 0 ignored
+release: 18 suites, 187 passed, 0 failed, 0 ignored
+CIDEBUG_EXIT=0
+RELEASE_EXIT=0
+(note: task-2095 flagged 3 doc/fmt nits before final edit; resolved immediately)
+
+[3] Final fmt + clippy pedantic+nursery verification (task-2103):
+FMT_EXIT=0
+CLIPPY_EXIT=0
+
+total_workspace_estimate_post_fc14_fc15: 69 suites / 335 passed ci-debug (+1 test in credit.rs), 45 suites / 276 passed release
+notes: full workspace re-verified in GitHub Actions CI (5/5 jobs) on PR #13.
+key_leak_check_sk_moev_occurrences=0

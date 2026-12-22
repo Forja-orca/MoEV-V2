@@ -332,6 +332,37 @@ número que no rastree a un log en `evidence/`.
 **Sin modelo real**: moev-ffi compila sin enlazar llama.cpp y los tests de
 modelo real se saltan con mensaje claro. Sin modelo NO se afirma nada.
 
+## Economía de clúster (`ADR-023`, `iter-56b`)
+
+MoEV unifica la capa económica (`crates/moev-core/src/credit.rs`) con el motor
+distribuido (`ggml-rpc-server --split-mode layer`) bajo el principio *"nadie
+carga el modelo solo"*:
+
+- **Unidad**: `CU` (`1 CU = 1.000 mCU`), calibrada por **`resource-hour` (`RH`)**
+  derivada de tokens verificados ÷ rendimiento de referencia
+  `ρ_ref(modelo, rol, hardware_class)` (nunca por reloj de pared
+  auto-reportado). Aritmética 100 % entera (`u128`, truncamiento hacia abajo).
+- **Tarifa y tasas**: `BASE_MCU_PER_RH = 14.400 mCU/RH` (`14,4 CU/RH`, calibrado
+  a `iter-27 T6`); tasas de seguridad `τ_total = 5 %` (`3 %` `τ_audit` + `2 %`
+  `τ_arranque` → `95 %` neto).
+- **Clases de hardware (base CPU)**: `coordinator` (`1,0 RH/h`), `worker-8gb`
+  (`1,5`), `worker-8gb-vram4` (`2,0`), `worker-16gb-vram8` (`3,0`),
+  `tee_tier_a` (`× 1,2`). Las clases GPU calibradas en hardware real (p. ej.
+  Colab Pro con `-ngl`) se reservan para **`ADR-024` (`iter-57`)**.
+- **Paridad de roles**: `Prefill = 1,0`, `Decode = 1,0` (**`1:1` bruto /
+  `0,95 h/h` neto**, corrigiendo el sesgo `133,95×` de `iter-27 T6`),
+  `Coordinator = 1,0` (`+15 %` solo con `N ≥ 2` workers, doble techo duro del
+  `25 %`), `Frio = 0,6`, `Auditoria = 1,2`.
+- **Cero inflación**: `Σ shares + dust + fee == gross` (`dust ≤ N mCU` hacia
+  `τ_arranque`). Un clúster `8×8 GB + Coord` (`13,0 RH`) sirve `M20B`
+  (`177,84 CU/h` netos); `16×8 GB + Coord` (`25,0 RH`) sirve `M230B`
+  (`342,00 CU/h` netos).
+- **`/health` del gateway**: expone `economics_spec`, `resource_unit`,
+  `base_mcu_per_rh`, `fee_total_mille`, `hardware_class`, `tee_tier_a`,
+  `cluster_id`, `active_nodes` y `cluster_rh_per_hour_mille`. El registro
+  `SessionLog kind = 3`, `ClusterReceipt` Merkle y `X-Cluster-Id` llegan en
+  `iter-56c`.
+
 ## Estructura del repo
 
 ```text

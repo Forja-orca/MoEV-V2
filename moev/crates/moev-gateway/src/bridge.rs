@@ -223,11 +223,38 @@ pub fn cu_consumido_milli_de(tokens_generados: u64, class: ModelClass) -> u64 {
     credit::cu_consumido_milli(tokens_generados, class.weights())
 }
 
-/// Contabilidad de aporte del motor: tokens verificados → mCU (rol Decode
-/// por defecto en F1; el rol por petición llega con el binding de receipts).
+/// Contabilidad de aporte del motor (legacy §8.1): tokens verificados → mCU.
 #[must_use]
 pub fn cu_aporte_estimado_milli(tokens_verificados: u64, class: ModelClass) -> u64 {
     credit::cu_emitido_milli(tokens_verificados, class.weights(), credit::Rol::Decode)
+}
+
+/// Contabilidad de aporte `ADR-023` (`resource-hour` derivada de `T / ρ_ref`).
+#[must_use]
+pub fn cu_emitido_rh_milli_de(
+    tokens_verificados: u64,
+    rho_ref_tok_h: u64,
+    hw: credit::NodeHardware,
+    rol: credit::Rol,
+) -> u64 {
+    credit::cu_emitido_rh_milli(tokens_verificados, rho_ref_tok_h, hw, rol)
+}
+
+/// Consumo bruto `ADR-023` por fases prefill/decode sobre `cluster_eff_rh_mille`.
+pub fn cu_consumido_rh_milli_de(
+    tokens_prefill: u64,
+    rho_pp_tok_h: u64,
+    tokens_decode: u64,
+    rho_tg_tok_h: u64,
+    cluster_eff_rh_mille: u64,
+) -> Result<u64, String> {
+    credit::cu_consumido_rh_milli(
+        tokens_prefill,
+        rho_pp_tok_h,
+        tokens_decode,
+        rho_tg_tok_h,
+        cluster_eff_rh_mille,
+    )
 }
 
 /// Cuota PERSISTENTE (B8) sobre el ledger de sesión real
