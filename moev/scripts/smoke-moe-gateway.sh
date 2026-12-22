@@ -16,8 +16,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 LLAMA_SERVER="${LLAMA_SERVER:-/d/moev-prueba-20261213/win/llama.cpp/build-server/bin/Release/llama-server.exe}"
 MOEV_GATEWAY="${MOEV_GATEWAY:-/d/cargo-target/deep2/release/moev-gateway.exe}"
-LLAMA_PORT=8080
-GW_PORT=8087
+LLAMA_PORT="${LLAMA_PORT:-8080}"
+GW_PORT="${GW_PORT:-8087}"
 
 case "$PROFILE" in
   gptoss)

@@ -21,8 +21,8 @@ MOEV_GATEWAY="${MOEV_GATEWAY:-/d/cargo-target/deep2/release/moev-gateway.exe}"
 GATEWAY_CFG="${GATEWAY_CFG:-$ROOT/config/gateway.olmoe.toml}"
 WORK_DIR="${WORK_DIR:-/d/moev-prueba-20261213/gateway-olmoe}"
 OUT_LOG="${OUT_LOG:-$ROOT/evidence/iter44-olmoe-instruct-chat-template-real.log}"
-LLAMA_PORT=8080
-GW_PORT=8087
+LLAMA_PORT="${LLAMA_PORT:-8080}"
+GW_PORT="${GW_PORT:-8087}"
 
 mkdir -p "$WORK_DIR"
 rm -f "$WORK_DIR/moev-session-olmoe.moevlog" "$WORK_DIR/gw.out" "$WORK_DIR/gw.err" \
@@ -215,7 +215,7 @@ log "ledger_bytes=$(stat -c '%s' "$WORK_DIR/moev-session-olmoe.moevlog")"
 sec "LLAMA-SERVER LOG (carga del modelo y tiempos reales)"
 grep -iE "model type|model params|model size|general.name|general.architecture|file type|n_expert|model loaded|prompt eval time|eval time|total time|stop processing" "$WORK_DIR/llama-server.log" | tail -30 | tee -a "$OUT_LOG"
 log "nota_honesta_1: prueba en UNA sola máquina por loopback (no multi-máquina LAN/WAN)."
-log "nota_honesta_2: F3 aplica la plantilla OLMo Instruct en moev-gateway (chat_template=\"olmo\"); el prompt renderizado es idéntico byte a byte a /apply-template del GGUF Instruct. El streaming sigue cargando cuota por estimación ~4 B/token por chunk (los receipts firmados por token son posteriores)."
+log "nota_honesta_2: F3 aplica la plantilla OLMo Instruct en moev-gateway (chat_template=\"olmo\"); el prompt renderizado es idéntico byte a byte a /apply-template del GGUF Instruct. Desde iter-49 la cuota se liquida UNA vez al final (tokens reales de Usage; si no llega Usage, estimación 4 B/token de lo emitido), cada respuesta lleva receipt Ed25519 con raíz Merkle por chunk y la clave de firma es persistente (receipt_key_path) si se configura."
 
 sec "CIERRE"
 log "date_utc_end: $(date -u +%FT%TZ)"

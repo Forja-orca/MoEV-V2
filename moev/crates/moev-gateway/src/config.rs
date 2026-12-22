@@ -148,6 +148,14 @@ pub struct GatewayConfig {
     pub enable_thinking: Option<bool>,
     /// Tope duro de `max_tokens` por petición. Default `2048`.
     pub max_tokens_cap: u32,
+    /// Timeout (segundos) de una generación en el backend (`/completion`).
+    /// Default 300 s: un total fijo corto (120 s) aborta generaciones largas
+    /// en CPU/RPC aunque el backend siga produciendo tokens (iter-49).
+    pub backend_timeout_secs: u64,
+    /// Ruta opcional del fichero semilla (32 B) de la clave Ed25519 que firma
+    /// receipts. `None` = clave efímera por arranque (los receipts antiguos
+    /// dejan de verificar con la pubkey publicada tras reiniciar).
+    pub receipt_key_path: Option<PathBuf>,
 }
 
 impl Default for GatewayConfig {
@@ -169,6 +177,8 @@ impl Default for GatewayConfig {
             reasoning_effort: None,
             enable_thinking: None,
             max_tokens_cap: 2048,
+            backend_timeout_secs: 300,
+            receipt_key_path: None,
         }
     }
 }
@@ -191,6 +201,19 @@ impl GatewayConfig {
         }
         if self.port == 0 {
             return Err(GatewayError::Config("port debe ser > 0".into()));
+        }
+        if self.max_tokens_cap == 0 {
+            return Err(GatewayError::Config("max_tokens_cap debe ser > 0".into()));
+        }
+        if self.rate_limit_per_min == 0 {
+            return Err(GatewayError::Config(
+                "rate_limit_per_min debe ser > 0".into(),
+            ));
+        }
+        if self.backend_timeout_secs == 0 || self.backend_timeout_secs > 3_600 {
+            return Err(GatewayError::Config(
+                "backend_timeout_secs debe estar en 1..=3600".into(),
+            ));
         }
         Ok(())
     }
@@ -278,6 +301,12 @@ impl GatewayConfig {
         if let Some(v) = f.max_tokens_cap {
             c.max_tokens_cap = v;
         }
+        if let Some(v) = f.backend_timeout_secs {
+            c.backend_timeout_secs = v;
+        }
+        if let Some(p) = f.receipt_key_path {
+            c.receipt_key_path = Some(PathBuf::from(p));
+        }
         c.validate()?;
         Ok(c)
     }
@@ -326,6 +355,8 @@ struct ConfigFile {
     reasoning_effort: Option<String>,
     enable_thinking: Option<bool>,
     max_tokens_cap: Option<u32>,
+    backend_timeout_secs: Option<u64>,
+    receipt_key_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

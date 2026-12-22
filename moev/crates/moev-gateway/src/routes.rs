@@ -12,7 +12,7 @@ use crate::config::{GatewayConfig, ModelClass, QuotaMode};
 use crate::error::GatewayError;
 use crate::ratelimit::RateLimiter;
 use crate::receipts::ReceiptSigner;
-use crate::{QuotaSnapshot, GATEWAY_VERSION};
+use crate::GATEWAY_VERSION;
 use axum::extract::{Path, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -21,7 +21,16 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+/// Tope de streams SSE concurrentes (hilos OS): al saturar se responde 503
+/// `server_overloaded` en vez de agotar hilos (iter-49).
+pub const MAX_CONCURRENT_STREAMS: usize = 64;
+
+fn stream_semaphore() -> Arc<tokio::sync::Semaphore> {
+    static SEM: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+    Arc::clone(SEM.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_STREAMS))))
+}
 
 /// Estado compartido de las rutas (F2 `moev-desktop` lo construye igual).
 pub struct AppState {
@@ -73,9 +82,16 @@ impl AppState {
                 LlamaServerBackend::new(url, cfg.chat_template)
                     .with_output(cfg.chat_output)
                     .with_reasoning_effort(cfg.reasoning_effort.clone())
-                    .with_enable_thinking(cfg.enable_thinking),
+                    .with_enable_thinking(cfg.enable_thinking)
+                    .with_timeout_secs(cfg.backend_timeout_secs),
             ),
             None => Arc::new(crate::backend::DisabledBackend),
+        };
+        // Clave de receipts: persistente si hay ruta configurada (los receipts
+        // siguen verificando tras reiniciar); si no, efímera (dev/tests).
+        let receipts = match &cfg.receipt_key_path {
+            Some(path) => ReceiptSigner::load_or_create_file(path).map_err(GatewayError::Config)?,
+            None => ReceiptSigner::generate(),
         };
         Ok(Self {
             auth,
@@ -83,7 +99,7 @@ impl AppState {
             quota,
             backend,
             limiter: Arc::new(RateLimiter::new(cfg.rate_limit_per_min)),
-            receipts: Arc::new(ReceiptSigner::generate()),
+            receipts: Arc::new(receipts),
         })
     }
 }
@@ -138,6 +154,8 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "bind": st.config.bind.to_string(),
         "port": st.config.port,
         "receipt_pubkey": st.receipts.pubkey_hex(),
+        "receipt_key_persistent": st.config.receipt_key_path.is_some(),
+        "max_concurrent_streams": MAX_CONCURRENT_STREAMS,
     }))
 }
 
@@ -148,10 +166,16 @@ async fn get_receipt(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, GatewayError> {
     authorize(&st, &headers)?;
-    let rcpt = st
-        .receipts
-        .get(&id)
-        .ok_or_else(|| GatewayError::NotFound(format!("receipt {id}")))?;
+    let rcpt = match st.receipts.get(&id) {
+        Some(r) => r,
+        // Receipts de un proceso anterior: caen fuera del índice en memoria
+        // (tope 4096) pero siguen en el ledger `kind = 0`.
+        None => st
+            .quota
+            .find_receipt_json(&id)
+            .and_then(|bytes| serde_json::from_slice::<crate::receipts::SignedReceipt>(&bytes).ok())
+            .ok_or_else(|| GatewayError::NotFound(format!("receipt {id}")))?,
+    };
     Ok(Json(serde_json::to_value(rcpt).unwrap_or(Value::Null)))
 }
 
@@ -170,33 +194,82 @@ async fn models(
     Ok(Json(json!({"object": "list", "data": data})))
 }
 
+/// Validación de entrada (iter-49): límites explícitos para no pasar
+/// valores absurdos al backend ni gastar cuota con peticiones inválidas.
+fn validar_peticion(req: &ChatRequest, cap: u32) -> Result<(), GatewayError> {
+    if cap == 0 {
+        return Err(GatewayError::Config("max_tokens_cap debe ser > 0".into()));
+    }
+    if req.messages.is_empty() {
+        return Err(GatewayError::InvalidRequest(
+            "messages no puede estar vacío".into(),
+        ));
+    }
+    let mut total = 0usize;
+    for m in &req.messages {
+        if m.role.trim().is_empty() {
+            return Err(GatewayError::InvalidRequest("rol de mensaje vacío".into()));
+        }
+        total = total.saturating_add(m.content.len());
+    }
+    if total > 1_048_576 {
+        return Err(GatewayError::InvalidRequest(
+            "contenido de messages excede 1 MiB".into(),
+        ));
+    }
+    if let Some(t) = req.temperature {
+        if !t.is_finite() || !(0.0..=2.0).contains(&t) {
+            return Err(GatewayError::InvalidRequest(
+                "temperature fuera de rango [0, 2]".into(),
+            ));
+        }
+    }
+    if let Some(stop) = &req.stop {
+        if stop.len() > 4 {
+            return Err(GatewayError::InvalidRequest(
+                "stop admite como máximo 4 secuencias".into(),
+            ));
+        }
+        if stop.iter().any(|s| s.is_empty() || s.len() > 256) {
+            return Err(GatewayError::InvalidRequest(
+                "cada secuencia de stop debe medir 1..=256 bytes".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn chat_completions(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
     Json(req): Json<ChatRequest>,
 ) -> Result<Response, GatewayError> {
     let kid = authorize(&st, &headers)?;
+    let cap = st.config.max_tokens_cap;
+    validar_peticion(&req, cap)?;
     let class = ModelClass::from_name(&req.model)
         .filter(|_| st.config.models.contains(&req.model))
         .ok_or_else(|| GatewayError::ModelNotFound(req.model.clone()))?;
-    let cap = st.config.max_tokens_cap;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
-    // Guard pre-petición: la ESTIMACIÓN (max_tokens) no puede exceder el saldo.
+    // Guard pre-petición ATÓMICO: reserva (hold) de la ESTIMACIÓN máxima
+    // (max_tokens) bajo el mutex de cuota. Dos peticiones concurrentes ya no
+    // pueden superar el saldo con la misma foto del snapshot.
     let estimado = crate::bridge::cu_consumido_milli_de(u64::from(n_solicitado), class);
-    let snap = st.quota.snapshot();
-    if snap.saldo_milli < i64::try_from(estimado).unwrap_or(i64::MAX) {
-        return Err(GatewayError::InsufficientQuota {
-            saldo_milli: snap.saldo_milli,
-            necesario_milli: estimado,
-        });
-    }
+    st.quota.reserve(estimado)?;
     if req.stream == Some(true) {
-        return chat_stream_sse(&st, &kid, &req, class, cap);
+        return chat_stream_sse(&st, &kid, &req, class, cap, estimado);
     }
-    let out = st.backend.complete(&req, cap)?;
-    // Cargo con los tokens REALES del backend (no la estimación).
+    let out = match st.backend.complete(&req, cap) {
+        Ok(out) => out,
+        Err(e) => {
+            st.quota.release(estimado);
+            return Err(e);
+        }
+    };
+    // Cargo con los tokens REALES del backend (no la estimación) y
+    // liquidación del hold en una sola operación.
     let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);
-    let after = st.quota.consume_tokens(out.tokens_generated, real)?;
+    let after = st.quota.settle(estimado, out.tokens_generated, real)?;
     let prompt_tokens: u64 = out.prompt_tokens.unwrap_or_else(|| {
         req.messages
             .iter()
@@ -215,8 +288,9 @@ async fn chat_completions(
     if let Ok(bytes) = serde_json::to_vec(&receipt) {
         let _ = st.quota.record_receipt_json(&bytes);
     }
+    let _ = kid;
     Ok(Json(json!({
-        "id": format!("chatcmpl-moev-{kid}"),
+        "id": format!("chatcmpl-{}", receipt.receipt_id),
         "object": "chat.completion",
         "created": unix_now(),
         "model": req.model,
@@ -271,7 +345,12 @@ impl StreamFooter {
             unix_now(),
         );
         if let Ok(bytes) = serde_json::to_vec(&receipt) {
-            let _ = self.quota.record_receipt_json(&bytes);
+            if let Err(e) = self.quota.record_receipt_json(&bytes) {
+                eprintln!(
+                    "AVISO receipt {} no persistido en el ledger: {e}",
+                    receipt.receipt_id
+                );
+            }
         }
         let fin = json!({
             "id": self.id,
@@ -307,14 +386,44 @@ impl StreamFooter {
     }
 }
 
+/// Liquida el hold del stream UNA sola vez (bandera `settled`): el cliente
+/// puede desconectarse o el backend fallar en cualquier punto y el hold no
+/// debe quedar colgado ni cargarse dos veces.
+fn liquidar_stream(
+    quota: &Arc<dyn QuotaReader>,
+    class: ModelClass,
+    held_milli: u64,
+    tokens: u64,
+    settled: &mut bool,
+) -> Result<(), GatewayError> {
+    if *settled {
+        return Ok(());
+    }
+    let milli = crate::bridge::cu_consumido_milli_de(tokens, class);
+    quota.settle(held_milli, tokens, milli)?;
+    *settled = true;
+    Ok(())
+}
+
 fn chat_stream_sse(
     st: &AppState,
     kid: &str,
     req: &ChatRequest,
     class: ModelClass,
     cap: u32,
+    estimado: u64,
 ) -> Result<Response, GatewayError> {
-    let deltas = st.backend.stream(req, cap)?;
+    // Tope de concurrencia: el permiso vive mientras vive el hilo emisor.
+    let permit = stream_semaphore()
+        .try_acquire_owned()
+        .map_err(|_| GatewayError::Overloaded)?;
+    let deltas = match st.backend.stream(req, cap) {
+        Ok(d) => d,
+        Err(e) => {
+            st.quota.release(estimado);
+            return Err(e);
+        }
+    };
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, GatewayError>>(64);
     let est_prompt_tokens: u64 = req
         .messages
@@ -331,25 +440,20 @@ fn chat_stream_sse(
         receipts: Arc::clone(&st.receipts),
     };
     std::thread::spawn(move || {
+        let _permit = permit;
         let mut visible_bytes = 0usize;
-        let mut charged_tokens = 0u64;
+        let mut est_tokens = 0u64;
         let mut actual_usage_tokens: Option<u64> = None;
         let mut actual_prompt_tokens: Option<u64> = None;
         let mut emitted_chunks: Vec<String> = Vec::new();
+        let mut settled = false;
         for chunk in deltas {
             match chunk {
                 Ok(StreamChunk::Delta(text)) => {
                     visible_bytes = visible_bytes.saturating_add(text.len());
-                    let est_total = u64::try_from(visible_bytes.div_ceil(4)).unwrap_or(u64::MAX);
-                    let delta_tokens = est_total.saturating_sub(charged_tokens);
-                    if delta_tokens > 0 {
-                        let milli = crate::bridge::cu_consumido_milli_de(delta_tokens, class);
-                        if let Err(e) = footer.quota.consume_tokens(delta_tokens, milli) {
-                            let _ = tx.blocking_send(Err(e));
-                            return;
-                        }
-                        charged_tokens = charged_tokens.saturating_add(delta_tokens);
-                    }
+                    // Estimación SOLO en memoria (sin fsync por chunk): la
+                    // facturación se persiste una vez al liquidar (iter-49).
+                    est_tokens = u64::try_from(visible_bytes.div_ceil(4)).unwrap_or(u64::MAX);
                     emitted_chunks.push(text.clone());
                     let ev = json!({
                         "id": footer.id,
@@ -360,6 +464,15 @@ fn chat_stream_sse(
                     });
                     let s = serde_json::to_string(&ev).unwrap_or_default();
                     if tx.blocking_send(Ok(Event::default().data(s))).is_err() {
+                        // Cliente desconectado: liquidar lo ya emitido (estimado)
+                        // para no dejar el hold colgado ni regalar el consumo.
+                        let _ = liquidar_stream(
+                            &footer.quota,
+                            class,
+                            estimado,
+                            est_tokens,
+                            &mut settled,
+                        );
                         return;
                     }
                 }
@@ -371,23 +484,28 @@ fn chat_stream_sse(
                     if prompt_tokens.is_some() {
                         actual_prompt_tokens = prompt_tokens;
                     }
-                    let remainder = tokens_generated.saturating_sub(charged_tokens);
-                    if remainder > 0 {
-                        let milli = crate::bridge::cu_consumido_milli_de(remainder, class);
-                        if let Err(e) = footer.quota.consume_tokens(remainder, milli) {
-                            let _ = tx.blocking_send(Err(e));
-                            return;
-                        }
-                        charged_tokens = charged_tokens.saturating_add(remainder);
-                    }
                 }
                 Err(e) => {
+                    let _ = liquidar_stream(
+                        &footer.quota,
+                        class,
+                        estimado,
+                        actual_usage_tokens.unwrap_or(est_tokens),
+                        &mut settled,
+                    );
                     let _ = tx.blocking_send(Err(e));
                     return;
                 }
             }
         }
-        let billed_tokens = actual_usage_tokens.unwrap_or(charged_tokens);
+        // Los tokens REALES del backend mandan; si no hay Usage, la estimación
+        // por bytes visibles. Nunca se factura menos que lo visible emitido.
+        let billed_tokens = actual_usage_tokens.map_or(est_tokens, |a| a.max(est_tokens));
+        if let Err(e) = liquidar_stream(&footer.quota, class, estimado, billed_tokens, &mut settled)
+        {
+            let _ = tx.blocking_send(Err(e));
+            return;
+        }
         let prompt_tokens = actual_prompt_tokens.unwrap_or(est_prompt_tokens);
         footer.emit(&tx, &emitted_chunks, billed_tokens, prompt_tokens);
     });
@@ -422,13 +540,7 @@ async fn message(
     let cap = st.config.max_tokens_cap;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
     let estimado = crate::bridge::cu_consumido_milli_de(u64::from(n_solicitado), class);
-    let snap: QuotaSnapshot = st.quota.snapshot();
-    if snap.saldo_milli < i64::try_from(estimado).unwrap_or(i64::MAX) {
-        return Err(GatewayError::InsufficientQuota {
-            saldo_milli: snap.saldo_milli,
-            necesario_milli: estimado,
-        });
-    }
+    st.quota.reserve(estimado)?;
     let creq = ChatRequest {
         model: req.model.clone(),
         messages: vec![ChatMessage {
@@ -442,9 +554,15 @@ async fn message(
         stop: None,
         seed: None,
     };
-    let out = st.backend.complete(&creq, cap)?;
+    let out = match st.backend.complete(&creq, cap) {
+        Ok(out) => out,
+        Err(e) => {
+            st.quota.release(estimado);
+            return Err(e);
+        }
+    };
     let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);
-    let after = st.quota.consume_tokens(out.tokens_generated, real)?;
+    let after = st.quota.settle(estimado, out.tokens_generated, real)?;
     let receipt = st.receipts.issue(
         &req.model,
         &req.prompt,

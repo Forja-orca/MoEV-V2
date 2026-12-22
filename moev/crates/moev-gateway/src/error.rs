@@ -16,6 +16,8 @@ pub enum GatewayError {
     Auth,
     /// Límite de peticiones por minuto alcanzado (por key).
     RateLimited { retry_after_secs: u64 },
+    /// Demasiados streams SSE concurrentes (límite del gateway).
+    Overloaded,
     /// Saldo de crédito insuficiente para la estimación de la petición.
     InsufficientQuota {
         saldo_milli: i64,
@@ -52,6 +54,7 @@ impl std::fmt::Display for GatewayError {
             Self::RateLimited { retry_after_secs } => {
                 write!(f, "rate limit: reintentar en {retry_after_secs} s")
             }
+            Self::Overloaded => write!(f, "demasiados streams concurrentes"),
             Self::InsufficientQuota {
                 saldo_milli,
                 necesario_milli,
@@ -93,6 +96,9 @@ impl From<std::io::Error> for GatewayError {
 }
 
 impl IntoResponse for GatewayError {
+    // Tabla exhaustiva error → (status, type, code, mensaje, retry): un solo
+    // match es más legible y auditable que repartirlo en helpers.
+    #[allow(clippy::too_many_lines)]
     fn into_response(self) -> Response {
         let (status, etype, code, message, retry) = match &self {
             Self::Config(_) => (
@@ -115,6 +121,13 @@ impl IntoResponse for GatewayError {
                 "rate_limit_exceeded",
                 "límite de peticiones por minuto alcanzado".to_string(),
                 Some(*retry_after_secs),
+            ),
+            Self::Overloaded => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                "server_overloaded",
+                "demasiados streams SSE concurrentes; reintentar en unos segundos".to_string(),
+                Some(1),
             ),
             Self::InsufficientQuota {
                 saldo_milli,

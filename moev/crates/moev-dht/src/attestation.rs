@@ -18,6 +18,28 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 /// attestaciones periódicas).
 pub const ATTESTATION_FRESH_MS: u64 = 3_600_000;
 
+/// Tolerancia máxima de reloj hacia el futuro (5 min, criterio Kerberos RFC 4120).
+///
+/// Una attestación con `ts_ms` más allá de `now + skew` se rechaza: sin este
+/// límite, un timestamp futuro nunca "envejece" y equivale a un token de
+/// replay de larga vida.
+pub const MAX_CLOCK_SKEW_MS: u64 = 300_000;
+
+/// Frescura en DOS lados: rechaza viejo (`now - ts > FRESH`) y futuro
+/// (`ts > now + SKEW`).
+const fn check_freshness(ts_ms: u64, now_ms: u64) -> Result<(), AttestationError> {
+    if ts_ms > now_ms.saturating_add(MAX_CLOCK_SKEW_MS) {
+        return Err(AttestationError::FutureDated {
+            skew_ms: ts_ms.saturating_sub(now_ms),
+        });
+    }
+    let age = now_ms.saturating_sub(ts_ms);
+    if age > ATTESTATION_FRESH_MS {
+        return Err(AttestationError::Stale { age_ms: age });
+    }
+    Ok(())
+}
+
 /// Error de una attestación de ASN.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttestationError {
@@ -27,6 +49,11 @@ pub enum AttestationError {
     Stale {
         /// Edad medida en ms.
         age_ms: u64,
+    },
+    /// Emitida en el futuro más allá de [`MAX_CLOCK_SKEW_MS`].
+    FutureDated {
+        /// Adelanto respecto al reloj local en ms.
+        skew_ms: u64,
     },
     /// El `node_id` de la attestación no coincide con la clave verificadora.
     NodeIdMismatch,
@@ -57,6 +84,10 @@ impl core::fmt::Display for AttestationError {
             Self::Stale { age_ms } => write!(
                 f,
                 "attestación obsoleta: {age_ms} ms > {ATTESTATION_FRESH_MS}"
+            ),
+            Self::FutureDated { skew_ms } => write!(
+                f,
+                "attestación emitida en el futuro: +{skew_ms} ms > {MAX_CLOCK_SKEW_MS} ms de tolerancia"
             ),
             Self::NodeIdMismatch => write!(f, "node_id de la attestación no coincide con la clave"),
             Self::AsnSpoof { claimed, actual } => {
@@ -136,10 +167,7 @@ impl AsnAttestation {
         if self.node_id != id {
             return Err(AttestationError::NodeIdMismatch);
         }
-        let age = now_ms.saturating_sub(self.ts_ms);
-        if age > ATTESTATION_FRESH_MS {
-            return Err(AttestationError::Stale { age_ms: age });
-        }
+        check_freshness(self.ts_ms, now_ms)?;
         let actual = lookup(self.ip).ok_or(AttestationError::LookupFailed)?;
         if actual != self.asn {
             return Err(AttestationError::AsnSpoof {
@@ -171,10 +199,7 @@ impl AsnAttestation {
         if self.node_id != id {
             return Err(AttestationError::NodeIdMismatch);
         }
-        let age = now_ms.saturating_sub(self.ts_ms);
-        if age > ATTESTATION_FRESH_MS {
-            return Err(AttestationError::Stale { age_ms: age });
-        }
+        check_freshness(self.ts_ms, now_ms)?;
         match asn_consensus(&lookup_a, &lookup_b, self.ip) {
             AsnConsensus::Confirmed(actual) => {
                 if actual == self.asn {
@@ -442,10 +467,7 @@ impl HardwareQuoteVerifier for Ed25519SoftwareQuoteVerifier {
         if att.node_id != id {
             return Err(AttestationError::NodeIdMismatch);
         }
-        let age = now_ms.saturating_sub(att.ts_ms);
-        if age > ATTESTATION_FRESH_MS {
-            return Err(AttestationError::Stale { age_ms: age });
-        }
+        check_freshness(att.ts_ms, now_ms)?;
         Ok(())
     }
 }

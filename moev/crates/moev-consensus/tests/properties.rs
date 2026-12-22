@@ -159,8 +159,10 @@ proptest! {
         }
     }
 
-    /// Checkpoints: la altura del próximo checkpoint es múltiplo de L=100 y la
-    /// señal se dispara solo al cruzarlo.
+    /// Checkpoints: la altura del próximo checkpoint es múltiplo de L=100, la
+    /// señal se dispara al alcanzar el intervalo (iter-49: la versión anterior
+    /// comparaba contra un `next` siempre mayor y nunca se disparaba) y deja
+    /// de estar pendiente tras `mark_checkpoint_emitted`.
     #[test]
     fn prop_checkpoints(committed in 0u64..250u64) {
         let cfg = ConsensusConfig { n: 4, f: 1 };
@@ -171,7 +173,14 @@ proptest! {
         let next = st.next_checkpoint_height();
         prop_assert_eq!(next % CHECKPOINT_INTERVAL, 0);
         prop_assert!(next > committed);
-        prop_assert_eq!(st.checkpoint_due(), committed >= next);
+        prop_assert_eq!(
+            st.checkpoint_due(),
+            committed >= CHECKPOINT_INTERVAL && committed / CHECKPOINT_INTERVAL > 0
+        );
+        if st.checkpoint_due() {
+            st.mark_checkpoint_emitted();
+            prop_assert!(!st.checkpoint_due());
+        }
     }
 
     /// Rechazos de la máquina: propuestas con altura/padre inválidos, votantes

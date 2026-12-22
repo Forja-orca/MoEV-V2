@@ -23,7 +23,8 @@ use subtle::ConstantTimeEq;
 /// Prefijo de las API keys generadas.
 pub const KEY_PREFIX: &str = "sk-moev-";
 
-/// Identificador público de una key: primeros 4 bytes del digest en hex.
+/// Identificador público de una key: primeros 8 bytes del digest en hex
+/// (64 bits; 32 bits permitían colisión dirigida por cumpleaños).
 /// NO es secreto (es un hash) — sirve para logs de auditoría y UI.
 pub type KeyId = String;
 
@@ -47,11 +48,13 @@ pub fn digest(key: &str) -> [u8; 32] {
     h.finalize().into()
 }
 
-/// `KeyId` derivado del digest (hex de los primeros 4 bytes).
+/// `KeyId` derivado del digest (hex de los primeros 8 bytes).
+/// Los ids antiguos de 8 hex siguen funcionando: el mapa guarda el id del
+/// almacén y la verificación devuelve ese id, no lo recomputa.
 #[must_use]
 pub fn key_id_of(d: &[u8; 32]) -> KeyId {
-    let mut s = String::with_capacity(8);
-    for b in &d[..4] {
+    let mut s = String::with_capacity(16);
+    for b in &d[..8] {
         let _ = write!(s, "{b:02x}");
     }
     s

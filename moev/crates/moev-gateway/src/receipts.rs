@@ -99,6 +99,50 @@ impl ReceiptSigner {
         Self::from_seed(seed)
     }
 
+    /// Carga la semilla de 32 B de `path` o la crea (CSPRNG) si no existe.
+    /// En Unix el fichero se crea con modo 0600; el directorio padre debe
+    /// existir (se crea si falta). La clave persiste entre reinicios para que
+    /// los receipts firmados sigan verificando con la misma pubkey.
+    ///
+    /// # Errors
+    /// I/O o fichero existente con longitud distinta de 32 bytes (fail-closed).
+    pub fn load_or_create_file(path: &std::path::Path) -> Result<Self, String> {
+        use std::io::Write as _;
+        if path.exists() {
+            let bytes = std::fs::read(path).map_err(|e| format!("leer clave de receipts: {e}"))?;
+            let seed: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
+                format!(
+                    "clave de receipts inválida en {}: {} B (se esperan 32)",
+                    path.display(),
+                    bytes.len()
+                )
+            })?;
+            return Ok(Self::from_seed(seed));
+        }
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("crear directorio de clave de receipts: {e}"))?;
+            }
+        }
+        let mut seed = [0_u8; 32];
+        getrandom::getrandom(&mut seed).map_err(|e| format!("RNG del sistema: {e}"))?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
+        }
+        let mut f = opts
+            .open(path)
+            .map_err(|e| format!("crear clave de receipts: {e}"))?;
+        f.write_all(&seed)
+            .and_then(|()| f.sync_all())
+            .map_err(|e| format!("escribir clave de receipts: {e}"))?;
+        Ok(Self::from_seed(seed))
+    }
+
     /// Constructor determinista (tests).
     #[must_use]
     pub fn from_seed(seed: [u8; 32]) -> Self {
@@ -139,6 +183,9 @@ impl ReceiptSigner {
         id_hasher.update(&token_count.to_le_bytes());
         id_hasher.update(&ts_secs.to_le_bytes());
         id_hasher.update(&seq.to_le_bytes());
+        // Incluye la pubkey: una clave nueva por arranque no puede colisionar
+        // con ids de receipts de un proceso anterior en el mismo segundo.
+        id_hasher.update(self.pubkey_hex.as_bytes());
         let id_bytes = id_hasher.finalize();
         let receipt_id = format!("rcpt-{}", &encode_hex(id_bytes.as_bytes())[..16]);
 

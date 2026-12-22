@@ -135,6 +135,7 @@ pub struct LlamaServerBackend {
     chat_output: ChatOutput,
     reasoning_effort: Option<String>,
     enable_thinking: Option<bool>,
+    timeout_secs: u64,
 }
 
 impl LlamaServerBackend {
@@ -150,7 +151,16 @@ impl LlamaServerBackend {
             chat_output: ChatOutput::Raw,
             reasoning_effort: None,
             enable_thinking: None,
+            timeout_secs: 300,
         }
+    }
+
+    /// Timeout (segundos) de `/completion` (no aplicar al `/apply-template`,
+    /// que tiene el suyo de 30 s).
+    #[must_use]
+    pub const fn with_timeout_secs(mut self, timeout_secs: u64) -> Self {
+        self.timeout_secs = timeout_secs;
+        self
     }
 
     /// Configura el filtro de salida (F3b): `raw` o `harmony`.
@@ -247,7 +257,7 @@ impl InferenceBackend for LlamaServerBackend {
         let resp = self
             .agent
             .post(&format!("{}/completion", self.url))
-            .timeout(std::time::Duration::from_secs(120))
+            .timeout(std::time::Duration::from_secs(self.timeout_secs))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
         let v: serde_json::Value = resp
@@ -293,7 +303,7 @@ impl InferenceBackend for LlamaServerBackend {
         let resp = self
             .agent
             .post(&format!("{}/completion", self.url))
-            .timeout(std::time::Duration::from_secs(120))
+            .timeout(std::time::Duration::from_secs(self.timeout_secs))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
         let reader: Box<dyn std::io::Read + Send> = Box::new(resp.into_reader());

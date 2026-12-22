@@ -16,6 +16,7 @@ use crate::config::ModelClass;
 use crate::error::GatewayError;
 use moev_core::credit;
 use moev_core::storage::{LogRecord, SessionLog};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -26,7 +27,8 @@ pub struct QuotaSnapshot {
     pub aporte_milli: u64,
     /// Crédito consumido, mCU.
     pub consumo_milli: u64,
-    /// `aporte - consumo` (saturado a i64 para el guard pre-petición).
+    /// `aporte - consumo - holds activos` (saturado a i64): el saldo
+    /// DISPONIBLE para nuevas peticiones.
     pub saldo_milli: i64,
 }
 
@@ -43,6 +45,46 @@ pub trait QuotaReader: Send + Sync {
     fn consume_tokens(&self, tokens: u64, milli: u64) -> Result<QuotaSnapshot, GatewayError> {
         let _ = tokens;
         Ok(self.consume(milli))
+    }
+
+    /// Reserva ATÓMICA del coste máximo estimado (hold) antes de despachar la
+    /// petición: comprueba `saldo disponible >= milli` e inserta el hold en la
+    /// misma sección crítica (dos peticiones concurrentes no pueden gastar el
+    /// mismo saldo). Default: comprobación sin hold (mocks de test).
+    fn reserve(&self, milli: u64) -> Result<QuotaSnapshot, GatewayError> {
+        let snap = self.snapshot();
+        if snap.saldo_milli < i64::try_from(milli).unwrap_or(i64::MAX) {
+            Err(GatewayError::InsufficientQuota {
+                saldo_milli: snap.saldo_milli,
+                necesario_milli: milli,
+            })
+        } else {
+            Ok(snap)
+        }
+    }
+
+    /// Liquida un hold: libera `held_milli` y carga el consumo REAL
+    /// (`tokens`, `actual_milli`) de forma atómica. Default: `consume_tokens`.
+    fn settle(
+        &self,
+        held_milli: u64,
+        tokens: u64,
+        actual_milli: u64,
+    ) -> Result<QuotaSnapshot, GatewayError> {
+        let _ = held_milli;
+        self.consume_tokens(tokens, actual_milli)
+    }
+
+    /// Libera un hold sin consumo (fallo del backend antes de servir).
+    fn release(&self, held_milli: u64) {
+        let _ = held_milli;
+    }
+
+    /// Busca un receipt persistido en el ledger (`kind = 0`) por su id.
+    /// Default: sin persistencia (volátil).
+    fn find_receipt_json(&self, id: &str) -> Option<Vec<u8>> {
+        let _ = id;
+        None
     }
     /// `true` si el saldo sobrevive reinicios (SessionLog en disco).
     /// La UI (F2/B12) usa esto para decidir el banner de cuota volátil.
@@ -85,8 +127,9 @@ pub struct VolatileQuota {
 
 #[derive(Default)]
 struct Estado {
-    aporte_milli: u64,
-    consumo_milli: u64,
+    aporte: u64,
+    consumo: u64,
+    holds: u64,
 }
 
 impl VolatileQuota {
@@ -95,8 +138,9 @@ impl VolatileQuota {
     pub const fn new(initial_milli: u64) -> Self {
         Self {
             inner: Mutex::new(Estado {
-                aporte_milli: initial_milli,
-                consumo_milli: 0,
+                aporte: initial_milli,
+                consumo: 0,
+                holds: 0,
             }),
         }
     }
@@ -108,7 +152,7 @@ impl QuotaReader for VolatileQuota {
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        snapshot_of(e.aporte_milli, e.consumo_milli)
+        snapshot_of(e.aporte, e.consumo, e.holds)
     }
 
     fn consume(&self, milli: u64) -> QuotaSnapshot {
@@ -116,18 +160,59 @@ impl QuotaReader for VolatileQuota {
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        e.consumo_milli = e.consumo_milli.saturating_add(milli);
-        snapshot_of(e.aporte_milli, e.consumo_milli)
+        e.consumo = e.consumo.saturating_add(milli);
+        snapshot_of(e.aporte, e.consumo, e.holds)
+    }
+
+    fn reserve(&self, milli: u64) -> Result<QuotaSnapshot, GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let snap = snapshot_of(e.aporte, e.consumo, e.holds);
+        if snap.saldo_milli < i64::try_from(milli).unwrap_or(i64::MAX) {
+            return Err(GatewayError::InsufficientQuota {
+                saldo_milli: snap.saldo_milli,
+                necesario_milli: milli,
+            });
+        }
+        e.holds = e.holds.saturating_add(milli);
+        Ok(snapshot_of(e.aporte, e.consumo, e.holds))
+    }
+
+    fn settle(
+        &self,
+        held_milli: u64,
+        tokens: u64,
+        actual_milli: u64,
+    ) -> Result<QuotaSnapshot, GatewayError> {
+        let _ = tokens;
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.holds = e.holds.saturating_sub(held_milli);
+        e.consumo = e.consumo.saturating_add(actual_milli);
+        Ok(snapshot_of(e.aporte, e.consumo, e.holds))
+    }
+
+    fn release(&self, held_milli: u64) {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.holds = e.holds.saturating_sub(held_milli);
     }
 }
 
-fn snapshot_of(aporte: u64, consumo: u64) -> QuotaSnapshot {
+fn snapshot_of(aporte: u64, consumo: u64, holds: u64) -> QuotaSnapshot {
     let a = i64::try_from(aporte).unwrap_or(i64::MAX);
     let c = i64::try_from(consumo).unwrap_or(i64::MAX);
+    let h = i64::try_from(holds).unwrap_or(i64::MAX);
     QuotaSnapshot {
         aporte_milli: aporte,
         consumo_milli: consumo,
-        saldo_milli: a.saturating_sub(c),
+        saldo_milli: a.saturating_sub(c).saturating_sub(h),
     }
 }
 
@@ -168,6 +253,9 @@ struct EstadoLog {
     log: SessionLog,
     aporte_milli: u64,
     consumo_milli: u64,
+    holds_milli: u64,
+    /// Receipts persistidos (`kind = 0`) indexados por `receipt_id`.
+    receipts: HashMap<String, Vec<u8>>,
 }
 
 impl SessionLogQuota {
@@ -183,16 +271,32 @@ impl SessionLogQuota {
     /// cadena de CRC falla (`"crc inválido"`, registro truncado, cabecera
     /// inválida) o un payload de cuota es ilegible.
     pub fn open(path: &Path, initial_milli: u64) -> Result<Self, GatewayError> {
+        // Tolerancia SOLO a una cola de escritura parcial (corte de energía a
+        // mitad de `append`): el resto del ledger ya es durable. Un CRC
+        // inválido o cabecera mala siguen rechazando el arranque (fail-closed).
         let mut log = if path.exists() {
-            SessionLog::open(path)?
+            let (log, removed) = SessionLog::open_recover(path)?;
+            if removed > 0 {
+                eprintln!(
+                    "AVISO ledger de sesión: cola parcial truncada ({removed} bytes); registros íntegros: {}",
+                    log.records().len()
+                );
+            }
+            log
         } else {
             SessionLog::create(path)?
         };
         let mut aporte_milli = 0u64;
         let mut consumo_milli = 0u64;
         let mut hay_aporte = false;
+        let mut receipts: HashMap<String, Vec<u8>> = HashMap::new();
         for r in log.records() {
             match r.kind {
+                0 => {
+                    if let Some(id) = receipt_id_of(&r.payload) {
+                        receipts.insert(id, r.payload.clone());
+                    }
+                }
                 1 => {
                     let (t, m) = decode_record(&r.payload)?;
                     let _ = t;
@@ -216,6 +320,8 @@ impl SessionLogQuota {
                 log,
                 aporte_milli,
                 consumo_milli,
+                holds_milli: 0,
+                receipts,
             }),
         })
     }
@@ -239,7 +345,7 @@ impl QuotaReader for SessionLogQuota {
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        snapshot_of(e.aporte_milli, e.consumo_milli)
+        snapshot_of(e.aporte_milli, e.consumo_milli, e.holds_milli)
     }
 
     fn consume(&self, milli: u64) -> QuotaSnapshot {
@@ -248,7 +354,7 @@ impl QuotaReader for SessionLogQuota {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         e.consumo_milli = e.consumo_milli.saturating_add(milli);
-        snapshot_of(e.aporte_milli, e.consumo_milli)
+        snapshot_of(e.aporte_milli, e.consumo_milli, e.holds_milli)
     }
 
     fn consume_tokens(&self, tokens: u64, milli: u64) -> Result<QuotaSnapshot, GatewayError> {
@@ -262,7 +368,60 @@ impl QuotaReader for SessionLogQuota {
         let payload = encode_record(tokens, milli)?;
         e.log.append(2, &payload)?;
         e.consumo_milli = e.consumo_milli.saturating_add(milli);
-        Ok(snapshot_of(e.aporte_milli, e.consumo_milli))
+        Ok(snapshot_of(e.aporte_milli, e.consumo_milli, e.holds_milli))
+    }
+
+    fn reserve(&self, milli: u64) -> Result<QuotaSnapshot, GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let snap = snapshot_of(e.aporte_milli, e.consumo_milli, e.holds_milli);
+        if snap.saldo_milli < i64::try_from(milli).unwrap_or(i64::MAX) {
+            return Err(GatewayError::InsufficientQuota {
+                saldo_milli: snap.saldo_milli,
+                necesario_milli: milli,
+            });
+        }
+        e.holds_milli = e.holds_milli.saturating_add(milli);
+        Ok(snapshot_of(e.aporte_milli, e.consumo_milli, e.holds_milli))
+    }
+
+    fn settle(
+        &self,
+        held_milli: u64,
+        tokens: u64,
+        actual_milli: u64,
+    ) -> Result<QuotaSnapshot, GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let payload = encode_record(tokens, actual_milli)?;
+        if let Err(err) = e.log.append(2, &payload) {
+            // No dejar el hold colgado si el disco falla.
+            e.holds_milli = e.holds_milli.saturating_sub(held_milli);
+            return Err(GatewayError::from(err));
+        }
+        e.holds_milli = e.holds_milli.saturating_sub(held_milli);
+        e.consumo_milli = e.consumo_milli.saturating_add(actual_milli);
+        Ok(snapshot_of(e.aporte_milli, e.consumo_milli, e.holds_milli))
+    }
+
+    fn release(&self, held_milli: u64) {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.holds_milli = e.holds_milli.saturating_sub(held_milli);
+    }
+
+    fn find_receipt_json(&self, id: &str) -> Option<Vec<u8>> {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.receipts.get(id).cloned()
     }
 
     fn is_persistent(&self) -> bool {
@@ -279,6 +438,9 @@ impl QuotaReader for SessionLogQuota {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         e.log.append(0, payload_json)?;
+        if let Some(id) = receipt_id_of(payload_json) {
+            e.receipts.insert(id, payload_json.to_vec());
+        }
         Ok(())
     }
 }
@@ -291,8 +453,17 @@ impl QuotaWriter for SessionLogQuota {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         e.log.append(1, &encode_record(tokens, milli)?)?;
         e.aporte_milli = e.aporte_milli.saturating_add(milli);
-        Ok(snapshot_of(e.aporte_milli, e.consumo_milli))
+        Ok(snapshot_of(e.aporte_milli, e.consumo_milli, e.holds_milli))
     }
+}
+
+/// Extrae `receipt_id` de un receipt JSON persistido (`kind = 0`).
+fn receipt_id_of(payload: &[u8]) -> Option<String> {
+    serde_json::from_slice::<serde_json::Value>(payload)
+        .ok()?
+        .get("receipt_id")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// Payload JSON de un registro de cuota: `{"tokens":T,"milli":M}`.

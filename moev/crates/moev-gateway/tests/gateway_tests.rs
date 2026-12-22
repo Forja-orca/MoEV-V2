@@ -154,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-48-hardened-production");
+    assert_eq!(v["version"], "iter-49-production");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -1350,4 +1350,143 @@ fn catalogo_olmoe_0924_instruct_resuelve() {
         ModelClass::from_name("allenai/OLMoE-1B-7B-0125-Instruct"),
         Some(ModelClass::Tiny)
     );
+}
+
+#[test]
+fn cuota_reserva_atomica_impide_sobrepasar_saldo() {
+    let q = VolatileQuota::new(100);
+    q.reserve(60).expect("primer hold cabe");
+    let err = q.reserve(60).expect_err("segundo hold concurrente no cabe");
+    assert!(
+        matches!(
+            err,
+            GatewayError::InsufficientQuota {
+                saldo_milli: 40,
+                necesario_milli: 60
+            }
+        ),
+        "saldo disponible debe descontar holds: {err}"
+    );
+    assert_eq!(q.snapshot().saldo_milli, 40);
+    q.release(60);
+    assert_eq!(q.snapshot().saldo_milli, 100);
+    q.reserve(60).expect("tras liberar cabe");
+    let after = q.settle(60, 10, 25).expect("liquidar");
+    assert_eq!(after.consumo_milli, 25);
+    assert_eq!(after.saldo_milli, 75);
+}
+
+#[test]
+fn clave_receipts_persistente_y_receipt_en_ledger() {
+    let dir = std::env::temp_dir().join(format!("moev-gw-i49-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let key_path = dir.join("receipts.key");
+    let log_path = dir.join("sesion.moevlog");
+    let _ = std::fs::remove_file(&key_path);
+    let _ = std::fs::remove_file(&log_path);
+
+    let s1 = moev_gateway::ReceiptSigner::load_or_create_file(&key_path).expect("crear clave");
+    let s2 = moev_gateway::ReceiptSigner::load_or_create_file(&key_path).expect("recargar clave");
+    assert_eq!(
+        s1.pubkey_hex(),
+        s2.pubkey_hex(),
+        "la clave persiste entre reinicios"
+    );
+    assert_eq!(std::fs::read(&key_path).expect("leer").len(), 32);
+
+    // Receipt persistido (kind 0) recuperable por id tras reabrir el ledger.
+    let q1 = SessionLogQuota::open(&log_path, 100_000).expect("ledger");
+    let rcpt = s1.issue("tiny", "hola", &["ok".to_string()], 1, 1, 1_700_000_000);
+    let bytes = serde_json::to_vec(&rcpt).expect("json");
+    q1.record_receipt_json(&bytes).expect("persistir receipt");
+    drop(q1);
+    let q2 = SessionLogQuota::open(&log_path, 100_000).expect("reabrir");
+    let found = q2
+        .find_receipt_json(&rcpt.receipt_id)
+        .expect("receipt en ledger");
+    let parsed: moev_gateway::SignedReceipt = serde_json::from_slice(&found).expect("parse");
+    assert_eq!(parsed, rcpt);
+    assert!(parsed.verify());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn validacion_rechaza_parametros_fuera_de_contrato() {
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 1 }));
+    let key = generar_key(&st);
+    let router = app(st);
+    let casos = [
+        serde_json::json!({"model":"tiny","messages":[],"max_tokens":8}),
+        serde_json::json!({"model":"tiny","messages":[{"role":"user","content":"x"}],"temperature":3.0}),
+        serde_json::json!({"model":"tiny","messages":[{"role":"user","content":"x"}],"stop":["a","b","c","d","e"]}),
+        serde_json::json!({"model":"tiny","messages":[{"role":"","content":"x"}]}),
+    ];
+    for body in casos {
+        let res = router
+            .clone()
+            .oneshot(req_post("/v1/chat/completions", &key, &body))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "body: {body}");
+        let v = body_json(res).await;
+        assert_eq!(v["error"]["code"], "invalid_request");
+    }
+}
+
+#[tokio::test]
+async fn receipt_se_consulta_desde_ledger_si_no_esta_en_memoria() {
+    let dir = std::env::temp_dir().join(format!("moev-gw-i49b-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("s.moevlog");
+    let _ = std::fs::remove_file(&log_path);
+    let cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        ..GatewayConfig::default()
+    };
+    let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap());
+    let st = AppState {
+        auth: Arc::clone(&auth),
+        config: Arc::new(cfg.clone()),
+        quota: Arc::new(SessionLogQuota::open(&cfg.quota_log_path, 1_000_000).unwrap()),
+        backend: Arc::new(FakeBackend { tokens: 10 }),
+        limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x55; 32])),
+    };
+    let key = generar_key(&st);
+    let router = app(st);
+    let body = serde_json::json!({
+        "model": "tiny",
+        "messages": [{"role": "user", "content": "hola"}],
+        "max_tokens": 8,
+    });
+    let res = router
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = body_json(res).await;
+    let rid = v["receipt_id"].as_str().expect("receipt_id").to_string();
+    // «Reinicio»: router nuevo con signer de store en memoria VACÍO y el ledger
+    // reabierto desde disco; el receipt solo puede salir del ledger.
+    let quota2 = Arc::new(SessionLogQuota::open(&cfg.quota_log_path, 1_000_000).unwrap());
+    let router2 = app(AppState {
+        auth,
+        config: Arc::new(cfg),
+        quota: quota2,
+        backend: Arc::new(FakeBackend { tokens: 10 }),
+        limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x66; 32])),
+    });
+    let res = router2
+        .oneshot(req_get(&format!("/v1/receipts/{rid}"), Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let rc: moev_gateway::SignedReceipt = serde_json::from_value(body_json(res).await).unwrap();
+    assert_eq!(rc.receipt_id, rid);
+    assert!(rc.verify());
+    let _ = std::fs::remove_dir_all(&dir);
 }

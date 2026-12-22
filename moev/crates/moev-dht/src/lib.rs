@@ -194,6 +194,15 @@ impl RoutingTable {
         lookup_a: impl Fn([u8; 4]) -> Option<u32>,
         lookup_b: Option<&dyn Fn([u8; 4]) -> Option<u32>>,
     ) -> Result<attestation::AttestationTier, String> {
+        // Identidad = clave: las attestaciones fijan `node_id = blake3(vk)`. Sin
+        // esta atadura una sola clave atestada podría anunciar perfiles con
+        // `node_id` arbitrarios (multiplicidad Sybil).
+        let expected_id: [u8; 32] = blake3::hash(vk.as_bytes()).into();
+        if profile.node_id.as_slice() != expected_id.as_slice() {
+            return Err(
+                "node_id del perfil no coincide con la clave atestada (identidad = clave)".into(),
+            );
+        }
         if asn_att.asn != profile.asn {
             return Err("ASN del perfil no coincide con el ASN firmado".into());
         }
@@ -268,17 +277,21 @@ impl RoutingTable {
         picked
     }
 
-    /// Los `k` contactos más cercanos al objetivo (búsqueda greedy por XOR).
+    /// Los `k` contactos más cercanos al objetivo (distancia XOR real al
+    /// `target`, Kademlia §2.2; no la distancia al nodo local).
     #[must_use]
-    pub fn closest_to(&self, _target: &NodeId, k: usize) -> Vec<NodeProfile> {
-        let mut all: Vec<(u64, NodeProfile)> = Vec::new();
+    pub fn closest_to(&self, target: &NodeId, k: usize) -> Vec<NodeProfile> {
+        let mut all: Vec<([u8; 32], NodeProfile)> = Vec::new();
         for bucket in self.buckets.values() {
-            for (dist, profile) in bucket {
-                let score = dist.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b));
-                all.push((score, profile.clone()));
+            for profile in bucket.values() {
+                if let Ok(id) = profile.node_id.as_slice().try_into() {
+                    let d = target.xor_distance(&NodeId(id));
+                    all.push((d, profile.clone()));
+                }
             }
         }
-        all.sort_by_key(|(score, _)| *score);
+        // Orden lexicográfico de 32 B big-endian = orden entero de XOR.
+        all.sort_by_key(|(d, _)| *d);
         all.into_iter().take(k).map(|(_, p)| p).collect()
     }
 

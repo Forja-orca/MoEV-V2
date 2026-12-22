@@ -209,6 +209,8 @@ pub enum ConsensusError {
     NoQuorum,
     /// Vista no monotónica.
     StaleView,
+    /// El líder propuesto en un view-change no pertenece al comité.
+    UnknownLeader,
 }
 
 /// Regla de commit de `HotStuffState` (ADR-020 / ADR-021).
@@ -244,6 +246,9 @@ pub struct HotStuffState {
     pub committed_height: u64,
     /// Alturas comprometidas y su bloque (altura → hash); sin bifurcación.
     pub committed: BTreeMap<u64, [u8; HASH_LEN]>,
+    /// Último intervalo de checkpoint ya emitido (`committed_height / L`).
+    /// Evita que `checkpoint_due()` sea una tautología imposible (iter-49).
+    last_checkpoint_emitted: u64,
     /// Votos pendientes por `(altura, bloque)` para formar QCs.
     ///
     /// Indexar por `(height, block)` evita que un único votante bizantino
@@ -289,6 +294,7 @@ impl HotStuffState {
             locked: None,
             committed_height: 0,
             committed: BTreeMap::new(),
+            last_checkpoint_emitted: 0,
             pending: BTreeMap::new(),
             voted: BTreeMap::new(),
             view: 0,
@@ -652,6 +658,9 @@ impl HotStuffState {
         if vc.new_view <= self.view {
             return Err(ConsensusError::StaleView);
         }
+        if !self.committee.contains_key(&vc.next_leader) {
+            return Err(ConsensusError::UnknownLeader);
+        }
         if let Some(qc) = &vc.high_qc {
             self.verify_qc(qc)?;
         }
@@ -671,9 +680,39 @@ impl HotStuffState {
         (self.committed_height / CHECKPOINT_INTERVAL + 1) * CHECKPOINT_INTERVAL
     }
 
-    /// True si la altura comprometida cruza un checkpoint pendiente de emitir.
+    /// True si la altura comprometida alcanzó un intervalo de checkpoint que
+    /// aún no se ha marcado como emitido (p. ej. committed=100 → true;
+    /// tras [`Self::mark_checkpoint_emitted`] → false hasta 200).
     #[must_use]
     pub const fn checkpoint_due(&self) -> bool {
-        self.committed_height >= self.next_checkpoint_height()
+        self.committed_height >= CHECKPOINT_INTERVAL
+            && self.committed_height / CHECKPOINT_INTERVAL > self.last_checkpoint_emitted
+    }
+
+    /// Marca el intervalo actual como emitido (idempotente; lo llama quien
+    /// construye el [`Checkpoint`] certificado).
+    pub const fn mark_checkpoint_emitted(&mut self) {
+        self.last_checkpoint_emitted = self.committed_height / CHECKPOINT_INTERVAL;
+    }
+
+    /// Poda de estado ya comprometido (GC estilo DiemBFT/AptosBFT): conserva
+    /// los bloques con `height >= committed_height - keep_depth` (el ancla debe
+    /// quedar en `committed`), y descarta bloques, QCs, votos pendientes,
+    /// registro `voted` y entradas `committed` por debajo del ancla.
+    /// Devuelve cuántos bloques se eliminaron.
+    pub fn prune_committed(&mut self, keep_depth: u64) -> usize {
+        let anchor = self.committed_height.saturating_sub(keep_depth);
+        if anchor == 0 || !self.committed.contains_key(&anchor) {
+            return 0;
+        }
+        let before_blocks = self.blocks.len();
+        self.blocks.retain(|_, b| b.height >= anchor);
+        let live: BTreeSet<[u8; HASH_LEN]> = self.blocks.keys().copied().collect();
+        self.qcs.retain(|h, _| live.contains(h));
+        self.committed.retain(|h, _| *h >= anchor);
+        self.voted.retain(|h, _| *h >= anchor.saturating_sub(1));
+        self.pending
+            .retain(|(h, _), _| *h >= anchor.saturating_sub(1));
+        before_blocks.saturating_sub(self.blocks.len())
     }
 }
