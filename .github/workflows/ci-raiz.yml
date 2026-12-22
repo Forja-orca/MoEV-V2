@@ -142,6 +142,7 @@ jobs:
   miri:
     name: Miri UB check (moev-core, moev-ffi, moev-consensus --lib)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: moev

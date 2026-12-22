@@ -136,7 +136,13 @@ mod tests {
 
     #[test]
     fn d2_maxima_doble_logaritmica_y_contraste_d1() {
-        let n = 1_000_000usize;
+        // Bajo Miri (intérprete ~1000× más lento) escalamos n siguiendo el
+        // mismo patrón que int8.rs y merkle.rs (16 casos proptest).
+        let n = if cfg!(miri) {
+            1_024usize
+        } else {
+            1_000_000usize
+        };
         let mut d2 = TwoChoices::new(n, 2, 2718).expect("bins válidos");
         for _ in 0..n {
             d2.assign();
