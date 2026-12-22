@@ -154,6 +154,11 @@ jobs:
         with:
           workspaces: moev
       - name: cargo +nightly miri test --lib (core, ffi, consensus)
+        env:
+          # proptest FileFailurePersistence consulta getcwd() y storage usa
+          # archivos temporales; con aislamiento activo Miri aborta antes de
+          # probar UB real.
+          MIRIFLAGS: -Zmiri-disable-isolation
         run: |
           cargo +nightly miri test --locked -p moev-core --lib
           cargo +nightly miri test --locked -p moev-ffi --lib
