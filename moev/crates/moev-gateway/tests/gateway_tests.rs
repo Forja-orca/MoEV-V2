@@ -154,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-51-hardened-verified");
+    assert_eq!(v["version"], "iter-52-rc-hardened");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -1694,4 +1694,77 @@ async fn chat_stream_panico_en_iterador_libera_hold() {
         .unwrap();
     assert_eq!(quota.snapshot().saldo_milli, 1_000);
     assert_eq!(quota.snapshot().consumo_milli, 0);
+}
+
+// ─── iter-52 (F-51-07): OpenAI JSON rejection + global 2 MiB body cap ────
+
+#[tokio::test]
+async fn json_malformado_devuelve_sobre_openai() {
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 1 }));
+    let key = generar_key(&st);
+    let router = app(st);
+    for uri in ["/v1/chat/completions", "/message"] {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("authorization", format!("Bearer {key}"))
+            .header("content-type", "application/json")
+            .body(Body::from("{invalid json"))
+            .unwrap();
+        let res = router.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "uri={uri}");
+        assert_eq!(
+            res.headers()
+                .get("content-type")
+                .and_then(|h| h.to_str().ok()),
+            Some("application/json")
+        );
+        let v = body_json(res).await;
+        assert_eq!(v["error"]["type"], "invalid_request_error");
+        assert_eq!(v["error"]["code"], "invalid_request");
+        assert!(v["error"]["message"]
+            .as_str()
+            .is_some_and(|m| !m.is_empty()));
+    }
+}
+
+#[tokio::test]
+async fn content_type_ausente_devuelve_415_openai() {
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 1 }));
+    let key = generar_key(&st);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("authorization", format!("Bearer {key}"))
+        .body(Body::from(
+            r#"{"model":"tiny","messages":[{"role":"user","content":"hi"}]}"#,
+        ))
+        .unwrap();
+    let res = app(st).oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let v = body_json(res).await;
+    assert_eq!(v["error"]["code"], "unsupported_media_type");
+    assert_eq!(v["error"]["type"], "invalid_request_error");
+}
+
+#[tokio::test]
+async fn cuerpo_mayor_a_2mib_devuelve_413_openai() {
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 1 }));
+    let key = generar_key(&st);
+    let router = app(st);
+    let oversized = vec![b'a'; moev_gateway::routes::MAX_HTTP_BODY_BYTES + 64];
+    for uri in ["/v1/chat/completions", "/message"] {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("authorization", format!("Bearer {key}"))
+            .header("content-type", "application/json")
+            .body(Body::from(oversized.clone()))
+            .unwrap();
+        let res = router.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE, "uri={uri}");
+        let v = body_json(res).await;
+        assert_eq!(v["error"]["code"], "payload_too_large");
+        assert_eq!(v["error"]["type"], "invalid_request_error");
+    }
 }

@@ -1,0 +1,13 @@
+===== ITER-52 LIVE GATEWAY HARDENING PROOF (127.0.0.1:8093) =====
+date_utc: 2026-12-22T18:34:31Z
+moev_gateway_bin: D:\cargo-target\moev-iter48\release\moev-gateway.exe
+moev_gateway_sha256: 8bae5690a5d37a94a99bdecf9db083328d9c823d1e44f1ca7331f3b7f4933733
+health: status=200 version=iter-52-rc-hardened
+unauth_models: status=401 code=invalid_api_key
+malformed_json /v1/chat/completions: status=400 ct=application/json code=invalid_request
+malformed_json /message: status=400 ct=application/json code=invalid_request
+missing_content_type /v1/chat/completions: status=415 ct=application/json code=unsupported_media_type
+oversized_2mib /v1/chat/completions: status=413 ct=application/json code=payload_too_large
+oversized_2mib /message: status=413 ct=application/json code=payload_too_large
+key_leak_check_sk_moev_occurrences=0
+SMOKE_ITER52_GATEWAY_HARDENING_OK

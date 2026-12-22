@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--51-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--52-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -230,12 +230,12 @@ This project states explicitly what is verified and what is not.
   typed single-pass `ParseFailKind` in `moev-core::storage`, **8/8 pins** in
   `ci-raiz.yml` (`ubuntu-24.04`), and exact **Q1–Q6** answers (`69` suites,
   `295` passed, `0` failed, `2` ignored; release core `41` suites, `229` passed,
-  `0` failed). Note: `linux-aarch64` QEMU `Q5_RECEIPT_FINAL` lives in
-  `moev/.github/workflows/ci.yml` (does not auto-run from root layout).
+  `0` failed).
 - **iter-51** ([`docs/AUDIT_ITER51.md`](docs/AUDIT_ITER51.md), `evidence/iter51-workspace-gates.log`):
   closed the **Q2 CI gap** — the `linux-aarch64` job (static-musl `moev` selftest
   under `qemu-aarch64-static` + `Q5_RECEIPT_FINAL` canonicality comparison
-  x86_64 vs aarch64) now lives in the root `.github/workflows/ci-raiz.yml`;
+  x86_64 vs aarch64; **does not run the full test suite on aarch64**) now lives
+  in the root `.github/workflows/ci-raiz.yml`;
   fixed the Windows `TIME_WAIT` flakiness of `pentest_relay`
   (`accept_with_limit_idle` + passive client close; 4 back-to-back
   ci-debug/release runs with `conectadas=10000 fallos=0 aceptadas=64
@@ -252,6 +252,19 @@ This project states explicitly what is verified and what is not.
   release core, **10/10 pins**; real CI run
   [`51129064331`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51129064331) green
   (`linux-aarch64` Q5 `e0c7131d…0c86` identical x86_64 vs aarch64, `SELFTEST OK`).
+- **iter-52** ([`docs/AUDIT_ITER52.md`](docs/AUDIT_ITER52.md), `evidence/iter52-workspace-gates.log`):
+  closed **P1–P4 & `F-51-07`** — archived & removed duplicate
+  `moev/.github/workflows/ci.yml` (`docs/historial/ci-legacy-moev-subdir.yml.txt`);
+  clarified `linux-aarch64` scope (selftest + Q5 only); implemented
+  `OpenAiJson<T>` (OpenAI JSON errors on `400`/`413`/`415`/`422`) + explicit
+  `DefaultBodyLimit::max(2 MiB)` (RFC 9110 `413` / OWASP API4:2023); added
+  `RoutingTable::evict_and_promote` + `insert_admitted_lru` in `moev-dht`;
+  replaced `docs/moev-hero.png` with a photorealistic scientific optical-bench
+  cover (`1344×756`, zero text). **69 suites, 304 passed, 0 failed, 2 ignored**
+  ci-debug; **45 suites, 246 passed, 0 failed** release core; **11/11 pins**
+  wired in `ci-raiz.yml`; live HTTP smoke
+  `evidence/iter52-gateway-hardening-real.log`
+  (`pins/ITER52_GATEWAY_HARDENING_PROOF.sha256`).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

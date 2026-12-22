@@ -65,7 +65,7 @@ impl std::fmt::Display for GatewayError {
             Self::ModelNotFound(m) => write!(f, "modelo no disponible: {m}"),
             Self::NotFound(r) => write!(f, "recurso no encontrado: {r}"),
             Self::InvalidRequest(w) => write!(f, "petición inválida: {w}"),
-            Self::StreamingNoSoportado => write!(f, "streaming no soportado (F3)"),
+            Self::StreamingNoSoportado => write!(f, "streaming no soportado por el backend"),
             Self::BackendUnavailable => write!(f, "backend no configurado"),
             Self::Backend(w) => write!(f, "backend: {w}"),
             Self::KeyStore(w) => write!(f, "keystore: {w}"),
@@ -164,7 +164,7 @@ impl IntoResponse for GatewayError {
                 StatusCode::NOT_IMPLEMENTED,
                 "invalid_request_error",
                 "streaming_not_supported",
-                "streaming no soportado todavía (fase F3)".to_string(),
+                "streaming no soportado por el backend".to_string(),
                 None,
             ),
             Self::BackendUnavailable => (

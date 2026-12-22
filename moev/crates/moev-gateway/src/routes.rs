@@ -13,8 +13,9 @@ use crate::error::GatewayError;
 use crate::ratelimit::RateLimiter;
 use crate::receipts::ReceiptSigner;
 use crate::GATEWAY_VERSION;
-use axum::extract::{Path, State};
-use axum::http::{header::AUTHORIZATION, HeaderMap};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{DefaultBodyLimit, FromRequest, Path, Request, State};
+use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -48,6 +49,46 @@ impl Drop for HoldGuard {
     fn drop(&mut self) {
         if self.active {
             self.quota.release(self.held_milli);
+        }
+    }
+}
+
+/// Tope global del cuerpo HTTP antes de deserializar JSON (2 MiB).
+///
+/// Basado en RFC 9110 §15.5.14 y OWASP API4:2023: cubre un prompt de 1 MiB con
+/// escape JSON y evita DoS por memoria en cualquier endpoint (iter-52, F-51-07).
+pub const MAX_HTTP_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+/// Extractor JSON compatible con OpenAI (iter-52, F-51-07): convierte
+/// cualquier `JsonRejection` de Axum (cuerpo > 2 MiB → 413, Content-Type
+/// ausente → 415, JSON malformado/campos faltantes → 400/422) en un sobre
+/// JSON `{"error": {"message", "type", "code"}}` en lugar de texto plano.
+struct OpenAiJson<T>(T);
+
+impl<S, T> FromRequest<S> for OpenAiJson<T>
+where
+    Json<T>: FromRequest<S, Rejection = JsonRejection>,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(value)) => Ok(Self(value)),
+            Err(rejection) => {
+                let status = rejection.status();
+                let (code, etype) = match status {
+                    StatusCode::PAYLOAD_TOO_LARGE => ("payload_too_large", "invalid_request_error"),
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE => {
+                        ("unsupported_media_type", "invalid_request_error")
+                    }
+                    _ => ("invalid_request", "invalid_request_error"),
+                };
+                let raw_msg = rejection.body_text();
+                let msg: String = raw_msg.chars().take(256).collect();
+                let body = json!({"error": {"message": msg, "type": etype, "code": code}});
+                Err((status, Json(body)).into_response())
+            }
         }
     }
 }
@@ -141,6 +182,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/receipts/{id}", get(get_receipt))
         .route("/v1/chat/completions", post(chat_completions))
         .route("/message", post(message))
+        .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
         .layer(axum::middleware::from_fn(crate::audit::audit_mw))
         // CORS CERRADO por diseño (revisión P7, 2026-12-17): `CorsLayer::new()`
         // no emite NINGUNA cabecera Access-Control-Allow-Origin → la política
@@ -276,7 +318,7 @@ fn validar_peticion(req: &ChatRequest, cap: u32) -> Result<(), GatewayError> {
 async fn chat_completions(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(req): Json<ChatRequest>,
+    OpenAiJson(req): OpenAiJson<ChatRequest>,
 ) -> Result<Response, GatewayError> {
     let kid = authorize(&st, &headers)?;
     let cap = st.config.max_tokens_cap;
@@ -599,7 +641,7 @@ struct MessageRequest {
 async fn message(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(req): Json<MessageRequest>,
+    OpenAiJson(req): OpenAiJson<MessageRequest>,
 ) -> Result<Json<Value>, GatewayError> {
     // El KeyId entra solo en la guardia (rate limit); la respuesta /message
     // no lo expone (el binding de receipts F3 decidirá la forma final).

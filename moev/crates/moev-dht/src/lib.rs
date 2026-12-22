@@ -401,6 +401,74 @@ impl RoutingTable {
         }
     }
 
+    /// Admisión endurecida CON política Kademlia LRS/LRU (`PoW` + coherencia
+    /// y tope ASN + `PING` antes de evicción + caché de reemplazo, iter-52 /
+    /// F-51-07).
+    ///
+    /// # Errors
+    /// [`admission::AdmissionError`] si la `PoW` no alcanza, el `node_id`
+    /// cambia de ASN o el bucket excede el tope por ASN.
+    pub fn insert_admitted_lru(
+        &mut self,
+        profile: NodeProfile,
+        nonce: u64,
+        policy: &admission::AdmissionPolicy,
+        now_ms: u64,
+        ping: impl FnOnce(&NodeProfile) -> bool,
+    ) -> Result<bool, admission::AdmissionError> {
+        let Some(id_bytes) = profile.node_id.as_slice().try_into().ok() else {
+            return Ok(false);
+        };
+        let id = NodeId(id_bytes);
+        if !admission::pow_satisfies(&profile.node_id, nonce, policy.pow_bits) {
+            return Err(admission::AdmissionError::NoPow);
+        }
+        let Some(bucket) = self.local.bucket_of(&id) else {
+            return Ok(false);
+        };
+        if let Some((_, prev)) = self
+            .buckets
+            .values()
+            .flatten()
+            .find(|(_, p)| p.node_id == profile.node_id)
+        {
+            if prev.asn != profile.asn {
+                return Err(admission::AdmissionError::AsnMismatch {
+                    seen: prev.asn,
+                    claimed: profile.asn,
+                });
+            }
+        }
+        let asn_count = self
+            .buckets
+            .get(&bucket)
+            .map_or(0, |m| m.values().filter(|p| p.asn == profile.asn).count());
+        if asn_count >= usize::from(policy.max_per_asn_per_bucket) {
+            return Err(admission::AdmissionError::AsnCapExceeded {
+                asn: profile.asn,
+                cap: policy.max_per_asn_per_bucket,
+            });
+        }
+        Ok(self.insert_lru(profile, now_ms, ping))
+    }
+
+    /// Evicta un contacto muerto y promueve el candidato más reciente de la
+    /// caché de reemplazo de su bucket (Kademlia §2.2, iter-52 / F-51-07).
+    /// Devuelve el perfil promovido si había reemplazo disponible.
+    pub fn evict_and_promote(&mut self, id: &NodeId) -> Option<NodeProfile> {
+        let bucket = self.local.bucket_of(id)?;
+        let dist = self.local.xor_distance(id);
+        let bucket_map = self.buckets.get_mut(&bucket)?;
+        bucket_map.remove(&dist)?;
+        self.last_seen.remove(&(bucket, dist));
+        let (ts_ms, candidate) = self.replacements.get_mut(&bucket)?.pop()?;
+        let cand_bytes: [u8; 32] = candidate.node_id.as_slice().try_into().ok()?;
+        let cand_dist = self.local.xor_distance(&NodeId(cand_bytes));
+        bucket_map.insert(cand_dist, candidate.clone());
+        self.last_seen.insert((bucket, cand_dist), ts_ms);
+        Some(candidate)
+    }
+
     /// Contactos en la caché de reemplazo de un bucket.
     #[must_use]
     pub fn replacement_len(&self, bucket: usize) -> usize {
@@ -420,7 +488,7 @@ mod lru_tests {
 
     fn peer(seed: u8) -> (NodeId, NodeProfile) {
         let mut id = [0_u8; 32];
-        id[0] = 0x80; // todos en bucket 255 respecto a local = zero
+        id[0] = 0x80; // todos en bucket 248 respecto a local = zero
         id[31] = seed;
         let p = NodeProfile {
             node_id: id.to_vec(),
@@ -464,6 +532,49 @@ mod lru_tests {
         }));
         assert_eq!(pinged_b, vec![3]);
         assert_eq!(rt.len(), BUCKET_SIZE);
+    }
+
+    #[test]
+    fn evict_and_promote_reemplaza_desde_cache_y_insert_admitted_lru_exige_pow() {
+        let mut rt = RoutingTable::new(NodeId::zero());
+        for i in 1..=20_u8 {
+            let (_, p) = peer(i);
+            assert!(rt.insert_lru(p, u64::from(i) * 10, |_| true));
+        }
+        let (_, rep1) = peer(40);
+        let (_, rep2) = peer(41);
+        assert!(!rt.insert_lru(rep1, 300, |_| true));
+        assert!(!rt.insert_lru(rep2, 310, |_| true));
+        let (dead_id, _) = peer(5);
+        let bucket = rt.bucket_of_candidate(&dead_id.0).expect("bucket");
+        assert_eq!(rt.replacement_len(bucket), 2);
+        // Promueve el más reciente de la caché de reemplazo (peer 41).
+        let promoted = rt.evict_and_promote(&dead_id).expect("promovido");
+        assert_eq!(promoted.node_id[31], 41);
+        assert_eq!(rt.replacement_len(bucket), 1);
+        assert_eq!(rt.len(), BUCKET_SIZE);
+
+        // insert_admitted_lru rechaza nonce sin PoW y acepta con PoW válida.
+        let mut rt2 = RoutingTable::new(NodeId::zero());
+        let policy = admission::AdmissionPolicy {
+            pow_bits: 4,
+            max_per_asn_per_bucket: 2,
+        };
+        let (_, cand) = peer(77);
+        let bad_nonce = (0_u64..1000)
+            .find(|&n| !admission::pow_satisfies(&cand.node_id, n, policy.pow_bits))
+            .expect("bad nonce");
+        assert!(matches!(
+            rt2.insert_admitted_lru(cand.clone(), bad_nonce, &policy, 100, |_| true),
+            Err(admission::AdmissionError::NoPow)
+        ));
+        let good_nonce = (0_u64..10_000)
+            .find(|&n| admission::pow_satisfies(&cand.node_id, n, policy.pow_bits))
+            .expect("good nonce");
+        assert_eq!(
+            rt2.insert_admitted_lru(cand, good_nonce, &policy, 100, |_| true),
+            Ok(true)
+        );
     }
 }
 
