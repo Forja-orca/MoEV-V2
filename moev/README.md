@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--54b-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--55b-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -286,18 +286,26 @@ This project states explicitly what is verified and what is not.
   `storage.rs` single-buffer atomic append + rollback). CI run
   [`51166302276`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51166302276)
   **5/5 `success`**; **12/12 pins** (`pins/ITER54A_OLMOE_GATEWAY_PROOF.sha256`).
-- **iter-54b** ([`docs/AUDIT_ITER54B.md`](docs/AUDIT_ITER54B.md), `evidence/iter54b-workspace-gates.log`):
+- **iter-54b** ([`docs/AUDIT_ITER54B.md`](docs/AUDIT_ITER54B.md), PR [#9](https://github.com/Forja-orca/MoEV-V2/pull/9) `e8fb836`):
   `GATEWAY_VERSION = "iter-54b-hardened"`, `auth_mw` before `OpenAiJson`, stream
   semaphore before `reserve()` (fixes `503` hold leak), immediate `HoldGuard`,
   `spawn_blocking`, Harmony `at_boundary` + nested `<|` `rfind`, HTTP `200` JSON
   `"error"` + `data:` without space + `H-03` raw fallback, `AuthService::mutate_lock`,
   `moev-desktop` single-time keygen + heap clear + blocking backdrop, and
   explicit private-IP allowlist / `shlex.quote` / `--ssh-tunnel` rewrite in RPC
-  scripts. Local gates: **69 suites, 317 passed, 0 failed, 2 ignored** ci-debug;
-  **45 suites, 259 passed, 0 failed** release core; `moev-desktop` `8/8`; live
-  smokes `evidence/iter54b-olmoe-gateway-real.log` (`999999973`) and
-  `evidence/iter54b-gptoss-harmony-real.log` (`999999936`,
-  `gguf_original_unchanged=1`); **14/14 pins** wired in `ci-raiz.yml`.
+  scripts. CI run [`51173631495`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51173631495)
+  **5/5 `success`**, **14/14 pins**.
+- **iter-55b (`H-04`)** ([`docs/AUDIT_ITER55B.md`](docs/AUDIT_ITER55B.md), `evidence/iter55b-workspace-gates.log`):
+  RFC 6962 §2.1 append-only transparency log (`moev-core::transparency`:
+  `0x00`/`0x01`, `k < n - k`, `O(log n)` peaks frontier, `InclusionProof`,
+  `ConsistencyProof`, Ed25519 `SignedTreeHead`) + gateway endpoints
+  `GET /v1/receipts/{id}/proof`, `GET /v1/transparency/checkpoint`, and
+  `GET /v1/transparency/consistency` (behind `auth_mw`, `spawn_blocking`,
+  `OpenAiQuery<T>`, `MAX_TRANSPARENCY_LEAVES = 65_536`, volatile in-memory
+  `log_persisted = false`). Local gates: **69 suites, 323 passed** ci-debug;
+  **45 suites, 265 passed** release core; live smoke
+  `evidence/iter55b-olmoe-transparency-real.log`; **15/15 pins** wired in
+  `ci-raiz.yml` (pending PR CI & review).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

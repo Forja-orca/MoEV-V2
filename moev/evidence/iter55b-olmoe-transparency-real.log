@@ -1,0 +1,20 @@
+===== IDENTIDAD iter-55b-transparency =====
+gw_sha256=52397fab2650f8751f646b1c9fce3b5c9f9cec2f08cd7094a1d7dd9aef18d4e7
+gguf_sha256=8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+api_key_captured=1 key_len=51
+health={"bind": "127.0.0.1", "chat_output": "raw", "chat_template": "olmo", "enable_thinking": null, "max_concurrent_streams": 64, "models": ["olmoe-7b", "tiny"], "port": 8091, "quota_mode": "session-log", "reasoning_effort": null, "receipt_key_persistent": false, "receipt_pubkey": "16112c9d87ef735762cb22fd1e08449b38a2e524bbff97158e24c791ecc0edf9", "status": "ok", "transparency_log_persisted": false, "transparency_spec": "RFC-6962-BLAKE3", "transparency_tree_size": 0, "version": "iter-55b-transparency", "volatile_keys": false}
+unauth /v1/transparency/checkpoint status=401
+unauth /v1/transparency/consistency?first=1 status=401
+unauth /v1/receipts/rcpt-0000000000000000/proof status=401
+empty_checkpoint={"log_capped": false, "log_persisted": false, "pubkey_hex": "16112c9d87ef735762cb22fd1e08449b38a2e524bbff97158e24c791ecc0edf9", "root_hash_hex": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262", "sig_hex": "002ecf48f3e5c4033cfac883a10f5638e2320f3bf34e9b9c684db0df2e94053ee3f66305f073bd30dd319c7f21e666ed6b61ddfcb05c239c35425913835fa603", "spec": "RFC-6962-BLAKE3", "tree_size": 0, "ts_secs": 1797976748}
+chat[0] status=200 receipt_id=rcpt-a7d6ad5be6fabeac tok=3 cu_milli=1 saldo=999999999 text='Four.'
+chat[1] status=200 receipt_id=rcpt-595d8819da6a8ee2 tok=3 cu_milli=1 saldo=999999998 text='Red.'
+chat[2] status=200 receipt_id=rcpt-8d413079367a3298 tok=3 cu_milli=1 saldo=999999997 text='Earth.'
+checkpoint_3={"log_capped": false, "log_persisted": false, "pubkey_hex": "16112c9d87ef735762cb22fd1e08449b38a2e524bbff97158e24c791ecc0edf9", "root_hash_hex": "1fb0f26e498d8cd78ec112d4cdac1e2cab367f21ba84e4389c2652977b31e064", "sig_hex": "815555ca30405a412303d565e17e94458852d1fd47f78eff41ae15c9b00ded438fb926cf47360b134b330822fa9f0aae69632d82f9822936eae1ec9d31a1c009", "spec": "RFC-6962-BLAKE3", "tree_size": 3, "ts_secs": 1797976750}
+proof[0] id=rcpt-a7d6ad5be6fabeac leaf_index=0 path_len=2 leaf_hash=d4d1602c84ccb787...
+proof[1] id=rcpt-595d8819da6a8ee2 leaf_index=1 path_len=2 leaf_hash=af08a3716cbc63f1...
+proof[2] id=rcpt-8d413079367a3298 leaf_index=2 path_len=1 leaf_hash=8b3629e58200755b...
+consistency_1_3={"checkpoint": {"log_capped": false, "log_persisted": false, "pubkey_hex": "16112c9d87ef735762cb22fd1e08449b38a2e524bbff97158e24c791ecc0edf9", "root_hash_hex": "1fb0f26e498d8cd78ec112d4cdac1e2cab367f21ba84e4389c2652977b31e064", "sig_hex": "815555ca30405a412303d565e17e94458852d1fd47f78eff41ae15c9b00ded438fb926cf47360b134b330822fa9f0aae69632d82f9822936eae1ec9d31a1c009", "spec": "RFC-6962-BLAKE3", "tree_size": 3, "ts_secs": 1797976750}, "first_root_hex": "d4d1602c84ccb787c9a9a4e7e26407101b110fc6108869388c929145f95b9ce5", "first_size": 1, "proof": ["af08a3716cbc63f1aea01b63ffe13aced407240bf88b1737d3c60301c10560dd", "8b3629e58200755b01c8b138d0b8dddeef2253c3a90bd23134efd92454388196"], "second_root_hex": "1fb0f26e498d8cd78ec112d4cdac1e2cab367f21ba84e4389c2652977b31e064", "second_size": 3, "spec": "RFC-6962-BLAKE3"}
+bad_query_openai_json={"error": {"code": "invalid_request", "message": "Failed to deserialize query string: first: invalid digit found in string", "type": "invalid_request_error"}}
+key_leak_check_sk_moev_occurrences=0
+SMOKE_ITER55B_OLMOE_TRANSPARENCY_OK

@@ -13,8 +13,11 @@ use crate::error::GatewayError;
 use crate::ratelimit::RateLimiter;
 use crate::receipts::ReceiptSigner;
 use crate::GATEWAY_VERSION;
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{DefaultBodyLimit, Extension, FromRequest, Path, Request, State};
+use axum::extract::rejection::{JsonRejection, QueryRejection};
+use axum::extract::{
+    DefaultBodyLimit, Extension, FromRequest, FromRequestParts, Path, Query, Request, State,
+};
+use axum::http::request::Parts;
 use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -89,6 +92,36 @@ where
                 let msg: String = raw_msg.chars().take(256).collect();
                 let body = json!({"error": {"message": msg, "type": etype, "code": code}});
                 Err((status, Json(body)).into_response())
+            }
+        }
+    }
+}
+
+/// Extractor de query string compatible con OpenAI (`iter-55b`): convierte
+/// cualquier `QueryRejection` en JSON `{"error": {"message", "type", "code"}}`
+/// con `400 Bad Request` en lugar de texto plano.
+struct OpenAiQuery<T>(T);
+
+impl<S, T> FromRequestParts<S> for OpenAiQuery<T>
+where
+    Query<T>: FromRequestParts<S, Rejection = QueryRejection>,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        match Query::<T>::from_request_parts(parts, state).await {
+            Ok(Query(value)) => Ok(Self(value)),
+            Err(rejection) => {
+                let msg: String = rejection.body_text().chars().take(256).collect();
+                let body = json!({
+                    "error": {
+                        "message": msg,
+                        "type": "invalid_request_error",
+                        "code": "invalid_request"
+                    }
+                });
+                Err((StatusCode::BAD_REQUEST, Json(body)).into_response())
             }
         }
     }
@@ -194,6 +227,15 @@ pub fn build_router(state: AppState) -> Router {
     let protected = Router::new()
         .route("/v1/models", get(models))
         .route("/v1/receipts/{id}", get(get_receipt))
+        .route("/v1/receipts/{id}/proof", get(get_receipt_proof))
+        .route(
+            "/v1/transparency/checkpoint",
+            get(get_transparency_checkpoint),
+        )
+        .route(
+            "/v1/transparency/consistency",
+            get(get_transparency_consistency),
+        )
         .route("/v1/chat/completions", post(chat_completions))
         .route("/message", post(message))
         .route_layer(axum::middleware::from_fn_with_state(
@@ -248,6 +290,9 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "receipt_pubkey": st.receipts.pubkey_hex(),
         "receipt_key_persistent": st.config.receipt_key_path.is_some(),
         "max_concurrent_streams": MAX_CONCURRENT_STREAMS,
+        "transparency_spec": crate::receipts::TRANSPARENCY_SPEC,
+        "transparency_log_persisted": false,
+        "transparency_tree_size": st.receipts.tree_size(),
     }))
 }
 
@@ -296,6 +341,67 @@ async fn get_receipt(
             .ok_or_else(|| GatewayError::NotFound(format!("receipt {id}")))?,
     };
     Ok(Json(serde_json::to_value(rcpt).unwrap_or(Value::Null)))
+}
+
+#[derive(Debug, Deserialize)]
+struct ProofQuery {
+    tree_size: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ConsistencyQuery {
+    first: u64,
+    second: Option<u64>,
+}
+
+/// `GET /v1/receipts/{id}/proof` — prueba de inclusión RFC 6962 §2.1.1 y
+/// checkpoint firmado (`H-04`, `iter-55b`).
+async fn get_receipt_proof(
+    State(st): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    OpenAiQuery(q): OpenAiQuery<ProofQuery>,
+) -> Result<Json<Value>, GatewayError> {
+    if !is_valid_receipt_id(&id) {
+        return Err(GatewayError::NotFound(format!("receipt {id}")));
+    }
+    let receipts = Arc::clone(&st.receipts);
+    let ts = unix_now();
+    let id_bg = id.clone();
+    let bundle =
+        tokio::task::spawn_blocking(move || receipts.inclusion_proof(&id_bg, q.tree_size, ts))
+            .await
+            .map_err(|e| GatewayError::Backend(format!("worker de prueba abortó: {e}")))?
+            .map_err(GatewayError::InvalidRequest)?
+            .ok_or_else(|| GatewayError::NotFound(format!("receipt {id}")))?;
+    Ok(Json(serde_json::to_value(bundle).unwrap_or(Value::Null)))
+}
+
+/// `GET /v1/transparency/checkpoint` — `SignedTreeHead` firmado (`H-04`, `iter-55b`).
+async fn get_transparency_checkpoint(
+    State(st): State<Arc<AppState>>,
+) -> Result<Json<Value>, GatewayError> {
+    let receipts = Arc::clone(&st.receipts);
+    let ts = unix_now();
+    let ckpt = tokio::task::spawn_blocking(move || receipts.checkpoint(ts))
+        .await
+        .map_err(|e| GatewayError::Backend(format!("worker de checkpoint abortó: {e}")))?;
+    Ok(Json(serde_json::to_value(ckpt).unwrap_or(Value::Null)))
+}
+
+/// `GET /v1/transparency/consistency?first=M&second=N` — prueba de consistencia
+/// RFC 6962 §2.1.2 (`H-04`, `iter-55b`).
+async fn get_transparency_consistency(
+    State(st): State<Arc<AppState>>,
+    OpenAiQuery(q): OpenAiQuery<ConsistencyQuery>,
+) -> Result<Json<Value>, GatewayError> {
+    let receipts = Arc::clone(&st.receipts);
+    let ts = unix_now();
+    let bundle =
+        tokio::task::spawn_blocking(move || receipts.consistency_proof(q.first, q.second, ts))
+            .await
+            .map_err(|e| GatewayError::Backend(format!("worker de consistencia abortó: {e}")))?
+            .map_err(GatewayError::InvalidRequest)?;
+    Ok(Json(serde_json::to_value(bundle).unwrap_or(Value::Null)))
 }
 
 /// `GET /v1/models` — auth + rate limit (vía `auth_mw`).
