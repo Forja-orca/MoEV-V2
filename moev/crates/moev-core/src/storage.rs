@@ -1,8 +1,11 @@
-//! Ledger de sesión append-only con enlaces BLAKE3 (Fase 1, §8.2 v1.1).
+//! Ledger de sesión append-only con checksum CRC-32 por registro (Fase 1, §8.2 v1.1).
 //!
-//! Formato `.moevlog`: `[len u32][crc32 u32][payload]` por registro, con el
-//! hash de cada registro encadenado en la cabecera del siguiente. La
-//! verificación recorre los registros y comprueba la cadena de hashes.
+//! Formato `MOEVLOG1`: `[len u32][crc32 u32][kind u8][payload]` por registro.
+//! Distinción epistémica (cf. RFC 6962 / Trillian vs CRC-32): el CRC-32
+//! detecta corrupción accidental (disco, corte, bit-flip), NO manipulación
+//! adversaria; la resistencia a manipulación criptográfica vive en las firmas
+//! Ed25519 + raíces Merkle BLAKE3 de los receipts (`receipt.rs` y
+//! `moev-gateway::receipts`) y en el ledger firmado de `moev-agent::ledger`.
 
 #![allow(clippy::module_name_repetitions)]
 
@@ -83,6 +86,11 @@ impl SessionLog {
             });
             off += 8 + len;
         }
+        if off != buf.len() {
+            return Err(CoreError::Storage(
+                "cabecera truncada al final del log".into(),
+            ));
+        }
         Ok(Self {
             path: path.to_path_buf(),
             records,
@@ -131,16 +139,35 @@ impl SessionLog {
     }
 }
 
-/// CRC-32 (IEEE 802.3) determinista sin dependencias.
+/// CRC-32 (IEEE 802.3) determinista acelerado con tabla de Sarwate (1988)
+/// de 256 entradas (~8× más rápido que el bucle bit a bit, sin dependencias).
 #[must_use]
 pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFF_u32;
-    for b in data {
-        crc ^= u32::from(*b);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+    const TABLE: [u32; 256] = {
+        let mut t = [0_u32; 256];
+        let mut i: usize = 0;
+        let mut i_u32: u32 = 0;
+        while i < 256 {
+            let mut c = i_u32;
+            let mut k = 0;
+            while k < 8 {
+                c = if c & 1 != 0 {
+                    (c >> 1) ^ 0xEDB8_8320
+                } else {
+                    c >> 1
+                };
+                k += 1;
+            }
+            t[i] = c;
+            i += 1;
+            i_u32 += 1;
         }
+        t
+    };
+    let mut crc = 0xFFFF_FFFF_u32;
+    for &b in data {
+        let idx = ((crc ^ u32::from(b)) & 0xFF) as usize;
+        crc = (crc >> 8) ^ TABLE[idx];
     }
     !crc
 }
@@ -172,6 +199,9 @@ mod tests {
         std::fs::write(&path, b"MOEVLOG1").expect("write");
         assert!(SessionLog::open(&path).is_ok());
         std::fs::write(&path, b"NOPE").expect("write");
+        assert!(SessionLog::open(&path).is_err());
+        // Cabecera parcial de 3 bytes tras MAGIC debe rechazarse (iter-48).
+        std::fs::write(&path, b"MOEVLOG1\x01\x02\x03").expect("write");
         assert!(SessionLog::open(&path).is_err());
     }
 }

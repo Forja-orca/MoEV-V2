@@ -16,7 +16,7 @@ fn main() {
     match cmd {
         "selftest" => selftest(&parse_opts(&args)),
         "bench" => bench(&parse_opts(&args)),
-        "profile" => profile(&parse_opts(&args), args.get(2).map(String::as_str)),
+        "profile" => profile(&parse_opts(&args), &args),
         "saldo" => saldo(&parse_opts(&args)),
         _ => {
             eprintln!(
@@ -68,7 +68,8 @@ fn saldo(opts: &Opts) {
     );
 }
 
-fn profile(opts: &Opts, sub: Option<&str>) {
+fn profile(opts: &Opts, args: &[String]) {
+    let sub = args.get(2).map(String::as_str);
     let path = opts.data_dir.join("profile");
     let current = std::fs::read_to_string(&path)
         .map(|s| s.trim().to_string())
@@ -77,7 +78,7 @@ fn profile(opts: &Opts, sub: Option<&str>) {
         .unwrap_or_else(|| "prefill".to_string());
     match sub {
         // `moev profile set ROLE`: persiste el rol para los arranques siguientes
-        Some("set") => match std::env::args().nth(3).as_deref() {
+        Some("set") => match args.get(3).map(String::as_str) {
             Some(role) if ROLES.contains(&role) => {
                 std::fs::create_dir_all(&opts.data_dir).expect("data dir");
                 std::fs::write(&path, role).expect("persistir perfil");
@@ -220,25 +221,21 @@ fn bench(opts: &Opts) {
     let stats = session.run_until(target_tokens).expect("sesión");
     let emitted = session.tokens().len() - before;
     let wall_ms = wall.elapsed().as_secs_f64() * 1000.0;
-    // rtt simulado: cada ronda añade rtt_ms (S-8) — influye en ms/token
-    let _ = opts.rtt_ms;
-    // estadística de benchmark: los contadores son pequeños (ronda simulada)
-    // y la precisión crítica solo afecta a p50/p95 informativos (R-16)
+    // rtt simulado en ms por ronda (iter-48: corregido error 1000× ms/s)
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss
     )]
     for _ in 0..emitted {
-        per_token.push(wall_ms / emitted.max(1) as f64 + opts.rtt_ms as f64 / 1000.0);
+        per_token.push(wall_ms / emitted.max(1) as f64 + opts.rtt_ms as f64);
     }
     per_token.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let p50 = per_token.get(per_token.len() / 2).copied().unwrap_or(0.0);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let p95 = per_token
-        .get((f64::from(u32::try_from(per_token.len()).unwrap_or(u32::MAX)) * 0.95) as usize)
-        .copied()
-        .unwrap_or(p50);
+    let p95_idx = ((f64::from(u32::try_from(per_token.len()).unwrap_or(u32::MAX)) * 0.95) as usize)
+        .min(per_token.len().saturating_sub(1));
+    let p95 = per_token.get(p95_idx).copied().unwrap_or(p50);
     let receipts: usize = session.rounds().iter().map(|r| r.receipts.len()).sum();
     std::fs::create_dir_all(&opts.data_dir).expect("data dir");
     let log_path = opts.data_dir.join("bench-session.moevlog");

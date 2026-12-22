@@ -162,7 +162,8 @@ impl HarmonyStream {
         out
     }
 
-    /// Cierra el filtro y devuelve el texto visible pendiente (si queda).
+    /// Cierra el filtro y devuelve el texto visible pendiente (si queda),
+    /// reiniciando el estado a `SeekChannel` para uso seguro si se reutiliza.
     pub fn finish(&mut self) -> String {
         let mut out = String::new();
         if self.state == State::InFinal {
@@ -170,6 +171,7 @@ impl HarmonyStream {
             out.push_str(&self.buf[..cut]);
         }
         self.buf.clear();
+        self.state = State::SeekChannel;
         out
     }
 }
@@ -294,5 +296,15 @@ mod tests {
         let expected = format!("a <| {tail}");
         assert_eq!(extract_final(&raw), expected);
         assert_eq!(stream_in_chunks(&raw, &[3, 5, 2]), expected);
+    }
+
+    #[test]
+    fn harmony_finish_reinicia_estado() {
+        let mut h = HarmonyStream::default();
+        assert_eq!(h.push("<|channel|>final<|message|>hola"), "hola");
+        assert_eq!(h.finish(), "");
+        // Tras finish(), texto suelto sin nueva cabecera no debe filtrarse como final.
+        assert_eq!(h.push("no-es-final"), "");
+        assert_eq!(h.push("<|channel|>final<|message|>ok<|return|>"), "ok");
     }
 }

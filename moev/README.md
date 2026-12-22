@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--47-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--48-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -198,6 +198,19 @@ This project states explicitly what is verified and what is not.
   - **HF model research**: verified licenses/architectures of
     `Qwen/Qwen4-35B-A3B` (`apache-2.0`), `Qwen/Qwen3.8-Flash-Next`, and
     `mistralai/NemoChonk-{Nano,Flash}` in `docs/OPEN_MOE_MODELS.md`.
+- **iter-48** ([`docs/AUDIT_ITER48.md`](docs/AUDIT_ITER48.md), `evidence/iter48-workspace-gates.log`):
+  - **Production hardening (M1–M10)**: Harmony `is_stop` tail drain & FSM reset;
+    atomic upsert-before-revoke `AuthService::rotate()`; `Ewma::decaer(hl=0)`
+    loop guard; `.moevlog` truncation check + Sarwate (1988) CRC-32 table +
+    honest doc vs Ed25519/BLAKE3; `ureq::Agent` keep-alive, `cache_prompt`,
+    `stop`/`seed`, exact `tokens_evaluated`, `stream_options.include_usage`
+    (`StreamFooter`), monotonic `next_seq` in `ReceiptSigner`, and
+    `OLMoE-1B-7B-0924-Instruct` alias; Cloudflare Sliding Window Counter
+    (`Instant`); RFC 6479 `SlidingReplayWindow` in `moev-relay`; `moev bench`
+    1000× RTT unit fix (`p50=50.64 ms` at `rtt=50 ms`); `moev-desktop` isolated
+    keychain namespace; `ci-raiz.yml` `rust-cache@v2`, `ci-debug`, physics, RPC
+    sim, and 6-pin SHA-256 checks (`67` suites, `278` passed, `0` failed, `2`
+    ignored; release core `43` suites, `220` passed, `0` failed; `PINS_OK=6/6`).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

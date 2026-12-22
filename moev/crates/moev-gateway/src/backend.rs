@@ -30,26 +30,41 @@ pub struct ChatMessage {
     pub content: String,
 }
 
-/// Petición de chat (formato OpenAI, subconjunto F0+F1).
+/// Opciones de streaming compatibles con OpenAI (`stream_options`).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct StreamOptions {
+    #[serde(default)]
+    pub include_usage: bool,
+}
+
+/// Petición de chat (formato OpenAI, subconjunto F0+F1+iter-48).
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<ChatMessage>,
     #[serde(default)]
     pub stream: Option<bool>,
+    #[serde(default)]
+    pub stream_options: Option<StreamOptions>,
     pub max_tokens: Option<u32>,
     pub temperature: Option<f64>,
+    #[serde(default)]
+    pub stop: Option<Vec<String>>,
+    #[serde(default)]
+    pub seed: Option<u64>,
 }
 
 /// Salida del backend: texto + tokens generados REALES si el backend los
-/// reporta (llama-server `tokens_predicted`), estimación documentada si no.
+/// reporta (llama-server `tokens_predicted`), y tokens reales del prompt
+/// (`tokens_evaluated` / `timings.prompt_n`, iter-48).
 #[derive(Debug, Clone)]
 pub struct BackendOutput {
     pub text: String,
     pub tokens_generated: u64,
+    pub prompt_tokens: Option<u64>,
 }
 
-/// Salida incremental de streaming (B13 + iter-46).
+/// Salida incremental de streaming (B13 + iter-46 + iter-48).
 ///
 /// Transporta tanto el texto visible (`Delta`) como el conteo REAL de tokens
 /// reportado por el backend al finalizar (`Usage`). Esto cierra el hueco de
@@ -60,8 +75,12 @@ pub struct BackendOutput {
 pub enum StreamChunk {
     /// Delta de texto visible para el cliente SSE OpenAI.
     Delta(String),
-    /// Conteo real total de tokens generados (incluye razonamiento oculto).
-    Usage { tokens_generated: u64 },
+    /// Conteo real total de tokens generados (incluye razonamiento oculto) y
+    /// tokens reales del prompt si el backend los reportó.
+    Usage {
+        tokens_generated: u64,
+        prompt_tokens: Option<u64>,
+    },
 }
 
 /// Backend de inferencia.
@@ -107,7 +126,10 @@ impl InferenceBackend for DisabledBackend {
 }
 
 /// Proxy a llama-server (`http://127.0.0.1:8080` por defecto del operador).
+/// Mantiene un `ureq::Agent` compartido para reutilizar conexiones TCP
+/// keep-alive hacia `llama-server` (iter-48).
 pub struct LlamaServerBackend {
+    agent: ureq::Agent,
     url: String,
     chat_template: ChatTemplate,
     chat_output: ChatOutput,
@@ -118,7 +140,11 @@ pub struct LlamaServerBackend {
 impl LlamaServerBackend {
     #[must_use]
     pub fn new(url: &str, chat_template: ChatTemplate) -> Self {
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(10))
+            .build();
         Self {
+            agent,
             url: url.trim_end_matches('/').to_string(),
             chat_template,
             chat_output: ChatOutput::Raw,
@@ -179,7 +205,9 @@ impl LlamaServerBackend {
         if !kwargs.is_empty() {
             body["chat_template_kwargs"] = serde_json::Value::Object(kwargs);
         }
-        let resp = ureq::post(&format!("{}/apply-template", self.url))
+        let resp = self
+            .agent
+            .post(&format!("{}/apply-template", self.url))
             .timeout(std::time::Duration::from_secs(30))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server /apply-template: {e}")))?;
@@ -203,13 +231,22 @@ impl InferenceBackend for LlamaServerBackend {
             return Err(GatewayError::StreamingNoSoportado);
         }
         let n_predict = req.max_tokens.unwrap_or(256).min(cap);
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "prompt": self.render_prompt(&req.messages)?,
             "n_predict": n_predict,
             "temperature": req.temperature.unwrap_or(0.7),
+            "cache_prompt": true,
             "stream": false,
         });
-        let resp = ureq::post(&format!("{}/completion", self.url))
+        if let Some(stop) = &req.stop {
+            body["stop"] = serde_json::json!(stop);
+        }
+        if let Some(seed) = req.seed {
+            body["seed"] = serde_json::json!(seed);
+        }
+        let resp = self
+            .agent
+            .post(&format!("{}/completion", self.url))
             .timeout(std::time::Duration::from_secs(120))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
@@ -224,13 +261,12 @@ impl InferenceBackend for LlamaServerBackend {
             ChatOutput::Raw => raw_text.to_string(),
             ChatOutput::Harmony => extract_final(raw_text),
         };
-        let tokens = v
-            .get("tokens_predicted")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or_else(|| estimacion_tokens(&text));
+        let tokens = extract_tokens_predicted(&v).unwrap_or_else(|| estimacion_tokens(&text));
+        let prompt_tokens = extract_tokens_evaluated(&v);
         Ok(BackendOutput {
             text,
             tokens_generated: tokens,
+            prompt_tokens,
         })
     }
 
@@ -241,13 +277,22 @@ impl InferenceBackend for LlamaServerBackend {
     ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>
     {
         let n_predict = req.max_tokens.unwrap_or(256).min(cap);
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "prompt": self.render_prompt(&req.messages)?,
             "n_predict": n_predict,
             "temperature": req.temperature.unwrap_or(0.7),
+            "cache_prompt": true,
             "stream": true,
         });
-        let resp = ureq::post(&format!("{}/completion", self.url))
+        if let Some(stop) = &req.stop {
+            body["stop"] = serde_json::json!(stop);
+        }
+        if let Some(seed) = req.seed {
+            body["seed"] = serde_json::json!(seed);
+        }
+        let resp = self
+            .agent
+            .post(&format!("{}/completion", self.url))
             .timeout(std::time::Duration::from_secs(120))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
@@ -258,6 +303,7 @@ impl InferenceBackend for LlamaServerBackend {
             output: self.chat_output,
             harmony: HarmonyStream::default(),
             reported_tokens: None,
+            reported_prompt_tokens: None,
             pending_usage: None,
         }))
     }
@@ -265,15 +311,17 @@ impl InferenceBackend for LlamaServerBackend {
 
 /// Iterador de deltas sobre el SSE de llama-server (`/completion` con
 /// `stream: true`): cada línea `data: {...}` con campo `content` es un
-/// delta; `stop: true` o `data: [DONE]` cierra emitiendo además `Usage` si
-/// el servidor reportó `tokens_predicted` o `timings.predicted_n`.
+/// delta; `stop: true` o `data: [DONE]` cierra drenando Harmony (iter-48) y
+/// emitiendo además `Usage` si el servidor reportó `tokens_predicted` o
+/// `timings.predicted_n`.
 struct LlamaStreamIter {
     lines: std::io::Lines<std::io::BufReader<Box<dyn std::io::Read + Send>>>,
     done: bool,
     output: ChatOutput,
     harmony: HarmonyStream,
     reported_tokens: Option<u64>,
-    pending_usage: Option<u64>,
+    reported_prompt_tokens: Option<u64>,
+    pending_usage: Option<(u64, Option<u64>)>,
 }
 
 /// Extrae el conteo real de tokens generados de un evento JSON de llama-server.
@@ -287,12 +335,27 @@ fn extract_tokens_predicted(v: &serde_json::Value) -> Option<u64> {
         })
 }
 
+/// Extrae el conteo real de tokens evaluados del prompt (`tokens_evaluated` /
+/// `timings.prompt_n`).
+fn extract_tokens_evaluated(v: &serde_json::Value) -> Option<u64> {
+    v.get("tokens_evaluated")
+        .and_then(serde_json::Value::as_u64)
+        .or_else(|| {
+            v.get("timings")
+                .and_then(|t| t.get("prompt_n"))
+                .and_then(serde_json::Value::as_u64)
+        })
+}
+
 impl LlamaStreamIter {
     /// Cierra el filtro Harmony (si aplica), encola `Usage` si se reportó y
     /// devuelve el primer evento pendiente.
     fn finish_stream(&mut self) -> Option<Result<StreamChunk, GatewayError>> {
         self.done = true;
-        self.pending_usage = self.reported_tokens.take();
+        self.pending_usage = self
+            .reported_tokens
+            .take()
+            .map(|n| (n, self.reported_prompt_tokens.take()));
         if self.output == ChatOutput::Harmony {
             let tail = self.harmony.finish();
             if !tail.is_empty() {
@@ -301,7 +364,12 @@ impl LlamaStreamIter {
         }
         self.pending_usage
             .take()
-            .map(|tokens_generated| Ok(StreamChunk::Usage { tokens_generated }))
+            .map(|(tokens_generated, prompt_tokens)| {
+                Ok(StreamChunk::Usage {
+                    tokens_generated,
+                    prompt_tokens,
+                })
+            })
     }
 }
 
@@ -313,7 +381,12 @@ impl Iterator for LlamaStreamIter {
             return self
                 .pending_usage
                 .take()
-                .map(|tokens_generated| Ok(StreamChunk::Usage { tokens_generated }));
+                .map(|(tokens_generated, prompt_tokens)| {
+                    Ok(StreamChunk::Usage {
+                        tokens_generated,
+                        prompt_tokens,
+                    })
+                });
         }
         loop {
             let line = match self.lines.next() {
@@ -344,6 +417,9 @@ impl Iterator for LlamaStreamIter {
             if let Some(n) = extract_tokens_predicted(&v) {
                 self.reported_tokens = Some(n);
             }
+            if let Some(p) = extract_tokens_evaluated(&v) {
+                self.reported_prompt_tokens = Some(p);
+            }
             let is_stop = v.get("stop").and_then(serde_json::Value::as_bool) == Some(true);
             let visible = v
                 .get("content")
@@ -357,13 +433,32 @@ impl Iterator for LlamaStreamIter {
                     }
                 });
             if is_stop {
-                if let Some(text) = visible {
-                    // Cierra en la siguiente llamada (flushing Harmony + Usage).
-                    self.done = true;
-                    self.pending_usage = self.reported_tokens.take();
-                    return Some(Ok(StreamChunk::Delta(text)));
+                // Bug iter-48 corregido: drenar SIEMPRE `self.harmony.finish()`
+                // aunque `visible` sea `Some(text)` para no perder cola buffeada.
+                let mut combined = visible.unwrap_or_default();
+                if self.output == ChatOutput::Harmony {
+                    let tail = self.harmony.finish();
+                    if !tail.is_empty() {
+                        combined.push_str(&tail);
+                    }
                 }
-                return self.finish_stream();
+                self.done = true;
+                self.pending_usage = self
+                    .reported_tokens
+                    .take()
+                    .map(|n| (n, self.reported_prompt_tokens.take()));
+                if !combined.is_empty() {
+                    return Some(Ok(StreamChunk::Delta(combined)));
+                }
+                return self
+                    .pending_usage
+                    .take()
+                    .map(|(tokens_generated, prompt_tokens)| {
+                        Ok(StreamChunk::Usage {
+                            tokens_generated,
+                            prompt_tokens,
+                        })
+                    });
             }
             if let Some(text) = visible {
                 return Some(Ok(StreamChunk::Delta(text)));

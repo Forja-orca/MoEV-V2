@@ -191,17 +191,18 @@ async fn chat_completions(
         });
     }
     if req.stream == Some(true) {
-        return chat_stream_sse(&st, kid, &req, class, cap);
+        return chat_stream_sse(&st, &kid, &req, class, cap);
     }
     let out = st.backend.complete(&req, cap)?;
     // Cargo con los tokens REALES del backend (no la estimación).
     let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);
     let after = st.quota.consume_tokens(out.tokens_generated, real)?;
-    let prompt_tokens: u64 = req
-        .messages
-        .iter()
-        .map(|m| crate::backend::estimacion_tokens(&m.content))
-        .sum();
+    let prompt_tokens: u64 = out.prompt_tokens.unwrap_or_else(|| {
+        req.messages
+            .iter()
+            .map(|m| crate::backend::estimacion_tokens(&m.content))
+            .sum()
+    });
     let prompt_joined = join_prompt_messages(&req.messages);
     let receipt = st.receipts.issue(
         &req.model,
@@ -242,24 +243,98 @@ async fn chat_completions(
 /// streaming cuando hay razonamiento oculto). Un hilo dedicado bombea el
 /// iterador síncrono del backend al canal asíncrono; si el cliente desconecta,
 /// el hilo termina al fallar `blocking_send`.
+struct StreamFooter {
+    id: String,
+    model: String,
+    prompt_joined: String,
+    class: ModelClass,
+    include_usage: bool,
+    quota: Arc<dyn QuotaReader>,
+    receipts: Arc<ReceiptSigner>,
+}
+
+impl StreamFooter {
+    fn emit(
+        &self,
+        tx: &tokio::sync::mpsc::Sender<Result<Event, GatewayError>>,
+        emitted_chunks: &[String],
+        billed_tokens: u64,
+        prompt_tokens: u64,
+    ) {
+        let billed_milli = crate::bridge::cu_consumido_milli_de(billed_tokens, self.class);
+        let receipt = self.receipts.issue(
+            &self.model,
+            &self.prompt_joined,
+            emitted_chunks,
+            billed_tokens,
+            billed_milli,
+            unix_now(),
+        );
+        if let Ok(bytes) = serde_json::to_vec(&receipt) {
+            let _ = self.quota.record_receipt_json(&bytes);
+        }
+        let fin = json!({
+            "id": self.id,
+            "object": "chat.completion.chunk",
+            "created": unix_now(),
+            "model": self.model,
+            "receipt_id": receipt.receipt_id,
+            "receipt": receipt,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        });
+        let s = serde_json::to_string(&fin).unwrap_or_default();
+        let _ = tx.blocking_send(Ok(Event::default().data(s)));
+        if self.include_usage {
+            let saldo_milli = self.quota.snapshot().saldo_milli;
+            let uev = json!({
+                "id": self.id,
+                "object": "chat.completion.chunk",
+                "created": unix_now(),
+                "model": self.model,
+                "choices": [],
+                "usage": {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": billed_tokens,
+                    "total_tokens": prompt_tokens.saturating_add(billed_tokens),
+                    "cu_used_milli": billed_milli,
+                    "saldo_milli": saldo_milli,
+                },
+            });
+            let us = serde_json::to_string(&uev).unwrap_or_default();
+            let _ = tx.blocking_send(Ok(Event::default().data(us)));
+        }
+        let _ = tx.blocking_send(Ok(Event::default().data("[DONE]")));
+    }
+}
+
 fn chat_stream_sse(
     st: &AppState,
-    kid: KeyId,
+    kid: &str,
     req: &ChatRequest,
     class: ModelClass,
     cap: u32,
 ) -> Result<Response, GatewayError> {
     let deltas = st.backend.stream(req, cap)?;
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, GatewayError>>(64);
-    let model = req.model.clone();
-    let quota = Arc::clone(&st.quota);
-    let receipts = Arc::clone(&st.receipts);
-    let prompt_joined = join_prompt_messages(&req.messages);
+    let est_prompt_tokens: u64 = req
+        .messages
+        .iter()
+        .map(|m| crate::backend::estimacion_tokens(&m.content))
+        .sum();
+    let footer = StreamFooter {
+        id: format!("chatcmpl-moev-{kid}-{}", unix_now()),
+        model: req.model.clone(),
+        prompt_joined: join_prompt_messages(&req.messages),
+        class,
+        include_usage: req.stream_options.as_ref().is_some_and(|o| o.include_usage),
+        quota: Arc::clone(&st.quota),
+        receipts: Arc::clone(&st.receipts),
+    };
     std::thread::spawn(move || {
-        let id = format!("chatcmpl-moev-{kid}-{}", unix_now());
         let mut visible_bytes = 0usize;
         let mut charged_tokens = 0u64;
         let mut actual_usage_tokens: Option<u64> = None;
+        let mut actual_prompt_tokens: Option<u64> = None;
         let mut emitted_chunks: Vec<String> = Vec::new();
         for chunk in deltas {
             match chunk {
@@ -269,7 +344,7 @@ fn chat_stream_sse(
                     let delta_tokens = est_total.saturating_sub(charged_tokens);
                     if delta_tokens > 0 {
                         let milli = crate::bridge::cu_consumido_milli_de(delta_tokens, class);
-                        if let Err(e) = quota.consume_tokens(delta_tokens, milli) {
+                        if let Err(e) = footer.quota.consume_tokens(delta_tokens, milli) {
                             let _ = tx.blocking_send(Err(e));
                             return;
                         }
@@ -277,10 +352,10 @@ fn chat_stream_sse(
                     }
                     emitted_chunks.push(text.clone());
                     let ev = json!({
-                        "id": id,
+                        "id": footer.id,
                         "object": "chat.completion.chunk",
                         "created": unix_now(),
-                        "model": model,
+                        "model": footer.model,
                         "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": null}],
                     });
                     let s = serde_json::to_string(&ev).unwrap_or_default();
@@ -288,12 +363,18 @@ fn chat_stream_sse(
                         return;
                     }
                 }
-                Ok(StreamChunk::Usage { tokens_generated }) => {
+                Ok(StreamChunk::Usage {
+                    tokens_generated,
+                    prompt_tokens,
+                }) => {
                     actual_usage_tokens = Some(tokens_generated);
+                    if prompt_tokens.is_some() {
+                        actual_prompt_tokens = prompt_tokens;
+                    }
                     let remainder = tokens_generated.saturating_sub(charged_tokens);
                     if remainder > 0 {
                         let milli = crate::bridge::cu_consumido_milli_de(remainder, class);
-                        if let Err(e) = quota.consume_tokens(remainder, milli) {
+                        if let Err(e) = footer.quota.consume_tokens(remainder, milli) {
                             let _ = tx.blocking_send(Err(e));
                             return;
                         }
@@ -307,30 +388,8 @@ fn chat_stream_sse(
             }
         }
         let billed_tokens = actual_usage_tokens.unwrap_or(charged_tokens);
-        let billed_milli = crate::bridge::cu_consumido_milli_de(billed_tokens, class);
-        let receipt = receipts.issue(
-            &model,
-            &prompt_joined,
-            &emitted_chunks,
-            billed_tokens,
-            billed_milli,
-            unix_now(),
-        );
-        if let Ok(bytes) = serde_json::to_vec(&receipt) {
-            let _ = quota.record_receipt_json(&bytes);
-        }
-        let fin = json!({
-            "id": id,
-            "object": "chat.completion.chunk",
-            "created": unix_now(),
-            "model": model,
-            "receipt_id": receipt.receipt_id,
-            "receipt": receipt,
-            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-        });
-        let s = serde_json::to_string(&fin).unwrap_or_default();
-        let _ = tx.blocking_send(Ok(Event::default().data(s)));
-        let _ = tx.blocking_send(Ok(Event::default().data("[DONE]")));
+        let prompt_tokens = actual_prompt_tokens.unwrap_or(est_prompt_tokens);
+        footer.emit(&tx, &emitted_chunks, billed_tokens, prompt_tokens);
     });
     let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
     Ok(Sse::new(stream)
@@ -377,8 +436,11 @@ async fn message(
             content: req.prompt.clone(),
         }],
         stream: Some(false),
+        stream_options: None,
         max_tokens: req.max_tokens,
         temperature: None,
+        stop: None,
+        seed: None,
     };
     let out = st.backend.complete(&creq, cap)?;
     let real = crate::bridge::cu_consumido_milli_de(out.tokens_generated, class);

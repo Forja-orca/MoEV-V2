@@ -13,6 +13,7 @@
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 /// Máximo de receipts retenidos en el índice en memoria (`GET /v1/receipts/{id}`).
@@ -79,6 +80,7 @@ impl SignedReceipt {
 pub struct ReceiptSigner {
     signing_key: SigningKey,
     pubkey_hex: String,
+    next_seq: AtomicU64,
     store: Mutex<ReceiptStore>,
 }
 
@@ -105,6 +107,7 @@ impl ReceiptSigner {
         Self {
             signing_key,
             pubkey_hex,
+            next_seq: AtomicU64::new(0),
             store: Mutex::new(ReceiptStore::default()),
         }
     }
@@ -128,12 +131,14 @@ impl ReceiptSigner {
     ) -> SignedReceipt {
         let prompt_hash = *blake3::hash(prompt_text.as_bytes()).as_bytes();
         let merkle_root = merkle_root_for_tokens(token_chunks);
+        let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
         let mut id_hasher = blake3::Hasher::new();
         id_hasher.update(b"MOEV-GW-RID-1");
         id_hasher.update(&prompt_hash);
         id_hasher.update(&merkle_root);
         id_hasher.update(&token_count.to_le_bytes());
         id_hasher.update(&ts_secs.to_le_bytes());
+        id_hasher.update(&seq.to_le_bytes());
         let id_bytes = id_hasher.finalize();
         let receipt_id = format!("rcpt-{}", &encode_hex(id_bytes.as_bytes())[..16]);
 
@@ -253,6 +258,17 @@ mod tests {
         let mut tampered = rcpt;
         tampered.cu_used_milli += 1;
         assert!(!tampered.verify());
+    }
+
+    #[test]
+    fn peticiones_identicas_mismo_segundo_no_colisionan() {
+        let signer = ReceiptSigner::from_seed([0x43; 32]);
+        let chunks = vec!["ok".into()];
+        let a = signer.issue("olmoe-7b", "hi", &chunks, 1, 0, 1_700_000_000);
+        let b = signer.issue("olmoe-7b", "hi", &chunks, 1, 0, 1_700_000_000);
+        assert_ne!(a.receipt_id, b.receipt_id);
+        assert!(signer.get(&a.receipt_id).is_some());
+        assert!(signer.get(&b.receipt_id).is_some());
     }
 
     #[test]

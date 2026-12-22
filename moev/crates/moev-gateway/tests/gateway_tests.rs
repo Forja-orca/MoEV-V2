@@ -34,6 +34,7 @@ impl InferenceBackend for FakeBackend {
         Ok(BackendOutput {
             text: "ok motor".into(),
             tokens_generated: self.tokens,
+            prompt_tokens: None,
         })
     }
     // No es una condición de operación: ningún test de este fichero streamea
@@ -59,6 +60,7 @@ impl InferenceBackend for FakeStreamBackend {
         Ok(BackendOutput {
             text: self.chunks.concat(),
             tokens_generated: self.tokens,
+            prompt_tokens: None,
         })
     }
     fn stream(
@@ -74,6 +76,7 @@ impl InferenceBackend for FakeStreamBackend {
             .map(|c| Ok(StreamChunk::Delta(c.to_string())));
         let usage = (self.tokens > 0).then_some(Ok(StreamChunk::Usage {
             tokens_generated: self.tokens,
+            prompt_tokens: None,
         }));
         Ok(Box::new(deltas.chain(usage)))
     }
@@ -151,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-47-receipts-rpc-lan");
+    assert_eq!(v["version"], "iter-48-hardened-production");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -842,6 +845,9 @@ async fn chat_backend_modo_llama_server_usa_apply_template() {
         stream: Some(false),
         max_tokens: Some(4),
         temperature: None,
+        stream_options: None,
+        stop: None,
+        seed: None,
     };
     let out = backend.complete(&req, 64).unwrap();
     assert_eq!(out.text, "ok");
@@ -872,6 +878,9 @@ async fn chat_backend_olmo_rol_invalido_400() {
         stream: Some(false),
         max_tokens: Some(4),
         temperature: None,
+        stream_options: None,
+        stop: None,
+        seed: None,
     };
     assert!(matches!(
         backend.complete(&req, 64),
@@ -920,6 +929,9 @@ async fn chat_backend_harmony_filtra_solo_canal_final() {
         stream: Some(false),
         max_tokens: Some(64),
         temperature: None,
+        stream_options: None,
+        stop: None,
+        seed: None,
     };
     let out = backend.complete(&req, 256).unwrap();
     assert_eq!(out.text, "four");
@@ -964,13 +976,18 @@ async fn chat_backend_harmony_stream_filtra_analysis() {
         stream: Some(true),
         max_tokens: Some(64),
         temperature: None,
+        stream_options: None,
+        stop: None,
+        seed: None,
     };
     let mut text = String::new();
     let mut reported_usage = None;
     for chunk in backend.stream(&req, 256).unwrap() {
         match chunk.unwrap() {
             StreamChunk::Delta(d) => text.push_str(&d),
-            StreamChunk::Usage { tokens_generated } => reported_usage = Some(tokens_generated),
+            StreamChunk::Usage {
+                tokens_generated, ..
+            } => reported_usage = Some(tokens_generated),
         }
     }
     assert_eq!(text, "four");
@@ -1131,4 +1148,206 @@ async fn chat_y_sse_y_message_emiten_receipt_firmado_verificable() {
     let mv = body_json(mres).await;
     let mrcpt: SignedReceipt = serde_json::from_value(mv["receipt"].clone()).unwrap();
     assert!(mrcpt.verify());
+}
+
+// ─── iter-48: atomic rotate, backend forwarding, include_usage, Harmony tail ─
+
+struct FailingUpsertStore {
+    inner: VolatileKeyStore,
+    fail_upsert: std::sync::atomic::AtomicBool,
+}
+
+impl auth::KeyStore for FailingUpsertStore {
+    fn upsert_digest(&self, id: &auth::KeyId, d: [u8; 32]) -> Result<(), GatewayError> {
+        if self.fail_upsert.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(GatewayError::KeyStore("fallo simulado al guardar".into()));
+        }
+        self.inner.upsert_digest(id, d)
+    }
+
+    fn remove(&self, id: &auth::KeyId) -> Result<(), GatewayError> {
+        self.inner.remove(id)
+    }
+
+    fn list_ids(&self) -> Result<Vec<auth::KeyId>, GatewayError> {
+        self.inner.list_ids()
+    }
+
+    fn digest_of(&self, id: &auth::KeyId) -> Result<Option<[u8; 32]>, GatewayError> {
+        self.inner.digest_of(id)
+    }
+}
+
+#[test]
+fn rotate_falla_en_store_conserva_key_anterior() {
+    let store = Arc::new(FailingUpsertStore {
+        inner: VolatileKeyStore::default(),
+        fail_upsert: std::sync::atomic::AtomicBool::new(false),
+    });
+    let svc = AuthService::new(Arc::clone(&store) as Arc<dyn auth::KeyStore>).unwrap();
+    let old_key = svc.generate_and_store().unwrap();
+    let old_id = svc.verify(&old_key).unwrap();
+
+    // Si upsert falla durante rotate(), la key previa debe seguir válida.
+    store
+        .fail_upsert
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(svc.rotate().is_err());
+    assert_eq!(svc.verify(&old_key).unwrap(), old_id);
+    assert_eq!(svc.ids(), vec![old_id.clone()]);
+
+    // Al recuperarse el almacén, la rotación reemplaza y revoca la anterior.
+    store
+        .fail_upsert
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let new_key = svc.rotate().unwrap();
+    assert!(svc.verify(&old_key).is_err());
+    let new_id = svc.verify(&new_key).unwrap();
+    assert_ne!(new_id, old_id);
+    assert_eq!(svc.ids(), vec![new_id]);
+}
+
+#[tokio::test]
+async fn chat_backend_envia_stop_seed_y_usa_tokens_evaluated() {
+    use moev_gateway::backend::LlamaServerBackend;
+    use moev_gateway::ChatTemplate;
+    let (url, captured) = mock_http(&[
+        "{\"prompt\":\"PROMPT\"}",
+        "{\"content\":\"cuatro\",\"tokens_predicted\":2,\"tokens_evaluated\":17}",
+    ]);
+    let backend = LlamaServerBackend::new(&url, ChatTemplate::LlamaServer);
+    let req = ChatRequest {
+        model: "olmoe-7b".into(),
+        messages: vec![moev_gateway::ChatMessage {
+            role: "user".into(),
+            content: "2+2".into(),
+        }],
+        stream: Some(false),
+        stream_options: None,
+        max_tokens: Some(16),
+        temperature: Some(0.0),
+        stop: Some(vec!["END".into()]),
+        seed: Some(42),
+    };
+    let out = backend.complete(&req, 64).unwrap();
+    assert_eq!(out.text, "cuatro");
+    assert_eq!(out.tokens_generated, 2);
+    assert_eq!(out.prompt_tokens, Some(17));
+    let comp: serde_json::Value = {
+        let bodies = captured.lock().unwrap();
+        serde_json::from_str(&bodies[1]).expect("cuerpo /completion JSON")
+    };
+    assert_eq!(comp["cache_prompt"], true);
+    assert_eq!(comp["stop"], serde_json::json!(["END"]));
+    assert_eq!(comp["seed"], 42);
+}
+
+#[tokio::test]
+async fn chat_stream_include_usage_emite_chunk_final() {
+    struct PromptUsageBackend;
+    impl InferenceBackend for PromptUsageBackend {
+        fn complete(&self, _req: &ChatRequest, _cap: u32) -> Result<BackendOutput, GatewayError> {
+            Ok(BackendOutput {
+                text: "hola".into(),
+                tokens_generated: 3,
+                prompt_tokens: Some(11),
+            })
+        }
+        fn stream(
+            &self,
+            _req: &ChatRequest,
+            _cap: u32,
+        ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>
+        {
+            Ok(Box::new(
+                vec![
+                    Ok(StreamChunk::Delta("ho".into())),
+                    Ok(StreamChunk::Delta("la".into())),
+                    Ok(StreamChunk::Usage {
+                        tokens_generated: 3,
+                        prompt_tokens: Some(11),
+                    }),
+                ]
+                .into_iter(),
+            ))
+        }
+    }
+
+    let st = state(1_000_000, 60, Arc::new(PromptUsageBackend));
+    let key = generar_key(&st);
+    let body = serde_json::json!({
+        "model": "standard",
+        "messages": [{"role": "user", "content": "hi"}],
+        "stream": true,
+        "stream_options": {"include_usage": true},
+        "max_tokens": 16,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let evs = sse_body(res).await;
+    assert_eq!(evs.last().map(String::as_str), Some("[DONE]"));
+    let uev: serde_json::Value = serde_json::from_str(&evs[evs.len() - 2]).unwrap();
+    assert_eq!(uev["choices"], serde_json::json!([]));
+    assert_eq!(uev["usage"]["prompt_tokens"], 11);
+    assert_eq!(uev["usage"]["completion_tokens"], 3);
+    assert_eq!(uev["usage"]["total_tokens"], 14);
+    assert_eq!(uev["usage"]["cu_used_milli"], 3);
+    assert_eq!(uev["usage"]["saldo_milli"], 999_997);
+    let fin: serde_json::Value = serde_json::from_str(&evs[evs.len() - 3]).unwrap();
+    let rcpt: moev_gateway::SignedReceipt = serde_json::from_value(fin["receipt"].clone()).unwrap();
+    assert!(rcpt.verify());
+}
+
+#[tokio::test]
+async fn chat_backend_harmony_stop_con_texto_drena_cola() {
+    use moev_gateway::backend::LlamaServerBackend;
+    use moev_gateway::{ChatOutput, ChatTemplate};
+    // El chunk final trae stop:true Y texto visible terminado en '<', que
+    // HarmonyStream::push() retiene; finish() debe drenar ese '<'.
+    let sse = "data: {\"content\":\"<|channel|>final<|message|>hola<\",\"stop\":true,\"tokens_predicted\":12,\"tokens_evaluated\":9}\n\n";
+    let (url, _captured) = mock_http(&["{\"prompt\":\"HARMONY\"}", sse]);
+    let backend =
+        LlamaServerBackend::new(&url, ChatTemplate::LlamaServer).with_output(ChatOutput::Harmony);
+    let req = ChatRequest {
+        model: "gpt-oss-20b".into(),
+        messages: vec![moev_gateway::ChatMessage {
+            role: "user".into(),
+            content: "hi".into(),
+        }],
+        stream: Some(true),
+        stream_options: None,
+        max_tokens: Some(64),
+        temperature: None,
+        stop: None,
+        seed: None,
+    };
+    let mut text = String::new();
+    let mut usage = None;
+    for chunk in backend.stream(&req, 256).unwrap() {
+        match chunk.unwrap() {
+            StreamChunk::Delta(d) => text.push_str(&d),
+            StreamChunk::Usage {
+                tokens_generated,
+                prompt_tokens,
+            } => usage = Some((tokens_generated, prompt_tokens)),
+        }
+    }
+    assert_eq!(text, "hola<");
+    assert_eq!(usage, Some((12, Some(9))));
+}
+
+#[test]
+fn catalogo_olmoe_0924_instruct_resuelve() {
+    use moev_gateway::config::ModelClass;
+    assert_eq!(
+        ModelClass::from_name("allenai/OLMoE-1B-7B-0924-Instruct"),
+        Some(ModelClass::Tiny)
+    );
+    assert_eq!(
+        ModelClass::from_name("allenai/OLMoE-1B-7B-0125-Instruct"),
+        Some(ModelClass::Tiny)
+    );
 }

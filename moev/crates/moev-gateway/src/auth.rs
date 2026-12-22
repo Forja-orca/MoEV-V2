@@ -289,7 +289,10 @@ impl AuthService {
     }
 
     /// Rotación: genera una key nueva e INVALIDA todas las anteriores en
-    /// caliente (almacén + cache).
+    /// caliente (almacén + cache). Orden atómico seguro (iter-48): inserta la
+    /// nueva key en el almacén ANTES de eliminar las antiguas; si el almacén
+    /// falla al guardar la nueva, las keys previas siguen válidas (sin
+    /// split-brain ni bloqueo permanente).
     ///
     /// # Errors
     /// Fallo del almacén.
@@ -304,17 +307,18 @@ impl AuthService {
             .keys()
             .cloned()
             .collect();
+        self.store.upsert_digest(&id, d)?;
         for viejo in &antiguos {
-            self.store.remove(viejo)?;
+            if viejo != &id {
+                self.store.remove(viejo)?;
+            }
         }
         let mut map = self
             .digests
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.clear();
-        map.insert(id.clone(), d);
-        drop(map);
-        self.store.upsert_digest(&id, d)?;
+        map.insert(id, d);
         Ok(raw)
     }
 

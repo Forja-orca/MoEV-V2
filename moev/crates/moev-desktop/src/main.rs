@@ -50,6 +50,7 @@ fn main() -> anyhow::Result<()> {
     let data_dir = PathBuf::from("moev-desktop-data");
     std::fs::create_dir_all(&data_dir).context("crear data-dir del escritorio")?;
     let cfg = GatewayConfig {
+        key_service: "moev-desktop".into(),
         quota_mode: QuotaMode::SessionLog,
         quota_log_path: data_dir.join("moev-session.moevlog"),
         ..GatewayConfig::default()

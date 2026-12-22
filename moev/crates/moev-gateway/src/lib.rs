@@ -66,7 +66,7 @@ pub use receipts::{ReceiptSigner, SignedReceipt};
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-47-receipts-rpc-lan";
+pub const GATEWAY_VERSION: &str = "iter-48-hardened-production";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///

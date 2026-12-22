@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--47-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--48-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -199,6 +199,21 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   - **Investigación HF**: licencias y arquitecturas verificadas para
     `Qwen/Qwen4-35B-A3B` (`apache-2.0`), `Qwen/Qwen3.8-Flash-Next` y
     `mistralai/NemoChonk-{Nano,Flash}` en `docs/OPEN_MOE_MODELS.md`.
+- **iter-48** ([`docs/AUDIT_ITER48.md`](docs/AUDIT_ITER48.md), `evidence/iter48-workspace-gates.log`):
+  - **Endurecimiento de producción (M1–M10)**: drenado de cola Harmony en
+    `is_stop` y reinicio FSM; rotación atómica upsert-antes-de-revocar en
+    `AuthService::rotate()`; guarda `hl == 0` en `Ewma::decaer`; rechazo de
+    cabeceras truncadas + tabla CRC-32 de Sarwate (1988) y doc alineada con
+    Ed25519/BLAKE3; `ureq::Agent` keep-alive, `cache_prompt`, `stop`/`seed`,
+    `tokens_evaluated` exacto, `stream_options.include_usage` (`StreamFooter`),
+    secuencia monotónica `next_seq` en `ReceiptSigner` y alias
+    `OLMoE-1B-7B-0924-Instruct`; Sliding Window Counter de Cloudflare
+    (`Instant`); `SlidingReplayWindow` RFC 6479 en `moev-relay`; arreglo 1000×
+    de RTT en `moev bench` (`p50=50,64 ms` con `rtt=50 ms`); keychain aislado en
+    `moev-desktop`; `ci-raiz.yml` con `rust-cache@v2`, `ci-debug`, física,
+    simulador RPC y verificación de 6 pins (`67` suites, `278` passed, `0`
+    failed, `2` ignored; release core `43` suites, `220` passed, `0` failed;
+    `PINS_OK=6/6`).
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

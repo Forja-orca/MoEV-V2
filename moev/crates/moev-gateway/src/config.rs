@@ -76,7 +76,10 @@ impl ModelClass {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
-            "tiny" | "olmoe-7b" | "allenai/OLMoE-1B-7B-0125-Instruct" => Some(Self::Tiny),
+            "tiny"
+            | "olmoe-7b"
+            | "allenai/OLMoE-1B-7B-0924-Instruct"
+            | "allenai/OLMoE-1B-7B-0125-Instruct" => Some(Self::Tiny),
             "standard" | "gpt-oss-20b" | "openai/gpt-oss-20b" | "qwen3-30b-a3b"
             | "Qwen/Qwen3-30B-A3B" => Some(Self::Standard),
             "high" | "qwen3-235b-a22b" | "Qwen/Qwen3-235B-A22B" => Some(Self::High),

@@ -279,12 +279,18 @@ impl Ewma {
     /// mitades sucesivas + resto lineal; determinista, sin floats).
     pub fn decaer(&mut self, dt_secs: u64, bajando: bool) {
         let hl = if bajando { self.hl_down } else { self.hl_up };
+        if hl == 0 {
+            if dt_secs > 0 {
+                self.valor = 0;
+            }
+            return;
+        }
         let mut restante = dt_secs;
         while restante >= hl {
             self.valor /= 2;
             restante -= hl;
         }
-        if restante > 0 && hl > 0 {
+        if restante > 0 {
             // resto lineal: f = restante/hl de la siguiente mitad
             let caida = u32::try_from(u64::from(self.valor) * restante / hl).unwrap_or(u32::MAX);
             self.valor -= caida.min(self.valor);
@@ -513,10 +519,20 @@ mod tests {
             ),
             "semilla distinta → comité distinto"
         );
-        // Un nodo con S bajo NO entra aunque haya plazas.
+        // Nodo con S bajo NO entra aunque haya plazas.
         let mixto: Vec<(u64, &Perfil)> = vec![(1, &p100), (2, &malo), (3, &p100)];
         let sel = seleccionar_por_rol(&mixto, Rol::Decode, &Umbrales::default(), 3, SEMILLA);
         assert!(!sel.contains(&2), "el nodo excluido no entra: {sel:?}");
         assert_eq!(sel.len(), 2);
+    }
+
+    #[test]
+    fn ewma_hl_cero_no_cuelga() {
+        let mut p = Ewma::nueva(500, 0, 0);
+        p.decaer(10, true);
+        assert_eq!(p.valor, 0);
+        let mut p2 = Ewma::nueva(500, 0, 0);
+        p2.decaer(0, false);
+        assert_eq!(p2.valor, 500);
     }
 }

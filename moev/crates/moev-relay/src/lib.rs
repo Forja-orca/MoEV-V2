@@ -85,6 +85,62 @@ impl ReplayGuard {
     }
 }
 
+/// Ventana deslizante anti-replay de 64 posiciones sin desplazamiento de
+/// bitmap (inspirada en RFC 6479 / `WireGuard`, iter-48).
+///
+/// Adecuada para enlaces con reordenamiento benigno (UDP / ESP-NOW): admite
+/// paquetes fuera de orden dentro de `[max_seq - 63, max_seq]` exactamente una
+/// vez, descarta duplicados y paquetes demasiado antiguos (`diff >= 64`).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SlidingReplayWindow {
+    last_seq: Option<u32>,
+    bitmap: u64,
+}
+
+impl SlidingReplayWindow {
+    /// Crea una ventana vacía.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            last_seq: None,
+            bitmap: 0,
+        }
+    }
+
+    /// Comprueba y registra `seq` (solo debe invocarse tras validar la
+    /// integridad/attestation del chunk, conforme a RFC 6479 §3).
+    ///
+    /// # Errors
+    /// [`RelayError::ReplayDetected`] si `seq` es duplicada o quedó fuera de la ventana.
+    pub const fn admit(&mut self, seq: u32) -> Result<(), RelayError> {
+        let Some(last) = self.last_seq else {
+            self.last_seq = Some(seq);
+            self.bitmap = 1;
+            return Ok(());
+        };
+        if seq > last {
+            let diff = seq - last;
+            if diff >= 64 {
+                self.bitmap = 1;
+            } else {
+                self.bitmap = (self.bitmap << diff) | 1;
+            }
+            self.last_seq = Some(seq);
+            return Ok(());
+        }
+        let diff = last - seq;
+        if diff >= 64 {
+            return Err(RelayError::ReplayDetected { seq, last });
+        }
+        let mask = 1_u64 << diff;
+        if self.bitmap & mask != 0 {
+            return Err(RelayError::ReplayDetected { seq, last });
+        }
+        self.bitmap |= mask;
+        Ok(())
+    }
+}
+
 /// Límite de conexiones por peer (B4, iter-10): resource exhaustion — un
 /// peer que abre conexiones sin fin se corta tras `max_conns`; el excedente
 /// se rechaza (se cuenta y se cierra de inmediato).
@@ -193,6 +249,21 @@ mod tests {
             verify_chunk(&rid, 0, 1, &big, &a),
             Err(RelayError::ChunkTooLarge)
         );
+    }
+
+    #[test]
+    fn sliding_window_rfc6479_admite_reorden_y_bloquea_replay() {
+        let mut w = SlidingReplayWindow::new();
+        assert!(w.admit(10).is_ok());
+        assert!(w.admit(8).is_ok(), "reorden dentro de ventana permitido");
+        assert!(w.admit(8).is_err(), "duplicado dentro de ventana rechazado");
+        assert!(
+            w.admit(10).is_err(),
+            "duplicado en borde superior rechazado"
+        );
+        assert!(w.admit(100).is_ok(), "salto >= 64 limpia ventana");
+        assert!(w.admit(36).is_err(), "paquete antiguo diff=64 rechazado");
+        assert!(w.admit(37).is_ok(), "paquete en borde diff=63 permitido");
     }
 }
 
