@@ -9,6 +9,8 @@
 # la canonicidad Q5 x86_64 == aarch64 (NO la suite completa en aarch64).
 # decision del operador (ver LEDGER.md, entrada de iter-35, acta de publicacion).
 name: ci-raiz
+permissions:
+  contents: read
 on:
   push:
     branches: [main]

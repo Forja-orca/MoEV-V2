@@ -1,0 +1,22 @@
+# Secrets & local runtime credentials
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+receipt-key.bin
+*.moevlog
+id_rsa
+id_ed25519
+
+# Build artifacts & local logs
+target/
+*.out
+*.err
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
