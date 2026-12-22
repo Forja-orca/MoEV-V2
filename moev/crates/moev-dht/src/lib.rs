@@ -68,14 +68,22 @@ impl NodeId {
 /// Capacidad de cada bucket (k de Kademlia).
 pub const BUCKET_SIZE: usize = 20;
 
+/// Capacidad máxima de la caché de reemplazo por bucket (Kademlia §2.2).
+pub const REPLACEMENT_CACHE_SIZE: usize = 20;
+
 /// Tabla de enrutamiento: por bucket, los contactos ordenados por distancia
-/// al nodo local (los `k` más cercanos al final del bucket).
+/// al nodo local, más marcas `last_seen_ms` y caché de reemplazo para
+/// evicción LRS con `PING` (Kademlia §2.2 / S/Kademlia, iter-50).
 #[derive(Debug, Clone)]
 pub struct RoutingTable {
     /// ID local (el dueño de la tabla).
     pub local: NodeId,
     /// Contactos por bucket: distancia XOR → perfil.
     buckets: BTreeMap<usize, BTreeMap<[u8; 32], NodeProfile>>,
+    /// Última vez visto por `(bucket, dist)` en ms (para evicción LRS).
+    last_seen: BTreeMap<(usize, [u8; 32]), u64>,
+    /// Caché de reemplazo por bucket (ordenada por inserción, más reciente al final).
+    replacements: BTreeMap<usize, Vec<(u64, NodeProfile)>>,
 }
 
 impl RoutingTable {
@@ -85,6 +93,8 @@ impl RoutingTable {
         Self {
             local,
             buckets: BTreeMap::new(),
+            last_seen: BTreeMap::new(),
+            replacements: BTreeMap::new(),
         }
     }
 
@@ -317,10 +327,143 @@ impl RoutingTable {
         self.buckets.values().map(BTreeMap::len).sum()
     }
 
+    /// Actualiza la marca `last_seen_ms` de un peer presente en la tabla.
+    pub fn touch(&mut self, id: &NodeId, now_ms: u64) -> bool {
+        let Some(bucket) = self.local.bucket_of(id) else {
+            return false;
+        };
+        let dist = self.local.xor_distance(id);
+        let exists = self
+            .buckets
+            .get(&bucket)
+            .is_some_and(|m| m.contains_key(&dist));
+        if exists {
+            self.last_seen.insert((bucket, dist), now_ms);
+        }
+        exists
+    }
+
+    /// Inserción Kademlia LRS/LRU con `PING` antes de evicción y caché de
+    /// reemplazo (Maymounkov & Mazières 2002 §2.2; Baumgart & Mies 2007):
+    /// - Si ya existe o hay hueco, inserta/actualiza con `now_ms`.
+    /// - Si el bucket está lleno, localiza el contacto menos recientemente
+    ///   visto y llama a `ping(&lrs)`: si responde vivo, se refresca su marca
+    ///   y el candidato pasa a la caché de reemplazo (devuelve `false`); si no
+    ///   responde, se evicta y entra el nuevo (devuelve `true`).
+    pub fn insert_lru(
+        &mut self,
+        profile: NodeProfile,
+        now_ms: u64,
+        ping: impl FnOnce(&NodeProfile) -> bool,
+    ) -> bool {
+        let Some(id_bytes) = profile.node_id.as_slice().try_into().ok() else {
+            return false;
+        };
+        let id = NodeId(id_bytes);
+        let Some(bucket) = self.local.bucket_of(&id) else {
+            return false;
+        };
+        let dist = self.local.xor_distance(&id);
+        let bucket_map = self.buckets.entry(bucket).or_default();
+        if let std::collections::btree_map::Entry::Occupied(mut e) = bucket_map.entry(dist) {
+            e.insert(profile);
+            self.last_seen.insert((bucket, dist), now_ms);
+            return true;
+        }
+        if bucket_map.len() < BUCKET_SIZE {
+            bucket_map.insert(dist, profile);
+            self.last_seen.insert((bucket, dist), now_ms);
+            return true;
+        }
+        let lrs_dist = bucket_map
+            .keys()
+            .min_by_key(|k| self.last_seen.get(&(bucket, **k)).copied().unwrap_or(0))
+            .copied();
+        let Some(lrs_dist) = lrs_dist else {
+            return false;
+        };
+        let alive = bucket_map.get(&lrs_dist).is_some_and(ping);
+        if alive {
+            self.last_seen.insert((bucket, lrs_dist), now_ms);
+            let cache = self.replacements.entry(bucket).or_default();
+            cache.retain(|(_, p)| p.node_id != profile.node_id);
+            if cache.len() >= REPLACEMENT_CACHE_SIZE {
+                cache.remove(0);
+            }
+            cache.push((now_ms, profile));
+            false
+        } else {
+            bucket_map.remove(&lrs_dist);
+            self.last_seen.remove(&(bucket, lrs_dist));
+            bucket_map.insert(dist, profile);
+            self.last_seen.insert((bucket, dist), now_ms);
+            true
+        }
+    }
+
+    /// Contactos en la caché de reemplazo de un bucket.
+    #[must_use]
+    pub fn replacement_len(&self, bucket: usize) -> usize {
+        self.replacements.get(&bucket).map_or(0, Vec::len)
+    }
+
     /// Tabla vacía.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+#[cfg(test)]
+mod lru_tests {
+    use super::*;
+
+    fn peer(seed: u8) -> (NodeId, NodeProfile) {
+        let mut id = [0_u8; 32];
+        id[0] = 0x80; // todos en bucket 255 respecto a local = zero
+        id[31] = seed;
+        let p = NodeProfile {
+            node_id: id.to_vec(),
+            asn: u32::from(seed),
+            ..NodeProfile::default()
+        };
+        (NodeId(id), p)
+    }
+
+    #[test]
+    fn insert_lru_ping_vivo_va_a_replacement_y_muerto_evicta_lrs() {
+        let mut rt = RoutingTable::new(NodeId::zero());
+        for i in 1..=20_u8 {
+            let (_, p) = peer(i);
+            assert!(rt.insert_lru(p, u64::from(i) * 10, |_| true));
+        }
+        assert_eq!(rt.len(), BUCKET_SIZE);
+        // Refrescar el peer 1 para que el LRS pase a ser el peer 2.
+        let (id1, _) = peer(1);
+        assert!(rt.touch(&id1, 500));
+
+        let (_, newcomer_a) = peer(30);
+        let mut pinged = Vec::new();
+        assert!(
+            !rt.insert_lru(newcomer_a, 600, |p| {
+                pinged.push(p.node_id[31]);
+                true
+            }),
+            "LRS vivo no se evicta"
+        );
+        assert_eq!(pinged, vec![2]);
+        let bucket = rt.bucket_of_candidate(&id1.0).expect("bucket");
+        assert_eq!(rt.replacement_len(bucket), 1);
+
+        // Ahora el LRS es peer 3 (peer 2 fue refrescado en t=600).
+        let (_, newcomer_b) = peer(31);
+        let mut pinged_b = Vec::new();
+        assert!(rt.insert_lru(newcomer_b, 700, |p| {
+            pinged_b.push(p.node_id[31]);
+            false
+        }));
+        assert_eq!(pinged_b, vec![3]);
+        assert_eq!(rt.len(), BUCKET_SIZE);
     }
 }
 

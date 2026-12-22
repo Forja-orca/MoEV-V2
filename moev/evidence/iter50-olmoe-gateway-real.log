@@ -1,0 +1,28 @@
+===== ITER-50 ISOLATED OLMOE-1B REAL PROOF (127.0.0.1:8092/8093) =====
+date_utc: 2026-12-22T16:58:12Z
+gguf: D:/moev-prueba-20261213/models/olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+gguf_sha256: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+moev_gateway_bin: D:\cargo-target\moev-iter48\release\moev-gateway.exe
+moev_gateway_sha256: 5a1c676c565c16c52216123faa797eb08dd96a026b83249adbee045c7a45ac5e
+llama_server_sha256: fa41a455982620dc093ae2be1f2ad3593d3ce634c0b5dedc97a2158b96c023a1
+health_1: {"bind": "127.0.0.1", "chat_output": "raw", "chat_template": "olmo", "enable_thinking": null, "max_concurrent_streams": 64, "models": ["olmoe-7b", "tiny"], "port": 8093, "quota_mode": "session-log", "reasoning_effort": null, "receipt_key_persistent": true, "receipt_pubkey": "84b3e272ec63058de1728731ff92f4a976dddcffe1f91fabfda6efaf874d8162", "status": "ok", "version": "iter-50-hardened-verified", "volatile_keys": true}
+unauth_models_status: 401
+sse_visible_bytes: 174
+sse_est_tokens_4b: 44
+sse_billed_completion_tokens: 32
+sse_prompt_tokens: 22
+sse_cu_used_milli: 12
+sse_saldo_milli: 999988
+sse_receipt_id: rcpt-dd38e76676a7b858
+sse_text_repr: 'The three primary colors are red, blue, and yellow. These colors are considered fundamental because they cannot be created by mixing other colors together and are used as the'
+receipt_lookup_match: 1
+llama: 0.09.650.601 I srv  server_run_i: model loaded
+llama: 1.01.059.863 I slot print_timing: id  0 | task 0 | prompt eval time =     676.64 ms /    22 tokens (   30.76 ms per token,    32.51 tokens per second)
+llama: 1.01.059.875 I slot print_timing: id  0 | task 0 |        eval time =    1973.46 ms /    32 tokens (   63.66 ms per token,    15.71 tokens per second)
+llama: 1.01.059.877 I slot print_timing: id  0 | task 0 |       total time =    2650.11 ms /    54 tokens
+llama: 1.01.059.947 I slot      release: id  0 | task 0 | stop processing: n_tokens = 53, truncated = 0
+health_2_pubkey_matches_restart: 1 (84b3e272ec63058de1728731ff92f4a976dddcffe1f91fabfda6efaf874d8162)
+receipt_recovered_from_ledger_after_restart: 1 (rcpt-dd38e76676a7b858)
+nota_honesta: prueba aislada en UNA maquina por loopback (puertos 8092/8093; demo viva 8080/8087 intacta).
+key_leak_check_sk_moev_occurrences=0
+SMOKE_ITER50_OLMOE_EXACT_BILLING_OK

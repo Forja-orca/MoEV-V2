@@ -131,12 +131,20 @@ impl KvChunk {
         let seq_len = usize::try_from(read_u64(buf, 16)?).map_err(bad_data)?;
         let d_head = usize::try_from(read_u64(buf, 24)?).map_err(bad_data)?;
         let mode = buf[32];
-        let n_elems = seq_len.saturating_mul(d_head);
-        let mut cursor = 33;
+        let n_elems = seq_len
+            .checked_mul(d_head)
+            .ok_or_else(|| bad_data("overflow en seq_len * d_head"))?;
+        let mut cursor = 33usize;
         let (k_data, v_data) = match mode {
             0 => {
-                let bytes_each = n_elems.saturating_mul(4);
-                if buf.len() < cursor + bytes_each * 2 {
+                let bytes_each = n_elems
+                    .checked_mul(4)
+                    .ok_or_else(|| bad_data("overflow en bytes de tensor f32"))?;
+                let total_bytes = bytes_each
+                    .checked_mul(2)
+                    .and_then(|b| cursor.checked_add(b))
+                    .ok_or_else(|| bad_data("overflow en longitud total KV"))?;
+                if buf.len() < total_bytes {
                     return Err(io::Error::new(
                         io::ErrorKind::UnexpectedEof,
                         "payload f32 KV truncado",
@@ -145,6 +153,7 @@ impl KvChunk {
                 let k = read_f32_vec(buf, cursor, n_elems);
                 cursor += bytes_each;
                 let v = read_f32_vec(buf, cursor, n_elems);
+                cursor += bytes_each;
                 (k, v)
             }
             1 | 2 => {
@@ -167,6 +176,9 @@ impl KvChunk {
                 ))
             }
         };
+        if cursor != buf.len() {
+            return Err(bad_data("bytes sobrantes al final del frame KV"));
+        }
         let k = TensorChunk::new(owner_rank, global_offset, seq_len, d_head, k_data)?;
         let v = TensorChunk::new(owner_rank, global_offset, seq_len, d_head, v_data)?;
         Ok(Self { k, v })
@@ -196,8 +208,45 @@ impl OnlineSoftmaxState {
         }
     }
 
+    /// Acumula la contribución de un bloque `K`/`V` validando dimensiones
+    /// (iter-50: evita panics/corrupción ante chunks inconsistentes).
+    ///
+    /// # Errors
+    /// Devuelve [`io::ErrorKind::InvalidInput`] si `q`, `kv.k`, `kv.v` no
+    /// coinciden con `(self.q_len, self.d_head)` o entre sí.
+    pub fn try_accumulate(
+        &mut self,
+        q: &TensorChunk,
+        kv: &KvChunk,
+        causal: bool,
+    ) -> io::Result<()> {
+        let expected_q = self.q_len;
+        let expected_d = self.d_head;
+        let ok = q.seq_len == expected_q
+            && q.d_head == expected_d
+            && kv.k.d_head == expected_d
+            && kv.v.d_head == expected_d
+            && kv.k.seq_len == kv.v.seq_len;
+        if !ok {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "dimensiones incompatibles entre Q, K, V y OnlineSoftmaxState",
+            ));
+        }
+        self.accumulate_unchecked(q, kv, causal);
+        Ok(())
+    }
+
     /// Acumula la contribución de un bloque `K`/`V` usando reescalado LSE exacto.
+    ///
+    /// # Panics
+    /// Si las dimensiones de `q`, `kv.k` o `kv.v` no coinciden con este estado.
     pub fn accumulate(&mut self, q: &TensorChunk, kv: &KvChunk, causal: bool) {
+        self.try_accumulate(q, kv, causal)
+            .expect("dimensiones incompatibles en OnlineSoftmaxState::accumulate");
+    }
+
+    fn accumulate_unchecked(&mut self, q: &TensorChunk, kv: &KvChunk, causal: bool) {
         let scale = 1.0_f32 / (self.d_head as f32).sqrt();
         for qi in 0..self.q_len {
             let q_pos = q.global_offset + qi;
@@ -304,7 +353,7 @@ pub fn run_tcp_ring_prefill(
     let t0 = Instant::now();
     if g == 1 {
         let mut st = OnlineSoftmaxState::new(queries[0].seq_len, queries[0].d_head);
-        st.accumulate(&queries[0], &local_kvs[0], causal);
+        st.try_accumulate(&queries[0], &local_kvs[0], causal)?;
         return Ok(RingExecReport {
             outputs: vec![st.finalize()],
             steps: 0,
@@ -349,14 +398,16 @@ pub fn run_tcp_ring_prefill(
                             bytes_sent = bytes_sent.saturating_add(frame.len() as u64 + 4);
                             let send_res = thread::scope(|s2| {
                                 let sender = s2.spawn(|| write_frame(&mut tx, &frame));
-                                st.accumulate(&q, &cur_kv, causal);
-                                sender.join().map_err(|_| io::Error::other("join sender"))?
+                                let acc_res = st.try_accumulate(&q, &cur_kv, causal);
+                                let tx_res =
+                                    sender.join().map_err(|_| io::Error::other("join sender"))?;
+                                acc_res.and(tx_res)
                             });
                             send_res?;
                             let recv_buf = read_frame(&mut rx)?;
                             cur_kv = KvChunk::decode(&recv_buf)?;
                         } else {
-                            st.accumulate(&q, &cur_kv, causal);
+                            st.try_accumulate(&q, &cur_kv, causal)?;
                         }
                     }
                     Ok((st.finalize(), bytes_sent))
@@ -492,27 +543,42 @@ fn write_blob(out: &mut Vec<u8>, blob: &KvBlob) {
 
 fn read_blob(buf: &[u8], cursor: &mut usize, encoding: KvEncoding) -> io::Result<KvBlob> {
     let n_elems = read_u64(buf, *cursor)?;
-    *cursor += 8;
+    *cursor = cursor
+        .checked_add(8)
+        .ok_or_else(|| bad_data("overflow cursor n_elems"))?;
     let n_scales = usize::try_from(read_u64(buf, *cursor)?).map_err(bad_data)?;
-    *cursor += 8;
-    if buf.len() < *cursor + n_scales.saturating_mul(4) {
+    *cursor = cursor
+        .checked_add(8)
+        .ok_or_else(|| bad_data("overflow cursor n_scales"))?;
+    let scales_bytes = n_scales
+        .checked_mul(4)
+        .ok_or_else(|| bad_data("overflow en escalas KV"))?;
+    let scales_end = cursor
+        .checked_add(scales_bytes)
+        .ok_or_else(|| bad_data("overflow cursor escalas KV"))?;
+    if buf.len() < scales_end {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "escalas KV truncadas",
         ));
     }
     let scales = read_f32_vec(buf, *cursor, n_scales);
-    *cursor += n_scales * 4;
+    *cursor = scales_end;
     let n_data = usize::try_from(read_u64(buf, *cursor)?).map_err(bad_data)?;
-    *cursor += 8;
-    if buf.len() < *cursor + n_data {
+    *cursor = cursor
+        .checked_add(8)
+        .ok_or_else(|| bad_data("overflow cursor n_data"))?;
+    let data_end = cursor
+        .checked_add(n_data)
+        .ok_or_else(|| bad_data("overflow cursor datos KV"))?;
+    if buf.len() < data_end {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "bytes KV truncados",
         ));
     }
-    let data = buf[*cursor..*cursor + n_data].to_vec();
-    *cursor += n_data;
+    let data = buf[*cursor..data_end].to_vec();
+    *cursor = data_end;
     Ok(KvBlob {
         encoding,
         n_elems,
@@ -522,8 +588,11 @@ fn read_blob(buf: &[u8], cursor: &mut usize, encoding: KvEncoding) -> io::Result
 }
 
 fn read_u64(buf: &[u8], off: usize) -> io::Result<u64> {
+    let end = off
+        .checked_add(8)
+        .ok_or_else(|| bad_data("overflow offset u64"))?;
     let slice = buf
-        .get(off..off + 8)
+        .get(off..end)
         .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "u64 truncado"))?;
     let mut b = [0_u8; 8];
     b.copy_from_slice(slice);
@@ -634,5 +703,33 @@ mod tests {
         assert_eq!(plan.ring_depth, 3);
         assert!(PrimaSchedulePlan::plan(0, &[1024]).is_none());
         assert!(PrimaSchedulePlan::plan(16, &[]).is_none());
+    }
+
+    #[test]
+    fn kv_decode_rechaza_overflow_y_bytes_sobrantes() {
+        // Cabecera f32 con seq_len = u64::MAX y d_head = 4 -> overflow controlado.
+        let mut bad = Vec::with_capacity(33);
+        bad.extend_from_slice(&0_u64.to_le_bytes());
+        bad.extend_from_slice(&0_u64.to_le_bytes());
+        bad.extend_from_slice(&u64::MAX.to_le_bytes());
+        bad.extend_from_slice(&4_u64.to_le_bytes());
+        bad.push(0);
+        assert!(KvChunk::decode(&bad).is_err());
+
+        // Frame válido con byte extra al final -> rechazado.
+        let (_, kv) = synth(0, 0, 2, 4, 0.1);
+        let mut framed = kv.encode(None);
+        framed.push(0xAA);
+        assert!(KvChunk::decode(&framed).is_err());
+    }
+
+    #[test]
+    fn try_accumulate_rechaza_dimensiones_incompatibles() {
+        let (q, kv_bad) = synth(0, 0, 2, 8, 0.1);
+        let (_, kv_small_d) = synth(0, 0, 2, 4, 0.2);
+        let mut st = OnlineSoftmaxState::new(3, 8);
+        assert!(st.try_accumulate(&q, &kv_bad, false).is_err());
+        let mut st2 = OnlineSoftmaxState::new(2, 8);
+        assert!(st2.try_accumulate(&q, &kv_small_d, false).is_err());
     }
 }

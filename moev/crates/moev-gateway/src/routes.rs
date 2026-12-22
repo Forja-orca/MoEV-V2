@@ -21,7 +21,36 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+
+/// Secuencia monotónica para garantizar ids SSE únicos en el mismo segundo.
+fn next_stream_seq() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Guarda RAII que libera el hold de cuota si el hilo SSE aborta (p. ej.
+/// panic) antes de invocar [`liquidar_stream`].
+struct HoldGuard {
+    quota: Arc<dyn QuotaReader>,
+    held_milli: u64,
+    active: bool,
+}
+
+impl HoldGuard {
+    const fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for HoldGuard {
+    fn drop(&mut self) {
+        if self.active {
+            self.quota.release(self.held_milli);
+        }
+    }
+}
 
 /// Tope de streams SSE concurrentes (hilos OS): al saturar se responde 503
 /// `server_overloaded` en vez de agotar hilos (iter-49).
@@ -395,14 +424,111 @@ fn liquidar_stream(
     held_milli: u64,
     tokens: u64,
     settled: &mut bool,
+    hold_guard: &mut HoldGuard,
 ) -> Result<(), GatewayError> {
     if *settled {
         return Ok(());
     }
     let milli = crate::bridge::cu_consumido_milli_de(tokens, class);
+    // Ambas implementaciones reales (`VolatileQuota`, `SessionLogQuota`)
+    // liberan `held_milli` incluso si `append` falla en disco.
+    hold_guard.disarm();
     quota.settle(held_milli, tokens, milli)?;
     *settled = true;
     Ok(())
+}
+
+/// iter-50: confiar en el conteo REAL positivo del backend (en iter-49
+/// `a.max(est_tokens)` sobrecobró +37,5 % en OLMoE real: 44 vs 32 tok).
+/// Solo se cae a la estimación 4 B/tok si falta `Usage` o reporta 0.
+const fn billed_stream_tokens(actual: Option<u64>, est_tokens: u64) -> u64 {
+    match actual {
+        Some(a) if a > 0 => a,
+        _ => est_tokens,
+    }
+}
+
+fn pump_stream_events(
+    deltas: Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>,
+    tx: &tokio::sync::mpsc::Sender<Result<Event, GatewayError>>,
+    footer: &StreamFooter,
+    estimado: u64,
+    est_prompt_tokens: u64,
+) {
+    let mut hold_guard = HoldGuard {
+        quota: Arc::clone(&footer.quota),
+        held_milli: estimado,
+        active: true,
+    };
+    let mut visible_bytes = 0usize;
+    let mut est_tokens = 0u64;
+    let mut actual_usage_tokens: Option<u64> = None;
+    let mut actual_prompt_tokens: Option<u64> = None;
+    let mut emitted_chunks: Vec<String> = Vec::new();
+    let mut settled = false;
+    for chunk in deltas {
+        match chunk {
+            Ok(StreamChunk::Delta(text)) => {
+                visible_bytes = visible_bytes.saturating_add(text.len());
+                est_tokens = u64::try_from(visible_bytes.div_ceil(4)).unwrap_or(u64::MAX);
+                emitted_chunks.push(text.clone());
+                let ev = json!({
+                    "id": footer.id,
+                    "object": "chat.completion.chunk",
+                    "created": unix_now(),
+                    "model": footer.model,
+                    "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": null}],
+                });
+                let s = serde_json::to_string(&ev).unwrap_or_default();
+                if tx.blocking_send(Ok(Event::default().data(s))).is_err() {
+                    let _ = liquidar_stream(
+                        &footer.quota,
+                        footer.class,
+                        estimado,
+                        est_tokens,
+                        &mut settled,
+                        &mut hold_guard,
+                    );
+                    return;
+                }
+            }
+            Ok(StreamChunk::Usage {
+                tokens_generated,
+                prompt_tokens,
+            }) => {
+                actual_usage_tokens = Some(tokens_generated);
+                if prompt_tokens.is_some() {
+                    actual_prompt_tokens = prompt_tokens;
+                }
+            }
+            Err(e) => {
+                let _ = liquidar_stream(
+                    &footer.quota,
+                    footer.class,
+                    estimado,
+                    billed_stream_tokens(actual_usage_tokens, est_tokens),
+                    &mut settled,
+                    &mut hold_guard,
+                );
+                let _ = tx.blocking_send(Err(e));
+                return;
+            }
+        }
+    }
+    let billed_tokens = billed_stream_tokens(actual_usage_tokens, est_tokens);
+    if let Err(e) = liquidar_stream(
+        &footer.quota,
+        footer.class,
+        estimado,
+        billed_tokens,
+        &mut settled,
+        &mut hold_guard,
+    ) {
+        let _ = tx.blocking_send(Err(e));
+        return;
+    }
+    let prompt_tokens = actual_prompt_tokens.unwrap_or(est_prompt_tokens);
+    footer.emit(tx, &emitted_chunks, billed_tokens, prompt_tokens);
 }
 
 fn chat_stream_sse(
@@ -431,7 +557,7 @@ fn chat_stream_sse(
         .map(|m| crate::backend::estimacion_tokens(&m.content))
         .sum();
     let footer = StreamFooter {
-        id: format!("chatcmpl-moev-{kid}-{}", unix_now()),
+        id: format!("chatcmpl-moev-{kid}-{}-{}", unix_now(), next_stream_seq()),
         model: req.model.clone(),
         prompt_joined: join_prompt_messages(&req.messages),
         class,
@@ -441,73 +567,7 @@ fn chat_stream_sse(
     };
     std::thread::spawn(move || {
         let _permit = permit;
-        let mut visible_bytes = 0usize;
-        let mut est_tokens = 0u64;
-        let mut actual_usage_tokens: Option<u64> = None;
-        let mut actual_prompt_tokens: Option<u64> = None;
-        let mut emitted_chunks: Vec<String> = Vec::new();
-        let mut settled = false;
-        for chunk in deltas {
-            match chunk {
-                Ok(StreamChunk::Delta(text)) => {
-                    visible_bytes = visible_bytes.saturating_add(text.len());
-                    // Estimación SOLO en memoria (sin fsync por chunk): la
-                    // facturación se persiste una vez al liquidar (iter-49).
-                    est_tokens = u64::try_from(visible_bytes.div_ceil(4)).unwrap_or(u64::MAX);
-                    emitted_chunks.push(text.clone());
-                    let ev = json!({
-                        "id": footer.id,
-                        "object": "chat.completion.chunk",
-                        "created": unix_now(),
-                        "model": footer.model,
-                        "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": null}],
-                    });
-                    let s = serde_json::to_string(&ev).unwrap_or_default();
-                    if tx.blocking_send(Ok(Event::default().data(s))).is_err() {
-                        // Cliente desconectado: liquidar lo ya emitido (estimado)
-                        // para no dejar el hold colgado ni regalar el consumo.
-                        let _ = liquidar_stream(
-                            &footer.quota,
-                            class,
-                            estimado,
-                            est_tokens,
-                            &mut settled,
-                        );
-                        return;
-                    }
-                }
-                Ok(StreamChunk::Usage {
-                    tokens_generated,
-                    prompt_tokens,
-                }) => {
-                    actual_usage_tokens = Some(tokens_generated);
-                    if prompt_tokens.is_some() {
-                        actual_prompt_tokens = prompt_tokens;
-                    }
-                }
-                Err(e) => {
-                    let _ = liquidar_stream(
-                        &footer.quota,
-                        class,
-                        estimado,
-                        actual_usage_tokens.unwrap_or(est_tokens),
-                        &mut settled,
-                    );
-                    let _ = tx.blocking_send(Err(e));
-                    return;
-                }
-            }
-        }
-        // Los tokens REALES del backend mandan; si no hay Usage, la estimación
-        // por bytes visibles. Nunca se factura menos que lo visible emitido.
-        let billed_tokens = actual_usage_tokens.map_or(est_tokens, |a| a.max(est_tokens));
-        if let Err(e) = liquidar_stream(&footer.quota, class, estimado, billed_tokens, &mut settled)
-        {
-            let _ = tx.blocking_send(Err(e));
-            return;
-        }
-        let prompt_tokens = actual_prompt_tokens.unwrap_or(est_prompt_tokens);
-        footer.emit(&tx, &emitted_chunks, billed_tokens, prompt_tokens);
+        pump_stream_events(deltas, &tx, &footer, estimado, est_prompt_tokens);
     });
     let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
     Ok(Sse::new(stream)

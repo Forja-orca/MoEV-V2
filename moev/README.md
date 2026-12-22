@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--48-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--50-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -19,7 +19,9 @@ receipt canonicity verified between x86_64 and aarch64.
 **It is**: an MoE inference engine where each node's work is verified with
 signed receipts (Ed25519 + Merkle/BLAKE3), a local committee validates them
 before settling integer credit (CU), coordination between nodes uses HotStuff
-BFT consensus with checkpoints and view-change, load is distributed through
+BFT consensus (**default: one-chain per `ADR-020`**; optional **HotStuff-2
+two-chain per `ADR-021`** via `HotStuffState::new_hotstuff2`) with checkpoints
+and view-change, load is distributed through
 fractal rotation (ADR-019), and node discovery uses a DHT with admission.
 
 **It is NOT**: a GPU orchestrator like DeepSpeed or vLLM. MoEV operates in
@@ -211,6 +213,25 @@ This project states explicitly what is verified and what is not.
     keychain namespace; `ci-raiz.yml` `rust-cache@v2`, `ci-debug`, physics, RPC
     sim, and 6-pin SHA-256 checks (`67` suites, `278` passed, `0` failed, `2`
     ignored; release core `43` suites, `220` passed, `0` failed; `PINS_OK=6/6`).
+- **iter-49** (`6293c40`, `docs/historial/LEDGER-iter49-entrada-20261222.md`):
+  DHT `node_id == blake3(vk)` binding, target XOR `closest_to`, two-sided
+  attestation freshness, real `checkpoint_due` + `prune_committed`, foreign
+  leader rejection, atomic quota `reserve`/`settle`/`release`, persistent
+  `receipt_key_path` + ledger receipt lookup, 64-bit `KeyId`,
+  `SessionLog::open_recover`, and isolated OLMoE-1B proof
+  (`pins/ITER49_OLMOE_GATEWAY_PROOF.sha256`).
+- **iter-50** ([`docs/AUDIT_ITER50.md`](docs/AUDIT_ITER50.md), `evidence/iter50-workspace-gates.log`):
+  fixed real-measured **+37.5% SSE overbilling** (`44` est vs `32` real
+  OLMoE-1B tokens → `12 mCU`, `evidence/iter50-olmoe-gateway-real.log`,
+  `pins/ITER50_OLMOE_EXACT_BILLING_PROOF.sha256`), added RAII `HoldGuard` +
+  unique SSE IDs, `ureq` `timeout_read` idle timeout on `stream()`, checked
+  overflow & `try_accumulate` in `moev-prefill::executor`, 64 KiB WHOIS cap +
+  `AsnLookupCache` + Kademlia LRS `insert_lru` replacement cache in `moev-dht`,
+  typed single-pass `ParseFailKind` in `moev-core::storage`, **8/8 pins** in
+  `ci-raiz.yml` (`ubuntu-24.04`), and exact **Q1–Q6** answers (`69` suites,
+  `295` passed, `0` failed, `2` ignored; release core `41` suites, `229` passed,
+  `0` failed). Note: `linux-aarch64` QEMU `Q5_RECEIPT_FINAL` lives in
+  `moev/.github/workflows/ci.yml` (does not auto-run from root layout).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

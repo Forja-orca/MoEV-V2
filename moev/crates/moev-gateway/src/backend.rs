@@ -139,27 +139,35 @@ pub struct LlamaServerBackend {
 }
 
 impl LlamaServerBackend {
+    fn build_agent(read_timeout_secs: u64) -> ureq::Agent {
+        ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(10))
+            .timeout_write(std::time::Duration::from_secs(30))
+            .timeout_read(std::time::Duration::from_secs(read_timeout_secs))
+            .build()
+    }
+
     #[must_use]
     pub fn new(url: &str, chat_template: ChatTemplate) -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(10))
-            .build();
+        let timeout_secs = 300;
         Self {
-            agent,
+            agent: Self::build_agent(timeout_secs),
             url: url.trim_end_matches('/').to_string(),
             chat_template,
             chat_output: ChatOutput::Raw,
             reasoning_effort: None,
             enable_thinking: None,
-            timeout_secs: 300,
+            timeout_secs,
         }
     }
 
-    /// Timeout (segundos) de `/completion` (no aplicar al `/apply-template`,
-    /// que tiene el suyo de 30 s).
+    /// Timeout (segundos) de `/completion`: global en `complete()` y de
+    /// inactividad por lectura (`timeout_read`) en `stream()` (no corta streams
+    /// largos mientras sigan llegando tokens, iter-50).
     #[must_use]
-    pub const fn with_timeout_secs(mut self, timeout_secs: u64) -> Self {
+    pub fn with_timeout_secs(mut self, timeout_secs: u64) -> Self {
         self.timeout_secs = timeout_secs;
+        self.agent = Self::build_agent(timeout_secs);
         self
     }
 
@@ -254,10 +262,11 @@ impl InferenceBackend for LlamaServerBackend {
         if let Some(seed) = req.seed {
             body["seed"] = serde_json::json!(seed);
         }
+        // Streaming SSE (iter-50): sin `.timeout(...)` global; `agent` aplica
+        // `timeout_read` por cada lectura del socket (idle timeout por chunk).
         let resp = self
             .agent
             .post(&format!("{}/completion", self.url))
-            .timeout(std::time::Duration::from_secs(self.timeout_secs))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
         let v: serde_json::Value = resp
@@ -300,10 +309,11 @@ impl InferenceBackend for LlamaServerBackend {
         if let Some(seed) = req.seed {
             body["seed"] = serde_json::json!(seed);
         }
+        // Streaming SSE (iter-50): sin `.timeout(...)` global; `agent` aplica
+        // `timeout_read` por cada lectura del socket (idle timeout por chunk).
         let resp = self
             .agent
             .post(&format!("{}/completion", self.url))
-            .timeout(std::time::Duration::from_secs(self.timeout_secs))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
         let reader: Box<dyn std::io::Read + Send> = Box::new(resp.into_reader());

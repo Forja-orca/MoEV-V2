@@ -489,7 +489,96 @@ pub fn parse_cymru_whois_response(resp: &str) -> Option<u32> {
     None
 }
 
-/// Lookup BGP/ASN real vía TCP `whois.cymru.com:43` (timeout 3 s, fail-closed).
+/// Límite máximo de lectura de `whois.cymru.com:43` (64 KiB, defensa OOM).
+pub const MAX_WHOIS_RESPONSE_BYTES: u64 = 64 * 1024;
+
+/// TTL por defecto del caché de lookups BGP/ASN (1 hora).
+pub const ASN_CACHE_TTL_MS: u64 = 3_600_000;
+
+/// Tope máximo de entradas en [`AsnLookupCache`] (evicción de la más antigua).
+pub const ASN_CACHE_MAX_ENTRIES: usize = 4_096;
+
+/// Caché thread-safe con TTL para evitar lookups TCP bloqueantes repetidos
+/// hacia `whois.cymru.com:43` (iter-50).
+#[derive(Debug)]
+pub struct AsnLookupCache {
+    ttl_ms: u64,
+    max_entries: usize,
+    entries: std::sync::Mutex<std::collections::BTreeMap<[u8; 4], (u32, u64)>>,
+}
+
+impl Default for AsnLookupCache {
+    fn default() -> Self {
+        Self::new(ASN_CACHE_TTL_MS, ASN_CACHE_MAX_ENTRIES)
+    }
+}
+
+impl AsnLookupCache {
+    /// Crea un caché con `ttl_ms` y `max_entries` explícitos.
+    #[must_use]
+    pub const fn new(ttl_ms: u64, max_entries: usize) -> Self {
+        Self {
+            ttl_ms,
+            max_entries,
+            entries: std::sync::Mutex::new(std::collections::BTreeMap::new()),
+        }
+    }
+
+    /// Resuelve `ip` usando el caché si hay entrada fresca (`now_ms - ts <= ttl_ms`);
+    /// si no, invoca `resolver` y almacena solo resultados positivos (`Some(asn)`).
+    pub fn lookup(
+        &self,
+        ip: [u8; 4],
+        now_ms: u64,
+        resolver: impl FnOnce([u8; 4]) -> Option<u32>,
+    ) -> Option<u32> {
+        {
+            let map = self
+                .entries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(&(asn, ts_ms)) = map.get(&ip) {
+                if now_ms >= ts_ms && now_ms.saturating_sub(ts_ms) <= self.ttl_ms {
+                    return Some(asn);
+                }
+            }
+        }
+        let asn = resolver(ip)?;
+        if self.max_entries > 0 {
+            let mut map = self
+                .entries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            map.retain(|_, &mut (_, ts)| now_ms >= ts && now_ms.saturating_sub(ts) <= self.ttl_ms);
+            if !map.contains_key(&ip) && map.len() >= self.max_entries {
+                if let Some(oldest_ip) = map.iter().min_by_key(|(_, (_, ts))| *ts).map(|(k, _)| *k)
+                {
+                    map.remove(&oldest_ip);
+                }
+            }
+            map.insert(ip, (asn, now_ms));
+        }
+        Some(asn)
+    }
+
+    /// Número de entradas actualmente almacenadas.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
+    }
+
+    /// Indica si el caché está vacío.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// Lookup BGP/ASN real vía TCP `whois.cymru.com:43` (timeout 3 s, lectura
+/// acotada a [`MAX_WHOIS_RESPONSE_BYTES`], fail-closed).
 #[must_use]
 pub fn cymru_whois_lookup(ip: [u8; 4]) -> Option<u32> {
     use std::io::{Read, Write};
@@ -503,13 +592,46 @@ pub fn cymru_whois_lookup(ip: [u8; 4]) -> Option<u32> {
     let query = format!(" -v {}.{}.{}.{}\n", ip[0], ip[1], ip[2], ip[3]);
     stream.write_all(query.as_bytes()).ok()?;
     let mut buf = String::new();
-    stream.read_to_string(&mut buf).ok()?;
+    stream
+        .take(MAX_WHOIS_RESPONSE_BYTES)
+        .read_to_string(&mut buf)
+        .ok()?;
     parse_cymru_whois_response(&buf)
 }
 
 #[cfg(test)]
 mod hw_tests {
     use super::*;
+
+    #[test]
+    fn asn_lookup_cache_hit_ttl_y_eviccion() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let cache = AsnLookupCache::new(1_000, 2);
+        let calls = AtomicUsize::new(0);
+        let ip1 = [1, 1, 1, 1];
+        let ip2 = [8, 8, 8, 8];
+        let ip3 = [9, 9, 9, 9];
+        let r = |asn: u32| {
+            let calls = &calls;
+            move |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Some(asn)
+            }
+        };
+        assert_eq!(cache.lookup(ip1, 100, r(13_335)), Some(13_335));
+        assert_eq!(cache.lookup(ip1, 500, r(99_999)), Some(13_335));
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "cache hit evita lookup");
+        // Al expirar TTL vuelve a consultar.
+        assert_eq!(cache.lookup(ip1, 1_101, r(13_335)), Some(13_335));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        // Evicción al superar max_entries=2: se va ip1 (ts=1101) o ip2 según orden.
+        assert_eq!(cache.lookup(ip2, 1_200, r(15_169)), Some(15_169));
+        assert_eq!(cache.lookup(ip3, 1_300, r(19_281)), Some(19_281));
+        assert_eq!(cache.len(), 2);
+        // Fallo de lookup no se cachea.
+        assert_eq!(cache.lookup([4, 4, 4, 4], 1_400, |_| None), None);
+        assert_eq!(cache.len(), 2);
+    }
 
     #[test]
     fn hardware_attestation_verifica_y_rechaza_replay_o_staleness() {

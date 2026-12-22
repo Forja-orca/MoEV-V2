@@ -154,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-49-production");
+    assert_eq!(v["version"], "iter-50-hardened-verified");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -1489,4 +1489,140 @@ async fn receipt_se_consulta_desde_ledger_si_no_esta_en_memoria() {
     assert_eq!(rc.receipt_id, rid);
     assert!(rc.verify());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ─── iter-50: SSE exact real billing, zero fallback, RAII hold guard ─────
+
+#[tokio::test]
+async fn chat_stream_usa_tokens_reales_menores_que_estimacion() {
+    // Reproducción del caso real medido en iter-49 (OLMoE-1B task 37):
+    // 174 B visibles (estimación 44 tok), pero llama-server reportó 32 tok reales.
+    // Debe facturar 32 (32 mCU en standard), NO 44 (44 mCU).
+    let text_174 = "The three primary colors are red, blue, and yellow. These colors are considered fundamental because they cannot be created by mixing other colors together and are used as the";
+    assert_eq!(text_174.len(), 174);
+    let st = state(
+        1_000_000,
+        60,
+        Arc::new(FakeStreamBackend {
+            chunks: vec![text_174],
+            tokens: 32,
+        }),
+    );
+    let key = generar_key(&st);
+    let quota = Arc::clone(&st.quota);
+    let body = serde_json::json!({
+        "model": "standard",
+        "messages": [{"role": "user", "content": "colors"}],
+        "stream": true,
+        "stream_options": {"include_usage": true},
+        "max_tokens": 64,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let evs = sse_body(res).await;
+    let uev: serde_json::Value = serde_json::from_str(&evs[evs.len() - 2]).unwrap();
+    assert_eq!(uev["usage"]["completion_tokens"], 32);
+    assert_eq!(uev["usage"]["cu_used_milli"], 32);
+    assert_eq!(quota.snapshot().consumo_milli, 32);
+    assert_eq!(quota.snapshot().saldo_milli, 1_000_000 - 32);
+}
+
+#[tokio::test]
+async fn chat_stream_usage_cero_cae_a_estimacion() {
+    struct ZeroUsageBackend;
+    impl InferenceBackend for ZeroUsageBackend {
+        fn complete(&self, _req: &ChatRequest, _cap: u32) -> Result<BackendOutput, GatewayError> {
+            Ok(BackendOutput {
+                text: "0123456789abcdef".into(),
+                tokens_generated: 0,
+                prompt_tokens: None,
+            })
+        }
+        fn stream(
+            &self,
+            _req: &ChatRequest,
+            _cap: u32,
+        ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>
+        {
+            Ok(Box::new(
+                vec![
+                    Ok(StreamChunk::Delta("0123456789abcdef".into())),
+                    Ok(StreamChunk::Usage {
+                        tokens_generated: 0,
+                        prompt_tokens: None,
+                    }),
+                ]
+                .into_iter(),
+            ))
+        }
+    }
+
+    let st = state(1_000_000, 60, Arc::new(ZeroUsageBackend));
+    let key = generar_key(&st);
+    let quota = Arc::clone(&st.quota);
+    let body = serde_json::json!({
+        "model": "standard",
+        "messages": [{"role": "user", "content": "hi"}],
+        "stream": true,
+        "max_tokens": 16,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let _ = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(quota.snapshot().consumo_milli, 4);
+}
+
+#[tokio::test]
+async fn chat_stream_panico_en_iterador_libera_hold() {
+    struct PanicIter;
+    impl Iterator for PanicIter {
+        type Item = Result<StreamChunk, GatewayError>;
+        fn next(&mut self) -> Option<Self::Item> {
+            panic!("fallo inesperado en hilo SSE");
+        }
+    }
+    struct PanicBackend;
+    impl InferenceBackend for PanicBackend {
+        fn complete(&self, _req: &ChatRequest, _cap: u32) -> Result<BackendOutput, GatewayError> {
+            Err(GatewayError::BackendUnavailable)
+        }
+        fn stream(
+            &self,
+            _req: &ChatRequest,
+            _cap: u32,
+        ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>
+        {
+            Ok(Box::new(PanicIter))
+        }
+    }
+
+    let st = state(1_000, 60, Arc::new(PanicBackend));
+    let key = generar_key(&st);
+    let quota = Arc::clone(&st.quota);
+    let body = serde_json::json!({
+        "model": "standard",
+        "messages": [{"role": "user", "content": "boom"}],
+        "stream": true,
+        "max_tokens": 100,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    // Al consumir el cuerpo, el hilo SSE termina (por panic) y HoldGuard::drop
+    // debe liberar el hold de 100 mCU.
+    let _ = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(quota.snapshot().saldo_milli, 1_000);
+    assert_eq!(quota.snapshot().consumo_milli, 0);
 }

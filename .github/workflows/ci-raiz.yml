@@ -58,4 +58,4 @@ jobs:
         run: |
           python3 scripts/verify_physics.py
           python3 scripts/simulate_rpc_network.py --assert-physics
-          sha256sum -c pins/OLMOE_GATEWAY_PROOF.sha256 pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256 pins/GPTOSS_GATEWAY_PROOF.sha256 pins/QWEN3_GATEWAY_PROOF.sha256 pins/OLMOE_RPC_PROOF.sha256 pins/GPTOSS_RPC_PROOF.sha256
+          sha256sum -c pins/OLMOE_GATEWAY_PROOF.sha256 pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256 pins/GPTOSS_GATEWAY_PROOF.sha256 pins/QWEN3_GATEWAY_PROOF.sha256 pins/OLMOE_RPC_PROOF.sha256 pins/GPTOSS_RPC_PROOF.sha256 pins/ITER49_OLMOE_GATEWAY_PROOF.sha256 pins/ITER50_OLMOE_EXACT_BILLING_PROOF.sha256

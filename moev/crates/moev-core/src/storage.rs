@@ -57,7 +57,7 @@ impl SessionLog {
     /// Devuelve [`CoreError::Storage`] si la cabecera o la cadena fallan.
     pub fn open(path: &Path) -> Result<Self, CoreError> {
         let buf = std::fs::read(path).map_err(|e| CoreError::Storage(e.to_string()))?;
-        let (records, _) = parse_all(&buf).map_err(|(e, _)| e)?;
+        let records = parse_all(&buf).map_err(|f| f.err)?;
         Ok(Self {
             path: path.to_path_buf(),
             records,
@@ -77,35 +77,31 @@ impl SessionLog {
     pub fn open_recover(path: &Path) -> Result<(Self, usize), CoreError> {
         let buf = std::fs::read(path).map_err(|e| CoreError::Storage(e.to_string()))?;
         match parse_all(&buf) {
-            Ok((records, _)) => Ok((
+            Ok(records) => Ok((
                 Self {
                     path: path.to_path_buf(),
                     records,
                 },
                 0,
             )),
-            Err((e, valid_end)) => {
-                let msg = e.to_string();
-                let cola_parcial =
-                    msg.contains("cabecera truncada al final") || msg.contains("registro truncado");
-                if valid_end < MAGIC.len() || !cola_parcial {
-                    return Err(e);
+            Err(fail) => {
+                if fail.kind != ParseFailKind::TruncatedTail || fail.valid_end < MAGIC.len() {
+                    return Err(fail.err);
                 }
                 let f = std::fs::OpenOptions::new()
                     .write(true)
                     .open(path)
                     .map_err(|err| CoreError::Storage(err.to_string()))?;
-                f.set_len(valid_end as u64)
+                f.set_len(fail.valid_end as u64)
                     .map_err(|err| CoreError::Storage(err.to_string()))?;
                 f.sync_all()
                     .map_err(|err| CoreError::Storage(err.to_string()))?;
-                let (records, _) = parse_all(&buf[..valid_end]).map_err(|(err, _)| err)?;
                 Ok((
                     Self {
                         path: path.to_path_buf(),
-                        records,
+                        records: fail.records,
                     },
-                    buf.len() - valid_end,
+                    buf.len() - fail.valid_end,
                 ))
             }
         }
@@ -153,34 +149,72 @@ impl SessionLog {
     }
 }
 
-/// Parsea todos los registros del buffer. En error devuelve el offset del
-/// último registro completo (inicio del registro inválido) para que
-/// [`SessionLog::open_recover`] pueda truncar una cola parcial.
-fn parse_all(buf: &[u8]) -> Result<(Vec<LogRecord>, usize), (CoreError, usize)> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParseFailKind {
+    InvalidMagic,
+    EmptyRecord,
+    BadCrc,
+    TruncatedTail,
+}
+
+struct ParseFailure {
+    kind: ParseFailKind,
+    err: CoreError,
+    valid_end: usize,
+    records: Vec<LogRecord>,
+}
+
+/// Parsea todos los registros del buffer en una sola pasada. En error devuelve
+/// el tipo estructurado (`ParseFailKind`), el offset del último registro
+/// íntegro y los registros válidos ya leídos para que
+/// [`SessionLog::open_recover`] trunque una cola parcial sin re-leer el fichero.
+fn parse_all(buf: &[u8]) -> Result<Vec<LogRecord>, ParseFailure> {
     if buf.len() < MAGIC.len() || &buf[..MAGIC.len()] != MAGIC {
-        return Err((CoreError::Storage("cabecera mágica inválida".into()), 0));
+        return Err(ParseFailure {
+            kind: ParseFailKind::InvalidMagic,
+            err: CoreError::Storage("cabecera mágica inválida".into()),
+            valid_end: 0,
+            records: Vec::new(),
+        });
     }
     let mut records = Vec::new();
     let mut off = MAGIC.len();
     while off < buf.len() {
         if off + 8 > buf.len() {
-            return Err((
-                CoreError::Storage("cabecera truncada al final del log".into()),
-                off,
-            ));
+            return Err(ParseFailure {
+                kind: ParseFailKind::TruncatedTail,
+                err: CoreError::Storage("cabecera truncada al final del log".into()),
+                valid_end: off,
+                records,
+            });
         }
         let len =
             u32::from_le_bytes(buf[off..off + 4].try_into().expect("ventana de 4 B")) as usize;
         let crc = u32::from_le_bytes(buf[off + 4..off + 8].try_into().expect("ventana de 4 B"));
         if len == 0 {
-            return Err((CoreError::Storage("registro vacío inválido".into()), off));
+            return Err(ParseFailure {
+                kind: ParseFailKind::EmptyRecord,
+                err: CoreError::Storage("registro vacío inválido".into()),
+                valid_end: off,
+                records,
+            });
         }
         if len > buf.len() - off - 8 {
-            return Err((CoreError::Storage("registro truncado".into()), off));
+            return Err(ParseFailure {
+                kind: ParseFailKind::TruncatedTail,
+                err: CoreError::Storage("registro truncado".into()),
+                valid_end: off,
+                records,
+            });
         }
         let payload = &buf[off + 8..off + 8 + len];
         if crc32(payload) != crc {
-            return Err((CoreError::Storage("crc inválido".into()), off));
+            return Err(ParseFailure {
+                kind: ParseFailKind::BadCrc,
+                err: CoreError::Storage("crc inválido".into()),
+                valid_end: off,
+                records,
+            });
         }
         records.push(LogRecord {
             kind: payload.first().copied().unwrap_or(0),
@@ -188,7 +222,7 @@ fn parse_all(buf: &[u8]) -> Result<(Vec<LogRecord>, usize), (CoreError, usize)> 
         });
         off += 8 + len;
     }
-    Ok((records, off))
+    Ok(records)
 }
 
 /// CRC-32 (IEEE 802.3) determinista acelerado con tabla de Sarwate (1988)
