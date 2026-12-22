@@ -161,8 +161,9 @@ impl LlamaServerBackend {
         }
     }
 
-    /// Timeout (segundos) de `/completion`: global en `complete()` y de
-    /// inactividad por lectura (`timeout_read`) en `stream()` (no corta streams
+    /// Timeout (segundos) de `/completion`: GLOBAL en `complete()` (corta la
+    /// petición completa si el backend no responde) y de inactividad por
+    /// lectura (`timeout_read`, `SO_RCVTIMEO`) en `stream()` (no corta streams
     /// largos mientras sigan llegando tokens, iter-50).
     #[must_use]
     pub fn with_timeout_secs(mut self, timeout_secs: u64) -> Self {
@@ -262,11 +263,14 @@ impl InferenceBackend for LlamaServerBackend {
         if let Some(seed) = req.seed {
             body["seed"] = serde_json::json!(seed);
         }
-        // Streaming SSE (iter-50): sin `.timeout(...)` global; `agent` aplica
-        // `timeout_read` por cada lectura del socket (idle timeout por chunk).
+        // No-stream (`complete`): timeout GLOBAL del pedido (iter-51 restaura
+        // el `.timeout` que iter-50 había quitado también aquí; la doc seguía
+        // diciendo "global en complete()"). En `stream()` NO se usa: el agente
+        // aplica `timeout_read` por cada lectura del socket (idle por chunk).
         let resp = self
             .agent
             .post(&format!("{}/completion", self.url))
+            .timeout(std::time::Duration::from_secs(self.timeout_secs))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
         let v: serde_json::Value = resp

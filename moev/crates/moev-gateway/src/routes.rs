@@ -246,6 +246,11 @@ fn validar_peticion(req: &ChatRequest, cap: u32) -> Result<(), GatewayError> {
             "contenido de messages excede 1 MiB".into(),
         ));
     }
+    if req.max_tokens == Some(0) {
+        return Err(GatewayError::InvalidRequest(
+            "max_tokens debe ser >= 1".into(),
+        ));
+    }
     if let Some(t) = req.temperature {
         if !t.is_finite() || !(0.0..=2.0).contains(&t) {
             return Err(GatewayError::InvalidRequest(
@@ -315,7 +320,12 @@ async fn chat_completions(
         unix_now(),
     );
     if let Ok(bytes) = serde_json::to_vec(&receipt) {
-        let _ = st.quota.record_receipt_json(&bytes);
+        if let Err(e) = st.quota.record_receipt_json(&bytes) {
+            eprintln!(
+                "AVISO receipt {} no persistido en el ledger: {e}",
+                receipt.receipt_id
+            );
+        }
     }
     let _ = kid;
     Ok(Json(json!({
@@ -594,6 +604,16 @@ async fn message(
     // El KeyId entra solo en la guardia (rate limit); la respuesta /message
     // no lo expone (el binding de receipts F3 decidirá la forma final).
     authorize(&st, &headers)?;
+    // Mismos límites de entrada que /v1/chat/completions (iter-51): /message
+    // no tenía tope de prompt ni rechazaba max_tokens = 0.
+    if req.prompt.len() > 1_048_576 {
+        return Err(GatewayError::InvalidRequest("prompt excede 1 MiB".into()));
+    }
+    if req.max_tokens == Some(0) {
+        return Err(GatewayError::InvalidRequest(
+            "max_tokens debe ser >= 1".into(),
+        ));
+    }
     let class = ModelClass::from_name(&req.model)
         .filter(|_| st.config.models.contains(&req.model))
         .ok_or_else(|| GatewayError::ModelNotFound(req.model.clone()))?;
@@ -632,7 +652,12 @@ async fn message(
         unix_now(),
     );
     if let Ok(bytes) = serde_json::to_vec(&receipt) {
-        let _ = st.quota.record_receipt_json(&bytes);
+        if let Err(e) = st.quota.record_receipt_json(&bytes) {
+            eprintln!(
+                "AVISO receipt {} no persistido en el ledger: {e}",
+                receipt.receipt_id
+            );
+        }
     }
     Ok(Json(json!({
         "text": out.text,

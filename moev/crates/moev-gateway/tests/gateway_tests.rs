@@ -154,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-50-hardened-verified");
+    assert_eq!(v["version"], "iter-51-hardened-verified");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -1420,6 +1420,7 @@ async fn validacion_rechaza_parametros_fuera_de_contrato() {
         serde_json::json!({"model":"tiny","messages":[{"role":"user","content":"x"}],"temperature":3.0}),
         serde_json::json!({"model":"tiny","messages":[{"role":"user","content":"x"}],"stop":["a","b","c","d","e"]}),
         serde_json::json!({"model":"tiny","messages":[{"role":"","content":"x"}]}),
+        serde_json::json!({"model":"tiny","messages":[{"role":"user","content":"x"}],"max_tokens":0}),
     ];
     for body in casos {
         let res = router
@@ -1428,6 +1429,74 @@ async fn validacion_rechaza_parametros_fuera_de_contrato() {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "body: {body}");
+        let v = body_json(res).await;
+        assert_eq!(v["error"]["code"], "invalid_request");
+    }
+}
+
+#[test]
+fn config_rechaza_claves_desconocidas_flat_y_en_quota() {
+    // La cuota vive en [quota] initial_milli: la clave plana antigua/errónea
+    // NO puede ignorarse en silencio (iter-51, denegado_unknown_fields).
+    let err = GatewayConfig::load_from_str("quota_initial_milli = 5000\n").unwrap_err();
+    assert!(
+        format!("{err}").contains("campos de config inválidos"),
+        "{err}"
+    );
+    // Typo dentro de [quota] (`moed` por `mode`) -> rechazo, no default silencioso.
+    let err = GatewayConfig::load_from_str("[quota]\nmoed = \"volatile\"\n").unwrap_err();
+    assert!(
+        format!("{err}").contains("campos de config inválidos"),
+        "{err}"
+    );
+    // Config correcta: sigue cargando.
+    let c = GatewayConfig::load_from_str("[quota]\nmode = \"volatile\"\ninitial_milli = 5000\n")
+        .unwrap();
+    assert_eq!(c.quota_mode, QuotaMode::Volatile);
+    assert_eq!(c.quota_initial_milli, 5000);
+}
+
+#[test]
+fn configs_de_referencia_cargan_con_esquema_estricto() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
+    let mut n = 0;
+    for entry in std::fs::read_dir(&dir).expect("dir config") {
+        let p = entry.expect("entry").path();
+        let name = p.file_name().and_then(|f| f.to_str()).unwrap_or("");
+        if name.starts_with("gateway.")
+            && std::path::Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+        {
+            GatewayConfig::load(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            n += 1;
+        }
+    }
+    assert!(n >= 5, "configs gateway.*.toml encontradas: {n}");
+}
+
+#[tokio::test]
+async fn message_rechaza_prompt_gigante_y_max_tokens_cero() {
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 1 }));
+    let key = generar_key(&st);
+    let router = app(st);
+    let grande = "x".repeat(1_048_577);
+    let casos = [
+        serde_json::json!({"model":"tiny","prompt":"hola","max_tokens":0}),
+        serde_json::json!({"model":"tiny","prompt":grande}),
+    ];
+    for body in casos {
+        let res = router
+            .clone()
+            .oneshot(req_post("/message", &key, &body))
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "body_len={}",
+            body.to_string().len()
+        );
         let v = body_json(res).await;
         assert_eq!(v["error"]["code"], "invalid_request");
     }

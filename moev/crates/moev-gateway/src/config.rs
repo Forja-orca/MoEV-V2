@@ -234,6 +234,11 @@ impl GatewayConfig {
     ///
     /// # Errors
     /// Igual que [`GatewayConfig::load`].
+    /// Carga con esquema ESTRICTO (`deny_unknown_fields` en la raíz y en
+    /// `[quota]`): una clave desconocida o un typo (p. ej.
+    /// `quota_initial_milli = …` plano en vez de `[quota] initial_milli`, o
+    /// `moed = "volatile"`) rechaza el arranque en vez de ignorarse en
+    /// silencio (iter-51).
     pub fn load_from_str(raw: &str) -> Result<Self, GatewayError> {
         let value: toml::Value = raw
             .parse()
@@ -338,8 +343,10 @@ fn rechazar_secretos(value: &toml::Value) -> Result<(), GatewayError> {
     }
 }
 
-/// Esquema TOML del fichero de configuración.
+/// Esquema TOML del fichero de configuración (estricto: claves desconocidas
+/// rechazan la carga, iter-51).
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ConfigFile {
     bind: Option<String>,
     port: Option<u16>,
@@ -360,6 +367,7 @@ struct ConfigFile {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct QuotaSection {
     initial_milli: Option<u64>,
     mode: Option<String>,

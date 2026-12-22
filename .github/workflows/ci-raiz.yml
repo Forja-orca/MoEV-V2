@@ -1,15 +1,18 @@
 # CI de la RAIZ del repo. GitHub solo ejecuta los workflows que viven en
-# .github/workflows de la raiz: el matrix completo (13 jobs) esta en
-# moev/.github/workflows/ci.yml y, con el layout actual del repo, no llega a
-# ejecutarse nunca. Esta tarea no sustituye a ese matrix: reproduce de forma
-# delgada los gates duros que el LEDGER afirma sobre moev/, para que la
-# publicacion sea verificable en CI real. Cambiar o ampliar esto es decision
-# del operador (ver LEDGER.md, entrada de iter-35, acta de publicacion).
+# .github/workflows de la raiz (ver docs.github.com/actions/reference/
+# workflows-and-actions/workflow-syntax): el matrix historico de plataformas
+# esta en moev/.github/workflows/ci.yml y NO corre automaticamente. Este
+# fichero es el CI activo: consensus ci-debug, gates duros del workspace
+# (fmt, clippy, ci-debug, release core, fisica, simulador RPC, pins SHA-256)
+# y, desde iter-51, el job linux-aarch64 con QEMU que verifica la canonicidad
+# Q5 x86_64 == aarch64 (cierre del hueco Q2). Cambiar o ampliar esto es
+# decision del operador (ver LEDGER.md, entrada de iter-35, acta de publicacion).
 name: ci-raiz
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   consensus-ci-debug:
@@ -58,4 +61,51 @@ jobs:
         run: |
           python3 scripts/verify_physics.py
           python3 scripts/simulate_rpc_network.py --assert-physics
-          sha256sum -c pins/OLMOE_GATEWAY_PROOF.sha256 pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256 pins/GPTOSS_GATEWAY_PROOF.sha256 pins/QWEN3_GATEWAY_PROOF.sha256 pins/OLMOE_RPC_PROOF.sha256 pins/GPTOSS_RPC_PROOF.sha256 pins/ITER49_OLMOE_GATEWAY_PROOF.sha256 pins/ITER50_OLMOE_EXACT_BILLING_PROOF.sha256
+          sha256sum -c pins/OLMOE_GATEWAY_PROOF.sha256 pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256 pins/GPTOSS_GATEWAY_PROOF.sha256 pins/QWEN3_GATEWAY_PROOF.sha256 pins/OLMOE_RPC_PROOF.sha256 pins/GPTOSS_RPC_PROOF.sha256 pins/ITER49_OLMOE_GATEWAY_PROOF.sha256 pins/ITER50_OLMOE_EXACT_BILLING_PROOF.sha256 pins/ITER51_OLMOE_GATEWAY_PROOF.sha256
+
+  # Q2 (iter-51): el job linux-aarch64 con qemu-aarch64-static vivía solo en
+  # moev/.github/workflows/ci.yml, que GitHub NO ejecuta con este layout
+  # (solo lee .github/workflows/ de la raíz). Copiado aquí para que la
+  # canonicidad Q5 x86_64 == aarch64 y el selftest estático musl corran en
+  # cada push/PR de verdad.
+  linux-aarch64:
+    name: selftest aarch64 (QEMU) y canonicidad Q5 x86_64 vs aarch64
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: moev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: moev
+      - name: qemu-user-static
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+      - name: selftest aarch64 (binario estático musl bajo qemu)
+        run: |
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked --target aarch64-unknown-linux-musl -p moev-node
+          qemu-aarch64-static target/aarch64-unknown-linux-musl/release/moev \
+            selftest --data-dir /tmp/moev-arm64 --k 4 | tee selftest-aarch64-qemu.txt
+          grep -q "SELFTEST OK" selftest-aarch64-qemu.txt
+      - name: Q5 canonicidad receipts x86_64 vs aarch64 (qemu)
+        run: |
+          cargo build --release --locked -p moev-agent --example receipt_canonical
+          RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
+            cargo build --release --locked -p moev-agent --example receipt_canonical \
+            --target aarch64-unknown-linux-musl
+          X86=$(target/release/examples/receipt_canonical | grep '^Q5_RECEIPT_FINAL=')
+          ARM64=$(qemu-aarch64-static target/aarch64-unknown-linux-musl/release/examples/receipt_canonical | grep '^Q5_RECEIPT_FINAL=')
+          echo "x86_64: $X86" | tee q5-canonicidad.txt
+          echo "aarch64: $ARM64" | tee -a q5-canonicidad.txt
+          [ "$X86" = "$ARM64" ] && [ -n "$X86" ] || { echo "Q5 FAIL: hashes divergentes entre hardware"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64-logs
+          path: |
+            moev/selftest-aarch64-qemu.txt
+            moev/q5-canonicidad.txt

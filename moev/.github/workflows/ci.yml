@@ -1,3 +1,11 @@
+# AVISO (iter-51): GitHub solo ejecuta los workflows que viven en
+# `.github/workflows/` de la RAÍZ del repo (v2-stage). Este fichero está en
+# `moev/.github/workflows/` y NO corre automáticamente. El CI activo es
+# `../../.github/workflows/ci-raiz.yml` (consensus ci-debug, gates del
+# workspace, física/simulador/pins y el job linux-aarch64 con QEMU para la
+# canonicidad Q5 x86_64 == aarch64). Este matrix histórico se conserva como
+# referencia de los jobs de plataforma (Windows, Android, Miri, fuzz).
+#
 # CI de MoEV — REGLA CERO (mandato de cierre de Fase 1)
 # 8 jobs: x86_64, aarch64, Windows MSVC, Windows MinGW, Android aarch64,
 # Android armv7, Miri y fuzzing.

@@ -1,9 +1,12 @@
-//! Receipts firmados por token (raíz Merkle BLAKE3 + firma Ed25519) para
-//! `/v1/chat/completions`, SSE streaming y `/message` (iter-47).
+//! Receipts firmados por chunk emitido (raíz Merkle BLAKE3 + firma Ed25519)
+//! para `/v1/chat/completions`, SSE streaming y `/message` (iter-47).
 //!
-//! Cada respuesta construye una hoja por chunk/token:
+//! Cada respuesta construye una hoja por chunk de salida emitido (en SSE,
+//! cada delta de texto; en no-stream, una sola hoja con el texto completo):
 //! `H("MOEV-TOK-1" || index_u64_le || token_bytes)` y calcula la raíz Merkle
-//! usando [`moev_core::merkle::root_from_leaf_hashes`] (sin límite `u8`).
+//! usando [`moev_core::merkle::root_from_leaf_hashes`] (sin límite `u8`). El
+//! campo `token_count` es el de tokens FACTURADOS (reales del backend si los
+//! reporta; estimación 4 B/token si no).
 //! Después firma `(MOEV-GW-RECEIPT-1 || receipt_id || model || prompt_hash ||
 //! completion_merkle_root || token_count || cu_used_milli || ts_secs)` con la
 //! clave Ed25519 del gateway (generada vía CSPRNG `getrandom` al arrancar; nunca
@@ -231,7 +234,7 @@ impl ReceiptSigner {
     }
 }
 
-/// Calcula la raíz Merkle BLAKE3 de los tokens emitidos (vacío -> hash dominio).
+/// Calcula la raíz Merkle BLAKE3 de los chunks emitidos (vacío -> hash dominio).
 #[must_use]
 pub fn merkle_root_for_tokens(token_chunks: &[String]) -> [u8; 32] {
     if token_chunks.is_empty() {

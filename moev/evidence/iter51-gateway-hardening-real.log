@@ -1,0 +1,25 @@
+===== ITER-51 GATEWAY HARDENING REAL PROOF (binario release, loopback) =====
+date_utc: 2026-12-22T17:52:09Z
+host: DESKTOP-5KSRV3I / MINGW64_NT-10.0-26300 3.6.10-5a1665c8.x86_64 x86_64
+moev_gateway_bin: /d/cargo-target/moev-iter48/release/moev-gateway.exe
+moev_gateway_sha256: ec520a1c62a90cf8f00492f7fe4bcc45d53d61b3aeaa97f1b1c2ab2d11685667
+nota_honesta: prueba aislada en UNA máquina (loopback 8093); la demo viva del operador (8080/8087) no se toca.
+nota_2: la config usa volatile_keys=true para NO tocar el keychain del SO del operador.
+bad_flat_exit=1
+bad_flat_stderr: Error: Config("campos de config inválidos: unknown field `quota_initial_milli`, expected one of `bind`, `port`, `models`, `key_service`, `volatile_keys`, `allow_remote_bind`, `rate_limit_per_min`, `quota`, `backend_url`, `chat_template`, `chat_output`, `reasoning_effort`, `enable_thinking`, `max_tokens_cap`, `backend_timeout_secs`, `receipt_key_path`\n")
+bad_quota_typo_exit=1
+bad_quota_typo_stderr: Error: Config("campos de config inválidos: unknown field `moed`, expected one of `initial_milli`, `mode`, `path`\nin `quota`\n")
+gateway_ready=1 http_health=200
+api_key_capturada_en_memoria=si key_len=51
+chat_max_tokens_0_status=400
+chat_max_tokens_0_body: {"error":{"code":"invalid_request","message":"petición inválida: max_tokens debe ser >= 1","type":"invalid_request_error"}}
+message_max_tokens_0_status=400
+message_max_tokens_0_body: {"error":{"code":"invalid_request","message":"petición inválida: max_tokens debe ser >= 1","type":"invalid_request_error"}}
+message_prompt_over_1mib_status=400
+message_prompt_over_1mib_body: {"error":{"code":"invalid_request","message":"petición inválida: prompt excede 1 MiB","type":"invalid_request_error"}}
+valid_request_backend_down_status=502
+valid_request_backend_down_body: {"error":{"code":"backend_error","message":"el backend de inferencia falló: llama-server: http://127.0.0.1:8092/completion: Connection Failed: Connect error: No se puede establecer una conexión ya que el equipo de destino denegó expresamente dicha conexión. (os error 10061)","type":"service_unavailable"}}
+health_after_kill: 000parado
+date_utc_end: 2026-12-22T17:52:14Z
+key_leak_check_sk_moev_occurrences=0
+GATEWAY_HARDENING_REAL_OK

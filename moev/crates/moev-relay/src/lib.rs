@@ -166,6 +166,58 @@ pub fn accept_with_limit(
     Ok((accepted, rejected))
 }
 
+/// Variante de [`accept_with_limit`] acotada en el tiempo (tests y sondas).
+///
+/// Acepta en modo no bloqueante y termina cuando alcanza `total_budget` o
+/// cuando pasa `idle_timeout` sin ninguna conexión nueva. Evita que un cliente
+/// que no logra completar `total_budget` conexiones (p. ej. puertos efímeros
+/// agotados en `TIME_WAIT` en Windows) deje el hilo bloqueado en `accept()`.
+///
+/// # Errors
+/// Errores de E/S del `accept` distintos de `WouldBlock`.
+pub fn accept_with_limit_idle(
+    listener: &std::net::TcpListener,
+    max_conns: usize,
+    total_budget: usize,
+    idle_timeout: std::time::Duration,
+) -> std::io::Result<(usize, usize)> {
+    listener.set_nonblocking(true)?;
+    let (mut accepted, mut rejected) = (0_usize, 0_usize);
+    let mut idle_since = std::time::Instant::now();
+    let mut empty_polls = 0_u32;
+    let result = loop {
+        if accepted + rejected >= total_budget {
+            break Ok((accepted, rejected));
+        }
+        match listener.accept() {
+            Ok((stream, _addr)) => {
+                if accepted < max_conns {
+                    accepted += 1;
+                } else {
+                    rejected += 1;
+                }
+                drop(stream);
+                idle_since = std::time::Instant::now();
+                empty_polls = 0;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if idle_since.elapsed() >= idle_timeout {
+                    break Ok((accepted, rejected));
+                }
+                empty_polls = empty_polls.saturating_add(1);
+                if empty_polls < 64 {
+                    std::thread::yield_now();
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    let _ = listener.set_nonblocking(false);
+    result
+}
+
 /// Error del relay (enum cerrado).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelayError {
@@ -264,6 +316,51 @@ mod tests {
         assert!(w.admit(100).is_ok(), "salto >= 64 limpia ventana");
         assert!(w.admit(36).is_err(), "paquete antiguo diff=64 rechazado");
         assert!(w.admit(37).is_ok(), "paquete en borde diff=63 permitido");
+    }
+
+    /// Cliente de prueba con cierre PASIVO: espera el FIN del servidor antes
+    /// de soltar el socket (así el cliente no entra en `TIME_WAIT`).
+    fn connect_and_wait_fin(addr: std::net::SocketAddr) -> bool {
+        use std::io::Read as _;
+        let Ok(mut s) = std::net::TcpStream::connect(addr) else {
+            return false;
+        };
+        let mut b = [0_u8; 1];
+        let _ = s.read(&mut b);
+        true
+    }
+
+    #[test]
+    fn accept_with_limit_bloqueante_cuenta_aceptadas_y_rechazadas() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let l2 = listener.try_clone().unwrap();
+        let h = std::thread::spawn(move || accept_with_limit(&l2, 2, 5).unwrap());
+        for _ in 0..5 {
+            assert!(connect_and_wait_fin(addr));
+        }
+        assert_eq!(h.join().unwrap(), (2, 3));
+    }
+
+    #[test]
+    fn accept_with_limit_idle_no_bloquea_sin_cliente_y_corta_en_limite() {
+        use std::time::{Duration, Instant};
+        let solo = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let t0 = Instant::now();
+        let (a, r) = accept_with_limit_idle(&solo, 2, 10, Duration::from_millis(30)).unwrap();
+        assert_eq!((a, r), (0, 0));
+        assert!(t0.elapsed() < Duration::from_secs(5));
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let l2 = listener.try_clone().unwrap();
+        let h = std::thread::spawn(move || {
+            accept_with_limit_idle(&l2, 2, 100, Duration::from_millis(50)).unwrap()
+        });
+        for _ in 0..5 {
+            assert!(connect_and_wait_fin(addr));
+        }
+        assert_eq!(h.join().unwrap(), (2, 3));
     }
 }
 

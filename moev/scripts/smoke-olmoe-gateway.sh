@@ -199,6 +199,27 @@ with open(sys.argv[1], encoding="utf-8") as f:
             text += c
 print(repr(text[:400]))
 PY
+# iter-51: la evidencia debe mostrar el receipt SSE (tokens reales facturados
+# y mCU) sin depender de mirar solo las primeras 40 líneas del stream.
+python - "$WORK_DIR/resp2.sse" <<'PY' | tee -a "$OUT_LOG"
+import json, sys
+last = None
+with open(sys.argv[1], encoding="utf-8") as f:
+    for line in f:
+        line = line.strip()
+        if line.startswith("data: ") and line != "data: [DONE]":
+            ev = json.loads(line[len("data: "):])
+            if isinstance(ev, dict) and "receipt" in ev:
+                last = ev
+if last is not None:
+    r = last["receipt"]
+    print("sse_receipt_id:", r.get("receipt_id"))
+    print("sse_receipt_token_count:", r.get("token_count"))
+    print("sse_receipt_cu_used_milli:", r.get("cu_used_milli"))
+    print("sse_receipt_pubkey_hex:", r.get("pubkey_hex"))
+else:
+    print("sse_receipt_id: NONE")
+PY
 
 sec "POST /v1/chat/completions NO-stream MULTI-TURNO (system + user + assistant + user)"
 curl -s --max-time 300 -o "$WORK_DIR/resp3.json" -w 'HTTP_STATUS=%{http_code} time_total_s=%{time_total}\n' \

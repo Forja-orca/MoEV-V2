@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--50-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--51-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -232,6 +232,24 @@ This project states explicitly what is verified and what is not.
   `295` passed, `0` failed, `2` ignored; release core `41` suites, `229` passed,
   `0` failed). Note: `linux-aarch64` QEMU `Q5_RECEIPT_FINAL` lives in
   `moev/.github/workflows/ci.yml` (does not auto-run from root layout).
+- **iter-51** ([`docs/AUDIT_ITER51.md`](docs/AUDIT_ITER51.md), `evidence/iter51-workspace-gates.log`):
+  closed the **Q2 CI gap** — the `linux-aarch64` job (static-musl `moev` selftest
+  under `qemu-aarch64-static` + `Q5_RECEIPT_FINAL` canonicality comparison
+  x86_64 vs aarch64) now lives in the root `.github/workflows/ci-raiz.yml`;
+  fixed the Windows `TIME_WAIT` flakiness of `pentest_relay`
+  (`accept_with_limit_idle` + passive client close; 4 back-to-back
+  ci-debug/release runs with `conectadas=10000 fallos=0 aceptadas=64
+  rechazadas=9936`); strict config parsing (`#[serde(deny_unknown_fields)]`:
+  flat `quota_initial_milli` or a `[quota]` typo now fail startup); restored
+  the global timeout in `complete()` (stream keeps per-read `timeout_read`);
+  rejected `max_tokens = 0` and `/message` prompts > 1 MiB; smoke now logs the
+  SSE receipt. Evidence: `evidence/iter51-olmoe-gateway-real.log`
+  (`pins/ITER51_OLMOE_GATEWAY_PROOF.sha256`, `sse_receipt_token_count: 32`,
+  `sse_receipt_cu_used_milli: 12`),
+  `evidence/iter51-gateway-hardening-real.log`,
+  `evidence/iter51-pentest-relay-timewait.log`; **69 suites, 300 passed,
+  0 failed, 2 ignored** ci-debug and **45 suites, 242 passed, 0 failed**
+  release core, **9/9 pins**.
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a
