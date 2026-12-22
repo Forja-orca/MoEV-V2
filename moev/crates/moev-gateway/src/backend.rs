@@ -4,15 +4,18 @@
 //!   chat devuelve 503 `backend_unavailable` (fail-closed, nunca se inventa
 //!   una respuesta).
 //! - [`LlamaServerBackend`]: proxy mínimo a llama-server (API `/completion`
-//!   de llama.cpp) por `ureq`, no-streaming y streaming SSE (B13). El chat
-//!   template completo es F3; aquí el contrato es honesto: prompt aplanado
-//!   con marcadores de rol.
+//!   de llama.cpp) por `ureq`, no-streaming y streaming SSE (B13).
+//!   F3 (iter-44): el prompt se construye con la plantilla de chat
+//!   configurada ([`ChatTemplate`]): `llama-server` (`/apply-template` con la
+//!   plantilla del GGUF), `olmo` (plantilla OLMo Instruct nativa) o
+//!   `flatten` (F1, solo diagnóstico).
 //!
 //! B13 (iter-41): el trait tiene `complete` (respuesta única) y `stream`
 //! (deltas de TEXTO plano). El formato de cable SSE lo construye `routes`
 //! — un único sitio decide la forma del evento OpenAI; el backend solo
 //! produce contenido.
 
+use crate::chat_template::{render_olmo, ChatTemplate};
 use crate::error::GatewayError;
 use serde::{Deserialize, Serialize};
 use std::io::BufRead;
@@ -86,14 +89,45 @@ impl InferenceBackend for DisabledBackend {
 /// Proxy a llama-server (`http://127.0.0.1:8080` por defecto del operador).
 pub struct LlamaServerBackend {
     url: String,
+    chat_template: ChatTemplate,
 }
 
 impl LlamaServerBackend {
     #[must_use]
-    pub fn new(url: &str) -> Self {
+    pub fn new(url: &str, chat_template: ChatTemplate) -> Self {
         Self {
             url: url.trim_end_matches('/').to_string(),
+            chat_template,
         }
+    }
+
+    /// Construye el prompt que se envía a `/completion` según la plantilla
+    /// configurada (F3).
+    fn render_prompt(&self, msgs: &[ChatMessage]) -> Result<String, GatewayError> {
+        match self.chat_template {
+            ChatTemplate::Flatten => Ok(flatten_messages(msgs)),
+            ChatTemplate::Olmo => render_olmo(msgs),
+            ChatTemplate::LlamaServer => self.apply_template(msgs),
+        }
+    }
+
+    /// Pide a llama-server que renderice los mensajes con la plantilla
+    /// incrustada en el GGUF (`tokenizer.chat_template`) vía `/apply-template`.
+    /// Fail-closed: si el backend no expone la ruta o responde sin `prompt`,
+    /// devuelve error en vez de degradar a un prompt aplanado.
+    fn apply_template(&self, msgs: &[ChatMessage]) -> Result<String, GatewayError> {
+        let body = serde_json::json!({"messages": msgs, "add_generation_prompt": true});
+        let resp = ureq::post(&format!("{}/apply-template", self.url))
+            .timeout(std::time::Duration::from_secs(30))
+            .send_json(body)
+            .map_err(|e| GatewayError::Backend(format!("llama-server /apply-template: {e}")))?;
+        let v: serde_json::Value = resp
+            .into_json()
+            .map_err(|e| GatewayError::Backend(format!("apply-template no-JSON: {e}")))?;
+        v.get("prompt")
+            .and_then(serde_json::Value::as_str)
+            .map(String::from)
+            .ok_or_else(|| GatewayError::Backend("apply-template sin campo prompt".to_string()))
     }
 }
 
@@ -108,7 +142,7 @@ impl InferenceBackend for LlamaServerBackend {
         }
         let n_predict = req.max_tokens.unwrap_or(256).min(cap);
         let body = serde_json::json!({
-            "prompt": flatten_messages(&req.messages),
+            "prompt": self.render_prompt(&req.messages)?,
             "n_predict": n_predict,
             "temperature": req.temperature.unwrap_or(0.7),
             "stream": false,
@@ -142,7 +176,7 @@ impl InferenceBackend for LlamaServerBackend {
     ) -> Result<Box<dyn Iterator<Item = Result<String, GatewayError>> + Send>, GatewayError> {
         let n_predict = req.max_tokens.unwrap_or(256).min(cap);
         let body = serde_json::json!({
-            "prompt": flatten_messages(&req.messages),
+            "prompt": self.render_prompt(&req.messages)?,
             "n_predict": n_predict,
             "temperature": req.temperature.unwrap_or(0.7),
             "stream": true,
@@ -215,8 +249,8 @@ impl Iterator for LlamaStreamIter {
     }
 }
 
-/// Aplana los mensajes a un prompt con marcadores de rol (contrato F1;
-/// el chat template del modelo concreto llega en F3).
+/// Aplana los mensajes a un prompt con marcadores de rol (contrato F1,
+/// conservado solo como modo de diagnóstico `chat_template = "flatten"`).
 #[must_use]
 pub fn flatten_messages(msgs: &[ChatMessage]) -> String {
     let mut s = String::new();

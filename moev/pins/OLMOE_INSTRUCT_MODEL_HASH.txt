@@ -1,0 +1,16 @@
+8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f  olmoe-1b-7b-0924-instruct-q4_k_m.gguf  4213512672 bytes
+# fuentes:
+#   repo:    allenai/OLMoE-1B-7B-0924-Instruct-GGUF (Apache-2.0, catálogo config/models.toml -> olmoe-7b)
+#            revisión HF: 02ab6ea6894a8418eb14f6d8ee1bfb08bd298080
+#   url:     https://huggingface.co/allenai/OLMoE-1B-7B-0924-Instruct-GGUF/resolve/main/olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+#   LFS oid: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+# verificación: descargado el 2026-12-21/22 y comprobado con `sha256sum` en la
+# estación local (coincide byte a byte con el LFS oid y con el tamaño del repo):
+#   evidence/iter44-olmoe-instruct-download.log
+# servicio real (iter-44, F3 chat template OLMo en moev-gateway):
+#   llama-server (llama.cpp pin 7de1119fa) -> moev-gateway (chat_template="olmo")
+#   evidence/iter44-olmoe-instruct-chat-template-real.log
+#   hash de ese log: pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256
+# NOTA: el GGUF del repo BASE (OLMoE-1B-7B-0924-GGUF, pins/OLMOE_MODEL_HASH.txt)
+# no está afinado para chat instruct; este Instruct lo sustituye para el
+# servicio de producción.

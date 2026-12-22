@@ -9,8 +9,10 @@
 # descargado y verificado cada artefacto en hardware destino.
 # GGUF pineados y verificados byte-a-byte en disco real:
 #   - qwen2.5-0.5b-q2_k (CI/smoke determinista)
-#   - olmoe-7b Q4_K_M (pins/OLMOE_MODEL_HASH.txt; servido por llama-server tras
-#     moev-gateway en estación local — evidence/iter43-olmoe-gateway-real.log)
+#   - olmoe-7b Q4_K_M Instruct (pins/OLMOE_INSTRUCT_MODEL_HASH.txt; servido por
+#     llama-server tras moev-gateway con chat template OLMo en estación local —
+#     evidence/iter44-olmoe-instruct-chat-template-real.log). El GGUF base de
+#     iter-43 quedó documentado en pins/OLMOE_MODEL_HASH.txt.
 # Los otros 2 MoE principales siguen sin descargar/verificar en hardware real.
 
 schema_version = 1
@@ -18,16 +20,16 @@ schema_version = 1
 [[model]]
 id = "olmoe-7b"
 gateway_alias = "tiny"
-repo = "allenai/OLMoE-1B-7B-0125-Instruct"
-gguf_repo = "allenai/OLMoE-1B-7B-0924-GGUF"
+repo = "allenai/OLMoE-1B-7B-0924-Instruct"
+gguf_repo = "allenai/OLMoE-1B-7B-0924-Instruct-GGUF"
 architecture = "MoE"
 license = "Apache-2.0"
 total_params_b = 7.0
 active_params_b = 1.0
 recommended_quant = "Q4_K_M"
 approx_size_gb = 4.2
-sha256_pinned = "f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14"
-gguf_file = "olmoe-1b-7b-0924-q4_k_m.gguf"
+sha256_pinned = "8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f"
+gguf_file = "olmoe-1b-7b-0924-instruct-q4_k_m.gguf"
 min_cluster_ram_gb = 6
 recommended_nodes_2gb = 4
 recommended_nodes_8gb = 1

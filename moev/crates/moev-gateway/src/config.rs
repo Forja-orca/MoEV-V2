@@ -5,6 +5,7 @@
 //! rechaza con error — la API key nunca viaja por configuración, solo se
 //! genera en memoria y se guarda su DIGEST en el keychain.
 
+use crate::chat_template::ChatTemplate;
 use crate::error::GatewayError;
 use serde::Deserialize;
 use std::net::IpAddr;
@@ -129,6 +130,9 @@ pub struct GatewayConfig {
     /// URL de llama-server (`http://127.0.0.1:8080`). `None` ⇒
     /// `BackendUnavailable` (503) en las peticiones de chat.
     pub backend_url: Option<String>,
+    /// Plantilla de chat (F3) para construir el prompt del backend.
+    /// Default `llama-server` (`/apply-template` con la plantilla del GGUF).
+    pub chat_template: ChatTemplate,
     /// Tope duro de `max_tokens` por petición. Default `2048`.
     pub max_tokens_cap: u32,
 }
@@ -147,6 +151,7 @@ impl Default for GatewayConfig {
             quota_mode: QuotaMode::SessionLog,
             quota_log_path: PathBuf::from("moev-session.moevlog"),
             backend_url: None,
+            chat_template: ChatTemplate::LlamaServer,
             max_tokens_cap: 2048,
         }
     }
@@ -236,6 +241,9 @@ impl GatewayConfig {
         if let Some(b) = f.backend_url {
             c.backend_url = Some(b);
         }
+        if let Some(t) = f.chat_template {
+            c.chat_template = ChatTemplate::parse(&t)?;
+        }
         if let Some(v) = f.max_tokens_cap {
             c.max_tokens_cap = v;
         }
@@ -282,6 +290,7 @@ struct ConfigFile {
     rate_limit_per_min: Option<u32>,
     quota: Option<QuotaSection>,
     backend_url: Option<String>,
+    chat_template: Option<String>,
     max_tokens_cap: Option<u32>,
 }
 

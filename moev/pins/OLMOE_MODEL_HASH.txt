@@ -1,4 +1,8 @@
 f3ae25f6c7e83efb0e3632ef068b321f4d4a644bcfb6c0e01dd8c00e94e53f14  olmoe-1b-7b-0924-q4_k_m.gguf  4213511776 bytes
+# NOTA (iter-44): este es el modelo BASE (repo OLMoE-1B-7B-0924-GGUF), sin
+# afinado instruct. Para chat instruct se usa el GGUF Instruct y su pin:
+#   pins/OLMOE_INSTRUCT_MODEL_HASH.txt
+#   pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256
 # fuentes:
 #   repo:    allenai/OLMoE-1B-7B-0924-GGUF (Apache-2.0, catálogo config/models.toml -> olmoe-7b)
 #   url:     https://huggingface.co/allenai/OLMoE-1B-7B-0924-GGUF/resolve/main/olmoe-1b-7b-0924-q4_k_m.gguf

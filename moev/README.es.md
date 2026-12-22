@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--42-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--44-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -101,6 +101,16 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   tok/s de eval en CPU (`evidence/iter43-olmoe-gateway-real.log`, hash en
   `pins/OLMOE_GATEWAY_PROOF.sha256`; script `scripts/smoke-olmoe-gateway.sh`).
   Solo una máquina; el backend F1 aplana los prompts (aún sin chat template).
+- **iter-44**: chat template (F3) implementado en `moev-gateway`
+  (`chat_template = "olmo"`: plantilla OLMo Instruct nativa del gateway, idéntica
+  byte a byte a `/apply-template` de llama-server; además modos `llama-server` y
+  `flatten` de diagnóstico). El GGUF usado en iter-43 resultó ser el modelo BASE;
+  ahora se fija el GGUF Instruct oficial `olmoe-1b-7b-0924-instruct-q4_k_m.gguf`
+  (`pins/OLMOE_INSTRUCT_MODEL_HASH.txt`, SHA-256 `8c310f14…c32f3f`) y se sirve de
+  verdad tras el gateway en loopback: respuestas instruct (34 tokens, 2,17 s,
+  13 mCU descontados), SSE que cierra con `[DONE]`, multi-turno «4»
+  (`evidence/iter44-olmoe-instruct-chat-template-real.log`, hash en
+  `pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256`). Solo una máquina.
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

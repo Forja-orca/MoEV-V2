@@ -23,6 +23,9 @@ pub enum GatewayError {
     },
     /// Modelo solicitado no disponible en este nodo.
     ModelNotFound(String),
+    /// Petición inválida para la plantilla/contrato del gateway
+    /// (p. ej. `messages` vacío o rol no soportado).
+    InvalidRequest(String),
     /// `stream: true` — llega en F3.
     StreamingNoSoportado,
     /// No hay backend de inferencia configurado (`backend_url` vacío).
@@ -55,6 +58,7 @@ impl std::fmt::Display for GatewayError {
                 "cuota: saldo {saldo_milli} mCU < necesario {necesario_milli} mCU"
             ),
             Self::ModelNotFound(m) => write!(f, "modelo no disponible: {m}"),
+            Self::InvalidRequest(w) => write!(f, "petición inválida: {w}"),
             Self::StreamingNoSoportado => write!(f, "streaming no soportado (F3)"),
             Self::BackendUnavailable => write!(f, "backend no configurado"),
             Self::Backend(w) => write!(f, "backend: {w}"),
@@ -124,6 +128,13 @@ impl IntoResponse for GatewayError {
                 "invalid_request_error",
                 "model_not_found",
                 format!("el modelo {m:?} no está disponible en este nodo"),
+                None,
+            ),
+            Self::InvalidRequest(w) => (
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "invalid_request",
+                format!("petición inválida: {w}"),
                 None,
             ),
             Self::StreamingNoSoportado => (

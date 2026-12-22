@@ -47,6 +47,7 @@ pub mod audit;
 pub mod auth;
 pub mod backend;
 pub mod bridge;
+pub mod chat_template;
 pub mod config;
 pub mod error;
 pub mod ratelimit;
@@ -55,12 +56,13 @@ pub mod routes;
 pub use auth::{AuthService, KeyId, KeyStore, VolatileKeyStore};
 pub use backend::{BackendOutput, ChatMessage, ChatRequest, InferenceBackend};
 pub use bridge::{QuotaReader, QuotaSnapshot, QuotaWriter, SessionLogQuota, VolatileQuota};
+pub use chat_template::ChatTemplate;
 pub use config::{GatewayConfig, QuotaMode};
 pub use error::GatewayError;
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-41-f0f1-b8b13";
+pub const GATEWAY_VERSION: &str = "iter-44-f3-chat-template";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///

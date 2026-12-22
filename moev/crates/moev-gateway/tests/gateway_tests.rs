@@ -141,8 +141,9 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-41-f0f1-b8b13");
+    assert_eq!(v["version"], "iter-44-f3-chat-template");
     assert_eq!(v["quota_mode"], "session-log");
+    assert_eq!(v["chat_template"], "llama-server");
 }
 
 #[tokio::test]
@@ -696,4 +697,164 @@ fn catalogo_moe_apache2_resuelve_alias_y_ids_reales() {
     );
     assert_eq!(ModelClass::from_name("high"), Some(ModelClass::High));
     assert_eq!(ModelClass::from_name("modelo-inexistente"), None);
+}
+
+// ─── F3: chat template en el backend llama-server ────────────────────────
+
+#[test]
+fn config_parsea_chat_template() {
+    let c = GatewayConfig::load_from_str("chat_template = \"olmo\"\n").unwrap();
+    assert_eq!(c.chat_template, moev_gateway::ChatTemplate::Olmo);
+    let d = GatewayConfig::load_from_str("port = 8087\n").unwrap();
+    assert_eq!(d.chat_template, moev_gateway::ChatTemplate::LlamaServer);
+    let err = GatewayConfig::load_from_str("chat_template = \"chatml\"\n").unwrap_err();
+    assert!(format!("{err}").contains("chat_template inválido"));
+}
+
+/// Servidor HTTP mínimo: atiende `respuestas.len()` peticiones en orden,
+/// captura el cuerpo de cada una y responde 200 con la respuesta indicada.
+/// Devuelve (url, cuerpos capturados).
+fn mock_http(respuestas: &[&'static str]) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read as _, Write as _};
+    use std::sync::Mutex;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let cap = Arc::clone(&captured);
+    let respuestas: Vec<&'static str> = respuestas.to_vec();
+    std::thread::spawn(move || {
+        for respuesta in respuestas {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            // Lee cabeceras + cuerpo (Content-Length) hasta completar el cuerpo.
+            let body = loop {
+                let n = stream.read(&mut tmp).unwrap_or(0);
+                if n == 0 {
+                    break String::new();
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                let s = String::from_utf8_lossy(&buf).to_string();
+                if let Some(pos) = s.find("\r\n\r\n") {
+                    let len = s[..pos]
+                        .lines()
+                        .find_map(|l| {
+                            let l = l.to_ascii_lowercase();
+                            l.strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if s.len() >= pos + 4 + len {
+                        break s[pos + 4..pos + 4 + len].to_string();
+                    }
+                }
+            };
+            cap.lock().unwrap().push(body);
+            let out = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                respuesta.len(),
+                respuesta
+            );
+            let _ = stream.write_all(out.as_bytes());
+        }
+    });
+    (format!("http://{addr}"), captured)
+}
+
+#[tokio::test]
+async fn chat_backend_olmo_envia_prompt_con_plantilla() {
+    use moev_gateway::backend::LlamaServerBackend;
+    use moev_gateway::ChatTemplate;
+    let (url, captured) = mock_http(&["{\"content\":\"ok\",\"tokens_predicted\":3}"]);
+    let st = AppState {
+        auth: Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap()),
+        config: Arc::new(GatewayConfig {
+            models: vec!["olmoe-7b".into()],
+            volatile_keys: true,
+            backend_url: Some(url.clone()),
+            chat_template: ChatTemplate::Olmo,
+            ..GatewayConfig::default()
+        }),
+        quota: Arc::new(VolatileQuota::new(1_000_000)),
+        backend: Arc::new(LlamaServerBackend::new(&url, ChatTemplate::Olmo)),
+        limiter: Arc::new(RateLimiter::new(60)),
+    };
+    let key = generar_key(&st);
+    let body = serde_json::json!({
+        "model": "olmoe-7b",
+        "messages": [{"role": "user", "content": "Hola"}],
+        "max_tokens": 8,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = body_json(res).await;
+    assert_eq!(v["choices"][0]["message"]["content"], "ok");
+    let sent: serde_json::Value =
+        serde_json::from_str(&captured.lock().unwrap()[0]).expect("cuerpo JSON enviado");
+    assert_eq!(
+        sent["prompt"],
+        "<|endoftext|><|user|>\nHola\n<|assistant|>\n"
+    );
+    assert_eq!(sent["n_predict"], 8);
+}
+
+#[tokio::test]
+async fn chat_backend_modo_llama_server_usa_apply_template() {
+    use moev_gateway::backend::LlamaServerBackend;
+    use moev_gateway::ChatTemplate;
+    // 1.ª respuesta = forma de /apply-template; 2.ª = forma de /completion.
+    let (url, captured) = mock_http(&[
+        "{\"prompt\":\"RENDERIZADO\"}",
+        "{\"content\":\"ok\",\"tokens_predicted\":3}",
+    ]);
+    let backend = LlamaServerBackend::new(&url, ChatTemplate::LlamaServer);
+    let req = ChatRequest {
+        model: "olmoe-7b".into(),
+        messages: vec![moev_gateway::ChatMessage {
+            role: "user".into(),
+            content: "Hola".into(),
+        }],
+        stream: Some(false),
+        max_tokens: Some(4),
+        temperature: None,
+    };
+    let out = backend.complete(&req, 64).unwrap();
+    assert_eq!(out.text, "ok");
+    assert_eq!(out.tokens_generated, 3);
+    let (tpl, comp): (serde_json::Value, serde_json::Value) = {
+        let bodies = captured.lock().unwrap();
+        (
+            serde_json::from_str(&bodies[0]).expect("cuerpo /apply-template JSON"),
+            serde_json::from_str(&bodies[1]).expect("cuerpo /completion JSON"),
+        )
+    };
+    assert_eq!(tpl["messages"][0]["content"], "Hola");
+    assert_eq!(tpl["add_generation_prompt"], true);
+    assert_eq!(comp["prompt"], "RENDERIZADO");
+}
+
+#[tokio::test]
+async fn chat_backend_olmo_rol_invalido_400() {
+    use moev_gateway::backend::LlamaServerBackend;
+    use moev_gateway::ChatTemplate;
+    let backend = LlamaServerBackend::new("http://127.0.0.1:1", ChatTemplate::Olmo);
+    let req = ChatRequest {
+        model: "olmoe-7b".into(),
+        messages: vec![moev_gateway::ChatMessage {
+            role: "tool".into(),
+            content: "x".into(),
+        }],
+        stream: Some(false),
+        max_tokens: Some(4),
+        temperature: None,
+    };
+    assert!(matches!(
+        backend.complete(&req, 64),
+        Err(GatewayError::InvalidRequest(_))
+    ));
 }

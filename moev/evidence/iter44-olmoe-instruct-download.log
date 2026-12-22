@@ -1,0 +1,9 @@
+== iter-44: descarga y verificacion OLMoE-1B-7B-0924-Instruct Q4_K_M ==
+date_utc: 2026-12-22T01:41:42Z
+repo: allenai/OLMoE-1B-7B-0924-Instruct-GGUF (sha 02ab6ea6894a8418eb14f6d8ee1bfb08bd298080)
+url: https://huggingface.co/allenai/OLMoE-1B-7B-0924-Instruct-GGUF/resolve/main/olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+lfs_oid_esperado: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+tamano_esperado_bytes: 4213512672
+tamano_real_bytes: 4213512672
+sha256_real: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+curl_exit_previo: 0 (descarga completada; tamano exacto)
