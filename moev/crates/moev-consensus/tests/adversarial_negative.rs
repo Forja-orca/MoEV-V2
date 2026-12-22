@@ -334,3 +334,83 @@ fn proposal_descendant_of_fork_above_high_qc_rejected() {
         Err(ConsensusError::InvalidProposal)
     );
 }
+
+/// iter-46: una réplica bizantina que envía un `ViewChange` correctamente
+/// firmado pero con un `high_qc` fabricado (sin quórum o con votos inválidos)
+/// a una altura absurda NO puede secuestrar `self.high_qc` ni avanzar `self.view`.
+#[test]
+fn apply_view_change_rechaza_high_qc_fabricado() {
+    let mut c = comite(NodeId(0));
+    let _hash_a = c.qc_de_altura1([1; HASH_LEN]);
+    let prev_view = c.state.view;
+    let prev_qc = c.state.high_qc.clone();
+
+    let other = comite(NodeId(3));
+    let mut vc = other
+        .state
+        .sign_new_view(prev_view + 1, NodeId(1), &other.keys[3]);
+    vc.high_qc = Some(QC {
+        block: [0xEE; HASH_LEN],
+        height: 999_999,
+        votes: Vec::new(),
+    });
+
+    assert_eq!(
+        c.state.apply_view_change(&vc),
+        Err(ConsensusError::NoQuorum)
+    );
+    assert_eq!(
+        c.state.view, prev_view,
+        "la vista no debe mutar ante QC falso"
+    );
+    assert_eq!(
+        c.state.high_qc, prev_qc,
+        "high_qc no debe cambiar ante QC fabricado"
+    );
+
+    // También debe rechazar un QC con quórum nominal pero una firma inválida.
+    let fake_hash = [0xDD; HASH_LEN];
+    let mut bad_vote = other.vote_from(2, &fake_hash, 999_999);
+    bad_vote.sig[0] ^= 0xAA;
+    vc.high_qc = Some(QC {
+        block: fake_hash,
+        height: 999_999,
+        votes: vec![
+            other.vote_from(0, &fake_hash, 999_999),
+            other.vote_from(1, &fake_hash, 999_999),
+            bad_vote,
+        ],
+    });
+    assert_eq!(
+        c.state.apply_view_change(&vc),
+        Err(ConsensusError::BadSignature)
+    );
+    assert_eq!(c.state.view, prev_view);
+    assert_eq!(c.state.high_qc, prev_qc);
+}
+
+/// iter-46: `on_qc` debe rechazar votos firmados correctamente pero emitidos
+/// para una altura distinta de `qc.height`.
+#[test]
+fn on_qc_rechaza_voto_de_otra_altura() {
+    let mut c = comite(NodeId(0));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let b = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x33; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let h = b.hash();
+    let qc = QC {
+        block: h,
+        height: 2,
+        votes: vec![
+            c.vote_from(0, &h, 1),
+            c.vote_from(1, &h, 1),
+            c.vote_from(2, &h, 1),
+        ],
+    };
+    assert_eq!(c.state.on_qc(&qc), Err(ConsensusError::NoQuorum));
+    assert!(c.state.high_qc.is_none());
+}

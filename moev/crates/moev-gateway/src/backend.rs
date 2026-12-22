@@ -49,6 +49,21 @@ pub struct BackendOutput {
     pub tokens_generated: u64,
 }
 
+/// Salida incremental de streaming (B13 + iter-46).
+///
+/// Transporta tanto el texto visible (`Delta`) como el conteo REAL de tokens
+/// reportado por el backend al finalizar (`Usage`). Esto cierra el hueco de
+/// infra-facturación en modo Harmony streaming, donde los tokens de
+/// razonamiento ocultos no aparecen en los deltas visibles pero sí en
+/// `tokens_predicted` / `timings.predicted_n` de `llama-server`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamChunk {
+    /// Delta de texto visible para el cliente SSE OpenAI.
+    Delta(String),
+    /// Conteo real total de tokens generados (incluye razonamiento oculto).
+    Usage { tokens_generated: u64 },
+}
+
 /// Backend de inferencia.
 pub trait InferenceBackend: Send + Sync {
     /// `cap` = tope duro de tokens por petición del gateway.
@@ -57,8 +72,9 @@ pub trait InferenceBackend: Send + Sync {
     /// [`GatewayError::BackendUnavailable`]/[`GatewayError::Backend`].
     fn complete(&self, req: &ChatRequest, cap: u32) -> Result<BackendOutput, GatewayError>;
 
-    /// Streaming (B13): iterador de deltas de TEXTO plano. El llamador
-    /// construye los eventos SSE OpenAI y cierra con `[DONE]`.
+    /// Streaming (B13 + iter-46): iterador de [`StreamChunk`] (deltas de texto
+    /// plano y uso real opcional al cierre). El llamador construye los eventos
+    /// SSE OpenAI y cierra con `[DONE]`.
     ///
     /// # Errors
     /// [`GatewayError::BackendUnavailable`] sin backend;
@@ -68,7 +84,7 @@ pub trait InferenceBackend: Send + Sync {
         &self,
         req: &ChatRequest,
         cap: u32,
-    ) -> Result<Box<dyn Iterator<Item = Result<String, GatewayError>> + Send>, GatewayError>;
+    ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>;
 }
 
 /// Sin backend configurado: 503 en toda petición de chat.
@@ -84,7 +100,8 @@ impl InferenceBackend for DisabledBackend {
         &self,
         _req: &ChatRequest,
         _cap: u32,
-    ) -> Result<Box<dyn Iterator<Item = Result<String, GatewayError>> + Send>, GatewayError> {
+    ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>
+    {
         Err(GatewayError::BackendUnavailable)
     }
 }
@@ -221,7 +238,8 @@ impl InferenceBackend for LlamaServerBackend {
         &self,
         req: &ChatRequest,
         cap: u32,
-    ) -> Result<Box<dyn Iterator<Item = Result<String, GatewayError>> + Send>, GatewayError> {
+    ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>
+    {
         let n_predict = req.max_tokens.unwrap_or(256).min(cap);
         let body = serde_json::json!({
             "prompt": self.render_prompt(&req.messages)?,
@@ -239,40 +257,63 @@ impl InferenceBackend for LlamaServerBackend {
             done: false,
             output: self.chat_output,
             harmony: HarmonyStream::default(),
+            reported_tokens: None,
+            pending_usage: None,
         }))
     }
 }
 
 /// Iterador de deltas sobre el SSE de llama-server (`/completion` con
 /// `stream: true`): cada línea `data: {...}` con campo `content` es un
-/// delta; `stop: true` o `data: [DONE]` cierra. Líneas vacías y
-/// comentarios SSE se descartan.
+/// delta; `stop: true` o `data: [DONE]` cierra emitiendo además `Usage` si
+/// el servidor reportó `tokens_predicted` o `timings.predicted_n`.
 struct LlamaStreamIter {
     lines: std::io::Lines<std::io::BufReader<Box<dyn std::io::Read + Send>>>,
     done: bool,
     output: ChatOutput,
     harmony: HarmonyStream,
+    reported_tokens: Option<u64>,
+    pending_usage: Option<u64>,
+}
+
+/// Extrae el conteo real de tokens generados de un evento JSON de llama-server.
+fn extract_tokens_predicted(v: &serde_json::Value) -> Option<u64> {
+    v.get("tokens_predicted")
+        .and_then(serde_json::Value::as_u64)
+        .or_else(|| {
+            v.get("timings")
+                .and_then(|t| t.get("predicted_n"))
+                .and_then(serde_json::Value::as_u64)
+        })
 }
 
 impl LlamaStreamIter {
-    /// Cierra el filtro Harmony (si aplica) y devuelve el resto visible.
-    fn flush(&mut self) -> Option<Result<String, GatewayError>> {
+    /// Cierra el filtro Harmony (si aplica), encola `Usage` si se reportó y
+    /// devuelve el primer evento pendiente.
+    fn finish_stream(&mut self) -> Option<Result<StreamChunk, GatewayError>> {
+        self.done = true;
+        self.pending_usage = self.reported_tokens.take();
         if self.output == ChatOutput::Harmony {
             let tail = self.harmony.finish();
             if !tail.is_empty() {
-                return Some(Ok(tail));
+                return Some(Ok(StreamChunk::Delta(tail)));
             }
         }
-        None
+        self.pending_usage
+            .take()
+            .map(|tokens_generated| Ok(StreamChunk::Usage { tokens_generated }))
     }
 }
 
 impl Iterator for LlamaStreamIter {
-    type Item = Result<String, GatewayError>;
+    type Item = Result<StreamChunk, GatewayError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.done {
-            return None;
+            return self
+                .pending_usage
+                .take()
+                .map(|tokens_generated| Ok(StreamChunk::Usage { tokens_generated }));
         }
         loop {
             let line = match self.lines.next() {
@@ -281,10 +322,7 @@ impl Iterator for LlamaStreamIter {
                     self.done = true;
                     return Some(Err(GatewayError::Backend(format!("stream upstream: {e}"))));
                 }
-                None => {
-                    self.done = true;
-                    return self.flush();
-                }
+                None => return self.finish_stream(),
             };
             let data = line.trim();
             if data.is_empty() || !data.starts_with("data: ") {
@@ -292,8 +330,7 @@ impl Iterator for LlamaStreamIter {
             }
             let data = &data["data: ".len()..];
             if data == "[DONE]" {
-                self.done = true;
-                return self.flush();
+                return self.finish_stream();
             }
             let v: serde_json::Value = match serde_json::from_str(data) {
                 Ok(v) => v,
@@ -304,22 +341,32 @@ impl Iterator for LlamaStreamIter {
                     ))));
                 }
             };
-            if v.get("stop").and_then(serde_json::Value::as_bool) == Some(true) {
-                self.done = true;
-                return self.flush();
+            if let Some(n) = extract_tokens_predicted(&v) {
+                self.reported_tokens = Some(n);
             }
-            if let Some(content) = v.get("content").and_then(serde_json::Value::as_str) {
-                if !content.is_empty() {
-                    match self.output {
-                        ChatOutput::Raw => return Some(Ok(content.to_string())),
-                        ChatOutput::Harmony => {
-                            let visible = self.harmony.push(content);
-                            if !visible.is_empty() {
-                                return Some(Ok(visible));
-                            }
-                        }
+            let is_stop = v.get("stop").and_then(serde_json::Value::as_bool) == Some(true);
+            let visible = v
+                .get("content")
+                .and_then(serde_json::Value::as_str)
+                .filter(|c| !c.is_empty())
+                .and_then(|content| match self.output {
+                    ChatOutput::Raw => Some(content.to_string()),
+                    ChatOutput::Harmony => {
+                        let out = self.harmony.push(content);
+                        (!out.is_empty()).then_some(out)
                     }
+                });
+            if is_stop {
+                if let Some(text) = visible {
+                    // Cierra en la siguiente llamada (flushing Harmony + Usage).
+                    self.done = true;
+                    self.pending_usage = self.reported_tokens.take();
+                    return Some(Ok(StreamChunk::Delta(text)));
                 }
+                return self.finish_stream();
+            }
+            if let Some(text) = visible {
+                return Some(Ok(StreamChunk::Delta(text)));
             }
         }
     }

@@ -6,7 +6,7 @@
 //! (`GatewayError`) se mapean a errores OpenAI en `error.rs`.
 
 use crate::auth::{self, AuthService, KeyId, KeyStore, OsKeychainStore, VolatileKeyStore};
-use crate::backend::{ChatMessage, ChatRequest, InferenceBackend, LlamaServerBackend};
+use crate::backend::{ChatMessage, ChatRequest, InferenceBackend, LlamaServerBackend, StreamChunk};
 use crate::bridge::{QuotaReader, SessionLogQuota, VolatileQuota};
 use crate::config::{GatewayConfig, ModelClass, QuotaMode};
 use crate::error::GatewayError;
@@ -200,13 +200,15 @@ async fn chat_completions(
     .into_response())
 }
 
-/// Streaming SSE (B13): el backend entrega deltas de TEXTO; aquí se
-/// construye el formato de cable OpenAI (`data: {chunk}\n\n` …
-/// `data: [DONE]\n\n`) y se carga la cuota POR CHUNK (estimación ~4 B/token
-/// DOCUMENTADA como estimación: los tokens REALES por petición llegan con
-/// el binding de receipts F3). Un hilo dedicado bombea el iterador síncrono
-/// del backend al canal asíncrono de la respuesta; si el cliente desconecta,
-/// el hilo termina al fallar el `blocking_send` y el cargo deja de avanzar.
+/// Streaming SSE (B13 + iter-46): el backend entrega [`StreamChunk`]; aquí
+/// se construye el formato de cable OpenAI (`data: {chunk}\n\n` …
+/// `data: [DONE]\n\n`). La cuota se carga de forma acumulada (`bytes/4` por
+/// progreso visible, evitando sobrecobrar chunks de 1 byte) y al recibir
+/// `StreamChunk::Usage { tokens_generated }` se liquida la diferencia exacta
+/// `real - ya_cargado` (cerrando el hueco de infra-facturación de Harmony
+/// streaming cuando hay razonamiento oculto). Un hilo dedicado bombea el
+/// iterador síncrono del backend al canal asíncrono; si el cliente desconecta,
+/// el hilo termina al fallar `blocking_send`.
 fn chat_stream_sse(
     st: &AppState,
     kid: KeyId,
@@ -220,14 +222,21 @@ fn chat_stream_sse(
     let quota = Arc::clone(&st.quota);
     std::thread::spawn(move || {
         let id = format!("chatcmpl-moev-{kid}-{}", unix_now());
+        let mut visible_bytes = 0usize;
+        let mut charged_tokens = 0u64;
         for chunk in deltas {
             match chunk {
-                Ok(text) => {
-                    let tokens = crate::backend::estimacion_tokens(&text);
-                    let milli = crate::bridge::cu_consumido_milli_de(tokens, class);
-                    if let Err(e) = quota.consume_tokens(tokens, milli) {
-                        let _ = tx.blocking_send(Err(e));
-                        return;
+                Ok(StreamChunk::Delta(text)) => {
+                    visible_bytes = visible_bytes.saturating_add(text.len());
+                    let est_total = u64::try_from(visible_bytes.div_ceil(4)).unwrap_or(u64::MAX);
+                    let delta_tokens = est_total.saturating_sub(charged_tokens);
+                    if delta_tokens > 0 {
+                        let milli = crate::bridge::cu_consumido_milli_de(delta_tokens, class);
+                        if let Err(e) = quota.consume_tokens(delta_tokens, milli) {
+                            let _ = tx.blocking_send(Err(e));
+                            return;
+                        }
+                        charged_tokens = charged_tokens.saturating_add(delta_tokens);
                     }
                     let ev = json!({
                         "id": id,
@@ -239,6 +248,17 @@ fn chat_stream_sse(
                     let s = serde_json::to_string(&ev).unwrap_or_default();
                     if tx.blocking_send(Ok(Event::default().data(s))).is_err() {
                         return;
+                    }
+                }
+                Ok(StreamChunk::Usage { tokens_generated }) => {
+                    let remainder = tokens_generated.saturating_sub(charged_tokens);
+                    if remainder > 0 {
+                        let milli = crate::bridge::cu_consumido_milli_de(remainder, class);
+                        if let Err(e) = quota.consume_tokens(remainder, milli) {
+                            let _ = tx.blocking_send(Err(e));
+                            return;
+                        }
+                        charged_tokens = charged_tokens.saturating_add(remainder);
                     }
                 }
                 Err(e) => {

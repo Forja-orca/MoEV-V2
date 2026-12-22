@@ -1,0 +1,24 @@
+# Configuración de referencia de moev-gateway delante de llama-server
+# conectado a 2 workers REALES ggml-rpc-server (--split-mode layer)
+# sirviendo OLMoE-1B-7B-0924-Instruct Q4_K_M (Apache-2.0, iter-46).
+#
+# Flujo: cliente -> moev-gateway (127.0.0.1:8087)
+#                -> llama-server --rpc 127.0.0.1:50052,127.0.0.1:50053 (127.0.0.1:8080)
+#                -> ggml-rpc-server worker 1 (127.0.0.1:50052) + worker 2 (127.0.0.1:50053)
+#
+# Nota de seguridad: ggml-rpc no autentica nativamente; usar solo en loopback,
+# LAN aislada o túnel cifrado (WireGuard/VLAN).
+
+bind = "127.0.0.1"
+port = 8087
+models = ["olmoe-7b", "tiny"]
+backend_url = "http://127.0.0.1:8080"
+chat_template = "olmo"
+chat_output = "raw"
+max_tokens_cap = 256
+rate_limit_per_min = 60
+
+[quota]
+mode = "session-log"
+path = "moev-session-olmoe-rpc.moevlog"
+initial_milli = 1000000000

@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--45-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--46-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -132,8 +132,39 @@ Este proyecto declara explícitamente qué está verificado y qué no.
     con `[DONE]`, multi-turno «4» (`evidence/iter45-qwen3-30b-a3b-real.log`, hash
     en `pins/QWEN3_GATEWAY_PROOF.sha256`).
   Ambos con 401 sin key / 200 con key, ledger `session-log` persistente y
-  `key_leak_check=0`. Solo una máquina (loopback); la cuota en streaming sigue
-  estimándose (~4 B/token por chunk).
+  `key_leak_check=0`. Solo una máquina (loopback); en iter-45 la cuota en
+  streaming se estimaba (~4 B/token por chunk) y en iter-46 se concilia con el
+  `tokens_predicted` real.
+- **iter-46**:
+  - **Prueba real de reparto por capas con 2 workers `llama.cpp` `GGML_RPC=ON`**
+    (`olmoe-7b` Instruct Q4_K_M, `scripts/smoke-rpc-cluster.sh`,
+    `config/gateway.olmoe-rpc.toml`): 2 procesos `ggml-rpc-server` en loopback
+    TCP + `llama-server --rpc --split-mode layer -ngl 99 -lv 4` + `moev-gateway`
+    (`iter-46-rpc-stream-usage`). **17/17 capas** descargadas a RPC
+    (`RPC0[127.0.0.1:50052]`: 2.165,91 MiB modelo / 72 MiB KV / 116,12 MiB
+    compute, PM 2.382,5 MB, CPU 20,06 s; `RPC0[127.0.0.1:50053]`: 1.795,45 MiB
+    modelo / 56 MiB KV / 80,10 MiB compute, PM 1.958,7 MB, CPU 17,16 s;
+    coordinador PM 134,9 MB, CPU 7,62 s; `graph: nodes = 937, splits = 3`).
+    Auth 401/200, no-stream instruct (48 tokens, 19 mCU, eval 16,71 tok/s),
+    multi-turno «4», SSE con `[DONE]` (2.538 B), ledger 391 B,
+    `sk_moev_occurrences=0` (`evidence/iter46-olmoe-rpc-distributed-real.log`,
+    `pins/OLMOE_RPC_PROOF.sha256`).
+  - **Endurecimiento de cuota streaming y Harmony** (`moev-gateway`): cobro
+    acumulado por bytes visibles (evita sobrecobro 4× en chunks de 1 byte) +
+    conciliación exacta con `StreamChunk::Usage` (`tokens_predicted` real de
+    llama-server, cierra infra-facturación de razonamiento oculto en Harmony);
+    límites `MAX_CHANNEL_NAME_LEN = 128` y `<|` literal (`MAX_MARKER_LEN = 32`)
+    en `harmony.rs`.
+  - **Corrección de seguridad en consenso** (`moev-consensus`): extracción de
+    `verify_qc` y aplicación obligatoria en `on_qc`, `insert_block_from_peer` y
+    `apply_view_change` (rechaza `ViewChange.high_qc` fabricado antes de mutar
+    `self.view`; exige `v.height == qc.height` en `on_qc`). 2 tests adversariales
+    nuevos (`apply_view_change_rechaza_high_qc_fabricado`,
+    `on_qc_rechaza_voto_de_otra_altura`).
+  - **Scripts y docs**: `smoke-moe-gateway.sh` envía `chat_template_kwargs` en
+    el probe `/apply-template` (solo verificado con `bash -n`);
+    `cluster_llama_rpc.py` actualizado `rpc-server` → `ggml-rpc-server`;
+    `docs/OPEN_MOE_MODELS.md` reconciliado.
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

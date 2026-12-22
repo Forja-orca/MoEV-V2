@@ -52,6 +52,13 @@ impl ChatOutput {
 
 const CHANNEL_OPEN: &str = "<|channel|>";
 const MESSAGE_OPEN: &str = "<|message|>";
+/// Límite duro del nombre de canal Harmony: evita crecimiento no acotado de
+/// `buf` si un upstream malicioso/buggy emite `<|channel|>` sin `<|message|>`.
+const MAX_CHANNEL_NAME_LEN: usize = 128;
+/// Longitud máxima esperada de un marcador Harmony (`<|return|>` = 10 B).
+/// Un `<|` literal en texto final (código/matemáticas) sin `|>` en este rango
+/// se libera como texto normal en vez de truncar el resto de la respuesta.
+const MAX_MARKER_LEN: usize = 32;
 
 /// Estados del filtro Harmony en streaming.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -104,6 +111,11 @@ impl HarmonyStream {
                         } else {
                             State::SeekChannel
                         };
+                    } else if self.buf.len() > MAX_CHANNEL_NAME_LEN {
+                        // Defensa DoS: cabecera malformada sin `<|message|>`.
+                        self.buf.clear();
+                        self.state = State::SeekChannel;
+                        break;
                     } else {
                         // Espera más texto para completar la cabecera.
                         break;
@@ -113,13 +125,24 @@ impl HarmonyStream {
                     if let Some(idx) = self.buf.find("<|") {
                         if let Some(rel_end) = self.buf[idx + 2..].find("|>") {
                             let end = idx + 2 + rel_end + 2;
-                            out.push_str(&self.buf[..idx]);
-                            let marker = self.buf[idx..end].to_string();
-                            self.buf.drain(..end);
-                            if ends_channel(&marker) {
-                                self.state = State::SeekChannel;
+                            if end - idx <= MAX_MARKER_LEN {
+                                out.push_str(&self.buf[..idx]);
+                                let marker = self.buf[idx..end].to_string();
+                                self.buf.drain(..end);
+                                if ends_channel(&marker) {
+                                    self.state = State::SeekChannel;
+                                }
+                                // Otros marcadores `<|…|>` se descartan sin cerrar el canal.
+                            } else {
+                                // `<|` literal seguido mucho después de un `|>`:
+                                // no es un marcador Harmony; emitimos `<|` y seguimos.
+                                out.push_str(&self.buf[..idx + 2]);
+                                self.buf.drain(..idx + 2);
                             }
-                            // Otros marcadores `<|…|>` se descartan sin cerrar el canal.
+                        } else if self.buf.len() - idx > MAX_MARKER_LEN {
+                            // `<|` literal sin cierre `|>` en un rango de marcador.
+                            out.push_str(&self.buf[..idx + 2]);
+                            self.buf.drain(..idx + 2);
                         } else {
                             // Marca partida: emite lo anterior y espera el resto.
                             out.push_str(&self.buf[..idx]);
@@ -247,5 +270,29 @@ mod tests {
         assert_eq!(ChatOutput::parse("raw").unwrap(), ChatOutput::Raw);
         assert_eq!(ChatOutput::parse("harmony").unwrap(), ChatOutput::Harmony);
         assert!(ChatOutput::parse("xml").is_err());
+    }
+
+    #[test]
+    fn harmony_header_sin_message_acotado() {
+        let mut h = HarmonyStream::default();
+        let garbage = format!("<|channel|>{}", "a".repeat(MAX_CHANNEL_NAME_LEN + 64));
+        assert_eq!(h.push(&garbage), "");
+        assert!(
+            h.buf.len() <= CHANNEL_OPEN.len(),
+            "buf debe acotarse ante cabecera sin <|message|> (len={})",
+            h.buf.len()
+        );
+        // Debe recuperarse si luego llega un canal final válido.
+        let out = h.push("<|channel|>final<|message|>recuperado<|return|>");
+        assert_eq!(out, "recuperado");
+    }
+
+    #[test]
+    fn harmony_literal_lt_pipe_no_trunca() {
+        let tail = "x".repeat(MAX_MARKER_LEN + 10);
+        let raw = format!("<|channel|>final<|message|>a <| {tail}");
+        let expected = format!("a <| {tail}");
+        assert_eq!(extract_final(&raw), expected);
+        assert_eq!(stream_in_chunks(&raw, &[3, 5, 2]), expected);
     }
 }

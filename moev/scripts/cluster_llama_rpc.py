@@ -88,7 +88,7 @@ def main() -> int:
     print()
     print("# 1. En cada máquina worker (compilada con -DGGML_RPC=ON):")
     for h, p in workers:
-        print(f"rpc-server --host {h} --port {p}")
+        print(f"ggml-rpc-server --host {h} --port {p}")
     print()
     print("# 2. En el nodo coordinador (llama-server detrás de moev-gateway):")
     print(

@@ -17,7 +17,7 @@ licencia permisiva (Apache-2.0)** sin depender de una GPU de centro de datos.
 
 - `Qwen/Qwen2.5-0.5B-Instruct-GGUF` (`Q2_K`, **395,8 MiB**, sha256
   `9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8`).
-- **Único modelo verificado bit-a-byte hoy en disco real** (sandbox 2 vCPU/4 GB y
+- **Único modelo con prueba de recibos bit-a-bit en comité `moev-ffi`** (sandbox 2 vCPU/4 GB y
   estación Windows Xeon E5-2680 v4 — ver `evidence/real-win-s1-20261213.log`).
 - **`olmoe-7b` Q4_K_M Instruct (verificado 2026-12-22, iter-44)**:
   `olmoe-1b-7b-0924-instruct-q4_k_m.gguf`, 4.213.512.672 B, SHA-256
@@ -66,16 +66,29 @@ licencia permisiva (Apache-2.0)** sin depender de una GPU de centro de datos.
   `chat_template_kwargs` (en top-level llama-server lo ignora y Qwen3 razona en
   ` thinking…` hasta agotar `max_tokens`); el gateway envía ahora los kwargs de
   plantilla en `chat_template_kwargs` y `enable_thinking = false` produce
-  `<|im_start|>assistant\n thinking\n\n</think>\n\n…`. No-stream: «Four» (2 tokens, 2,46 s,
+  `<|im_start|>assistant\n<think>\n\n</think>\n\n…`. No-stream: «Four» (2 tokens, 2,46 s,
   2 mCU descontados, eval 6,62 tok/s CPU, prompt eval 12,6 tok/s); SSE:
   `Red, Blue, Yellow.` (cierra con `[DONE]`); multi-turno: «4» (2 tokens,
   2,01 s). Evidencia real: `evidence/iter45-qwen3-30b-a3b-real.log` (hash en
   `pins/QWEN3_GATEWAY_PROOF.sha256`).
-- **Límite honesto (ambos)**: prueba en UNA máquina (loopback), en CPU sin GPU
-  (`-ngl 0`, 16 hilos); la cuota en streaming sigue siendo estimada (~4 B/token
-  por chunk). "Los 3 modelos MoE principales del catálogo están verificados" =
-  ya hay GGUF real, hash cotejado y servicio medido para los 3; el tier federado
-  `qwen3-235b-a22b` **no está descargado ni medido**.
+- **iter-46 — Inferencia distribuida real por capas (`llama.cpp` `GGML_RPC=ON`) y facturación SSE exacta**:
+  `olmoe-7b` Q4_K_M Instruct servido a través de `moev-gateway` (`iter-46-rpc-stream-usage`)
+  → `llama-server --rpc 127.0.0.1:50052,127.0.0.1:50053 --split-mode layer -ngl 99 -lv 4`
+  → **2 procesos `ggml-rpc-server` independientes** en loopback TCP (`config/gateway.olmoe-rpc.toml`,
+  `scripts/smoke-rpc-cluster.sh`). `offloaded 17/17 layers to GPU` (`RPC0[127.0.0.1:50052]`:
+  2.165,91 MiB modelo / 72 MiB KV / 116,12 MiB compute, PM 2.382,5 MB, CPU 20,06 s;
+  `RPC0[127.0.0.1:50053]`: 1.795,45 MiB modelo / 56 MiB KV / 80,10 MiB compute,
+  PM 1.958,7 MB, CPU 17,16 s; coordinador `llama-server`: PM 134,9 MB, CPU 7,62 s;
+  `graph: nodes = 937, splits = 3`). Auth 401/200, no-stream instruct (48 tokens, 19 mCU,
+  eval 16,71 tok/s), multi-turno «4», SSE (`[DONE]`, 2.538 B), ledger 391 B,
+  `sk_moev_occurrences=0`. Evidencia: `evidence/iter46-olmoe-rpc-distributed-real.log`
+  (`pins/OLMOE_RPC_PROOF.sha256`).
+- **Límite honesto**: todas las pruebas anteriores corrieron en UNA estación física
+  (loopback TCP, CPU sin GPU). El streaming SSE ya concilia `tokens_predicted` real
+  al cierre (`StreamChunk::Usage`, `iter-46`), eliminando la infra-facturación de
+  Harmony con razonamiento oculto. "Los 3 modelos MoE principales del catálogo están
+  verificados" = ya hay GGUF real, hash cotejado y servicio medido para los 3; el tier
+  federado `qwen3-235b-a22b` **no está descargado ni medido**.
 
 ## 3. Física real de RAM vs cómputo en MoE
 

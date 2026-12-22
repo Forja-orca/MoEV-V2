@@ -416,18 +416,9 @@ impl HotStuffState {
         }
     }
 
-    /// Adopta un `QC` BROADCAST por el líder (T2/iter-19 — `HotStuff` conectado).
-    ///
-    /// Los réplica que no son líder no ven los votos individuales, ven el `QC`.
-    /// Verifica quórum `2f+1` de votos firmados, distintos y del mismo bloque,
-    /// aplica la regla de commit one-chain (ADR-020) y adopta el `high_qc`.
-    ///
-    /// # Errors
-    /// Devuelve [`ConsensusError::BadVoter`] si un votante no está en el
-    /// comité o vota duplicado, [`ConsensusError::BadSignature`] si un voto
-    /// no verifica y [`ConsensusError::NoQuorum`] sin quórum o con votos
-    /// mezclados de bloques distintos.
-    pub fn on_qc(&mut self, qc: &QC) -> Result<(), ConsensusError> {
+    /// Verifica que un `QC` tenga al menos `2f+1` votos válidos y distintos de
+    /// miembros del comité, todos sobre el mismo `(block, height)`.
+    fn verify_qc(&self, qc: &QC) -> Result<(), ConsensusError> {
         let mut seen: BTreeSet<NodeId> = BTreeSet::new();
         for v in &qc.votes {
             let pk = self
@@ -437,14 +428,31 @@ impl HotStuffState {
             if !seen.insert(v.voter) {
                 return Err(ConsensusError::BadVoter);
             }
+            if v.block != qc.block || v.height != qc.height {
+                return Err(ConsensusError::NoQuorum);
+            }
             v.verify(pk)?;
         }
-        if qc.votes.len() < self.config.quorum() {
+        if seen.len() < self.config.quorum() {
             return Err(ConsensusError::NoQuorum);
         }
-        if qc.votes.iter().any(|v| v.block != qc.block) {
-            return Err(ConsensusError::NoQuorum);
-        }
+        Ok(())
+    }
+
+    /// Adopta un `QC` BROADCAST por el líder (T2/iter-19 — `HotStuff` conectado).
+    ///
+    /// Los réplica que no son líder no ven los votos individuales, ven el `QC`.
+    /// Verifica quórum `2f+1` de votos firmados, distintos y del mismo bloque y
+    /// altura, aplica la regla de commit one-chain (ADR-020) y adopta el
+    /// `high_qc`.
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::BadVoter`] si un votante no está en el
+    /// comité o vota duplicado, [`ConsensusError::BadSignature`] si un voto
+    /// no verifica y [`ConsensusError::NoQuorum`] sin quórum o con votos
+    /// mezclados de bloques o alturas distintas.
+    pub fn on_qc(&mut self, qc: &QC) -> Result<(), ConsensusError> {
+        self.verify_qc(qc)?;
         self.apply_qc_commit(qc);
         match &self.high_qc {
             Some(current) if current.height >= qc.height => {}
@@ -478,25 +486,7 @@ impl HotStuffState {
         justify: &QC,
     ) -> Result<(), ConsensusError> {
         // 1. QC con quórum de firmas válidas (misma disciplina que on_qc).
-        let mut seen: BTreeSet<NodeId> = BTreeSet::new();
-        let mut verificados = 0_usize;
-        for v in &justify.votes {
-            let pk = self
-                .committee
-                .get(&v.voter)
-                .ok_or(ConsensusError::BadVoter)?;
-            if !seen.insert(v.voter) {
-                return Err(ConsensusError::BadVoter);
-            }
-            if v.block != justify.block || v.height != justify.height {
-                return Err(ConsensusError::NoQuorum);
-            }
-            v.verify(pk)?;
-            verificados += 1;
-        }
-        if verificados < self.config.quorum() {
-            return Err(ConsensusError::NoQuorum);
-        }
+        self.verify_qc(justify)?;
         // 2. encadenado estricto: el bloque EXTENDE el bloque certificado.
         if justify.block != block.parent || justify.height + 1 != block.height {
             return Err(ConsensusError::InvalidProposal);
@@ -568,12 +558,16 @@ impl HotStuffState {
 
     /// Aplica un view-change de otra réplica: VERIFICA la firma contra la
     /// clave pública del firmante declarado (T2/iter-19), monotonicidad de
-    /// vistas y adopción del `high_qc` si es más alto.
+    /// vistas, quórum y firmas del `high_qc` si viene presente (iter-46), y
+    /// adopción del `high_qc` si es más alto.
     ///
     /// # Errors
-    /// Devuelve [`ConsensusError::BadVoter`] si el firmante no está en el
-    /// comité, [`ConsensusError::BadSignature`] si la firma no verifica y
-    /// [`ConsensusError::StaleView`] si la vista no avanza.
+    /// Devuelve [`ConsensusError::BadVoter`] si el firmante (o algún votante
+    /// de `high_qc`) no está en el comité o vota duplicado,
+    /// [`ConsensusError::BadSignature`] si una firma no verifica,
+    /// [`ConsensusError::StaleView`] si la vista no avanza y
+    /// [`ConsensusError::NoQuorum`] si `high_qc` no alcanza el quórum `2f+1`
+    /// o mezcla votos de bloques o alturas distintas.
     pub fn apply_view_change(&mut self, vc: &ViewChange) -> Result<(), ConsensusError> {
         let pk = self
             .committee
@@ -584,6 +578,9 @@ impl HotStuffState {
             .map_err(|_| ConsensusError::BadSignature)?;
         if vc.new_view <= self.view {
             return Err(ConsensusError::StaleView);
+        }
+        if let Some(qc) = &vc.high_qc {
+            self.verify_qc(qc)?;
         }
         self.view = vc.new_view;
         if let Some(qc) = &vc.high_qc {

@@ -55,7 +55,7 @@ pub mod ratelimit;
 pub mod routes;
 
 pub use auth::{AuthService, KeyId, KeyStore, VolatileKeyStore};
-pub use backend::{BackendOutput, ChatMessage, ChatRequest, InferenceBackend};
+pub use backend::{BackendOutput, ChatMessage, ChatRequest, InferenceBackend, StreamChunk};
 pub use bridge::{QuotaReader, QuotaSnapshot, QuotaWriter, SessionLogQuota, VolatileQuota};
 pub use chat_template::ChatTemplate;
 pub use config::{GatewayConfig, QuotaMode};
@@ -64,7 +64,7 @@ pub use harmony::ChatOutput;
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-45-multi-moe-chat-output";
+pub const GATEWAY_VERSION: &str = "iter-46-rpc-stream-usage";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///

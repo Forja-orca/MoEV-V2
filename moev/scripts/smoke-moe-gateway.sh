@@ -128,12 +128,19 @@ print("gguf_chat_template_len:", len(p.get("chat_template") or ""))
 print("gguf_chat_template_head:", repr((p.get("chat_template") or "")[:260]))
 print("gguf_chat_template_caps:", json.dumps(p.get("chat_template_caps") or {}, ensure_ascii=False))
 PY
+APPLY_BODY='{"messages":[{"role":"user","content":"What is a Mixture-of-Experts model? Answer in one short sentence."}],"add_generation_prompt":true}'
+if [ "$PROFILE" = "gptoss" ]; then
+  APPLY_BODY='{"messages":[{"role":"user","content":"What is a Mixture-of-Experts model? Answer in one short sentence."}],"add_generation_prompt":true,"chat_template_kwargs":{"reasoning_effort":"low"}}'
+elif [ "$PROFILE" = "qwen3" ]; then
+  APPLY_BODY='{"messages":[{"role":"user","content":"What is a Mixture-of-Experts model? Answer in one short sentence."}],"add_generation_prompt":true,"chat_template_kwargs":{"enable_thinking":false}}'
+fi
 curl -s --max-time 10 -H 'Content-Type: application/json' \
-  -d '{"messages":[{"role":"user","content":"What is a Mixture-of-Experts model? Answer in one short sentence."}]}' \
+  -d "$APPLY_BODY" \
   "http://127.0.0.1:$LLAMA_PORT/apply-template" > "$WORK_DIR/apply_template.json"
-python - "$WORK_DIR/apply_template.json" <<'PY' | tee -a "$OUT_LOG"
+python - "$WORK_DIR/apply_template.json" "$PROFILE" <<'PY' | tee -a "$OUT_LOG"
 import json, sys, hashlib
 d = json.load(open(sys.argv[1], encoding="utf-8"))
+profile = sys.argv[2]
 prompt = d.get("prompt")
 if not isinstance(prompt, str):
     print("llama_apply_template_ERROR:", d)
@@ -141,6 +148,12 @@ else:
     print("llama_apply_template_prompt_len:", len(prompt))
     print("llama_apply_template_prompt_escaped:", prompt.encode("unicode_escape").decode()[:1200])
     print("llama_apply_template_prompt_sha256:", hashlib.sha256(prompt.encode("utf-8")).hexdigest())
+    if profile == "qwen3":
+        has_empty_think = "<think>\n\n</think>" in prompt
+        print("qwen3_enable_thinking_false_applied:", int(has_empty_think))
+    elif profile == "gptoss":
+        has_low_effort = "Reasoning: low" in prompt
+        print("gptoss_reasoning_effort_low_applied:", int(has_low_effort))
 PY
 
 sec "ARRANQUE moev-gateway (127.0.0.1:$GW_PORT)"

@@ -16,7 +16,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
 use moev_gateway::auth::{self, AuthService, VolatileKeyStore};
-use moev_gateway::backend::{BackendOutput, ChatRequest, InferenceBackend};
+use moev_gateway::backend::{BackendOutput, ChatRequest, InferenceBackend, StreamChunk};
 use moev_gateway::bridge::{QuotaReader, SessionLogQuota, VolatileQuota};
 use moev_gateway::config::{GatewayConfig, QuotaMode};
 use moev_gateway::ratelimit::RateLimiter;
@@ -42,12 +42,14 @@ impl InferenceBackend for FakeBackend {
         &self,
         _req: &ChatRequest,
         _cap: u32,
-    ) -> Result<Box<dyn Iterator<Item = Result<String, GatewayError>> + Send>, GatewayError> {
+    ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>
+    {
         Err(GatewayError::StreamingNoSoportado)
     }
 }
 
-/// Backend falso de streaming (B13): entrega los chunks indicados.
+/// Backend falso de streaming (B13 + iter-46): entrega los chunks indicados y
+/// opcionalmente el conteo real total (`StreamChunk::Usage`) al final.
 struct FakeStreamBackend {
     chunks: Vec<&'static str>,
     tokens: u64,
@@ -63,10 +65,17 @@ impl InferenceBackend for FakeStreamBackend {
         &self,
         _req: &ChatRequest,
         _cap: u32,
-    ) -> Result<Box<dyn Iterator<Item = Result<String, GatewayError>> + Send>, GatewayError> {
-        Ok(Box::new(
-            self.chunks.clone().into_iter().map(|c| Ok(c.to_string())),
-        ))
+    ) -> Result<Box<dyn Iterator<Item = Result<StreamChunk, GatewayError>> + Send>, GatewayError>
+    {
+        let deltas = self
+            .chunks
+            .clone()
+            .into_iter()
+            .map(|c| Ok(StreamChunk::Delta(c.to_string())));
+        let usage = (self.tokens > 0).then_some(Ok(StreamChunk::Usage {
+            tokens_generated: self.tokens,
+        }));
+        Ok(Box::new(deltas.chain(usage)))
     }
 }
 
@@ -141,7 +150,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-45-multi-moe-chat-output");
+    assert_eq!(v["version"], "iter-46-rpc-stream-usage");
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
     assert_eq!(v["chat_output"], "raw");
@@ -933,7 +942,7 @@ async fn chat_backend_harmony_stream_filtra_analysis() {
         "data: {\"content\":\"final\"}\n\n",
         "data: {\"content\":\"<|message|>\"}\n\n",
         "data: {\"content\":\"four\"}\n\n",
-        "data: {\"content\":\"\",\"stop\":true}\n\n"
+        "data: {\"content\":\"\",\"stop\":true,\"tokens_predicted\":54}\n\n"
     );
     let (url, _captured) = mock_http(&["{\"prompt\":\"HARMONY\"}", sse]);
     let backend =
@@ -949,8 +958,81 @@ async fn chat_backend_harmony_stream_filtra_analysis() {
         temperature: None,
     };
     let mut text = String::new();
+    let mut reported_usage = None;
     for chunk in backend.stream(&req, 256).unwrap() {
-        text.push_str(&chunk.unwrap());
+        match chunk.unwrap() {
+            StreamChunk::Delta(d) => text.push_str(&d),
+            StreamChunk::Usage { tokens_generated } => reported_usage = Some(tokens_generated),
+        }
     }
     assert_eq!(text, "four");
+    assert_eq!(reported_usage, Some(54));
+}
+
+#[tokio::test]
+async fn chat_stream_harmony_reconcilia_tokens_ocultos() {
+    // iter-46: el cliente ve solo "four" (4 B → 1 tok estimado), pero el
+    // backend reporta 54 tokens reales (50 de razonamiento oculto + 4 visibles).
+    // La cuota debe descontar los 54 tokens reales (M20B = 1000‰ → 54 mCU).
+    let st = state(
+        1_000_000,
+        60,
+        Arc::new(FakeStreamBackend {
+            chunks: vec!["four"],
+            tokens: 54,
+        }),
+    );
+    let key = generar_key(&st);
+    let quota = Arc::clone(&st.quota);
+    let body = serde_json::json!({
+        "model": "standard",
+        "messages": [{"role": "user", "content": "2+2"}],
+        "stream": true,
+        "max_tokens": 64,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let raw = String::from_utf8(bytes.to_vec()).unwrap();
+    assert!(raw.contains("four"));
+    assert!(raw.contains("data: [DONE]"));
+    let after = quota.snapshot();
+    assert_eq!(after.consumo_milli, 54);
+    assert_eq!(after.saldo_milli, 1_000_000 - 54);
+}
+
+#[tokio::test]
+async fn chat_stream_raw_un_byte_no_sobrecobra() {
+    // iter-46: 4 chunks de 1 byte ("a","b","c","d") son 4 bytes acumulados = 1
+    // token estimado (no 4 tokens por chunking fino).
+    let st = state(
+        1_000_000,
+        60,
+        Arc::new(FakeStreamBackend {
+            chunks: vec!["a", "b", "c", "d"],
+            tokens: 0, // sin reporte Usage → usa estimación acumulada
+        }),
+    );
+    let key = generar_key(&st);
+    let quota = Arc::clone(&st.quota);
+    let body = serde_json::json!({
+        "model": "standard",
+        "messages": [{"role": "user", "content": "hi"}],
+        "stream": true,
+        "max_tokens": 16,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let _ = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(quota.snapshot().consumo_milli, 1);
 }

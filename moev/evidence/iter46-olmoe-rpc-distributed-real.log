@@ -1,0 +1,123 @@
+
+===== IDENTIDAD Y HASHES (2026-12-22T13:52:35Z) =====
+scope: multi-process loopback TCP RPC (NOT separate physical machines)
+host: MINGW64_NT-10.0-26300 3.6.7-fb42d713.x86_64 x86_64 / DESKTOP-5KSRV3I
+gguf: D:/moev-prueba-20261213/models/olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+gguf_sha256: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+rpc_server_sha256: 2aca711c97a3d8f969c7aa56706601c83f40547071630d2bd9610a98ba170691
+llama_server_sha256: 6c972668e48decdc2372a2b65bdec649910aa4e40f36ac1683564688e93d59d2
+moev_gateway_sha256: 91d71db9ad73712b6140f8893a32ab5e598cfeb7292e3f461e70e4084ea912cb
+llama_cpp_commit: 7de1119facdc7d8184594929e9182774beaf16c4
+
+===== ARRANQUE 2 WORKERS ggml-rpc-server (127.0.0.1:50052, 127.0.0.1:50053) =====
+w1_pid=1139544 alive=1
+w2_pid=1139545 alive=1
+--- w1.log ---
+Starting RPC server v11.0.0
+  endpoint       : 127.0.0.1:50052
+  local cache    : n/a
+Devices:
+  CPU: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (229255 MiB, 96594 MiB free)
+  transport      : TCP
+--- w2.log ---
+Starting RPC server v11.0.0
+  endpoint       : 127.0.0.1:50053
+  local cache    : n/a
+Devices:
+  CPU: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (229255 MiB, 96595 MiB free)
+  transport      : TCP
+
+===== ARRANQUE llama-server --rpc 127.0.0.1:50052,127.0.0.1:50053 --split-mode layer =====
+llama_rpc_ready=1 http_health=200
+--- llama-rpc.log (RPC offload evidence, -lv 4) ---
+0.00.033.889 I cmn  common_param: device_info:
+0.00.035.851 I cmn  common_param:   - RPC0    : 127.0.0.1:50052 (229255 MiB, 96594 MiB free)
+0.00.037.604 I cmn  common_param:   - RPC1    : 127.0.0.1:50053 (229255 MiB, 96594 MiB free)
+0.00.373.818 I common_memory_breakdown_print: |   - RPC0 (127.0.0.1:50052) | 229255 = 96560 + (2354 =  2165 +      72 +     116) +      130340 |
+0.00.373.819 I common_memory_breakdown_print: |   - RPC1 (127.0.0.1:50053) | 229255 = 96560 + (1947 =  1795 +      56 +      96) +      130747 |
+0.00.410.912 I common_params_fit_impl:   - RPC0 (127.0.0.1:50052): 229255 total,   2354 used,  94206 free vs. target of   1024
+0.00.410.913 I common_params_fit_impl:   - RPC1 (127.0.0.1:50053): 229255 total,   1947 used,  94613 free vs. target of   1024
+0.00.410.924 I common_fit_params: successfully fit params to free device memory
+0.00.442.262 I llama_prepare_model_devices: using device RPC0 (127.0.0.1:50052) (unknown id) - 96574 MiB free
+0.00.444.341 I llama_prepare_model_devices: using device RPC1 (127.0.0.1:50053) (unknown id) - 96574 MiB free
+0.01.296.525 I load_tensors: offloading output layer to GPU
+0.01.296.535 I load_tensors: offloading 15 repeating layers to GPU
+0.01.296.536 I load_tensors: offloaded 17/17 layers to GPU
+0.01.296.544 I load_tensors:   CPU_Mapped model buffer size =    55.27 MiB
+0.01.296.548 I load_tensors: RPC0[127.0.0.1:50052] model buffer size =  2165.91 MiB
+0.01.296.549 I load_tensors: RPC0[127.0.0.1:50053] model buffer size =  1795.45 MiB
+0.21.497.222 I llama_kv_cache: RPC0[127.0.0.1:50052] KV buffer size =    72.00 MiB
+0.21.791.807 I llama_kv_cache: RPC0[127.0.0.1:50053] KV buffer size =    56.00 MiB
+0.21.925.186 I sched_reserve: RPC0[127.0.0.1:50052] compute buffer size =   116.12 MiB
+0.21.925.200 I sched_reserve: RPC0[127.0.0.1:50053] compute buffer size =    80.10 MiB
+0.21.925.202 I sched_reserve:        CPU compute buffer size =    44.13 MiB
+0.21.925.208 I sched_reserve: graph: nodes = 937, splits = 3, input objects = 4, input tensors = 9
+rpc_worker1_model_buffer_lines=1 rpc_worker2_model_buffer_lines=1
+
+===== ARRANQUE moev-gateway (127.0.0.1:8087) =====
+moev_gateway_ready=1
+health: {"bind":"127.0.0.1","chat_output":"raw","chat_template":"olmo","enable_thinking":null,"models":["olmoe-7b","tiny"],"port":8087,"quota_mode":"session-log","reasoning_effort":null,"status":"ok","version":"iter-46-rpc-stream-usage","volatile_keys":false}
+
+===== AUTH 401/200 Y CHAT REAL DISTRIBUIDO POR RPC =====
+auth_without_key_http=401
+chat_non_stream_http=200 elapsed_ms=3848
+content: 'A Mixture-of-Experts model is a probabilistic model that uses multiple expert networks to make predictions, where each expert network represents a different sub-population and the model learns to switch between these experts based on the input data.'
+usage: {"completion_tokens": 48, "cu_used_milli": 19, "prompt_tokens": 17, "saldo_milli": 999999981, "total_tokens": 65}
+
+===== MULTI-TURNO REAL DISTRIBUIDO POR RPC =====
+chat_multiturn_http=200
+mt_content: '4'
+mt_usage: {"completion_tokens": 2, "cu_used_milli": 0, "prompt_tokens": 26, "saldo_milli": 999999981, "total_tokens": 28}
+
+===== STREAMING SSE REAL DISTRIBUIDO POR RPC =====
+sse_bytes: 2538
+sse_has_done: 1
+sse_text: 'Red, blue, and yellow are the three primary colors.'
+
+===== MEMORIA/CPU DE PROCESOS, WORKERS POST-INFERENCIA Y LEDGER =====
+--- process memory/cpu (ggml-rpc-server + llama-server) ---
+
+    Id ProcessName      WS_MB  PM_MB CPU_s
+    -- -----------      -----  ----- -----
+  9912 ggml-rpc-server 2283,5 2382,5 20,06
+ 39000 ggml-rpc-server 1896,5 1958,7 17,16
+196632 llama-server    4024,5  134,9  7,62
+
+
+ledger_bytes=391
+w1_log_tail:
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+w2_log_tail:
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+llama_rpc_timings:
+0.28.669.600 I slot print_timing: id  0 | task 0 | prompt eval time =     876.96 ms /    31 tokens (   28.29 ms per token,    35.35 tokens per second)
+0.28.669.616 I slot print_timing: id  0 | task 0 |        eval time =    2813.18 ms /    48 tokens (   59.85 ms per token,    16.71 tokens per second)
+0.28.669.619 I slot print_timing: id  0 | task 0 |       total time =    3690.14 ms /    79 tokens
+0.30.734.153 I slot print_timing: id  1 | task 49 | prompt eval time =    1357.42 ms /    58 tokens (   23.40 ms per token,    42.73 tokens per second)
+0.30.734.166 I slot print_timing: id  1 | task 49 |        eval time =      73.94 ms /     2 tokens (   73.94 ms per token,    13.52 tokens per second)
+0.30.734.169 I slot print_timing: id  1 | task 49 |       total time =    1431.37 ms /    60 tokens
+0.32.717.949 I slot print_timing: id  1 | task 52 | prompt eval time =     675.76 ms /    20 tokens (   33.79 ms per token,    29.60 tokens per second)
+0.32.717.957 I slot print_timing: id  1 | task 52 |        eval time =     713.33 ms /    13 tokens (   59.44 ms per token,    16.82 tokens per second)
+0.32.717.959 I slot print_timing: id  1 | task 52 |       total time =    1389.09 ms /    33 tokens
+
+===== CHEQUEO DE FUGA DE KEY =====
+sk_moev_occurrences=0
+SMOKE_RPC_OK
