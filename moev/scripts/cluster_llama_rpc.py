@@ -23,7 +23,10 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import math
 import pathlib
+import re
+import shlex
 import sys
 import tomllib
 
@@ -50,6 +53,24 @@ PROFILE_DEFAULTS = {
 }
 
 
+SAFE_V4_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),  # Tailscale CGNAT
+    ipaddress.ip_network("169.254.0.0/16"),  # link-local IPv4
+)
+SAFE_V6_NETS = (
+    ipaddress.ip_network("fc00::/7"),  # IPv6 ULA
+    ipaddress.ip_network("fe80::/10"),  # link-local IPv6
+)
+HOST_RE = re.compile(r"^[A-Za-z0-9._:-]+$")
+
+
+def ps_quote(val: str) -> str:
+    return "'" + val.replace("'", "''") + "'"
+
+
 def is_safe_private_host(host: str) -> bool:
     if host in ("localhost", "127.0.0.1", "::1"):
         return True
@@ -57,12 +78,16 @@ def is_safe_private_host(host: str) -> bool:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return (
-        ip.is_loopback
-        or ip.is_private
-        or ip.is_link_local
-        or (isinstance(ip, ipaddress.IPv4Address) and ip in TAILSCALE_CGNAT)
-    )
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    # NO depender de ip.is_private (Python devuelve True para 0.0.0.0, :: y RFC 5737).
+    if ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+        return False
+    if ip.is_loopback:
+        return True
+    if isinstance(ip, ipaddress.IPv4Address):
+        return any(ip in net for net in SAFE_V4_NETS)
+    return any(ip in net for net in SAFE_V6_NETS)
 
 
 def parse_worker(entry: str, allow_public: bool) -> tuple[str, int]:
@@ -70,12 +95,15 @@ def parse_worker(entry: str, allow_public: bool) -> tuple[str, int]:
         raise ValueError(f"Worker inválido (esperado host:puerto): {entry!r}")
     host, port_s = entry.rsplit(":", 1)
     host = host.strip("[]")
+    if not host or not HOST_RE.match(host):
+        raise ValueError(f"Host inválido: {host!r}")
     port = int(port_s)
     if not (1 <= port <= 65535):
         raise ValueError(f"Puerto inválido: {port}")
     if not allow_public and not is_safe_private_host(host):
         raise ValueError(
-            f"RECHAZADO (fail-closed): {host} no es IP privada/loopback/Tailscale CGNAT. "
+            f"RECHAZADO (fail-closed): {host} no es IP privada/loopback/Tailscale CGNAT "
+            "(0.0.0.0, ::, multicast y rangos reservados también se rechazan). "
             "ggml-rpc carece de autenticación; usa WireGuard/Tailscale/VLAN o pasa "
             "--allow-public-insecure bajo tu responsabilidad."
         )
@@ -87,8 +115,8 @@ def validate_tensor_split(spec: str | None, n_workers: int) -> str | None:
         return None
     parts = [p.strip() for p in spec.split(",") if p.strip()]
     vals = [float(p) for p in parts]
-    if any(v <= 0 for v in vals):
-        raise ValueError("--tensor-split exige valores positivos.")
+    if any(not math.isfinite(v) or v <= 0 for v in vals):
+        raise ValueError("--tensor-split exige valores finitos y positivos.")
     if len(vals) not in (n_workers, n_workers + 1):
         raise ValueError(
             f"--tensor-split tiene {len(vals)} pesos; esperado {n_workers} (solo workers) "
@@ -122,14 +150,19 @@ def build_plan(args: argparse.Namespace) -> str:
         )
     ts_arg = validate_tensor_split(args.tensor_split, len(workers))
     prof = PROFILE_DEFAULTS[args.profile]
-    rpc_arg = ",".join(f"{h}:{p}" for h, p in workers)
+    rpc_arg = ",".join(f"[{h}]:{p}" if ":" in h else f"{h}:{p}" for h, p in workers)
+    coord_rpc_arg = (
+        ",".join(f"127.0.0.1:{15000 + i}" for i in range(1, len(workers) + 1))
+        if args.ssh_tunnel
+        else rpc_arg
+    )
 
     kv_flags = ""
     if args.kv_type != "f16":
         kv_flags = f" -ctk {args.kv_type} -ctv {args.kv_type}"
     ts_flags = f" --tensor-split {ts_arg}" if ts_arg else ""
     cache_flag = " --cache" if args.cache_dir else ""
-    cache_env_sh = f'LLAMA_CACHE="{args.cache_dir}" ' if args.cache_dir else ""
+    cache_env_sh = f"LLAMA_CACHE={shlex.quote(args.cache_dir)} " if args.cache_dir else ""
     ngl_flag = f" -ngl {args.ngl}" if args.ngl is not None else " -ngl 99"
 
     lines = [
@@ -155,15 +188,15 @@ def build_plan(args: argparse.Namespace) -> str:
             f"# Worker {idx} ({h}:{p}):"
         )
         lines.append(
-            f"bash scripts/join-rpc-worker.sh --host {h} --port {p} --threads {args.worker_threads}"
-            + (f" --cache-dir {args.cache_dir}" if args.cache_dir else "")
+            f"bash scripts/join-rpc-worker.sh --host {shlex.quote(h)} --port {p} --threads {args.worker_threads}"
+            + (f" --cache-dir {shlex.quote(args.cache_dir)}" if args.cache_dir else "")
         )
         lines.append(
-            f"#   (manual: {cache_env_sh}ggml-rpc-server -H {h} -p {p} -t {args.worker_threads}{cache_flag})"
+            f"#   (manual: {cache_env_sh}ggml-rpc-server -H {shlex.quote(h)} -p {p} -t {args.worker_threads}{cache_flag})"
         )
         lines.append(
-            f"#   (Windows PowerShell: .\\scripts\\join-rpc-worker.ps1 -BindHost {h} -Port {p} -Threads {args.worker_threads}"
-            + (f" -CacheDir '{args.cache_dir}'" if args.cache_dir else "")
+            f"#   (Windows PowerShell: .\\scripts\\join-rpc-worker.ps1 -BindHost {ps_quote(h)} -Port {p} -Threads {args.worker_threads}"
+            + (f" -CacheDir {ps_quote(args.cache_dir)}" if args.cache_dir else "")
             + ")"
         )
     if args.ssh_tunnel:
@@ -171,25 +204,26 @@ def build_plan(args: argparse.Namespace) -> str:
             "",
             "# 1b. Alternativa sin VPN (túnel SSH cifrado desde el coordinador):",
             *[
-                f"ssh -N -L {15000 + i}:{h}:{p} usuario@{h} &"
+                f"ssh -N -L {shlex.quote(f'{15000 + i}:' + (f'[{h}]' if ':' in h else h) + f':{p}')} {shlex.quote('usuario@' + h)} &"
                 for i, (h, p) in enumerate(workers, 1)
             ],
-            "#    Luego usar --rpc " + ",".join(f"127.0.0.1:{15000 + i}" for i in range(1, len(workers) + 1)),
+            f"#    Paso 2 apunta ya al túnel local: --rpc {coord_rpc_arg}",
         ]
+    bind_url_host = f"[{args.bind}]" if ":" in args.bind else args.bind
     lines += [
         "",
         "# 2. En el nodo coordinador (llama-server detrás de moev-gateway):",
-        f"llama-server -m {args.gguf} --rpc {rpc_arg} "
+        f"llama-server -m {shlex.quote(args.gguf)} --rpc {shlex.quote(coord_rpc_arg)} "
         f"--split-mode layer{ngl_flag}{ts_flags}{kv_flags} "
         f"--ctx-size {args.ctx} -t {args.coord_threads} -tb {args.coord_threads} "
-        f"--host {args.bind} --port {args.port} -lv 4",
+        f"--host {shlex.quote(args.bind)} --port {args.port} -lv 4",
         "",
         "# 3. Firewall recomendado en cada worker (permitir SOLO IP del coordinador):",
         f"#    Linux ufw:   sudo ufw allow in on {prof['iface']} from <COORD_IP> to any port {workers[0][1]} proto tcp",
         f"#    Windows PS:  New-NetFirewallRule -DisplayName 'MoEV-RPC' -Direction Inbound -Protocol TCP -LocalPort {workers[0][1]} -RemoteAddress <COORD_IP> -Action Allow",
         "",
         "# 4. Conectar moev-gateway (gateway.toml, sin secretos):",
-        f'backend_url = "http://{args.bind}:{args.port}"',
+        f'backend_url = "http://{bind_url_host}:{args.port}"',
         f'models = ["{model["id"]}", "{model["gateway_alias"]}"]',
         "",
         "# 5. Verificar descarga real de capas en -lv 4:",

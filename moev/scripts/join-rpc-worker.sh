@@ -12,11 +12,11 @@ ALLOW_PUBLIC=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --host) HOST="$2"; shift 2 ;;
-    --port) PORT="$2"; shift 2 ;;
-    --threads) THREADS="$2"; shift 2 ;;
-    --cache-dir) CACHE_DIR="$2"; shift 2 ;;
-    --bin) RPC_BIN="$2"; shift 2 ;;
+    --host) [ $# -ge 2 ] || { echo "ERROR: falta valor para --host" >&2; exit 2; }; HOST="$2"; shift 2 ;;
+    --port) [ $# -ge 2 ] || { echo "ERROR: falta valor para --port" >&2; exit 2; }; PORT="$2"; shift 2 ;;
+    --threads) [ $# -ge 2 ] || { echo "ERROR: falta valor para --threads" >&2; exit 2; }; THREADS="$2"; shift 2 ;;
+    --cache-dir) [ $# -ge 2 ] || { echo "ERROR: falta valor para --cache-dir" >&2; exit 2; }; CACHE_DIR="$2"; shift 2 ;;
+    --bin) [ $# -ge 2 ] || { echo "ERROR: falta valor para --bin" >&2; exit 2; }; RPC_BIN="$2"; shift 2 ;;
     --allow-public-insecure) ALLOW_PUBLIC=1; shift ;;
     -h|--help)
       echo "Uso: $0 --host <IP_PRIVADA_O_VPN> [--port 50052] [--threads 4] [--cache-dir DIR] [--bin RUTA]"
@@ -26,24 +26,39 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$HOST" ]; then
-  echo "ERROR: --host obligatorio (IP de LAN privada, WireGuard o Tailscale; nunca 0.0.0.0 por defecto)." >&2
+  echo "ERROR: --host obligatorio (IP de LAN privada, WireGuard o Tailscale; nunca 0.0.0.0/:: por defecto)." >&2
   exit 2
 fi
 
-python3 - "$HOST" "$PORT" "$ALLOW_PUBLIC" <<'PY' || exit 1
+python3 - "$HOST" "$PORT" "$THREADS" "$ALLOW_PUBLIC" <<'PY' || exit 1
 import ipaddress, sys
-host, port_s, allow = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+host, port_s, threads_s, allow = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
 port = int(port_s)
 if not (1 <= port <= 65535):
     raise SystemExit(f"Puerto inválido: {port}")
-if host == "0.0.0.0" and not allow:
-    raise SystemExit("RECHAZADO (fail-closed): 0.0.0.0 expone ggml-rpc sin auth en todas las interfaces.")
+threads = int(threads_s)
+if threads < 1:
+    raise SystemExit(f"Threads inválido: {threads}")
 if host not in ("localhost", "127.0.0.1", "::1") and not allow:
-    ip = ipaddress.ip_address(host)
-    ts = ipaddress.ip_network("100.64.0.0/10")
-    safe = ip.is_loopback or ip.is_private or ip.is_link_local or (isinstance(ip, ipaddress.IPv4Address) and ip in ts)
+    ip = ipaddress.ip_address(host.strip("[]"))
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    # NO confiar en ip.is_private (incluye 0.0.0.0, :: y RFC 5737).
+    if ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+        raise SystemExit(f"RECHAZADO (fail-closed): {host} es unspecified/multicast/reservada.")
+    v4_nets = (
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+        ipaddress.ip_network("100.64.0.0/10"),
+        ipaddress.ip_network("169.254.0.0/16"),
+    )
+    v6_nets = (ipaddress.ip_network("fc00::/7"), ipaddress.ip_network("fe80::/10"))
+    safe = ip.is_loopback or (
+        any(ip in n for n in v4_nets) if isinstance(ip, ipaddress.IPv4Address) else any(ip in n for n in v6_nets)
+    )
     if not safe:
-        raise SystemExit(f"RECHAZADO (fail-closed): {host} es pública y ggml-rpc no autentica.")
+        raise SystemExit(f"RECHAZADO (fail-closed): {host} no es IP privada/loopback/VPN y ggml-rpc no autentica.")
 PY
 
 ARGS=(-H "$HOST" -p "$PORT" -t "$THREADS")

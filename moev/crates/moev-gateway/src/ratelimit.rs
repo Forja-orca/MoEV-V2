@@ -62,11 +62,7 @@ impl RateLimiter {
             curr_count: 0,
         });
         let elapsed = now.saturating_duration_since(w.start);
-        if elapsed >= EVICT_AFTER {
-            w.start = now;
-            w.prev_count = 0;
-            w.curr_count = 0;
-        } else if elapsed >= WINDOW {
+        if elapsed >= WINDOW {
             w.start += WINDOW;
             w.prev_count = w.curr_count;
             w.curr_count = 0;

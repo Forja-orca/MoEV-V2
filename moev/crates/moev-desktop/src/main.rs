@@ -65,9 +65,14 @@ fn main() -> anyhow::Result<()> {
         .build()
         .context("runtime tokio")?;
     let state = AppState::from_config(&cfg).context("estado del gateway")?;
-    // La key nace AQUÍ (una sola vez): `generate_and_store` ya usa getrandom
-    // y deja el digest en el keychain/memoria; la clave cruda pasa al modal.
-    let key = state.auth.generate_and_store().context("generar API key")?;
+    // Solo genera una key nueva si el keychain aún no tiene ninguna (`iter-54b`):
+    // antes se añadía una key permanente en cada arranque.
+    let modal = if state.auth.ids().is_empty() {
+        let key = state.auth.generate_and_store().context("generar API key")?;
+        KeyModal::new(key)
+    } else {
+        KeyModal::empty_saved()
+    };
     let auth = Arc::clone(&state.auth);
     let config = Arc::clone(&state.config);
     let quota = Arc::clone(&state.quota);
@@ -86,7 +91,7 @@ fn main() -> anyhow::Result<()> {
         quota,
         escuchando,
         pantalla: Pantalla::Dashboard,
-        modal: KeyModal::new(key),
+        modal,
         guardada_check: false,
     };
     let options = eframe::NativeOptions {
@@ -138,8 +143,10 @@ impl MoevApp {
         egui::Area::new(egui::Id::new("modal-backdrop"))
             .fixed_pos(egui::pos2(0.0, 0.0))
             .order(egui::Order::Middle)
+            .interactable(true)
             .show(ctx, |ui| {
                 let rect = ctx.screen_rect();
+                ui.allocate_rect(rect, egui::Sense::click());
                 ui.painter()
                     .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(150));
             });

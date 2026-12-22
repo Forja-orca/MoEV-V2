@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--53-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--54b-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -272,10 +272,32 @@ This project states explicitly what is verified and what is not.
   explicit opt-in `new_one_chain`, warned as not full BFT under partition),
   **H-02** (`moev-core`/`moev-consensus` release tests under `qemu-aarch64-static`
   added to `linux-aarch64`), **H-06** (`windows-msvc` and `miri` jobs added to
-  `.github/workflows/ci-raiz.yml`, pending remote CI confirmation), and
-  `moev/SECURITY.md` replaced with a pointer stub to `../SECURITY.md`; duplicate `moev/{CONTRIBUTING,CODE_OF_CONDUCT}.md` removed. Local gates:
-  **69 suites, 305 passed, 0 failed, 2 ignored** ci-debug; **45 suites,
-  247 passed, 0 failed** release core; physics, RPC sim, and **11/11 pins**.
+  `.github/workflows/ci-raiz.yml`), `enforce_admins: true`, and
+  `moev/SECURITY.md` replaced with a pointer stub to `../SECURITY.md`; duplicate
+  `moev/{CONTRIBUTING,CODE_OF_CONDUCT}.md` removed. CI run
+  [`51158844841`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51158844841)
+  **5/5 `success`**; local gates: **69 suites, 305 passed, 0 failed, 2 ignored**
+  ci-debug; **45 suites, 247 passed, 0 failed** release core; **11/11 pins**.
+- **iter-54a** ([`docs/AUDIT_ITER54A.md`](docs/AUDIT_ITER54A.md), PR [#8](https://github.com/Forja-orca/MoEV-V2/pull/8) `830ec6c`):
+  5 critical P1 fixes (`receipts.rs` fail-closed `getrandom`, length-prefixed
+  `canonical_bytes`, `verify_strict`, `rcpt-<hex>`; `merkle.rs` RFC 6962 §2.1
+  `0x00`/`0x01` + `n_leaves`; `moev-consensus` `FUTURE_VIEW_WINDOW = 50` +
+  `on_vote` height guard; `routes.rs` `billable_milli` `1 mCU` floor + `429`;
+  `storage.rs` single-buffer atomic append + rollback). CI run
+  [`51166302276`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51166302276)
+  **5/5 `success`**; **12/12 pins** (`pins/ITER54A_OLMOE_GATEWAY_PROOF.sha256`).
+- **iter-54b** ([`docs/AUDIT_ITER54B.md`](docs/AUDIT_ITER54B.md), `evidence/iter54b-workspace-gates.log`):
+  `GATEWAY_VERSION = "iter-54b-hardened"`, `auth_mw` before `OpenAiJson`, stream
+  semaphore before `reserve()` (fixes `503` hold leak), immediate `HoldGuard`,
+  `spawn_blocking`, Harmony `at_boundary` + nested `<|` `rfind`, HTTP `200` JSON
+  `"error"` + `data:` without space + `H-03` raw fallback, `AuthService::mutate_lock`,
+  `moev-desktop` single-time keygen + heap clear + blocking backdrop, and
+  explicit private-IP allowlist / `shlex.quote` / `--ssh-tunnel` rewrite in RPC
+  scripts. Local gates: **69 suites, 317 passed, 0 failed, 2 ignored** ci-debug;
+  **45 suites, 259 passed, 0 failed** release core; `moev-desktop` `8/8`; live
+  smokes `evidence/iter54b-olmoe-gateway-real.log` (`999999973`) and
+  `evidence/iter54b-gptoss-harmony-real.log` (`999999936`,
+  `gguf_original_unchanged=1`); **14/14 pins** wired in `ci-raiz.yml`.
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

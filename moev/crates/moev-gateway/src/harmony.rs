@@ -75,10 +75,24 @@ enum State {
 /// Filtro incremental de salida Harmony: acepta el texto en trozos de
 /// cualquier tamaño (tokens sueltos, marcas partidas entre trozos) y devuelve
 /// solo el texto visible del canal `final`.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct HarmonyStream {
     state: State,
+    /// `true` al inicio del turno o tras `<|end|>`/`<|start|>`/`<|return|>`/`<|call|>`:
+    /// impide que un `<|channel|>final<|message|>` citado dentro del cuerpo de
+    /// `analysis`/`commentary` reabra falsamente `State::InFinal` (`iter-54b`).
+    at_boundary: bool,
     buf: String,
+}
+
+impl Default for HarmonyStream {
+    fn default() -> Self {
+        Self {
+            state: State::SeekChannel,
+            at_boundary: true,
+            buf: String::new(),
+        }
+    }
 }
 
 impl HarmonyStream {
@@ -90,6 +104,17 @@ impl HarmonyStream {
         loop {
             match self.state {
                 State::SeekChannel => {
+                    if !self.at_boundary {
+                        if let Some((pos, len)) = find_channel_end(&self.buf) {
+                            self.buf.drain(..pos + len);
+                            self.at_boundary = true;
+                            continue;
+                        }
+                        let keep = max_end_marker_suffix(&self.buf);
+                        let cut = self.buf.len() - keep;
+                        self.buf.drain(..cut);
+                        break;
+                    }
                     if let Some(idx) = self.buf.find(CHANNEL_OPEN) {
                         self.buf.drain(..idx + CHANNEL_OPEN.len());
                         self.state = State::ReadChannelName;
@@ -106,15 +131,17 @@ impl HarmonyStream {
                     if let Some(idx) = self.buf.find(MESSAGE_OPEN) {
                         let channel = self.buf[..idx].trim().to_ascii_lowercase();
                         self.buf.drain(..idx + MESSAGE_OPEN.len());
-                        self.state = if channel == "final" {
-                            State::InFinal
+                        if channel == "final" {
+                            self.state = State::InFinal;
                         } else {
-                            State::SeekChannel
-                        };
+                            self.state = State::SeekChannel;
+                        }
+                        self.at_boundary = false;
                     } else if self.buf.len() > MAX_CHANNEL_NAME_LEN {
                         // Defensa DoS: cabecera malformada sin `<|message|>`.
                         self.buf.clear();
                         self.state = State::SeekChannel;
+                        self.at_boundary = true;
                         break;
                     } else {
                         // Espera más texto para completar la cabecera.
@@ -126,11 +153,21 @@ impl HarmonyStream {
                         if let Some(rel_end) = self.buf[idx + 2..].find("|>") {
                             let end = idx + 2 + rel_end + 2;
                             if end - idx <= MAX_MARKER_LEN {
+                                // iter-54b: si hay otro `<|` dentro del rango
+                                // (p. ej. `a<|start|>`), tratar el primero como
+                                // texto literal para que no engulla el cierre real.
+                                if let Some(nested) = self.buf[idx + 2..end - 2].rfind("<|") {
+                                    let real_start = idx + 2 + nested;
+                                    out.push_str(&self.buf[..real_start]);
+                                    self.buf.drain(..real_start);
+                                    continue;
+                                }
                                 out.push_str(&self.buf[..idx]);
                                 let marker = self.buf[idx..end].to_string();
                                 self.buf.drain(..end);
                                 if ends_channel(&marker) {
                                     self.state = State::SeekChannel;
+                                    self.at_boundary = true;
                                 }
                                 // Otros marcadores `<|…|>` se descartan sin cerrar el canal.
                             } else {
@@ -172,13 +209,33 @@ impl HarmonyStream {
         }
         self.buf.clear();
         self.state = State::SeekChannel;
+        self.at_boundary = true;
         out
     }
 }
 
+const END_MARKERS: [&str; 4] = ["<|end|>", "<|start|>", "<|return|>", "<|call|>"];
+
 /// Marcadores que cierran el canal actual en el formato Harmony.
 fn ends_channel(marker: &str) -> bool {
-    matches!(marker, "<|end|>" | "<|start|>" | "<|return|>" | "<|call|>")
+    END_MARKERS.contains(&marker)
+}
+
+/// Primer marcador de cierre en `s`: devuelve `(offset, len)`.
+fn find_channel_end(s: &str) -> Option<(usize, usize)> {
+    END_MARKERS
+        .iter()
+        .filter_map(|m| s.find(m).map(|pos| (pos, m.len())))
+        .min_by_key(|&(pos, _)| pos)
+}
+
+/// Sufijo máximo de `s` que es prefijo de alguno de los marcadores de cierre.
+fn max_end_marker_suffix(s: &str) -> usize {
+    END_MARKERS
+        .iter()
+        .map(|m| longest_suffix_prefix(s, m))
+        .max()
+        .unwrap_or(0)
 }
 
 /// Longitud del sufijo más largo de `s` que es prefijo de `pattern`.
@@ -306,5 +363,24 @@ mod tests {
         // Tras finish(), texto suelto sin nueva cabecera no debe filtrarse como final.
         assert_eq!(h.push("no-es-final"), "");
         assert_eq!(h.push("<|channel|>final<|message|>ok<|return|>"), "ok");
+    }
+
+    #[test]
+    fn harmony_nested_lt_pipe_no_engulle_cierre() {
+        let raw = "<|channel|>final<|message|>x <|a<|start|><|channel|>analysis<|message|>SECRET";
+        assert_eq!(extract_final(raw), "x <|a");
+        for sizes in [&[1usize][..], &[3, 2, 5][..], &[64][..]] {
+            assert_eq!(stream_in_chunks(raw, sizes), "x <|a", "sizes={sizes:?}");
+        }
+    }
+
+    #[test]
+    fn harmony_channel_final_citado_en_analysis_no_filtra() {
+        let raw = "<|channel|>analysis<|message|>cita <|channel|>final<|message|>SECRET<|end|>\
+                   <|start|>assistant<|channel|>final<|message|>OK<|return|>";
+        assert_eq!(extract_final(raw), "OK");
+        for sizes in [&[1usize][..], &[4, 1, 7][..], &[64][..]] {
+            assert_eq!(stream_in_chunks(raw, sizes), "OK", "sizes={sizes:?}");
+        }
     }
 }

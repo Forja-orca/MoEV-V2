@@ -29,6 +29,17 @@ impl KeyModal {
         }
     }
 
+    /// Estado cerrado cuando ya existe una key almacenada en el keychain
+    /// (evita generar una key nueva en cada arranque de `moev-desktop`).
+    #[must_use]
+    pub const fn empty_saved() -> Self {
+        Self {
+            key_unica: String::new(),
+            guardada: true,
+            aperturas_sin_guardar: 0,
+        }
+    }
+
     /// `true` mientras el operador no haya guardado la key (el modal se
     /// vuelve a mostrar con LA MISMA key — sigue en memoria — una vez más
     /// por cada cierre sin guardar, hasta la rotación).
@@ -49,9 +60,10 @@ impl KeyModal {
         self.aperturas_sin_guardar
     }
 
-    /// El operador marcó "He guardado la key": el modal se cierra y el
-    /// contador se resetea.
-    pub const fn marcar_guardada(&mut self) {
+    /// El operador marcó "He guardado la key": el modal se cierra, se borra
+    /// la key en claro de memoria y el contador se resetea.
+    pub fn marcar_guardada(&mut self) {
+        self.key_unica.clear();
         self.guardada = true;
         self.aperturas_sin_guardar = 0;
     }
@@ -95,11 +107,16 @@ mod tests {
         // Primera apertura: se muestra, con la key completa.
         assert!(modal.debe_mostrarse());
         assert_eq!(modal.key(), key);
-        // El operador marca "He guardado la key" → el modal desaparece.
+        // El operador marca "He guardado la key" → el modal desaparece y se limpia de memoria.
         modal.marcar_guardada();
         assert!(!modal.debe_mostrarse());
+        assert!(modal.key().is_empty(), "la key en claro debe limpiarse");
         // Y el contador quedó a cero.
         assert_eq!(modal.aperturas_sin_guardar(), 0);
+        // Estado inicial cuando ya existe una key en keychain.
+        let saved = KeyModal::empty_saved();
+        assert!(!saved.debe_mostrarse());
+        assert_eq!(saved.key(), "");
     }
 
     #[test]
