@@ -33,9 +33,8 @@ Log completo en [`evidence/iter53-workspace-gates.log`](../evidence/iter53-works
 - `SIM=0` (`RPC_NET_SIM_ASSERT_PASS`).
 - `PINS_OK=11/11`.
 
-## 3. Pendiente de verificación remota inmediata y backlog
+## 3. Verificación remota confirmada (cerrada en `iter-53`, actualizada en `iter-54a`)
 
-- **CI remoto GitHub Actions** (`consensus-ci-debug`, `gates`, `linux-aarch64` ampliado, `windows-msvc`, `miri`): se verifica inmediatamente tras hacer push a `main`.
-- **`M53-03` (`enforce_admins: true`)**: se activa vía API tras confirmar el run de `iter-53` en verde.
-- **No ejecutado localmente**: `miri` (no hay toolchain `nightly` en este host Windows; se verifica en el job `miri` de GitHub Actions).
-- **Backlog `iter-54..58`**: tokenizer real, transparency log RFC 6962, spot-check verifier, multi-máquina físico LAN/WAN, soak 24 h de reloj de pared, TPM2/SEV/TDX hardware, `ADR-022` (voto por vista con QC/lock), migración de Dependabot PRs (`#1..#7`), descarga/medición de `qwen3-235b-a22b` y `Qwen/Qwen4-35B-A3B`, enlace C++ de `prima.cpp`, evaluación ML-DSA-65 (AFiR) y tag `v1.0.0`.
+- **CI remoto GitHub Actions [`51158844841`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51158844841)** (`8f09d8f`): **5/5 jobs `success`** (`consensus-ci-debug` 1m03s, `windows-msvc` 4m17s, `gates` 6m34s con **11/11 pins**, `miri` 7m41s con `moev-core` 45/45 + `moev-ffi` 6/6 + `moev-consensus` 0/0, `linux-aarch64` 8m43s con `SELFTEST OK`, `Q5_RECEIPT_FINAL` idéntico y **118/118** tests release de `moev-core` + `moev-consensus` bajo QEMU).
+- **`M53-03` (`enforce_admins: true`)**: activado y verificado vía GitHub API (`{"enabled": true}` en `Forja-orca/MoEV-V2` `main`).
+- **Backlog `iter-54..58`**: `iter-54a` (5 P1 críticos en curso), `iter-54b` (5 P1 moderados + P2), `iter-55` (`H-04` RFC 6962 completo + `H-05` spot-check + `ADR-022`), multi-máquina físico LAN/WAN, soak 24 h de reloj de pared, TPM2/SEV/TDX hardware, migración de Dependabot PRs (`#1..#7`), descarga/medición de `qwen3-235b-a22b` y `Qwen/Qwen4-35B-A3B`, enlace C++ de `prima.cpp`, evaluación ML-DSA-65 (AFiR) y tag `v1.0.0`.

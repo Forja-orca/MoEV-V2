@@ -1691,9 +1691,9 @@ Las actas detalladas de `iter-36..iter-53` viven en `docs/historial/`.
 | Cambio | ID | Archivo(s) | Evidencia |
 | --- | --- | --- | --- |
 | Default `CommitRule::TwoChain` (`ADR-021`, HotStuff-2) en `CommitRule::default()` y `HotStuffState::new(...)`; `OneChain` (`ADR-020`) solo opt-in (`HotStuffState::new_one_chain(...)`, advertido como no-BFT-completo bajo partición) | M53-01 (H-01) | `crates/moev-consensus/src/lib.rs`, `tests/{iter49_gc,coordinator_role,hotstuff_ledger_red,iss5_block_sync,hotstuff2_two_chain,adversarial_negative}.rs` | `evidence/iter53-workspace-gates.log` |
-| Tests release `moev-core` y `moev-consensus` bajo `qemu-aarch64-static` además de `selftest` + `Q5_RECEIPT_FINAL` | M53-02 (H-02) | `.github/workflows/ci-raiz.yml` | run CI `51152235524` + `51154802021` (pendiente run 5/5 final) |
-| Branch protection `enforce_admins: true` (se aplica por API tras CI 5/5 verde) | M53-03 (H-07) | GitHub API `branches/main/protection` | pendiente verificación post-CI |
-| Jobs `windows-msvc` (`ci-debug` workspace) y `miri` (`--lib` en `core`, `ffi`, `consensus`, `MIRIFLAGS=-Zmiri-disable-isolation`, `timeout-minutes: 15`, escalado `cfg(miri)` en `two_choices::tests`) | M53-04 (H-06) | `.github/workflows/ci-raiz.yml`, `crates/moev-core/src/rotation/two_choices.rs` | `windows-msvc` verde en `51152235524` y `51154802021`; `miri` pendiente run 5/5 |
+| Tests release `moev-core` y `moev-consensus` bajo `qemu-aarch64-static` además de `selftest` + `Q5_RECEIPT_FINAL` | M53-02 (H-02) | `.github/workflows/ci-raiz.yml` | run CI [`51158844841`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51158844841) (`success`, 8m43s, 118/118) |
+| Branch protection `enforce_admins: true` | M53-03 (H-07) | GitHub API `branches/main/protection` | verificado vía API (`{"enabled": true}`) |
+| Jobs `windows-msvc` (`ci-debug` workspace) y `miri` (`--lib` en `core`, `ffi`, `consensus`, `MIRIFLAGS=-Zmiri-disable-isolation`, `timeout-minutes: 15`, escalado `cfg(miri)` en `two_choices::tests`) | M53-04 (H-06) | `.github/workflows/ci-raiz.yml`, `crates/moev-core/src/rotation/two_choices.rs` | run CI [`51158844841`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51158844841): `windows-msvc` 4m17s `success`, `miri` 7m41s `success` (45/45 + 6/6 + 0/0) |
 | Consolidación documental: `moev/SECURITY.md` → stub apuntando a `../SECURITY.md`; `moev/CONTRIBUTING.md` y `moev/CODE_OF_CONDUCT.md` eliminados (byte-idénticos a la raíz); `ADR-020` marcado superado; `ADR-021` marcado default; READMEs actualizados | Docs | `SECURITY.md`, `moev/SECURITY.md`, `README.md`, `moev/README.md`, `moev/README.es.md`, `docs/ADR-020-commit-rule.md`, `docs/ADR-021-hotstuff2-two-chain.md` | `git diff` + verificación `grep` sin `"one-chain default"` |
 
 ### Afirmaciones verificadas en la iteración 53
@@ -1703,6 +1703,21 @@ Las actas detalladas de `iter-36..iter-53` viven en `docs/historial/`.
 | `CommitRule::default() == TwoChain` y `HotStuffState::new(...).commit_rule == TwoChain`; `OneChain` solo vía `new_one_chain` | `evidence/iter53-workspace-gates.log` (`default_commit_rule_es_two_chain_y_one_chain_es_opt_in`, `commit_rule_default_two_chain_documentada`, `one_chain_sigue_siendo_opt_in_explicito`) |
 | `fmt`, `clippy` (`pedantic`+`nursery`), `ci-debug` (**69 suites, 305 passed, 0 failed, 2 ignored**), `release-core` (**45 suites, 247 passed, 0 failed**), física, simulador RPC, **11/11 pins** | `evidence/iter53-workspace-gates.log` |
 | `moev-consensus` + `gates` + `windows-msvc` + `linux-aarch64` (con tests release `moev-core` + `moev-consensus` bajo QEMU) verdes en GitHub Actions | runs `51152235524` y `51154802021` |
-| **Pendiente de confirmar**: job `miri` en run posterior al escalado de `two_choices::tests` y activación API `enforce_admins: true` (`M53-03`) | por verificar |
+| Job `miri` (51/51 tests sin UB) y activación API `enforce_admins: true` (`M53-03`) confirmados | run [`51158844841`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51158844841) + `gh api` (`{"enabled": true}`) |
 
 - **Acta y detalle**: [`docs/AUDIT_ITER53.md`](docs/AUDIT_ITER53.md) · [`docs/historial/LEDGER-iter53-entrada-20261222.md`](docs/historial/LEDGER-iter53-entrada-20261222.md) · [`evidence/iter53-workspace-gates.log`](evidence/iter53-workspace-gates.log).
+
+---
+
+## Iteración 54a — 2026-12-22 (5 fixes P1 críticos vía PR)
+
+| Cambio | Archivo(s) | Evidencia |
+| --- | --- | --- |
+| `getrandom` fail-closed, `canonical_bytes` con prefijos de longitud, `verify_strict`, hex minúsculo estricto, validación `rcpt-<hex>` + `verify()` en ledger | `crates/moev-gateway/src/receipts.rs`, `routes.rs` | `evidence/iter54a-workspace-gates.log` (`canonical_bytes_delimita_hashes_y_rechaza_hex_mayusculas`) |
+| Separación RFC 6962 §2.1 (`0x00` hoja / `0x01` nodo interno) + validación `leaves.len() == n_leaves` | `crates/moev-core/src/merkle.rs` | `evidence/iter54a-workspace-gates.log` (`rfc6962_separacion_dominio_bloquea_segunda_preimagen_y_valida_n_leaves`) |
+| `FUTURE_VIEW_WINDOW = 50` (`ConsensusError::FutureView`), `on_vote` rechaza `height <= committed_height` (`committed_height > 0`), doc stale | `crates/moev-consensus/src/lib.rs` | `evidence/iter54a-workspace-gates.log` (`apply_view_change_rechaza_salto_futuro_y_on_vote_rechaza_altura_comprometida`) |
+| `billable_milli`: mínimo `1 mCU` por generación `>= 1` token, rechazo `429` con `saldo_milli == 0` | `crates/moev-gateway/src/routes.rs` | `evidence/iter54a-workspace-gates.log` (`m8b_minimo_1_mcu_rechazo_saldo_cero_y_receipt_id_invalido`) |
+| Frame único `[len][crc][kind][payload]` + rollback `set_len(old_len)` + `sync_all()` en error | `crates/moev-core/src/storage.rs` | `evidence/iter54a-workspace-gates.log` (`append_frame_unico_layout_y_reapertura`) |
+| Smoke real aislado `OLMoE-1B-7B-0924-Instruct` (`127.0.0.1:8090/8091`) + pin #12 | `evidence/iter54a-olmoe-gateway-real.log`, `pins/ITER54A_OLMOE_GATEWAY_PROOF.sha256`, `.github/workflows/ci-raiz.yml` | `SMOKE_OLMOE_GATEWAY_OK`, `SHA-256 3a5f3c10…8c27`, `12/12` pins |
+
+- **Acta y detalle**: [`docs/AUDIT_ITER54A.md`](docs/AUDIT_ITER54A.md) · [`docs/historial/LEDGER-iter54a-entrada-20261222.md`](docs/historial/LEDGER-iter54a-entrada-20261222.md).

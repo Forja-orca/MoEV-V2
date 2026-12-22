@@ -31,6 +31,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const HASH_LEN: usize = 32;
 /// Intervalo de checkpoints en bloques (§9.4 de la v1.1).
 pub const CHECKPOINT_INTERVAL: u64 = 100;
+/// Ventana máxima de salto de vista hacia el futuro en `apply_view_change`
+/// (`iter-54a`, mitigación `DoS` de vista `u64::MAX` en `HotStuff-2`).
+pub const FUTURE_VIEW_WINDOW: u64 = 50;
 
 /// Identificador de nodo BFT.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -211,6 +214,8 @@ pub enum ConsensusError {
     NoQuorum,
     /// Vista no monotónica.
     StaleView,
+    /// Salto de vista más allá de [`FUTURE_VIEW_WINDOW`] (anti-DoS).
+    FutureView,
     /// El líder propuesto en un view-change no pertenece al comité.
     UnknownLeader,
 }
@@ -425,13 +430,18 @@ impl HotStuffState {
     }
 
     /// Registra un voto; al alcanzar el quórum `2f+1` forma el QC y aplica la
-    /// regla de commit one-chain (ADR-020).
+    /// regla de commit configurada (por defecto two-chain HotStuff-2, ADR-021;
+    /// one-chain ADR-020 solo bajo opt-in explícito).
     ///
     /// # Errors
-    /// Devuelve [`ConsensusError::BadVoter`] si el votante no está en el comité
-    /// o ya votó esa altura, [`ConsensusError::BadSignature`] si la firma no
-    /// verifica, [`ConsensusError::NoQuorum`] nunca (es el caso feliz sin QC).
+    /// Devuelve [`ConsensusError::BadHeight`] si la altura ya está comprometida
+    /// (cuando `committed_height > 0`), [`ConsensusError::BadVoter`] si el
+    /// votante no está en el comité o ya votó esa altura, y
+    /// [`ConsensusError::BadSignature`] si la firma no verifica.
     pub fn on_vote(&mut self, vote: &Vote) -> Result<Option<QC>, ConsensusError> {
+        if self.committed_height > 0 && vote.height <= self.committed_height {
+            return Err(ConsensusError::BadHeight);
+        }
         if !self.committee.contains_key(&vote.voter) {
             return Err(ConsensusError::BadVoter);
         }
@@ -687,6 +697,9 @@ impl HotStuffState {
             .map_err(|_| ConsensusError::BadSignature)?;
         if vc.new_view <= self.view {
             return Err(ConsensusError::StaleView);
+        }
+        if vc.new_view > self.view.saturating_add(FUTURE_VIEW_WINDOW) {
+            return Err(ConsensusError::FutureView);
         }
         if !self.committee.contains_key(&vc.next_leader) {
             return Err(ConsensusError::UnknownLeader);

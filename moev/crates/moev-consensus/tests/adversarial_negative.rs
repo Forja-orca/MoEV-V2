@@ -259,6 +259,51 @@ fn one_chain_sigue_siendo_opt_in_explicito() {
     assert_eq!(st.commit_rule, CommitRule::OneChain);
 }
 
+/// H-01 / iter-54a: una réplica bizantina no puede saltar la vista a `u64::MAX`
+/// (ni más allá de `FUTURE_VIEW_WINDOW`) y `on_vote` rechaza votos en alturas
+/// ya comprometidas cuando `committed_height > 0`.
+#[test]
+fn apply_view_change_rechaza_salto_futuro_y_on_vote_rechaza_altura_comprometida() {
+    let mut c = comite(NodeId(0));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let other = comite(NodeId(3));
+
+    for bad_view in [moev_consensus::FUTURE_VIEW_WINDOW + 1, u64::MAX] {
+        let vc = other
+            .state
+            .sign_new_view(bad_view, NodeId(1), &other.keys[3]);
+        assert_eq!(
+            c.state.apply_view_change(&vc),
+            Err(ConsensusError::FutureView)
+        );
+        assert_eq!(
+            c.state.view, 0,
+            "la vista no debe saltar con view-change hostil"
+        );
+    }
+
+    // Avanzar 3 bloques con TwoChain para comprometer h=1 (committed_height == 1).
+    let mut parent = genesis;
+    for h in 1_u64..=3 {
+        let b = Block {
+            height: h,
+            parent,
+            payload_hash: [u8::try_from(h).expect("h"); HASH_LEN],
+            proposer: NodeId(0),
+        };
+        let hb = b.hash();
+        c.state.on_proposal(&b).expect("propuesta");
+        for voter in 0..3_usize {
+            let v = c.vote_from(voter, &hb, h);
+            c.state.on_vote(&v).expect("voto");
+        }
+        parent = hb;
+    }
+    assert_eq!(c.state.committed_height, 1);
+    let old_vote = c.vote_from(3, &[0x77; HASH_LEN], 1);
+    assert_eq!(c.state.on_vote(&old_vote), Err(ConsensusError::BadHeight));
+}
+
 /// ISS-5 sanity (iter-26): `insert_block_from_peer` rechaza justificaciones
 /// sin quórum o con firma inválida. Si esto fallara, la barrera de sync
 /// habría desaparecido.

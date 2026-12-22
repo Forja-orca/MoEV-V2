@@ -10,7 +10,7 @@
 #![allow(clippy::module_name_repetitions)]
 
 use crate::error::CoreError;
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// Cabecera mágica del formato.
@@ -107,28 +107,48 @@ impl SessionLog {
         }
     }
 
-    /// Añade un registro y lo persiste (append + crc).
+    /// Añade un registro y lo persiste de forma atómica (`iter-54a`): arma el
+    /// frame `[len u32][crc32 u32][kind u8][payload]` en un único buffer, hace
+    /// un solo `write_all` + `sync_all`, y revierte el tamaño con `set_len` si
+    /// la escritura o el sync fallan (evita registros partidos a mitad de
+    /// archivo en cortes de disco lleno).
     ///
     /// # Errors
     /// Devuelve [`CoreError::Storage`] en fallo de I/O.
     pub fn append(&mut self, kind: u8, payload: &[u8]) -> Result<(), CoreError> {
-        let mut full = Vec::with_capacity(payload.len() + 1);
-        full.push(kind);
-        full.extend_from_slice(payload);
-        let len = u32::try_from(full.len())
+        let full_len = payload
+            .len()
+            .checked_add(1)
+            .ok_or_else(|| CoreError::Storage("registro demasiado grande".into()))?;
+        let len = u32::try_from(full_len)
             .map_err(|_| CoreError::Storage("registro demasiado grande".into()))?;
+        let frame_cap = full_len
+            .checked_add(8)
+            .ok_or_else(|| CoreError::Storage("registro demasiado grande".into()))?;
+        let mut frame = Vec::with_capacity(frame_cap);
+        frame.extend_from_slice(&len.to_le_bytes());
+        frame.extend_from_slice(&[0_u8; 4]);
+        frame.push(kind);
+        frame.extend_from_slice(payload);
+        let crc = crc32(&frame[8..]);
+        frame[4..8].copy_from_slice(&crc.to_le_bytes());
+
         let mut f = std::fs::OpenOptions::new()
-            .append(true)
+            .read(true)
+            .write(true)
             .open(&self.path)
             .map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.write_all(&len.to_le_bytes())
+        let old_len = f
+            .metadata()
+            .map_err(|e| CoreError::Storage(e.to_string()))?
+            .len();
+        f.seek(SeekFrom::End(0))
             .map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.write_all(&crc32(&full).to_le_bytes())
-            .map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.write_all(&full)
-            .map_err(|e| CoreError::Storage(e.to_string()))?;
-        f.sync_all()
-            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        if let Err(e) = f.write_all(&frame).and_then(|()| f.sync_all()) {
+            let _ = f.set_len(old_len);
+            let _ = f.sync_all();
+            return Err(CoreError::Storage(e.to_string()));
+        }
         self.records.push(LogRecord {
             kind,
             payload: payload.to_vec(),
@@ -318,6 +338,31 @@ mod tests {
         bytes[12] ^= 0xFF;
         std::fs::write(&path, &bytes).expect("write");
         assert!(SessionLog::open_recover(&path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn append_frame_unico_layout_y_reapertura() {
+        let dir = std::env::temp_dir().join(format!("moev-test-frame-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let path = dir.join("f.moevlog");
+        let mut log = SessionLog::create(&path).expect("create");
+        log.append(2, b"payload-atomico").expect("append");
+        let bytes = std::fs::read(&path).expect("read");
+        // MAGIC (8) + len (4) + crc (4) + kind (1) + payload (15) = 32 B.
+        assert_eq!(bytes.len(), 8 + 4 + 4 + 1 + 15);
+        assert_eq!(&bytes[..8], b"MOEVLOG1");
+        assert_eq!(
+            u32::from_le_bytes(bytes[8..12].try_into().expect("len")),
+            16
+        );
+        assert_eq!(bytes[16], 2);
+        assert_eq!(&bytes[17..], b"payload-atomico");
+        assert_eq!(
+            u32::from_le_bytes(bytes[12..16].try_into().expect("crc")),
+            crc32(&bytes[16..])
+        );
+        assert_eq!(SessionLog::open(&path).expect("reopen").records().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
