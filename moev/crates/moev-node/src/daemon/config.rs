@@ -100,35 +100,90 @@ impl DaemonConfig {
         if n < 4 {
             return Err("committee_f debe ser >= 1 (n >= 4)".into());
         }
+        if self.bind.ip().is_unspecified() {
+            return Err("bind no puede ser 0.0.0.0 ni ::".into());
+        }
+        if self.node_id >= u64::try_from(n).unwrap_or(u64::MAX) {
+            return Err(format!("node_id {} fuera de 0..{n}", self.node_id));
+        }
         if self.agent_stage == 0 || self.agent_stage > 3 {
             return Err("agent_stage debe estar en 1..=3".into());
         }
         if self.asn == 0 {
             return Err("asn no puede ser 0 (RFC 7607)".into());
         }
+        if self.max_per_asn_per_bucket == 0 {
+            return Err("max_per_asn_per_bucket debe ser >= 1".into());
+        }
+        if self.pow_bits > 20 {
+            return Err("pow_bits excede máximo seguro (20)".into());
+        }
         if self.view_timeout_ms < 25 {
             return Err("view_timeout_ms debe ser >= 25 ms".into());
         }
+        let mut seen_ids = std::collections::BTreeSet::new();
+        let mut seen_pks = std::collections::BTreeSet::new();
+        let mut seen_addrs = std::collections::BTreeSet::new();
         for p in &self.peers {
-            decode_hex_32(&p.pubkey_hex)
+            if p.node_id >= u64::try_from(n).unwrap_or(u64::MAX) {
+                return Err(format!("peer node_id {} fuera de 0..{n}", p.node_id));
+            }
+            if p.addr.port() == 0 {
+                return Err(format!("peer {} con puerto 0", p.node_id));
+            }
+            if !seen_ids.insert(p.node_id) {
+                return Err(format!("peer node_id duplicado: {}", p.node_id));
+            }
+            let pk = decode_hex_32(&p.pubkey_hex)
                 .map_err(|e| format!("pubkey_hex inválida para peer {}: {e}", p.node_id))?;
+            if !seen_pks.insert(pk) {
+                return Err(format!("pubkey_hex duplicada en peer {}", p.node_id));
+            }
+            if !seen_addrs.insert(p.addr) {
+                return Err(format!("addr duplicada en peer {}", p.node_id));
+            }
         }
         Ok(())
     }
 }
 
-/// Decodifica exactamente 64 dígitos hexadecimales a `[u8; 32]`.
+/// Decodifica exactamente 64 dígitos hexadecimales ASCII a `[u8; 32]`.
 ///
 /// # Errors
-/// Error textual si la longitud ≠ 64 o contiene caracteres no hexadecimales.
+/// Error textual si la longitud ≠ 64, contiene UTF-8 no ASCII o hex inválido.
 pub fn decode_hex_32(s: &str) -> Result<[u8; 32], String> {
-    if s.len() != 64 {
-        return Err(format!("esperados 64 hex chars, recibidos {}", s.len()));
+    if !s.is_ascii() || s.len() != 64 {
+        return Err(format!(
+            "esperados 64 hex chars ASCII, recibidos {}",
+            s.len()
+        ));
     }
     let mut out = [0_u8; 32];
-    for (i, slot) in out.iter_mut().enumerate() {
-        let byte_str = &s[i * 2..i * 2 + 2];
-        *slot = u8::from_str_radix(byte_str, 16)
+    for (i, chunk) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let pair =
+            std::str::from_utf8(chunk).map_err(|_| format!("UTF-8 inválido en posición {i}"))?;
+        out[i] = u8::from_str_radix(pair, 16)
+            .map_err(|_| format!("byte hex inválido en posición {i}"))?;
+    }
+    Ok(out)
+}
+
+/// Decodifica exactamente 128 dígitos hexadecimales ASCII a `[u8; 64]`.
+///
+/// # Errors
+/// Error textual si la longitud ≠ 128, contiene UTF-8 no ASCII o hex inválido.
+pub fn decode_hex_64(s: &str) -> Result<[u8; 64], String> {
+    if !s.is_ascii() || s.len() != 128 {
+        return Err(format!(
+            "esperados 128 hex chars ASCII, recibidos {}",
+            s.len()
+        ));
+    }
+    let mut out = [0_u8; 64];
+    for (i, chunk) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let pair =
+            std::str::from_utf8(chunk).map_err(|_| format!("UTF-8 inválido en posición {i}"))?;
+        out[i] = u8::from_str_radix(pair, 16)
             .map_err(|_| format!("byte hex inválido en posición {i}"))?;
     }
     Ok(out)

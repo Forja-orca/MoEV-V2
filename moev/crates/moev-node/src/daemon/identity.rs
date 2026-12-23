@@ -1,12 +1,16 @@
 //! Identidad Ed25519 persistente y registro de par firmado con `PoW` para DHT.
 
-use super::config::{decode_hex_32, encode_hex};
+use super::config::{decode_hex_32, decode_hex_64, encode_hex};
 use ed25519_dalek::{Signer as _, SigningKey};
 use moev_dht::admission::mine_nonce;
 use moev_dht::{NodeId as DhtNodeId, RoutingTable};
 use moev_net::profile::{HardwareClass, NodeProfile, PrivacyTier};
 use std::io::Write as _;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Contador monotónico por proceso para ficheros temporales únicos.
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Nombre del fichero de identidad del demonio dentro de `data_dir`.
 pub const IDENTITY_FILE: &str = "node-identity.key";
@@ -19,25 +23,37 @@ pub fn load_or_create_signing_key(data_dir: &Path) -> Result<SigningKey, String>
     std::fs::create_dir_all(data_dir)
         .map_err(|e| format!("no se pudo crear {}: {e}", data_dir.display()))?;
     let path = data_dir.join(IDENTITY_FILE);
-    if path.exists() {
-        let raw = std::fs::read_to_string(&path)
-            .map_err(|e| format!("no se pudo leer {}: {e}", path.display()))?;
-        let seed = decode_hex_32(raw.trim())
-            .map_err(|e| format!("identidad corrupta en {}: {e}", path.display()))?;
-        return Ok(SigningKey::from_bytes(&seed));
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(format!("identidad symlink rechazada: {}", path.display()));
+            }
+            let raw = std::fs::read_to_string(&path)
+                .map_err(|e| format!("no se pudo leer {}: {e}", path.display()))?;
+            let seed = decode_hex_32(raw.trim())
+                .map_err(|e| format!("identidad corrupta en {}: {e}", path.display()))?;
+            return Ok(SigningKey::from_bytes(&seed));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!("no se pudo inspeccionar {}: {e}", path.display()));
+        }
     }
     let mut seed = [0_u8; 32];
     getrandom::fill(&mut seed).map_err(|e| format!("fallo de entropía OS: {e}"))?;
-    let tmp = data_dir.join(format!("{IDENTITY_FILE}.tmp.{}", std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = data_dir.join(format!("{IDENTITY_FILE}.tmp.{}.{seq}", std::process::id()));
     {
-        let mut f = std::fs::File::create(&tmp)
-            .map_err(|e| format!("no se pudo crear {}: {e}", tmp.display()))?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt as _;
-            let perms = std::fs::Permissions::from_mode(0o600);
-            let _ = std::fs::set_permissions(&tmp, perms);
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
         }
+        let mut f = opts
+            .open(&tmp)
+            .map_err(|e| format!("no se pudo crear {}: {e}", tmp.display()))?;
         f.write_all(encode_hex(&seed).as_bytes())
             .and_then(|()| f.write_all(b"\n"))
             .and_then(|()| f.sync_all())
@@ -46,6 +62,10 @@ pub fn load_or_create_signing_key(data_dir: &Path) -> Result<SigningKey, String>
     if let Err(e) = std::fs::rename(&tmp, &path) {
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("no se pudo persistir {}: {e}", path.display()));
+    }
+    #[cfg(unix)]
+    if let Ok(dir) = std::fs::File::open(data_dir) {
+        let _ = dir.sync_all();
     }
     Ok(SigningKey::from_bytes(&seed))
 }
@@ -73,14 +93,7 @@ impl SignedPeerRecord {
     pub fn to_parts(&self) -> Result<(NodeProfile, [u8; 32], [u8; 64]), String> {
         let pk = decode_hex_32(&self.pubkey_hex)?;
         let node_id = DhtNodeId::from_public_key(&pk);
-        if self.sig_hex.len() != 128 {
-            return Err("sig_hex debe tener 128 caracteres hex".into());
-        }
-        let mut sig = [0_u8; 64];
-        for (i, slot) in sig.iter_mut().enumerate() {
-            *slot = u8::from_str_radix(&self.sig_hex[i * 2..i * 2 + 2], 16)
-                .map_err(|_| format!("byte hex inválido en sig[{i}]"))?;
-        }
+        let sig = decode_hex_64(&self.sig_hex)?;
         let profile = NodeProfile {
             node_id: node_id.as_bytes().to_vec(),
             hardware: self.hardware,

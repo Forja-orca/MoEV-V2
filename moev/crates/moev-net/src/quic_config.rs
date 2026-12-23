@@ -285,7 +285,7 @@ pub fn extract_and_verify_ed25519_pk(cert_der: &[u8]) -> Result<[u8; 32], QuicEr
     if tag != 0x30 || !rem.is_empty() {
         return Err(QuicError::BadCertificate("secuencia externa o bytes extra"));
     }
-    let (tbs_tag, tbs_full, mut tbs_body, after_tbs) = read_der_tlv(cert_body)?;
+    let (tbs_tag, tbs_full, tbs_body, after_tbs) = read_der_tlv(cert_body)?;
     if tbs_tag != 0x30 {
         return Err(QuicError::BadCertificate("tbsCertificate no es SEQUENCE"));
     }
@@ -303,20 +303,39 @@ pub fn extract_and_verify_ed25519_pk(cert_der: &[u8]) -> Result<[u8; 32], QuicEr
         .try_into()
         .map_err(|_| QuicError::BadCertificate("firma Ed25519 ≠ 64 B"))?;
 
-    // Campos TBSCertificate: optional [0] version, serial, sigAlg, issuer,
-    // validity, subject, subjectPublicKeyInfo.
-    let (t0, _, _, r0) = read_der_tlv(tbs_body)?;
-    if t0 == 0xa0 {
-        tbs_body = r0;
+    // Campos TBSCertificate: [0] version v3 obligatorio, serial, sigAlg, issuer,
+    // validity, subject, subjectPublicKeyInfo (sin bytes extra ni extensiones falsas).
+    let (t0, _, v_body, r0) = read_der_tlv(tbs_body)?;
+    if t0 != 0xa0 || v_body != [0x02, 0x01, 0x02] {
+        return Err(QuicError::BadCertificate("versión X.509 distinta de v3"));
     }
-    let mut cur = tbs_body;
-    for _ in 0..5 {
-        let (_, _, _, next) = read_der_tlv(cur)?;
-        cur = next;
+    let (serial_tag, _, serial_body, r1) = read_der_tlv(r0)?;
+    if serial_tag != 0x02 || serial_body.is_empty() {
+        return Err(QuicError::BadCertificate("serial X.509 inválido"));
     }
-    let (spki_tag, _, spki_body, _) = read_der_tlv(cur)?;
-    if spki_tag != 0x30 {
-        return Err(QuicError::BadCertificate("SPKI no es SEQUENCE"));
+    let (tbs_alg_tag, tbs_alg_full, _, r2) = read_der_tlv(r1)?;
+    if tbs_alg_tag != 0x30 || tbs_alg_full != ED25519_ALG_ID {
+        return Err(QuicError::BadCertificate("tbs.signature no es Ed25519"));
+    }
+    let (issuer_tag, issuer_full, _, r3) = read_der_tlv(r2)?;
+    if issuer_tag != 0x30 {
+        return Err(QuicError::BadCertificate("issuer no es SEQUENCE"));
+    }
+    let (validity_tag, _, _, r4) = read_der_tlv(r3)?;
+    if validity_tag != 0x30 {
+        return Err(QuicError::BadCertificate("validity no es SEQUENCE"));
+    }
+    let (subject_tag, subject_full, _, r5) = read_der_tlv(r4)?;
+    if subject_tag != 0x30 || subject_full != issuer_full {
+        return Err(QuicError::BadCertificate(
+            "certificado autofirmado exige issuer == subject",
+        ));
+    }
+    let (spki_tag, _, spki_body, spki_rem) = read_der_tlv(r5)?;
+    if spki_tag != 0x30 || !spki_rem.is_empty() {
+        return Err(QuicError::BadCertificate(
+            "SPKI inválido o bytes extra tras SPKI",
+        ));
     }
     let (spki_alg_tag, spki_alg_full, _, after_spki_alg) = read_der_tlv(spki_body)?;
     if spki_alg_tag != 0x30 || spki_alg_full != ED25519_ALG_ID {
@@ -368,11 +387,16 @@ impl rustls::client::danger::ServerCertVerifier for MoeVCertVerifier {
     fn verify_server_cert(
         &self,
         end_entity: &rustls_pki_types::CertificateDer<'_>,
-        _intermediates: &[rustls_pki_types::CertificateDer<'_>],
+        intermediates: &[rustls_pki_types::CertificateDer<'_>],
         _server_name: &rustls_pki_types::ServerName<'_>,
         _ocsp_response: &[u8],
         _now: rustls_pki_types::UnixTime,
     ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if !intermediates.is_empty() {
+            return Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::UnknownIssuer,
+            ));
+        }
         self.check_peer(end_entity)?;
         Ok(rustls::client::danger::ServerCertVerified::assertion())
     }
@@ -426,9 +450,14 @@ impl rustls::server::danger::ClientCertVerifier for MoeVCertVerifier {
     fn verify_client_cert(
         &self,
         end_entity: &rustls_pki_types::CertificateDer<'_>,
-        _intermediates: &[rustls_pki_types::CertificateDer<'_>],
+        intermediates: &[rustls_pki_types::CertificateDer<'_>],
         _now: rustls_pki_types::UnixTime,
     ) -> Result<rustls::server::danger::ClientCertVerified, rustls::Error> {
+        if !intermediates.is_empty() {
+            return Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::UnknownIssuer,
+            ));
+        }
         self.check_peer(end_entity)?;
         Ok(rustls::server::danger::ClientCertVerified::assertion())
     }
@@ -473,7 +502,10 @@ fn build_transport_config() -> Result<std::sync::Arc<quinn::TransportConfig>, Qu
     transport
         .max_idle_timeout(Some(idle))
         .keep_alive_interval(Some(std::time::Duration::from_millis(KEEP_ALIVE_MS)))
-        .max_concurrent_bidi_streams(quinn::VarInt::from_u32(MAX_CONTROL_STREAMS));
+        .max_concurrent_bidi_streams(quinn::VarInt::from_u32(MAX_CONTROL_STREAMS))
+        .max_concurrent_uni_streams(quinn::VarInt::from_u32(0))
+        .receive_window(quinn::VarInt::from_u32(1024 * 1024))
+        .stream_receive_window(quinn::VarInt::from_u32(256 * 1024));
     Ok(std::sync::Arc::new(transport))
 }
 

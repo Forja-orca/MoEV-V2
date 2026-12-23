@@ -164,12 +164,13 @@ fn u32_le_at(buf: &[u8], start: usize, label: &str) -> Result<u32, String> {
 }
 
 fn hex(s: &str) -> Result<Vec<u8>, String> {
-    if !s.len().is_multiple_of(2) {
-        return Err("hex con longitud impar".to_string());
+    if !s.is_ascii() || !s.len().is_multiple_of(2) {
+        return Err("hex debe ser ASCII y de longitud par".to_string());
     }
     let mut out = Vec::with_capacity(s.len() / 2);
-    for i in 0..s.len() / 2 {
-        let byte = u8::from_str_radix(&s[2 * i..2 * i + 2], 16)
+    for (i, chunk) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let pair = std::str::from_utf8(chunk).map_err(|_| format!("UTF-8 inválido en {i}"))?;
+        let byte = u8::from_str_radix(pair, 16)
             .map_err(|_| format!("hex inválido en offset {}", 2 * i))?;
         out.push(byte);
     }
