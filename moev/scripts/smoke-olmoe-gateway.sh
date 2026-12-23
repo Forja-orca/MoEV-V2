@@ -26,6 +26,15 @@ LLAMA_PORT="${LLAMA_PORT:-8080}"
 GW_PORT="${GW_PORT:-8087}"
 
 mkdir -p "$WORK_DIR"
+# Aislamiento del keychain (iter-75): el smoke no escribe en el keychain del
+# operador; usa una copia efectiva con `volatile_keys = true` (clave solo en
+# memoria, impresa una vez en gw.out).
+EFFECTIVE_CFG="$WORK_DIR/gateway-effective.toml"
+if grep -q '^[[:space:]]*volatile_keys[[:space:]]*=[[:space:]]*true' "$GATEWAY_CFG"; then
+  cp "$GATEWAY_CFG" "$EFFECTIVE_CFG"
+else
+  { printf 'volatile_keys = true\n'; grep -v '^[[:space:]]*volatile_keys' "$GATEWAY_CFG"; } > "$EFFECTIVE_CFG"
+fi
 rm -f "$WORK_DIR/moev-session-olmoe.moevlog" "$WORK_DIR/gw.out" "$WORK_DIR/gw.err" \
       "$WORK_DIR/llama-server.log" "$WORK_DIR/resp1.json" "$WORK_DIR/resp2.sse" \
       "$WORK_DIR/resp3.json" "$WORK_DIR/props.json" "$WORK_DIR/apply_template.json"
@@ -65,6 +74,7 @@ log "llama_cpp_commit: $(git -C "$(dirname "$LLAMA_SERVER")/../../.." rev-parse 
 log "llama_server_version: $("$LLAMA_SERVER" --version 2>&1 | tr '\n' ' ')"
 log "moev_gateway_bin: $MOEV_GATEWAY"
 log "gateway_cfg: $GATEWAY_CFG"
+log "gateway_cfg_effective: $EFFECTIVE_CFG (volatile_keys = true: keychain del operador intacto)"
 log "gateway_cfg_chat_template: $(grep -E '^chat_template' "$GATEWAY_CFG" || echo '(no definido)')"
 
 sec "ARRANQUE llama-server (127.0.0.1:$LLAMA_PORT)"
@@ -112,7 +122,7 @@ print("olmo_render_equals_apply_template=" + ("1" if olmo == prompt else "0"))
 PY
 
 sec "ARRANQUE moev-gateway (127.0.0.1:$GW_PORT)"
-( cd "$WORK_DIR" && exec "$MOEV_GATEWAY" --config "$GATEWAY_CFG" --new-key > "$WORK_DIR/gw.out" 2> "$WORK_DIR/gw.err" ) &
+( cd "$WORK_DIR" && exec "$MOEV_GATEWAY" --config "$EFFECTIVE_CFG" --new-key > "$WORK_DIR/gw.out" 2> "$WORK_DIR/gw.err" ) &
 GPID=$!
 log "moev_gateway_pid=$GPID"
 GREADY=0

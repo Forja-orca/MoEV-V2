@@ -48,6 +48,13 @@ case "$PROFILE" in
 esac
 
 mkdir -p "$WORK_DIR"
+# Aislamiento del keychain (iter-75): copia efectiva con `volatile_keys = true`.
+EFFECTIVE_CFG="$WORK_DIR/gateway-effective.toml"
+if grep -q '^[[:space:]]*volatile_keys[[:space:]]*=[[:space:]]*true' "$GATEWAY_CFG"; then
+  cp "$GATEWAY_CFG" "$EFFECTIVE_CFG"
+else
+  { printf 'volatile_keys = true\n'; grep -v '^[[:space:]]*volatile_keys' "$GATEWAY_CFG"; } > "$EFFECTIVE_CFG"
+fi
 rm -f "$WORK_DIR/$LEDGER" "$WORK_DIR/gw.out" "$WORK_DIR/gw.err" \
       "$WORK_DIR/llama-server.log" "$WORK_DIR/resp1.json" "$WORK_DIR/resp2.sse" \
       "$WORK_DIR/resp3.json" "$WORK_DIR/props.json" "$WORK_DIR/apply_template.json"
@@ -92,6 +99,7 @@ log "moev_gateway_sha256: $(sha256sum "$MOEV_GATEWAY" | awk '{print $1}')"
 log "llama_cpp_commit: $(git -C "$(dirname "$LLAMA_SERVER")/../../.." rev-parse HEAD 2>/dev/null || echo desconocido)"
 log "llama_server_version: $("$LLAMA_SERVER" --version 2>&1 | tr '\n' ' ')"
 log "gateway_cfg: $GATEWAY_CFG"
+log "gateway_cfg_effective: $EFFECTIVE_CFG (volatile_keys = true: keychain del operador intacto)"
 log "gateway_cfg_chat_template: $(grep -E '^chat_template' "$GATEWAY_CFG" || echo '(no definido)')"
 log "gateway_cfg_chat_output: $(grep -E '^chat_output' "$GATEWAY_CFG" || echo '(no definido)')"
 log "gateway_cfg_reasoning_effort: $(grep -E '^reasoning_effort' "$GATEWAY_CFG" || echo '(no definido)')"
@@ -158,7 +166,7 @@ else:
 PY
 
 sec "ARRANQUE moev-gateway (127.0.0.1:$GW_PORT)"
-( cd "$WORK_DIR" && exec "$MOEV_GATEWAY" --config "$GATEWAY_CFG" --new-key > "$WORK_DIR/gw.out" 2> "$WORK_DIR/gw.err" ) &
+( cd "$WORK_DIR" && exec "$MOEV_GATEWAY" --config "$EFFECTIVE_CFG" --new-key > "$WORK_DIR/gw.out" 2> "$WORK_DIR/gw.err" ) &
 GPID=$!
 log "moev_gateway_pid=$GPID"
 GREADY=0; CODE=000
