@@ -136,8 +136,8 @@
   inmutable, re-POST del certificado `400` sin doble pago, `/health`
   `no-store`, `/v1/audit/work` vacío.
 - CI real: PR-A #46, run `51445410654` (`6/6 success`: gates, consensus,
-  windows-msvc, Miri, aarch64 QEMU, cargo-audit). PR-B: se registra en
-  `LEDGER.md` al mergear.
+  windows-msvc, Miri, aarch64 QEMU, cargo-audit); PR-B #47 (merge `eaf1975`),
+  run `51449337090` (`6/6 success`).
 
 ## 5. Límites honestos
 
