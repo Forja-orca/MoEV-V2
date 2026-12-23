@@ -363,6 +363,8 @@ pub fn distribuir_cluster_cu(
     let mut eff_weights = Vec::with_capacity(members.len());
     let mut w_sum: u128 = 0;
     for m in members {
+        // ADR-023 Ejemplo 6 permite que un nodo mayor actúe como Coordinator
+        // (el bonus adicional queda doblemente acotado al 25% de `net_pool_milli`).
         let base_w = u128::from(m.hw.rh_per_hour_mille())
             .saturating_mul(u128::from(m.rol.adr023_per_mille()))
             / 1_000;
@@ -653,13 +655,13 @@ impl Ewma {
         let peso_evento = peso_evento.min(1_000);
         // El decay respeta la dirección de la señal (`hl_up` al subir, `hl_down` al bajar).
         self.decaer(dt_secs, sample < self.valor);
-        // Mezcla conservadora hacia arriba (amortiguada).
-        if sample >= self.valor {
+        // Mezcla conservadora hacia arriba (amortiguada); peso 0 no infla reputación.
+        if sample > self.valor && peso_evento > 0 {
             let delta = u64::from(sample - self.valor);
             let avance =
                 u32::try_from((delta * u64::from(peso_evento) / 1_000).max(1)).unwrap_or(u32::MAX);
             self.valor += avance.min(sample - self.valor);
-        } else {
+        } else if sample < self.valor {
             self.valor = sample; // una medición mala cae al valor medido
         }
     }
@@ -746,6 +748,79 @@ pub fn seleccionar_por_rol(
         .collect();
     elegibles.sort_by_key(|a| a.1);
     elegibles.into_iter().take(k).map(|(id, _)| id).collect()
+}
+
+/// Acumulador fraccional en micro-CU (`1 mCU = 1_000 µCU`, `iter-63`).
+///
+/// Impide que contribuyentes pequeños con tareas cortas (p. ej. `0,4 mCU/tarea`)
+/// pierdan el 100 % de sus ingresos por truncamiento entero `dust_milli`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SubMcuAccumulator {
+    remainders_ucu: std::collections::BTreeMap<u64, u64>,
+}
+
+impl SubMcuAccumulator {
+    /// Crea un acumulador vacío.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            remainders_ucu: std::collections::BTreeMap::new(),
+        }
+    }
+
+    /// Añade `amount_ucu` al nodo y devuelve los `mCU` enteros ya liquidables.
+    pub fn credit_ucu(&mut self, node_id: u64, amount_ucu: u64) -> u64 {
+        let entry = self.remainders_ucu.entry(node_id).or_insert(0);
+        let total = entry.saturating_add(amount_ucu);
+        let payable_mcu = total / 1_000;
+        *entry = total % 1_000;
+        payable_mcu
+    }
+
+    /// Resto pendiente en `µCU` (`0..1_000`) para un nodo.
+    #[must_use]
+    pub fn pending_ucu(&self, node_id: u64) -> u64 {
+        self.remainders_ucu.get(&node_id).copied().unwrap_or(0)
+    }
+}
+
+/// Política de cuota altruista financiada por el fondo de seguridad (`iter-63`).
+///
+/// Permite que personas **sin GPU ni hardware propio** reciban inferencia útil
+/// acotada diariamente desde la fracción solidaria de `τ_total` (`5 %`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AltruisticQuotaPolicy {
+    /// Fracción del bruto total destinada a cuota altruista en per-mille (def. `20‰` = `2 %`).
+    pub gross_share_mille: u32,
+    /// Máximo de `mCU` asignables por usuario sin hardware y día.
+    pub daily_cap_per_user_mcu: u64,
+}
+
+impl Default for AltruisticQuotaPolicy {
+    fn default() -> Self {
+        Self {
+            gross_share_mille: 20,
+            daily_cap_per_user_mcu: 1_200,
+        }
+    }
+}
+
+impl AltruisticQuotaPolicy {
+    /// Fondo solidario por hora en `mCU` a partir del bruto horario del clúster.
+    #[must_use]
+    pub fn pool_mcu_from_gross(&self, gross_mcu: u64) -> u64 {
+        let share = self.gross_share_mille.min(TOTAL_FEE_MILLE);
+        u64::try_from(u128::from(gross_mcu) * u128::from(share) / 1_000).unwrap_or(u64::MAX)
+    }
+
+    /// Cuota diaria efectiva por usuario dado el fondo y número de usuarios.
+    #[must_use]
+    pub fn daily_user_quota_mcu(&self, daily_pool_mcu: u64, active_users: u64) -> u64 {
+        if active_users == 0 {
+            return 0;
+        }
+        (daily_pool_mcu / active_users).min(self.daily_cap_per_user_mcu)
+    }
 }
 
 #[cfg(test)]
@@ -1277,5 +1352,22 @@ mod tests {
         assert!(alloc.shares[1].1 > alloc.shares[2].1 * 5);
         // CPU-only ADR-023 intacto.
         assert_eq!(HardwareClass::Worker8GB.rh_per_hour_mille(), 1_500);
+    }
+
+    #[test]
+    fn sub_mcu_accumulator_y_cuota_altruista() {
+        let mut acc = SubMcuAccumulator::new();
+        let mut paid = 0_u64;
+        for _ in 0..500 {
+            paid += acc.credit_ucu(7, 400);
+        }
+        assert_eq!(paid, 200);
+        assert_eq!(acc.pending_ucu(7), 0);
+
+        let pol = AltruisticQuotaPolicy::default();
+        let pool_h = pol.pool_mcu_from_gross(1000 * 14_400);
+        assert_eq!(pool_h, 288_000);
+        assert_eq!(pol.daily_user_quota_mcu(pool_h * 24, 200), 1_200);
+        assert_eq!(pol.daily_user_quota_mcu(pool_h * 24, 0), 0);
     }
 }

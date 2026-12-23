@@ -258,6 +258,17 @@ impl SignedTreeHead {
         sth
     }
 
+    /// Verifica estrictamente (`verify_strict`) la firma `Ed25519` contra una
+    /// clave pública **fijada externamente** (`iter-63`), evitando ataques de
+    /// sustitución de clave sobre `self.pubkey`.
+    #[must_use]
+    pub fn verify_with_key(&self, expected_pk: &[u8; 32]) -> bool {
+        if &self.pubkey != expected_pk {
+            return false;
+        }
+        self.verify()
+    }
+
     /// Verifica estrictamente (`verify_strict`) la firma `Ed25519` del checkpoint.
     ///
     /// **Aviso**: esta comprobación valida la firma contra `self.pubkey`

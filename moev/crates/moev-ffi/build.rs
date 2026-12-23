@@ -139,16 +139,21 @@ fn llama_build_dir() -> Option<PathBuf> {
     if let Some(home) = env::var_os("HOME") {
         candidates.push(PathBuf::from(home).join(".kv-cache/llama.cpp/build-static"));
     }
-    // Caché durable DE ESTE sandbox: bootstrap.sh se invoca aquí con
-    // MOEV_CACHE=/home/z/my-project/.kv-cache (el resto de la receta usa
-    // /tmp/kv/moev-cache, que es el default y va en el candidato 4).
-    candidates.push(PathBuf::from(
-        "/home/z/my-project/.kv-cache/llama.cpp/build-static",
-    ));
-    candidates.push(PathBuf::from("/tmp/kv/moev-cache/llama.cpp/build-static"));
-    candidates
+    // iter-63 (supply-chain): no se busca en rutas /tmp escribibles por todos.
+    let found = candidates
         .into_iter()
-        .find(|d| d.join("src/libllama.a").is_file() || d.join("src/Release/llama.lib").is_file())
+        .find(|d| d.join("src/libllama.a").is_file() || d.join("src/Release/llama.lib").is_file());
+    if let Some(ref d) = found {
+        println!(
+            "cargo:rerun-if-changed={}",
+            d.join("src/libllama.a").display()
+        );
+        println!(
+            "cargo:rerun-if-changed={}",
+            d.join("src/Release/llama.lib").display()
+        );
+    }
+    found
 }
 
 /// Nombres de las libs estáticas ggml producidas por el build del pin

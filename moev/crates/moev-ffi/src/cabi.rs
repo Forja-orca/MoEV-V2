@@ -8,6 +8,12 @@
 
 use crate::buffer::MoevBuffer;
 
+/// Versión de la ABI C exportada por `moev-ffi` (`iter-63`).
+#[unsafe(no_mangle)]
+pub const extern "C" fn moev_abi_version() -> u32 {
+    1
+}
+
 /// Escribe el resumen del smoke-test FFI en `out` (estilo C).
 /// Devuelve el número de bytes escritos, o `-1` si el buffer es corto/nulo.
 ///

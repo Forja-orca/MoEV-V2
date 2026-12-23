@@ -234,28 +234,40 @@ impl AdaptiveReplicaRouter {
         experts.iter().map(|e| self.route_one(*e)).collect()
     }
 
-    /// Regla 3: el nodo MENOS CARGADO entre los que sirven al experto;
-    /// empate → rotación determinista entre los empatados.
+    /// Regla 3 (zero-alloc, `iter-63`): el nodo MENOS CARGADO entre los que
+    /// sirven al experto; empate → rotación determinista entre los empatados.
     fn route_one(&mut self, e: usize) -> usize {
-        let candidatos = self.assignments[e].clone();
-        let min_q = candidatos
-            .iter()
-            .map(|n| self.queue[*n])
-            .min()
-            .expect("todo experto tiene owner");
-        let empatados: Vec<usize> = candidatos
-            .iter()
-            .filter(|n| self.queue[**n] == min_q)
-            .copied()
-            .collect();
-        let elegido = if empatados.len() == 1 {
-            empatados[0]
+        let cands = &self.assignments[e];
+        let mut min_q = u64::MAX;
+        let mut ties = 0_usize;
+        for &n in cands {
+            let q = self.queue[n];
+            if q < min_q {
+                min_q = q;
+                ties = 1;
+            } else if q == min_q {
+                ties += 1;
+            }
+        }
+        let target = if ties <= 1 {
+            0
         } else {
-            let idx = (self.rotation[e] as usize) % empatados.len();
+            let idx = (self.rotation[e] as usize) % ties;
             self.rotation[e] = self.rotation[e].wrapping_add(1);
-            empatados[idx]
+            idx
         };
-        self.queue[elegido] += 1;
+        let mut seen = 0_usize;
+        let mut elegido = cands[0];
+        for &n in cands {
+            if self.queue[n] == min_q {
+                if seen == target {
+                    elegido = n;
+                    break;
+                }
+                seen += 1;
+            }
+        }
+        self.queue[elegido] = self.queue[elegido].saturating_add(1);
         elegido
     }
 
@@ -278,10 +290,14 @@ impl AdaptiveReplicaRouter {
             .collect();
         candidatos.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
 
-        for (e, _) in candidatos
-            .into_iter()
-            .take(self.policy.max_replicated_experts)
-        {
+        // iter-63 (P1 fix): respetar el presupuesto TOTAL de expertos replicados
+        // (antes no restaba los ya replicados y acababa replicando todo el modelo).
+        let already_replicated = self.assignments.iter().filter(|a| a.len() > 1).count();
+        let budget = self
+            .policy
+            .max_replicated_experts
+            .saturating_sub(already_replicated);
+        for (e, _) in candidatos.into_iter().take(budget) {
             // Nodo destino: el MENOS CARGADO de los que aún no sirven a `e`.
             let ya_sirven = &self.assignments[e];
             if let Some((destino, _)) = (0..self.nodes)
@@ -290,7 +306,8 @@ impl AdaptiveReplicaRouter {
                 .min_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)))
             {
                 self.assignments[e].push(destino);
-                self.assignments[e].sort_unstable();
+                // Preservar siempre el owner original en el índice 0 (`iter-63`).
+                self.assignments[e][1..].sort_unstable();
             }
         }
 

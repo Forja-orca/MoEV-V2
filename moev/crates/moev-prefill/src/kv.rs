@@ -243,16 +243,26 @@ impl KvCompressor {
         clippy::cast_precision_loss
     )]
     pub fn decode(&self, blob: &KvBlob) -> Result<Vec<f32>, KvError> {
+        if blob.encoding != self.encoding {
+            return Err(KvError::BadEncoding);
+        }
         let needed = match blob.encoding {
             KvEncoding::Int8 => blob.n_elems,
             KvEncoding::SplitZip4 => blob.n_elems.div_ceil(2),
         };
-        if u64::try_from(blob.data.len()).unwrap_or(u64::MAX) < needed
-            || blob.scales.len()
-                != usize::try_from(blob.n_elems.div_ceil(KV_BLOCK_ELEMS as u64))
-                    .unwrap_or(usize::MAX)
+        let expected_blocks =
+            usize::try_from(blob.n_elems.div_ceil(KV_BLOCK_ELEMS as u64)).unwrap_or(usize::MAX);
+        if u64::try_from(blob.data.len()).unwrap_or(u64::MAX) != needed
+            || blob.scales.len() != expected_blocks
+            || blob.scales.iter().any(|s| !s.is_finite() || *s <= 0.0)
         {
             return Err(KvError::ShortData);
+        }
+        if blob.encoding == KvEncoding::SplitZip4
+            && blob.n_elems % 2 == 1
+            && blob.data.last().is_some_and(|b| (b >> 4) != 0)
+        {
+            return Err(KvError::BadEncoding);
         }
         let mut out = Vec::with_capacity(usize::try_from(blob.n_elems).unwrap_or(0));
         let mut block_i = 0_usize;

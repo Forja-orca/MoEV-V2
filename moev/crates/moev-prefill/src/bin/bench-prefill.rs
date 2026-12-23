@@ -59,9 +59,8 @@ fn main() {
     let model = ModelConfig::default();
     let lengths = [8192_u64, 32_768, 131_072, 1_000_000];
     let node_counts = [10_u64, 50, 100];
-    // criterio del mandato: 100 Mbps; columnas extra 1/10 Gbps para el
-    // análisis honesto de límites (PREFILL_LIMITS.md)
-    let bandwidths = [(100.0e6, "100Mbps"), (1.0e9, "1Gbps"), (10.0e9, "10Gbps")];
+    // criterio del mandato: 100 Mbps (12,5 MB/s); columnas extra 1/10 Gbps (iter-63).
+    let bandwidths = [(12.5e6, "100Mbps"), (125.0e6, "1Gbps"), (1.25e9, "10Gbps")];
 
     let stdout = std::io::stdout();
     let mut w = stdout.lock();
@@ -107,7 +106,6 @@ fn main() {
                             r.aggregate_tok_s,
                             r.kv_bytes_total,
                         );
-                        println!("{line}");
                         let _ = writeln!(w, "{line}");
                         if let Some(f) = file.as_mut() {
                             let _ = writeln!(f, "{line}");

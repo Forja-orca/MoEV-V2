@@ -160,29 +160,31 @@ impl SpeculativeSession {
             accepted += 1;
         }
         // recomputo del master por etapa: receipts con raíces de activaciones
+        // iter-63 (P0 fix): encadenar `h` REAL entre etapas (antes cada etapa
+        // partía de `state_master.clone()` y falseaba `in_root`).
+        let stages = self.committee.stages.len();
+        if stages > self.master.config.layers {
+            return Err(crate::error::CoreError::BadStage(
+                stages,
+                self.master.config.layers,
+            ));
+        }
         let mut prev_hash = self.chain.last().map_or([0_u8; 32], |r| {
             blake3::hash(&r.encode()).as_bytes().to_owned()
         });
-        let mut round_receipts = Vec::with_capacity(self.committee.stages.len());
-        let stages = self.committee.stages.len();
+        let mut round_receipts = Vec::with_capacity(stages);
+        let mut h = state_master.clone();
+        let mut in_root = blake3::hash(&serialize_int8(&h, self.master.config.scale))
+            .as_bytes()
+            .to_owned();
         for s in 0..stages {
             let (from, to) = (
                 self.committee.stages[s].from_layer,
                 self.committee.stages[s].to_layer,
             );
-            let mut h = state_master.clone();
             for l in from..to {
                 h = slab_layer_forward(&self.master, l, &h);
             }
-            let in_root = if from == 0 {
-                blake3::hash(&serialize_int8(&state_master, self.master.config.scale))
-                    .as_bytes()
-                    .to_owned()
-            } else {
-                round_receipts
-                    .last()
-                    .map_or([0_u8; 32], |r: &Receipt| r.out_root)
-            };
             let out_root = blake3::hash(&serialize_int8(&h, self.master.config.scale))
                 .as_bytes()
                 .to_owned();
@@ -196,6 +198,7 @@ impl SpeculativeSession {
                 u8::try_from(self.k_drafts).unwrap_or(u8::MAX),
             );
             prev_hash = blake3::hash(&receipt.encode()).into();
+            in_root = out_root;
             round_receipts.push(receipt);
         }
         // el estado del master avanza SOLO con tokens aceptados (el token

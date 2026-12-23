@@ -140,11 +140,11 @@ impl Vote {
     }
 }
 
-fn vote_bytes(block: &[u8; HASH_LEN], height: u64) -> Vec<u8> {
-    let mut out = Vec::with_capacity(HASH_LEN + 8);
-    out.extend_from_slice(b"MOEV-VOTE-1");
-    out.extend_from_slice(block);
-    out.extend_from_slice(&height.to_le_bytes());
+fn vote_bytes(block: &[u8; HASH_LEN], height: u64) -> [u8; 11 + HASH_LEN + 8] {
+    let mut out = [0_u8; 11 + HASH_LEN + 8];
+    out[..11].copy_from_slice(b"MOEV-VOTE-1");
+    out[11..11 + HASH_LEN].copy_from_slice(block);
+    out[11 + HASH_LEN..].copy_from_slice(&height.to_le_bytes());
     out
 }
 
@@ -303,6 +303,10 @@ pub struct HotStuffState {
     /// equivocación del líder en la misma vista y permite proponer una rama
     /// honesta alternativa tras un view-change (`view + 1`).
     proposed_by_view_height: BTreeMap<(u64, u64), [u8; HASH_LEN]>,
+    /// Voto local emitido por altura (`iter-63`, cierre P0 `v=0 -> v=1`):
+    /// impide firmar dos bloques distintos a la misma altura entre vistas
+    /// salvo que un `high_qc` ya haya avanzado por encima de esa altura.
+    local_voted_height: BTreeMap<u64, [u8; HASH_LEN]>,
     /// Vista actual (se incrementa en view-change).
     pub view: u64,
     /// Identificador local de esta réplica.
@@ -349,6 +353,7 @@ impl HotStuffState {
             voted: BTreeMap::new(),
             pending_vc: BTreeMap::new(),
             proposed_by_view_height: BTreeMap::new(),
+            local_voted_height: BTreeMap::new(),
             view: 0,
             local,
             local_key,
@@ -461,6 +466,15 @@ impl HotStuffState {
             }
         }
         let hash = block.hash();
+        // iter-63 (P0 HotStuff-2 v=0 -> v=1): sin `view` ligado dentro de `Vote`,
+        // un honesto no puede firmar dos bloques distintos a la misma altura
+        // entre vistas si no ha visto un QC >= esa altura.
+        if let Some(&prev_voted) = self.local_voted_height.get(&block.height) {
+            let high_h = self.high_qc.as_ref().map_or(0, |q| q.height);
+            if prev_voted != hash && high_h < block.height {
+                return Err(ConsensusError::BadHeight);
+            }
+        }
         if let Some(&prev_hash) = self.proposed_by_view_height.get(&(self.view, block.height)) {
             if prev_hash != hash {
                 return Err(ConsensusError::BadHeight);
@@ -468,6 +482,7 @@ impl HotStuffState {
         }
         self.proposed_by_view_height
             .insert((self.view, block.height), hash);
+        self.local_voted_height.entry(block.height).or_insert(hash);
         self.blocks.insert(hash, block.clone());
         Ok(Vote::sign(&hash, block.height, self.local, &self.local_key))
     }
@@ -552,14 +567,14 @@ impl HotStuffState {
         let Some(parent) = self.blocks.get(&block.parent).cloned() else {
             return;
         };
-        if parent.height + 1 != block.height {
+        if parent.height.checked_add(1) != Some(block.height) {
             return;
         }
         match self.commit_rule {
             CommitRule::OneChain => {
                 if parent.height > self.committed_height {
                     self.locked = Some((parent.hash(), parent.height));
-                    self.committed.insert(parent.height, parent.hash());
+                    self.backfill_committed(parent.hash(), parent.height);
                     self.committed_height = parent.height;
                 }
             }
@@ -573,16 +588,31 @@ impl HotStuffState {
                 }
                 if self.qcs.contains_key(&parent.hash()) {
                     if let Some(grandparent) = self.blocks.get(&parent.parent).cloned() {
-                        if grandparent.height + 1 == parent.height
+                        if grandparent.height.checked_add(1) == Some(parent.height)
                             && grandparent.height > self.committed_height
                         {
-                            self.committed
-                                .insert(grandparent.height, grandparent.hash());
+                            self.backfill_committed(grandparent.hash(), grandparent.height);
                             self.committed_height = grandparent.height;
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// Rellena ancestros comprometidos faltantes (`iter-63`) para evitar que un
+    /// hueco en `self.committed` congele `prune_committed` permanentemente.
+    fn backfill_committed(&mut self, mut hash: [u8; HASH_LEN], mut height: u64) {
+        while height > self.committed_height && !self.committed.contains_key(&height) {
+            self.committed.insert(height, hash);
+            let Some(b) = self.blocks.get(&hash) else {
+                break;
+            };
+            if b.height == 0 {
+                break;
+            }
+            hash = b.parent;
+            height = b.height.saturating_sub(1);
         }
     }
 
@@ -623,7 +653,8 @@ impl HotStuffState {
     /// no verifica y [`ConsensusError::NoQuorum`] sin quórum o con votos
     /// mezclados de bloques o alturas distintas.
     pub fn on_qc(&mut self, qc: &QC) -> Result<(), ConsensusError> {
-        if qc.height == 0 {
+        if qc.height == 0 || qc.height > self.committed_height.saturating_add(FUTURE_HEIGHT_WINDOW)
+        {
             return Err(ConsensusError::BadHeight);
         }
         if let Some(block) = self.blocks.get(&qc.block) {
@@ -633,6 +664,7 @@ impl HotStuffState {
         }
         self.verify_qc(qc)?;
         self.apply_qc_commit(qc);
+        self.pending.retain(|&(h, _), _| h != qc.height);
         match &self.high_qc {
             Some(current) if current.height >= qc.height => {}
             _ => self.high_qc = Some(qc.clone()),
@@ -664,20 +696,29 @@ impl HotStuffState {
         block: &Block,
         justify: &QC,
     ) -> Result<(), ConsensusError> {
+        if !self.committee.contains_key(&block.proposer) {
+            return Err(ConsensusError::BadVoter);
+        }
+        // Idempotencia previa a la poda de `committed_height` (ISS-5).
+        let hash = block.hash();
+        if self.blocks.contains_key(&hash) {
+            return Ok(());
+        }
+        if block.height == 0
+            || block.height <= self.committed_height
+            || block.height > self.committed_height.saturating_add(FUTURE_HEIGHT_WINDOW)
+        {
+            return Err(ConsensusError::BadHeight);
+        }
         // 1. QC con quórum de firmas válidas (misma disciplina que on_qc).
         self.verify_qc(justify)?;
         // 2. encadenado estricto: el bloque EXTENDE el bloque certificado.
-        if justify.block != block.parent || justify.height + 1 != block.height {
+        if justify.block != block.parent || justify.height.checked_add(1) != Some(block.height) {
             return Err(ConsensusError::InvalidProposal);
         }
         // 3. el padre debe existir (génesis o sync anterior del mismo lote).
         if !self.blocks.contains_key(&block.parent) {
             return Err(ConsensusError::InvalidProposal);
-        }
-        // 4. inserción idempotente.
-        let hash = block.hash();
-        if self.blocks.contains_key(&hash) {
-            return Ok(());
         }
         self.blocks.insert(hash, block.clone());
         // 5. aplicar commit/lock de la justificación y avanzar high_qc (ADR-022).
@@ -696,7 +737,7 @@ impl HotStuffState {
         next_leader: NodeId,
         key: &ed25519_dalek::SigningKey,
     ) -> ViewChange {
-        self.view += 1;
+        self.view = self.view.saturating_add(1);
         let vc_view = self.view;
         let sig = key
             .sign(&view_bytes(
@@ -773,11 +814,6 @@ impl HotStuffState {
         }
         if let Some(qc) = &vc.high_qc {
             self.verify_qc(qc)?;
-            self.apply_qc_commit(qc);
-            match &self.high_qc {
-                Some(current) if current.height >= qc.height => {}
-                _ => self.high_qc = Some(qc.clone()),
-            }
         }
         let digest = qc_digest(vc.high_qc.as_ref());
         let bucket = self
@@ -791,7 +827,15 @@ impl HotStuffState {
         } else {
             bucket.insert(vc.voter, digest);
         }
-        if bucket.len() >= self.config.quorum() {
+        let reached_quorum = bucket.len() >= self.config.quorum();
+        if let Some(qc) = &vc.high_qc {
+            self.apply_qc_commit(qc);
+            match &self.high_qc {
+                Some(current) if current.height >= qc.height => {}
+                _ => self.high_qc = Some(qc.clone()),
+            }
+        }
+        if reached_quorum {
             self.view = vc.new_view;
             self.pending_vc.retain(|&(v, _), _| v > self.view);
         }
@@ -904,6 +948,8 @@ impl HotStuffState {
             .retain(|(h, _), _| *h >= anchor.saturating_sub(1));
         self.proposed_by_view_height
             .retain(|&(_, h), _| h >= anchor.saturating_sub(1));
+        self.local_voted_height
+            .retain(|&h, _| h >= anchor.saturating_sub(1));
         before_blocks.saturating_sub(self.blocks.len())
     }
 }

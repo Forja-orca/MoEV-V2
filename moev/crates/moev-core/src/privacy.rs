@@ -121,6 +121,12 @@ pub struct TierBSessionRotator {
     rotation_rounds: u32,
 }
 
+impl Drop for TierBSessionRotator {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.master_secret);
+    }
+}
+
 impl TierBSessionRotator {
     /// Crea un rotador determinista con periodo `TIER_B_ROTATION_ROUNDS` (50).
     #[must_use]
@@ -168,6 +174,16 @@ impl TierBSessionRotator {
 }
 
 /// Redacta texto sensible antes de imprimir logs o trazas (nunca emite prompts).
+/// Usa un hash con clave si se aporta `ephemeral_key` para resistir ataques de
+/// diccionario sobre prompts cortos (`iter-63`).
+#[must_use]
+pub fn redact_prompt_for_log_keyed(prompt: &str, ephemeral_key: &[u8; 32]) -> String {
+    let hash = blake3::keyed_hash(ephemeral_key, prompt.as_bytes());
+    let hex = hash.to_hex();
+    format!("<redacted len={} blake3k={}>", prompt.len(), &hex[..16])
+}
+
+/// Redacta texto sensible sin clave externa (compatibilidad de logs efímeros).
 #[must_use]
 pub fn redact_prompt_for_log(prompt: &str) -> String {
     let hash = blake3::hash(prompt.as_bytes());
