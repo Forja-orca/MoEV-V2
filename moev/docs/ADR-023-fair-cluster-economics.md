@@ -36,7 +36,7 @@ invierte los incentivos que necesita el motor distribuido (`ggml-rpc-server --sp
 | `FEE_AUDIT_MILLE` (`τ_audit`) | **`30‰`** (`3 %`) | Heredado de `SUPUESTOS.md S-18` (financia muestreo de auditoría). |
 | `FEE_MIRROR_MILLE` (`τ_arranque`) | **`20‰`** (`2 %`) | Heredado de `SUPUESTOS.md S-31` (fondo de redundancia/espejo). |
 | `TOTAL_FEE_MILLE` (`τ_total`) | **`50‰`** (`5 %`) | Neto distribuible al clúster = **`950‰` (`95 %`)**. |
-| `COORD_BONUS_MILLE` | **`150‰`** (`+15 %`) | Bonus sobre el peso `h_coord` **solo si `N_workers ≥ 2`** (cero en single-node). |
+| `COORD_BONUS_MILLE` | **`150‰`** (`+15 %` en `N = 8`) | Referencia de `scaled_coord_bonus_mille(N)` (`iter-56c`, Opción A entera `150 × isqrt(N × 10⁶ / 8) / 1.000`; `0` si `N < 2`). |
 | `COORD_BONUS_CAP_MILLE` | **`250‰`** (`25 %`) | Doble techo duro: factor del coordinador `≤ +25 %` **y** bonus total `≤ 25 %` del pool neto. |
 
 ### 2.2 Clases de hardware (`HardwareClass`, en milli-RH por hora `h_mille`)
@@ -102,6 +102,20 @@ dust_milli     = net_pool_milli − coord_share − Σ worker_share_i   # 0 ≤ 
 #   coord_share + Σ worker_share_i + dust_milli + fee_milli == cu_consumido_milli
 #   coord_share + Σ worker_share_i ≤ cu_consumido_milli × (1 − τ_total)
 ```
+
+*Nota sobre `15.552` vs `15.732 mCU` (aclaración `iter-56c`, cero inflación):*
+`13.680 × 1,15 = 15.732 mCU` solo ocurriría si el bonus se **acuñara fuera del
+pool** (inflación de `180 mCU/h`). Al normalizar el denominador dentro del pool
+cerrado (`W_sum = 1,15 + 8 × 1,50 = 13,15`, no `13,00`), el peso base dentro
+del mismo pool vale `177.840 × 1,00 / 13,15 = 13.523 mCU` y el coordinador
+cobra `177.840 × 1,15 / 13,15 = 15.552 mCU` (**`+15,00 %` exactos** sobre su
+peso base en el pool normalizado, con cero inflación).
+
+*Actualización `iter-56c` — Opción A entera para escalado con `N_workers`:*
+`bonus_mille(N) = min(250, 150 × isqrt(N × 1.000.000 / 8) / 1.000)` (`0` si `N < 2`):
+`N = 2` → `75‰` (`14.435 mCU`), `N = 4` → `106‰` (`14.904`), `N = 8` → `150‰`
+(`15.552`), `N = 16` → `212‰` (`16.440`, **`+5,7 %`** vs `N = 8`), `N ≥ 24` →
+tope duro `250‰` (`16.985`).
 
 *`dust_milli` (como máximo `1 mCU` por participante) se destina al fondo `τ_arranque`, nunca se inventa ni se redondea hacia arriba.*
 

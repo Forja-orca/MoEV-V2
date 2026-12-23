@@ -106,6 +106,18 @@ pub trait QuotaReader: Send + Sync {
         let _ = payload_json;
         Ok(())
     }
+
+    /// Persiste una liquidación de clúster (`kind = 3`, `KIND_CLUSTER_CREDIT`,
+    /// formato binario canónico `CLCR1` de `moev_core::cluster`).
+    fn record_cluster_credit(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 3` (`cluster_credit`) persistidos en el ledger (auditoría/tests).
+    fn cluster_credit_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
 }
 
 /// Escritura de registros de cuota (B8): el lado escribano del ledger
@@ -469,6 +481,29 @@ impl QuotaReader for SessionLogQuota {
             e.receipts.insert(id, payload_json.to_vec());
         }
         Ok(())
+    }
+
+    fn record_cluster_credit(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_CLUSTER_CREDIT, payload)?;
+        Ok(())
+    }
+
+    fn cluster_credit_records(&self) -> Vec<Vec<u8>> {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .records()
+            .iter()
+            .filter(|r| r.kind == moev_core::storage::KIND_CLUSTER_CREDIT)
+            .map(|r| r.payload.clone())
+            .collect()
     }
 }
 

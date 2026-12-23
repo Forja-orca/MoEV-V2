@@ -154,7 +154,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-56b-resource-hour");
+    assert_eq!(v["version"], "iter-56c-cluster-receipt");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -195,6 +195,105 @@ cluster_rh_per_hour_mille = 13000
     assert!(moev_gateway::GatewayConfig::load_from_str("cluster_active_nodes = 0").is_err());
     assert!(moev_gateway::GatewayConfig::load_from_str(r#"cluster_id = "   ""#).is_err());
     assert!(moev_gateway::GatewayConfig::load_from_str("cluster_rh_per_hour_mille = 0").is_err());
+}
+
+#[tokio::test]
+async fn cluster_header_x_cluster_id_y_kind3_en_gateway() {
+    let dir = std::env::temp_dir().join(format!("moev-gw-clcr-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let log_path = dir.join("cluster-gw.moevlog");
+    let _ = std::fs::remove_file(&log_path);
+
+    let cfg = moev_gateway::GatewayConfig {
+        models: vec!["gpt-oss-20b".into(), "standard".into()],
+        volatile_keys: true,
+        quota_mode: moev_gateway::QuotaMode::SessionLog,
+        quota_log_path: log_path.clone(),
+        quota_initial_milli: 100_000,
+        cluster_active_nodes: 3, // 1 coord + 2 workers
+        hardware_class: moev_core::credit::HardwareClass::Worker8GB,
+        ..moev_gateway::GatewayConfig::default()
+    };
+    let quota = Arc::new(
+        moev_gateway::SessionLogQuota::open(&log_path, cfg.quota_initial_milli).expect("quota"),
+    );
+    let auth = Arc::new(
+        moev_gateway::AuthService::new(Arc::new(moev_gateway::VolatileKeyStore::default()))
+            .unwrap(),
+    );
+    let key = auth.generate_and_store().unwrap();
+    let st = moev_gateway::AppState {
+        auth,
+        config: Arc::new(cfg),
+        quota: Arc::clone(&quota) as Arc<dyn moev_gateway::QuotaReader>,
+        backend: Arc::new(FakeBackend { tokens: 100 }),
+        limiter: Arc::new(moev_gateway::ratelimit::RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x56; 32])),
+    };
+    let router = app(st);
+
+    // Header X-Cluster-Id inválido → 400 JSON OpenAI.
+    let bad = axum::http::Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {key}"))
+        .header("x-cluster-id", "bad id/with spaces!")
+        .body(axum::body::Body::from(
+            r#"{"model":"gpt-oss-20b","messages":[{"role":"user","content":"hi"}],"max_tokens":16}"#,
+        ))
+        .unwrap();
+    let bad_res = router.clone().oneshot(bad).await.unwrap();
+    assert_eq!(bad_res.status(), StatusCode::BAD_REQUEST);
+
+    // Header válido → 200 con cluster_id y registro kind=3 CLCR1 válido en SessionLog.
+    let good = axum::http::Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {key}"))
+        .header("x-cluster-id", "cluster-rpc-2w")
+        .body(axum::body::Body::from(
+            r#"{"model":"gpt-oss-20b","messages":[{"role":"user","content":"hi"}],"max_tokens":128}"#,
+        ))
+        .unwrap();
+    let good_res = router.clone().oneshot(good).await.unwrap();
+    assert_eq!(good_res.status(), StatusCode::OK);
+    let body = body_json(good_res).await;
+    assert_eq!(body["cluster_id"], "cluster-rpc-2w");
+    assert_eq!(body["usage"]["cu_used_milli"], 100);
+
+    let recs = quota.cluster_credit_records();
+    assert_eq!(recs.len(), 1);
+    let decoded = moev_core::cluster::ClusterCreditRecord::decode_strict(&recs[0]).expect("CLCR1");
+    assert_eq!(decoded.gross_milli, 100);
+    assert_eq!(decoded.participants.len(), 3);
+    assert_eq!(
+        decoded.fee_milli
+            + decoded.dust_milli
+            + decoded.participants.iter().map(|p| p.3).sum::<u64>(),
+        100
+    );
+    // Sin header → compatibilidad single-node intacta (no escribe kind=3 adicional).
+    let single = axum::http::Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {key}"))
+        .body(axum::body::Body::from(
+            r#"{"model":"gpt-oss-20b","messages":[{"role":"user","content":"hi"}],"max_tokens":128}"#,
+        ))
+        .unwrap();
+    let single_res = router.oneshot(single).await.unwrap();
+    assert_eq!(single_res.status(), StatusCode::OK);
+    let single_body = body_json(single_res).await;
+    assert!(single_body.get("cluster_id").is_none());
+    assert_eq!(quota.cluster_credit_records().len(), 1);
+    // Reabrir SessionLog: saldo exacto (kind=3 no altera suma de aporte/consumo).
+    drop(quota);
+    let reopened = moev_gateway::SessionLogQuota::open(&log_path, 100_000).expect("reopen");
+    assert_eq!(reopened.snapshot().saldo_milli, 99_800);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]

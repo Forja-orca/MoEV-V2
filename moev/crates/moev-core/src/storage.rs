@@ -16,10 +16,19 @@ use std::path::{Path, PathBuf};
 /// Cabecera mágica del formato.
 const MAGIC: &[u8; 8] = b"MOEVLOG1";
 
+/// Tipo de registro: receipt (`0`).
+pub const KIND_RECEIPT: u8 = 0;
+/// Tipo de registro: aporte/cuota (`1`).
+pub const KIND_QUOTA_APORTE: u8 = 1;
+/// Tipo de registro: consumo/stats/raíz (`2`).
+pub const KIND_QUOTA_CONSUMO: u8 = 2;
+/// Tipo de registro: liquidación de crédito de clúster (`ADR-023`, `iter-56c`).
+pub const KIND_CLUSTER_CREDIT: u8 = 3;
+
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogRecord {
-    /// Tipo de registro (0 = receipt, 1 = tokens, 2 = stats).
+    /// Tipo de registro (`0` = receipt, `1` = aporte/tokens, `2` = consumo/stats, `3` = `cluster_credit`).
     pub kind: u8,
     /// Payload del registro.
     pub payload: Vec<u8>,

@@ -479,11 +479,134 @@ fn validar_peticion(req: &ChatRequest, cap: u32) -> Result<(), GatewayError> {
     Ok(())
 }
 
+/// Extrae y valida la cabecera opcional `X-Cluster-Id` (`iter-56c`): solo
+/// caracteres seguros `[A-Za-z0-9._:-]` y longitud `1..=128`.
+fn parse_cluster_id_header(headers: &HeaderMap) -> Result<Option<String>, GatewayError> {
+    let Some(hv) = headers.get("x-cluster-id") else {
+        return Ok(None);
+    };
+    let s = hv
+        .to_str()
+        .map_err(|_| GatewayError::InvalidRequest("X-Cluster-Id no es ASCII válido".into()))?
+        .trim();
+    let ok = (1..=128).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'));
+    if !ok {
+        return Err(GatewayError::InvalidRequest(
+            "X-Cluster-Id inválido (esperado [A-Za-z0-9._:-], 1..=128)".into(),
+        ));
+    }
+    Ok(Some(s.to_owned()))
+}
+
+/// Construye y persiste un registro `SessionLog kind = 3` (`CLCR1`) cuando
+/// la petición declara `X-Cluster-Id` o el gateway está en modo clúster.
+fn record_cluster_settlement(
+    quota: &Arc<dyn QuotaReader>,
+    cfg: &GatewayConfig,
+    cluster_id_str: &str,
+    session_id_seed: &str,
+    gross_milli: u64,
+    ts_secs: u64,
+) {
+    let cid_hash =
+        *blake3::hash(format!("MOEV-CLUSTER-HDR-1:{cluster_id_str}").as_bytes()).as_bytes();
+    let sid_bytes = blake3::hash(session_id_seed.as_bytes());
+    let session_id = u128::from_le_bytes(sid_bytes.as_bytes()[..16].try_into().expect("16 B"));
+    let n_nodes = cfg.cluster_active_nodes.max(1);
+    let members: Vec<moev_core::credit::ClusterMember> = if n_nodes == 1 {
+        vec![moev_core::credit::ClusterMember {
+            node_id: 0,
+            hw: moev_core::credit::NodeHardware::new(cfg.hardware_class, cfg.tee_tier_a),
+            rol: moev_core::credit::Rol::Decode,
+        }]
+    } else {
+        let mut list = Vec::with_capacity(n_nodes);
+        list.push(moev_core::credit::ClusterMember {
+            node_id: 0,
+            hw: moev_core::credit::NodeHardware::new(
+                moev_core::credit::HardwareClass::Coordinator,
+                false,
+            ),
+            rol: moev_core::credit::Rol::Coordinator,
+        });
+        let worker_hw = moev_core::credit::NodeHardware::new(cfg.hardware_class, cfg.tee_tier_a);
+        for idx in 1..n_nodes {
+            list.push(moev_core::credit::ClusterMember {
+                node_id: u64::try_from(idx).unwrap_or(u64::MAX),
+                hw: worker_hw,
+                rol: moev_core::credit::Rol::Decode,
+            });
+        }
+        list
+    };
+    let n_workers = n_nodes.saturating_sub(1);
+    let bonus = moev_core::credit::scaled_coord_bonus_mille(n_workers);
+    let Ok(alloc) = moev_core::credit::distribuir_cluster_cu(gross_milli, &members, bonus) else {
+        return;
+    };
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, (_, share))| (m.node_id, m.hw, m.rol, *share))
+        .collect();
+    let rec = moev_core::cluster::ClusterCreditRecord {
+        session_id,
+        cluster_id: cid_hash,
+        coordinator_id: 0,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs,
+        // Honestidad: shards remotos Ed25519 sobre ggml-rpc aún no llegan al gateway.
+        shards_merkle_root: [0_u8; 32],
+        participants,
+    };
+    let encoded = rec.encode();
+    if let Err(e) = quota.record_cluster_credit(&encoded) {
+        eprintln!("AVISO cluster_credit kind=3 no persistido: {e}");
+    }
+}
+
+async fn persist_receipt_and_cluster(
+    st: &AppState,
+    receipt: &crate::receipts::SignedReceipt,
+    cluster_id: Option<&str>,
+    real: u64,
+) {
+    if let Ok(bytes) = serde_json::to_vec(receipt) {
+        let quota_rec = Arc::clone(&st.quota);
+        let rid = receipt.receipt_id.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(e) = quota_rec.record_receipt_json(&bytes) {
+                eprintln!("AVISO receipt {rid} no persistido en el ledger: {e}");
+            }
+        })
+        .await;
+    }
+    if let Some(cid) = cluster_id {
+        let quota_cc = Arc::clone(&st.quota);
+        let cfg_cc = Arc::clone(&st.config);
+        let cid_bg = cid.to_owned();
+        let rid_bg = receipt.receipt_id.clone();
+        let ts_cc = receipt.ts_secs;
+        let _ = tokio::task::spawn_blocking(move || {
+            record_cluster_settlement(&quota_cc, &cfg_cc, &cid_bg, &rid_bg, real, ts_cc);
+        })
+        .await;
+    }
+}
+
 async fn chat_completions(
     State(st): State<Arc<AppState>>,
     Extension(kid): Extension<KeyId>,
+    headers: HeaderMap,
     OpenAiJson(req): OpenAiJson<ChatRequest>,
 ) -> Result<Response, GatewayError> {
+    let cluster_id = parse_cluster_id_header(&headers)?.or_else(|| st.config.cluster_id.clone());
     let cap = st.config.max_tokens_cap;
     validar_peticion(&req, cap)?;
     let class = ModelClass::from_name(&req.model)
@@ -506,7 +629,10 @@ async fn chat_completions(
             held_milli: estimado,
             active: true,
         };
-        return chat_stream_sse(st, &kid, req, class, cap, estimado, permit, hold_guard).await;
+        return chat_stream_sse(
+            st, &kid, req, class, cap, estimado, permit, hold_guard, cluster_id,
+        )
+        .await;
     }
     // Guard pre-petición ATÓMICO + HoldGuard RAII inmediato (`iter-54b`).
     st.quota.reserve(estimado)?;
@@ -551,18 +677,9 @@ async fn chat_completions(
             unix_now(),
         )
         .map_err(|_| GatewayError::Overloaded)?;
-    if let Ok(bytes) = serde_json::to_vec(&receipt) {
-        let quota_rec = Arc::clone(&st.quota);
-        let rid = receipt.receipt_id.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Err(e) = quota_rec.record_receipt_json(&bytes) {
-                eprintln!("AVISO receipt {rid} no persistido en el ledger: {e}");
-            }
-        })
-        .await;
-    }
+    persist_receipt_and_cluster(&st, &receipt, cluster_id.as_deref(), real).await;
     let _ = kid;
-    Ok(Json(json!({
+    let mut resp = json!({
         "id": format!("chatcmpl-{}", receipt.receipt_id),
         "object": "chat.completion",
         "created": unix_now(),
@@ -577,8 +694,11 @@ async fn chat_completions(
             "cu_used_milli": real,
             "saldo_milli": after.saldo_milli,
         },
-    }))
-    .into_response())
+    });
+    if let Some(cid) = cluster_id {
+        resp["cluster_id"] = json!(cid);
+    }
+    Ok(Json(resp).into_response())
 }
 
 /// Streaming SSE (B13 + iter-46): el backend entrega [`StreamChunk`]; aquí
@@ -597,6 +717,8 @@ struct StreamFooter {
     class: ModelClass,
     include_usage: bool,
     quota: Arc<dyn QuotaReader>,
+    config: Arc<GatewayConfig>,
+    cluster_id: Option<String>,
     receipts: Arc<ReceiptSigner>,
 }
 
@@ -627,6 +749,16 @@ impl StreamFooter {
                     receipt.receipt_id
                 );
             }
+        }
+        if let Some(cid) = &self.cluster_id {
+            record_cluster_settlement(
+                &self.quota,
+                &self.config,
+                cid,
+                &receipt.receipt_id,
+                billed_milli,
+                receipt.ts_secs,
+            );
         }
         let fin = json!({
             "id": self.id,
@@ -785,6 +917,7 @@ async fn chat_stream_sse(
     estimado: u64,
     permit: tokio::sync::OwnedSemaphorePermit,
     hold_guard: HoldGuard,
+    cluster_id: Option<String>,
 ) -> Result<Response, GatewayError> {
     let backend = Arc::clone(&st.backend);
     let req_bg = req.clone();
@@ -806,6 +939,8 @@ async fn chat_stream_sse(
         class,
         include_usage: req.stream_options.as_ref().is_some_and(|o| o.include_usage),
         quota: Arc::clone(&st.quota),
+        config: Arc::clone(&st.config),
+        cluster_id,
         receipts: Arc::clone(&st.receipts),
     };
     std::thread::Builder::new()
@@ -841,8 +976,10 @@ struct MessageRequest {
 
 async fn message(
     State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
     OpenAiJson(req): OpenAiJson<MessageRequest>,
 ) -> Result<Json<Value>, GatewayError> {
+    let cluster_id = parse_cluster_id_header(&headers)?.or_else(|| st.config.cluster_id.clone());
     // Mismos límites de entrada que /v1/chat/completions (iter-51): /message
     // no tenía tope de prompt ni rechazaba max_tokens = 0.
     if req.prompt.len() > 1_048_576 {
@@ -906,24 +1043,19 @@ async fn message(
             unix_now(),
         )
         .map_err(|_| GatewayError::Overloaded)?;
-    if let Ok(bytes) = serde_json::to_vec(&receipt) {
-        let quota_rec = Arc::clone(&st.quota);
-        let rid = receipt.receipt_id.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Err(e) = quota_rec.record_receipt_json(&bytes) {
-                eprintln!("AVISO receipt {rid} no persistido en el ledger: {e}");
-            }
-        })
-        .await;
-    }
-    Ok(Json(json!({
+    persist_receipt_and_cluster(&st, &receipt, cluster_id.as_deref(), real).await;
+    let mut resp = json!({
         "text": out.text,
         "receipt_id": receipt.receipt_id,
         "receipt": receipt,
         "cu_used_milli": real,
         "saldo_milli": after.saldo_milli,
         "model": req.model,
-    })))
+    });
+    if let Some(cid) = cluster_id {
+        resp["cluster_id"] = json!(cid);
+    }
+    Ok(Json(resp))
 }
 
 fn join_prompt_messages(messages: &[ChatMessage]) -> String {
