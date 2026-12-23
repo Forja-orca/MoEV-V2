@@ -496,7 +496,8 @@ impl Iterator for LlamaStreamIter {
                 }
                 continue;
             };
-            self.non_data_lines = 0;
+            // Nota (iter-72, P1): NO reiniciar `non_data_lines` aquí — solo al recibir
+            // contenido visible o `is_stop` (impide bucle infinito con `data: {"content":""}`).
             let data = rest.trim_start();
             if data == "[DONE]" {
                 return self.finish_stream();

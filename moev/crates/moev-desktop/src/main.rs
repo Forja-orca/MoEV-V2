@@ -70,8 +70,19 @@ fn default_data_dir() -> PathBuf {
 fn load_desktop_config(data_dir: &std::path::Path) -> anyhow::Result<GatewayConfig> {
     let cfg_path = data_dir.join("gateway.toml");
     let mut cfg = if cfg_path.is_file() {
-        GatewayConfig::load(&cfg_path)
-            .with_context(|| format!("cargar config de escritorio {}", cfg_path.display()))?
+        let mut loaded = GatewayConfig::load(&cfg_path)
+            .with_context(|| format!("cargar config de escritorio {}", cfg_path.display()))?;
+        // iter-72 (P1): resolver rutas relativas de `<data_dir>/gateway.toml` respecto a `data_dir`
+        // (evita crear ledger/clave/`.hwm` en el CWD de un acceso directo).
+        if loaded.quota_log_path.is_relative() {
+            loaded.quota_log_path = data_dir.join(&loaded.quota_log_path);
+        }
+        if let Some(ref kp) = loaded.receipt_key_path {
+            if kp.is_relative() {
+                loaded.receipt_key_path = Some(data_dir.join(kp));
+            }
+        }
+        loaded
     } else {
         GatewayConfig {
             key_service: "moev-desktop".into(),

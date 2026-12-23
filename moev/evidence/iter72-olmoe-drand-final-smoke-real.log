@@ -1,0 +1,33 @@
+===== IDENTIDAD Y HASHES (2026-12-23T17:35:37Z) =====
+gguf: D:\moev-prueba-20261213\models\olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+gguf_size_bytes: 4213512672
+gguf_sha256: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+llama_server_sha256: fa41a455982620dc093ae2be1f2ad3593d3ce634c0b5dedc97a2158b96c023a1
+moev_gateway_sha256: 07ac641907551f06c1a69fb318ef7d92486ac89af043e0d6641bd6a97a6afd4f
+note_isolation: volatile_keys=true (OS Keychain untouched), loopback TCP single host, live drand quicknet opt-in polling enabled, D:\Models untouched
+
+===== GET /health (iter-72-final, live drand quicknet BLS12-381) =====
+{"active_nodes": 1, "audit_pubkey_allowlist_configured": false, "base_mcu_per_rh": 14400, "beacon_source": "drand-verified", "billing_formula": "legacy-8.1-min-1mcu", "bind": "127.0.0.1", "chat_output": "raw", "chat_template": "olmo", "cluster_id": "iter72-local-loopback", "cluster_rh_per_hour_mille": 1500, "cluster_settlement_spec": "ADR-023", "drand_latest_round": 35081333, "drand_randomness_hex": "0b91abdc741cd391769bf705de2c4297ec6cebfc3b9331436a428335cc3de0f4", "economics_spec": "ADR-023", "enable_thinking": null, "fee_total_mille": 50, "hardware_class": "worker-8gb", "max_audit_events": 10000, "max_concurrent_streams": 64, "models": ["olmoe-7b", "tiny"], "port": 18093, "privacy_default_tier": "tier-b", "privacy_tier_b_disclosure": "Tier B protects transport and rotates session_id every 50 rounds (S-26), NOT plaintext privacy against the executing node (see arXiv:2507.16372, arXiv:2606.16461, ADR-025).", "quota_mode": "session-log", "reasoning_effort": null, "receipt_key_persistent": true, "receipt_pubkey": "c65a03ff702c18aca57956989b86da8b55e5d14f149061cf0605a9a8642f724d", "resource_unit": "resource-hour", "status": "ok", "tee_attested": false, "tee_tier_a": true, "transparency_log_persisted": true, "transparency_spec": "RFC-6962-BLAKE3", "transparency_tree_size": 0, "version": "iter-72-final", "volatile_keys": true}
+
+===== POST /v1/chat/completions NO-STREAM tier-b =====
+HTTP_STATUS=200 receipt_id=rcpt-bc52fee39e25a606 token_count=24 cu_used_milli=9
+
+===== GET /v1/audit/status & /v1/transparency/checkpoint =====
+audit_http=200 beacon_scope=drand-verified
+checkpoint_http=200 tree_size=1 log_persisted=True
+
+===== REINICIO OFFLINE (drand_relays=[]) — HIDRATACION R-28 + DRND1 =====
+hwm_exists=True hwm_bytes=149 ledger_bytes=1091
+restart_tree_size=1 restart_log_persisted=True restart_beacon_source=drand-verified restart_drand_round=35081333
+
+===== LLAMA-SERVER TIMINGS =====
+0.08.874.375 I srv  server_run_i: model loaded
+0.11.781.854 I slot print_timing: id  0 | task 0 | prompt eval time =     464.65 ms /    19 tokens (   24.46 ms per token,    40.89 tokens per second)
+0.11.781.907 I slot print_timing: id  0 | task 0 |        eval time =    1408.98 ms /    24 tokens (   61.26 ms per token,    16.32 tokens per second)
+0.11.781.911 I slot print_timing: id  0 | task 0 |       total time =    1873.63 ms /    43 tokens
+0.11.781.918 I slot print_timing: id  0 | task 0 |    graphs reused =         22
+0.11.781.929 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+
+===== CIERRE =====
+key_leak_check_sk_moev_occurrences=0
+ITER72_OLMOE_DRAND_FINAL_SMOKE_OK

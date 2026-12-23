@@ -101,7 +101,7 @@ licencia permisiva (Apache-2.0)** sin depender de una GPU de centro de datos.
   (loopback TCP, CPU sin GPU). El streaming SSE concilia `tokens_predicted` real
   al cierre (`StreamChunk::Usage`, `iter-46`) y desde `iter-47` todas las respuestas
   (`/v1/chat/completions`, chunk final SSE y `/message`) incluyen **receipts
-  firmados Ed25519 con raíz Merkle BLAKE3 por token** consultables en
+  firmados Ed25519 con raíz Merkle BLAKE3 por chunk emitido** consultables en
   `GET /v1/receipts/{id}` y persistidos en `.moevlog` (`kind = 0`). El tier
   federado `qwen3-235b-a22b` **no está descargado ni medido**.
 
