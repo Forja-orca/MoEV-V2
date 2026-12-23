@@ -186,6 +186,95 @@ impl RoutingTable {
         Ok(self.insert(profile))
     }
 
+    /// Bytes canónicos firmables de un registro de par (`MOEV-PEER-REC-1`).
+    #[must_use]
+    pub fn peer_record_bytes(profile: &NodeProfile) -> Vec<u8> {
+        let mut out = Vec::with_capacity(16 + profile.node_id.len() + 32);
+        out.extend_from_slice(b"MOEV-PEER-REC-1");
+        out.extend_from_slice(
+            &(u64::try_from(profile.node_id.len()).unwrap_or(u64::MAX)).to_le_bytes(),
+        );
+        out.extend_from_slice(&profile.node_id);
+        out.extend_from_slice(&profile.hardware.to_le_bytes());
+        out.extend_from_slice(&profile.vram_gb.to_le_bytes());
+        out.extend_from_slice(&profile.rtt_ms.to_le_bytes());
+        out.extend_from_slice(
+            &(u64::try_from(profile.tiers.len()).unwrap_or(u64::MAX)).to_le_bytes(),
+        );
+        for &t in &profile.tiers {
+            out.extend_from_slice(&t.to_le_bytes());
+        }
+        out.extend_from_slice(&profile.reliability.to_le_bytes());
+        out.extend_from_slice(&profile.verified_stages.to_le_bytes());
+        out.extend_from_slice(&profile.asn.to_le_bytes());
+        out
+    }
+
+    /// Admisión con identidad criptográfica obligatoria (`PR-J`, `iter-67`):
+    /// exige `profile.node_id == blake3(vk)`, firma Ed25519 estricta sobre
+    /// [`Self::peer_record_bytes`], `PoW` y diversidad/coherencia ASN.
+    ///
+    /// # Errors
+    /// Devuelve un error textual si falla identidad, firma, `PoW` o ASN.
+    pub fn insert_admitted_signed(
+        &mut self,
+        profile: NodeProfile,
+        vk: &ed25519_dalek::VerifyingKey,
+        sig: &[u8; 64],
+        nonce: u64,
+        policy: &admission::AdmissionPolicy,
+    ) -> Result<bool, String> {
+        let expected_id = NodeId::from_public_key(vk.as_bytes());
+        if profile.node_id.as_slice() != expected_id.as_bytes().as_slice() {
+            return Err("node_id no coincide con blake3(vk)".to_string());
+        }
+        let msg = Self::peer_record_bytes(&profile);
+        let signature = ed25519_dalek::Signature::from_bytes(sig);
+        vk.verify_strict(&msg, &signature)
+            .map_err(|_| "firma Ed25519 del perfil inválida".to_string())?;
+        self.insert_admitted(profile, nonce, policy)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Variante de [`Self::insert_attested`] que enlaza además la IP remota
+    /// observada en el transporte (`asn_att.ip == remote_ip`, `PR-J` / `iter-67`).
+    ///
+    /// # Errors
+    /// Igual que [`Self::insert_attested`], o si `asn_att.ip != remote_ip`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_attested_from_ip(
+        &mut self,
+        profile: NodeProfile,
+        nonce: u64,
+        policy: &admission::AdmissionPolicy,
+        vk: &ed25519_dalek::VerifyingKey,
+        asn_att: &attestation::AsnAttestation,
+        remote_ip: [u8; 4],
+        hw_att: &attestation::HardwareAttestation,
+        hw_verifier: &impl attestation::HardwareQuoteVerifier,
+        expected_nonce: [u8; 16],
+        now_ms: u64,
+        lookup_a: impl Fn([u8; 4]) -> Option<u32>,
+        lookup_b: Option<&dyn Fn([u8; 4]) -> Option<u32>>,
+    ) -> Result<attestation::AttestationTier, String> {
+        if asn_att.ip != remote_ip {
+            return Err("IP de la attestación ASN no coincide con la IP remota observada".into());
+        }
+        self.insert_attested(
+            profile,
+            nonce,
+            policy,
+            vk,
+            asn_att,
+            hw_att,
+            hw_verifier,
+            expected_nonce,
+            now_ms,
+            lookup_a,
+            lookup_b,
+        )
+    }
+
     /// Admisión endurecida (iter-47): exige `PoW` + attestación firmada de ASN
     /// (verificada contra fuente externa única o consenso dual S-57) +
     /// attestación de hardware + tope anti-Sybil por ASN.
@@ -497,7 +586,20 @@ impl RoutingTable {
                 cap: policy.max_per_asn_per_bucket,
             });
         }
-        // FC-08: aplicar tope ASN también en la caché de reemplazo (evita eclipse).
+        // FC-08: coherencia ASN también en caché de reemplazo (evita eclipse/spoofing).
+        if let Some((_, prev)) = self
+            .replacements
+            .values()
+            .flatten()
+            .find(|(_, p)| p.node_id == profile.node_id)
+        {
+            if prev.asn != profile.asn {
+                return Err(admission::AdmissionError::AsnMismatch {
+                    seen: prev.asn,
+                    claimed: profile.asn,
+                });
+            }
+        }
         let repl_asn_count = self.replacements.get(&bucket).map_or(0, |r| {
             r.iter()
                 .filter(|(_, p)| p.asn == profile.asn && p.node_id != profile.node_id)

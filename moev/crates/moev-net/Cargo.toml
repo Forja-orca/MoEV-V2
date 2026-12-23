@@ -7,13 +7,16 @@ description = "Transporte de MoEV: protobuf de control y perfiles de nodo"
 
 [features]
 default = []
-# Transporte QUIC real con quinn + tokio (se activa en CI y en la integración F2)
-quic = ["dep:quinn", "dep:tokio"]
+# Transporte QUIC real con quinn + rustls mTLS Ed25519 + tokio
+quic = ["dep:quinn", "dep:rustls", "dep:rustls-pki-types", "dep:getrandom", "dep:tokio"]
 
 [dependencies]
 prost = "0.13"
 quinn = { version = "0.11", optional = true }
-tokio = { version = "1", optional = true, features = ["net", "rt", "time"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std"] }
+rustls-pki-types = { version = "1", optional = true }
+getrandom = { version = "0.4", optional = true }
+tokio = { version = "1", optional = true, features = ["net", "rt", "time", "io-util", "macros", "rt-multi-thread", "sync"] }
 # T3 (iter-19): el pipeline multi-proceso REAL — 4 procesos (cliente,
 # prefill, comité, relay) hablando protobuf por TCP. El binario `moev-proc`
 # ejecuta un rol por proceso.

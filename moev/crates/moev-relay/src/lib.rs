@@ -92,7 +92,8 @@ pub fn sign_chunk_e2e(
     signing_key.sign(&digest).to_bytes()
 }
 
-/// Verifica estrictamente (`verify_strict`) la firma Ed25519 E2E de un chunk.
+/// Verifica estrictamente (`verify_strict`) la firma Ed25519 E2E de un chunk
+/// aplicando cotas de tamaño e índice (`data.len() <= MAX_CHUNK && total > 0 && seq < total`).
 #[must_use]
 pub fn verify_chunk_e2e(
     verifying_key: &ed25519_dalek::VerifyingKey,
@@ -103,9 +104,95 @@ pub fn verify_chunk_e2e(
     data: &[u8],
     sig: &[u8; 64],
 ) -> bool {
+    if data.len() > MAX_CHUNK || total == 0 || seq >= total {
+        return false;
+    }
     let digest = chunk_e2e_digest(session_id, sender_id, seq, total, data);
     let signature = ed25519_dalek::Signature::from_bytes(sig);
     verifying_key.verify_strict(&digest, &signature).is_ok()
+}
+
+/// Ventana deslizante anti-replay `u64` alineada con [`sign_chunk_e2e`] /
+/// [`verify_chunk_e2e`] (`PR-J`, `iter-67`).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SlidingReplayWindowU64 {
+    last_seq: Option<u64>,
+    bitmap: u64,
+}
+
+impl SlidingReplayWindowU64 {
+    /// Crea una ventana vacía.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            last_seq: None,
+            bitmap: 0,
+        }
+    }
+
+    /// Registra `seq` solo si es nueva o está dentro de `[max_seq - 63, max_seq]`.
+    ///
+    /// # Errors
+    /// [`RelayError::ReplayDetected`] si es duplicada o antigua.
+    pub fn admit(&mut self, seq: u64) -> Result<(), RelayError> {
+        let Some(last) = self.last_seq else {
+            self.last_seq = Some(seq);
+            self.bitmap = 1;
+            return Ok(());
+        };
+        if seq > last {
+            let diff = seq - last;
+            if diff >= 64 {
+                self.bitmap = 1;
+            } else {
+                self.bitmap = (self.bitmap << diff) | 1;
+            }
+            self.last_seq = Some(seq);
+            return Ok(());
+        }
+        let diff = last - seq;
+        if diff >= 64 {
+            return Err(RelayError::ReplayDetected {
+                seq: u32::try_from(seq).unwrap_or(u32::MAX),
+                last: u32::try_from(last).unwrap_or(u32::MAX),
+            });
+        }
+        let mask = 1_u64 << diff;
+        if self.bitmap & mask != 0 {
+            return Err(RelayError::ReplayDetected {
+                seq: u32::try_from(seq).unwrap_or(u32::MAX),
+                last: u32::try_from(last).unwrap_or(u32::MAX),
+            });
+        }
+        self.bitmap |= mask;
+        Ok(())
+    }
+}
+
+/// Verifica tamaño/índice/firma Ed25519 E2E y admite en la ventana anti-replay solo
+/// cuando la firma es válida (RFC 6479 §3).
+///
+/// # Errors
+/// [`RelayError`] si el chunk es demasiado grande, la firma/índice es inválida
+/// o se detecta un replay.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_and_admit_e2e(
+    window: &mut SlidingReplayWindowU64,
+    verifying_key: &ed25519_dalek::VerifyingKey,
+    session_id: u128,
+    sender_id: &[u8; 8],
+    seq: u64,
+    total: u64,
+    data: &[u8],
+    sig: &[u8; 64],
+) -> Result<(), RelayError> {
+    if data.len() > MAX_CHUNK {
+        return Err(RelayError::ChunkTooLarge);
+    }
+    if !verify_chunk_e2e(verifying_key, session_id, sender_id, seq, total, data, sig) {
+        return Err(RelayError::AttestationMismatch);
+    }
+    window.admit(seq)
 }
 
 /// Guard de replay (B4, iter-10): los chunks de un mismo emisor llegan con

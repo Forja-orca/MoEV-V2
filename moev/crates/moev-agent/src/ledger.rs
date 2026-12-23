@@ -122,6 +122,58 @@ impl Ledger {
         self.degraded
     }
 
+    /// ¿Alcanzó el tope antes de intentar un nuevo append?
+    #[must_use]
+    pub fn at_capacity(&self) -> bool {
+        self.limit.is_some_and(|cap| self.entries.len() >= cap)
+    }
+
+    /// Persiste de forma atómica (`tmp` + `sync_all` + `rename`) las entradas
+    /// firmadas del ledger en formato JSON (`PR-J`, `iter-67`).
+    ///
+    /// # Errors
+    /// `io::Error` ante fallo de serialización o E/S.
+    pub fn save_json(&self, path: &std::path::Path) -> std::io::Result<()> {
+        use std::io::Write as _;
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let bytes = serde_json::to_vec_pretty(&self.entries)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_all()?;
+        drop(f);
+        if let Err(e) = std::fs::rename(&tmp, path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Carga y verifica criptográficamente cadena + firmas de un ledger guardado
+    /// con [`Self::save_json`]. Si no existe, devuelve un ledger vacío nuevo.
+    ///
+    /// # Errors
+    /// `io::Error` si el JSON no es legible o no verifica cadena/firmas.
+    pub fn load_or_create_json(seed: [u8; 32], path: &std::path::Path) -> std::io::Result<Self> {
+        if !path.exists() {
+            return Ok(Self::from_seed(seed));
+        }
+        let raw = std::fs::read(path)?;
+        let entries: Vec<LedgerEntry> = serde_json::from_slice(&raw)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        Self::from_seed_and_entries(seed, entries).map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("ledger corrupto o firma inválida: {e:?}"),
+            )
+        })
+    }
+
     /// Append que respeta el tope: `Err(LedgerFull)` al llenarse (el agente
     /// degrada a no-ejecutar en vez de perder auditoría silenciosamente).
     ///

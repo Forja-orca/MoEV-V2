@@ -150,6 +150,53 @@ impl TryFrom<WireViewChange> for ViewChange {
     }
 }
 
+/// Solicitud de sincronización de bloques faltantes (`PR-J`, `iter-67`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireBlockSyncReq {
+    pub from_height: u64,
+}
+
+/// Respuesta de sincronización de bloques con sus QCs de justificación.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireBlockSyncResp {
+    pub entries: Vec<(WireBlock, WireQC)>,
+}
+
+/// Checkpoint firmado en el cable (`PR-J`, `iter-67`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireSignedCheckpoint {
+    pub height: u64,
+    pub state_root: Vec<u8>,
+    pub voter: u64,
+    pub sig: Vec<u8>,
+}
+
+impl From<&crate::SignedCheckpoint> for WireSignedCheckpoint {
+    fn from(sc: &crate::SignedCheckpoint) -> Self {
+        Self {
+            height: sc.checkpoint.height,
+            state_root: sc.checkpoint.state_root.to_vec(),
+            voter: sc.voter.0,
+            sig: sc.sig.to_vec(),
+        }
+    }
+}
+
+impl TryFrom<WireSignedCheckpoint> for crate::SignedCheckpoint {
+    type Error = ConsensusError;
+
+    fn try_from(w: WireSignedCheckpoint) -> Result<Self, Self::Error> {
+        Ok(Self {
+            checkpoint: crate::Checkpoint {
+                height: w.height,
+                state_root: fixed(&w.state_root)?,
+            },
+            voter: crate::NodeId(w.voter),
+            sig: sig64(&w.sig)?,
+        })
+    }
+}
+
 /// Mensaje del plano de consenso (una réplica → otra).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WireMsg {
@@ -163,6 +210,12 @@ pub enum WireMsg {
     Quorum(WireQC),
     /// View-change firmado hacia el próximo líder.
     NewView(WireViewChange),
+    /// Petición de bloques justificados desde una altura.
+    BlockSyncReq(WireBlockSyncReq),
+    /// Respuesta de sincronización con bloques y QCs.
+    BlockSyncResp(WireBlockSyncResp),
+    /// Checkpoint firmado cada `CHECKPOINT_INTERVAL`.
+    SignedCheckpoint(WireSignedCheckpoint),
 }
 
 /// `Vec<u8>` → `[u8; HASH_LEN]` con rechazo explícito de longitudes malas.

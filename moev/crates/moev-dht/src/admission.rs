@@ -34,6 +34,19 @@ impl Default for AdmissionPolicy {
     }
 }
 
+impl AdmissionPolicy {
+    /// Política endurecida recomendada para redes no confiables y `moev daemon`
+    /// (`PR-J`, `iter-67`): `pow_bits = 12` (4.096 hashes esperados por identidad)
+    /// y máximo 2 nodos del mismo ASN por bucket.
+    #[must_use]
+    pub const fn production() -> Self {
+        Self {
+            pow_bits: 12,
+            max_per_asn_per_bucket: 2,
+        }
+    }
+}
+
 /// Razones de rechazo de admisión.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmissionError {
