@@ -40,6 +40,13 @@ const CERT_VERDICT_BYTES: usize = 32 + 8 + 8 + 1 + 1 + 8 + 64;
 const CERT_HEADER_BYTES: usize = 5 + 32 + 8 + 8 + 8 + 2;
 /// Tamaño máximo de un `AUDC1` canónico (`63 + 64 × 122 = 7.871 B`).
 pub const AUDIT_CERT_MAX_BYTES: usize = CERT_HEADER_BYTES + MAX_CERT_VERDICTS * CERT_VERDICT_BYTES;
+/// Retador reservado del muestreo protocolario (`iter-77`).
+///
+/// El gateway rico define un desafío determinista por receipt muestreado con
+/// `challenger_node_id = SAMPLING_CHALLENGER_ID` y
+/// `created_ts_secs = receipt.ts_secs`, sin firma de retador. No puede ser
+/// el `node_id` de un nodo real.
+pub const SAMPLING_CHALLENGER_ID: u64 = u64::MAX;
 
 /// Ventana de fraude y retención de insumos (`S-18`, `S-28`): 24 h.
 pub const T_FRAUDE_SECS: u64 = 24 * 3_600;

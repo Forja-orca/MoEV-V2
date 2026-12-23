@@ -2445,6 +2445,7 @@ dependencies = [
  "moev-core",
  "moev-dht",
  "moev-ffi",
+ "moev-gateway",
  "moev-net",
  "moev-relay",
  "prost",

@@ -5,7 +5,7 @@
 //! verificación en tiempo constante → rate limit por key. Los errores
 //! (`GatewayError`) se mapean a errores OpenAI en `error.rs`.
 
-use crate::auth::{self, AuthService, KeyId, KeyStore, OsKeychainStore, VolatileKeyStore};
+use crate::auth::{self, AuthService, KeyId, KeyStore, VolatileKeyStore};
 use crate::backend::{ChatMessage, ChatRequest, InferenceBackend, LlamaServerBackend, StreamChunk};
 use crate::bridge::{QuotaReader, SessionLogQuota, VolatileQuota};
 use crate::config::{GatewayConfig, ModelClass, QuotaMode};
@@ -159,7 +159,7 @@ impl AppState {
         } else {
             #[cfg(feature = "os-keychain")]
             {
-                Arc::new(OsKeychainStore::new(&cfg.key_service))
+                Arc::new(crate::auth::OsKeychainStore::new(&cfg.key_service))
             }
             #[cfg(not(feature = "os-keychain"))]
             {
@@ -243,13 +243,30 @@ const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
 /// bloqueado en `Overloaded` (auditoría iter-74).
 const CHALLENGE_TTL_SECS: u64 = 3_600;
 
+/// Desafío registrado en memoria (metadatos para auto-agregar `AUDC1` y
+/// anti-replay; `iter-77`).
+#[derive(Debug, Clone)]
+struct ChallengeEntry {
+    seen_at: u64,
+    receipt_hash: [u8; 32],
+    accused_node_id: u64,
+    challenger_node_id: u64,
+    created_ts_secs: u64,
+}
+
+/// Veredictos `Valid` acumulados por desafío: `challenge_id → auditor → verdict`.
+type ValidVerdictsByChallenge = std::collections::HashMap<
+    [u8; 32],
+    std::collections::BTreeMap<u64, moev_core::audit::AuditVerdict>,
+>;
+
 /// Poda entradas de `seen_challenges` más antigua que `ttl_secs`.
 fn prune_seen_challenges(
-    map: &mut std::collections::HashMap<[u8; 32], (String, u64)>,
+    map: &mut std::collections::HashMap<[u8; 32], ChallengeEntry>,
     now: u64,
     ttl_secs: u64,
 ) {
-    map.retain(|_, (_, seen_at)| now.saturating_sub(*seen_at) <= ttl_secs);
+    map.retain(|_, entry| now.saturating_sub(entry.seen_at) <= ttl_secs);
 }
 
 /// Guardia de repetición y tope DoS para `/v1/audit/{challenge,verdict}`,
@@ -257,18 +274,41 @@ fn prune_seen_challenges(
 #[derive(Default)]
 #[allow(clippy::struct_field_names)]
 struct AuditReplayGuard {
-    seen_challenges: Mutex<std::collections::HashMap<[u8; 32], (String, u64)>>,
+    seen_challenges: Mutex<std::collections::HashMap<[u8; 32], ChallengeEntry>>,
     seen_verdicts: Mutex<HashSet<([u8; 32], u64)>>,
     seen_cluster_sessions: Mutex<HashSet<([u8; 32], u128)>>,
     seen_certificates: Mutex<HashSet<[u8; 32]>>,
+    /// Veredictos `Valid` recibidos por desafío, para agregar `AUDC1`
+    /// automáticamente al alcanzar el umbral (`iter-77`).
+    valid_verdicts: Mutex<ValidVerdictsByChallenge>,
+    /// Último `AUDC1` canónico persistido por `receipt_hash` (caché inmutable
+    /// para `GET /v1/audit/certificate/{receipt_hash}` y para excluir receipts
+    /// ya certificados de `/v1/audit/work`, `iter-77`).
+    certificates_by_receipt: Mutex<std::collections::HashMap<[u8; 32], Vec<u8>>>,
 }
 
 impl AuditReplayGuard {
     fn from_quota(quota: &dyn QuotaReader) -> Self {
         let mut seen_verdicts = HashSet::new();
+        let mut valid_verdicts: ValidVerdictsByChallenge = std::collections::HashMap::new();
         for raw in quota.audit_event_records() {
             if let Ok(rec) = moev_core::audit::AuditEventRecord::decode_strict(&raw) {
                 seen_verdicts.insert((rec.challenge_id, rec.auditor_node_id));
+                if rec.kind == moev_core::audit::VerdictKind::Valid {
+                    valid_verdicts
+                        .entry(rec.challenge_id)
+                        .or_default()
+                        .entry(rec.auditor_node_id)
+                        .or_insert_with(|| moev_core::audit::AuditVerdict {
+                            challenge_id: rec.challenge_id,
+                            accused_node_id: rec.accused_node_id,
+                            auditor_node_id: rec.auditor_node_id,
+                            kind: rec.kind,
+                            max_delta: rec.max_delta,
+                            ts_secs: rec.ts_secs,
+                            sig: rec.sig,
+                        });
+                }
             }
         }
         let mut seen_cluster_sessions = HashSet::new();
@@ -278,9 +318,11 @@ impl AuditReplayGuard {
             }
         }
         let mut seen_certificates = HashSet::new();
+        let mut certificates_by_receipt = std::collections::HashMap::new();
         for raw in quota.audit_certificate_records() {
-            if moev_core::audit::AuditCertificate::decode_strict(&raw).is_ok() {
-                seen_certificates.insert(*blake3::hash(&raw).as_bytes());
+            if let Ok(cert) = moev_core::audit::AuditCertificate::decode_strict(&raw) {
+                seen_certificates.insert(cert.certificate_id());
+                certificates_by_receipt.insert(cert.receipt_hash, raw);
             }
         }
         Self {
@@ -288,6 +330,8 @@ impl AuditReplayGuard {
             seen_verdicts: Mutex::new(seen_verdicts),
             seen_cluster_sessions: Mutex::new(seen_cluster_sessions),
             seen_certificates: Mutex::new(seen_certificates),
+            valid_verdicts: Mutex::new(valid_verdicts),
+            certificates_by_receipt: Mutex::new(certificates_by_receipt),
         }
     }
 }
@@ -327,6 +371,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/audit/status", get(get_audit_status))
         .route("/v1/audit/challenge", post(post_audit_challenge))
         .route("/v1/audit/verdict", post(post_audit_verdict))
+        .route("/v1/audit/work", get(get_audit_work))
         .route("/v1/audit/certificate", post(post_audit_certificate))
         .route("/v1/cluster/receipt", post(post_cluster_receipt))
         .route("/v1/receipts/{id}", get(get_receipt))
@@ -429,6 +474,7 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "tee_attested": false,
         "audit_pubkey_allowlist_configured": !st.config.audit_allowed_pubkeys.is_empty(),
         "node_role": st.config.node_role.as_str(),
+        "node_id": st.config.node_id,
         "can_infer": st.config.node_role.can_infer(),
         "can_audit": st.config.node_role.can_audit(),
         "max_audit_events": MAX_AUDIT_EVENTS,
@@ -753,6 +799,7 @@ async fn get_audit_status(State(st): State<Arc<AppState>>) -> Json<Value> {
         "audit_events_persisted": count,
         "max_audit_events": MAX_AUDIT_EVENTS,
         "audit_pubkey_allowlist_configured": !st.config.audit_allowed_pubkeys.is_empty(),
+        "node_id": st.config.node_id,
         "audit_certificates_persisted": st.quota.audit_certificate_count(),
         "audit_certificate_threshold": st.config.audit_certificate_threshold,
         "audit_auditor_pubkeys_configured": !st.config.audit_auditor_pubkeys.is_empty(),
@@ -883,7 +930,16 @@ async fn post_audit_challenge(
         if seen.len() >= MAX_AUDIT_EVENTS {
             return Err(GatewayError::Overloaded);
         }
-        seen.insert(challenge_id, (req.pubkey_hex.clone(), now));
+        seen.insert(
+            challenge_id,
+            ChallengeEntry {
+                seen_at: now,
+                receipt_hash,
+                accused_node_id: req.accused_node_id,
+                challenger_node_id: req.challenger_node_id,
+                created_ts_secs: req.created_ts_secs,
+            },
+        );
     }
     Ok(Json(json!({
         "accepted": true,
@@ -897,6 +953,7 @@ async fn post_audit_challenge(
 /// `POST /v1/audit/verdict` — verifica firma Ed25519 estricta, disjunción,
 /// allowlist opcional, deduplicación y tope `MAX_AUDIT_EVENTS`, y persiste
 /// `AUDV1` en `SessionLog kind = 4` (`KIND_AUDIT_EVENT`).
+#[allow(clippy::too_many_lines)]
 async fn post_audit_verdict(
     State(st): State<Arc<AppState>>,
     Extension(guard): Extension<Arc<AuditReplayGuard>>,
@@ -971,6 +1028,28 @@ async fn post_audit_verdict(
         seen.remove(&key);
         return Err(err);
     }
+    let mut certificate_persisted = false;
+    let mut certificate_id_hex: Option<String> = None;
+    if kind == moev_core::audit::VerdictKind::Valid {
+        if let Some(cert) = maybe_build_certificate(&st, &guard, &verdict) {
+            let cert_id = cert.certificate_id();
+            match persist_certificate_if_new(&st, &guard, &cert).await {
+                Ok(true) => {
+                    certificate_persisted = true;
+                    certificate_id_hex = Some(crate::receipts::encode_hex(&cert_id));
+                    guard
+                        .valid_verdicts
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(&challenge_id);
+                }
+                Ok(false) => {
+                    certificate_id_hex = Some(crate::receipts::encode_hex(&cert_id));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    }
     Ok(Json(json!({
         "accepted": true,
         "auditor_pubkey_registered": registered,
@@ -978,6 +1057,8 @@ async fn post_audit_verdict(
         "challenge_id_hex": req.challenge_id_hex,
         "auditor_node_id": req.auditor_node_id,
         "kind": req.kind,
+        "certificate_persisted": certificate_persisted,
+        "certificate_id_hex": certificate_id_hex,
     })))
 }
 
@@ -1004,6 +1085,206 @@ fn configured_auditor_keys(
         keys.insert(nid, vk);
     }
     Ok(keys)
+}
+
+/// Persiste un `AUDC1` ya verificado si su `certificate_id` es nuevo.
+/// Devuelve `Ok(true)` si se persistió y `Ok(false)` si ya existía (replay).
+async fn persist_certificate_if_new(
+    st: &Arc<AppState>,
+    guard: &AuditReplayGuard,
+    cert: &moev_core::audit::AuditCertificate,
+) -> Result<bool, GatewayError> {
+    let cert_id = cert.certificate_id();
+    let canonical = cert.encode();
+    {
+        let mut seen = guard
+            .seen_certificates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if seen.contains(&cert_id) {
+            return Ok(false);
+        }
+        if seen.len() >= MAX_AUDIT_EVENTS || st.quota.audit_certificate_count() >= MAX_AUDIT_EVENTS
+        {
+            return Err(GatewayError::Overloaded);
+        }
+        seen.insert(cert_id);
+    }
+    let quota_bg = Arc::clone(&st.quota);
+    let canonical_bg = canonical.clone();
+    let write_res =
+        tokio::task::spawn_blocking(move || quota_bg.record_audit_certificate(&canonical_bg))
+            .await
+            .map_err(|e| GatewayError::Storage(format!("worker de certificado abortó: {e}")))?;
+    if let Err(err) = write_res {
+        let mut seen = guard
+            .seen_certificates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        seen.remove(&cert_id);
+        return Err(err);
+    }
+    guard
+        .certificates_by_receipt
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(cert.receipt_hash, canonical);
+    Ok(true)
+}
+
+/// Construye el `AUDC1` en cuanto hay `threshold` veredictos `Valid` de
+/// auditores distintos registrados en `audit_auditor_pubkeys` sobre un desafío
+/// conocido (`iter-77`).
+fn maybe_build_certificate(
+    st: &AppState,
+    guard: &AuditReplayGuard,
+    verdict: &moev_core::audit::AuditVerdict,
+) -> Option<moev_core::audit::AuditCertificate> {
+    if st.config.audit_auditor_pubkeys.is_empty() {
+        return None;
+    }
+    let entry = {
+        let chs = guard
+            .seen_challenges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        chs.get(&verdict.challenge_id).cloned()?
+    };
+    let expected_cid = moev_core::audit::challenge_id_for(
+        entry.receipt_hash,
+        entry.accused_node_id,
+        entry.challenger_node_id,
+        entry.created_ts_secs,
+    );
+    if expected_cid != verdict.challenge_id
+        || entry.accused_node_id != verdict.accused_node_id
+        || verdict.kind != moev_core::audit::VerdictKind::Valid
+    {
+        return None;
+    }
+    let keys = configured_auditor_keys(&st.config).ok()?;
+    let threshold = st.config.audit_certificate_threshold;
+    let mut valid = guard
+        .valid_verdicts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(vk) = keys.get(&verdict.auditor_node_id) {
+        if verdict.verify(vk).is_ok() {
+            valid
+                .entry(verdict.challenge_id)
+                .or_default()
+                .entry(verdict.auditor_node_id)
+                .or_insert_with(|| verdict.clone());
+        }
+    }
+    let stored = valid.get(&verdict.challenge_id)?;
+    let mut chosen = Vec::new();
+    for (nid, v) in stored {
+        let Some(vk) = keys.get(nid) else {
+            continue;
+        };
+        if v.challenge_id != expected_cid
+            || v.accused_node_id != entry.accused_node_id
+            || v.kind != moev_core::audit::VerdictKind::Valid
+            || v.verify(vk).is_err()
+        {
+            continue;
+        }
+        chosen.push(v.clone());
+    }
+    if chosen.len() < threshold.max(moev_core::audit::AUDIT_CERT_MIN_AUDITORS) {
+        return None;
+    }
+    let cert = moev_core::audit::AuditCertificate {
+        receipt_hash: entry.receipt_hash,
+        accused_node_id: entry.accused_node_id,
+        challenger_node_id: entry.challenger_node_id,
+        created_ts_secs: entry.created_ts_secs,
+        verdicts: chosen,
+    };
+    cert.verify(&keys, threshold).ok()?;
+    Some(cert)
+}
+
+/// Tope de trabajos de auditoría devueltos por `GET /v1/audit/work`.
+pub const MAX_WORK_JOBS: usize = 64;
+
+/// Construye los trabajos de auditoría pendientes: receipts muestreados
+/// (`p0 = 20‰`, decisión determinista `S-15`) aún sin `AUDC1` y dentro de la
+/// ventana de fraude de 24 h. El desafío es determinista por receipt:
+/// `challenger_node_id = SAMPLING_CHALLENGER_ID`, `created_ts_secs = receipt.ts_secs`.
+fn build_audit_jobs(st: &AppState, guard: &AuditReplayGuard, now: u64) -> Vec<Value> {
+    let mut jobs = Vec::new();
+    let certified = guard
+        .certificates_by_receipt
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for receipt in st.receipts.receipts_snapshot() {
+        if jobs.len() >= MAX_WORK_JOBS {
+            break;
+        }
+        if !receipt_audit_decision(&receipt).0 {
+            continue;
+        }
+        let receipt_hash = moev_core::transparency::leaf_hash(&receipt.canonical_bytes());
+        if certified.contains_key(&receipt_hash) {
+            continue;
+        }
+        if !moev_core::audit::FraudWindow::can_challenge(receipt.ts_secs, now) {
+            continue;
+        }
+        let Ok(Some(bundle)) = st.receipts.inclusion_proof(&receipt.receipt_id, None, now) else {
+            continue;
+        };
+        let accused = st.config.node_id;
+        let challenger = moev_core::audit::SAMPLING_CHALLENGER_ID;
+        let created = receipt.ts_secs;
+        let challenge_id =
+            moev_core::audit::challenge_id_for(receipt_hash, accused, challenger, created);
+        {
+            let mut seen = guard
+                .seen_challenges
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            prune_seen_challenges(&mut seen, now, CHALLENGE_TTL_SECS);
+            seen.entry(challenge_id).or_insert_with(|| ChallengeEntry {
+                seen_at: now,
+                receipt_hash,
+                accused_node_id: accused,
+                challenger_node_id: challenger,
+                created_ts_secs: created,
+            });
+        }
+        jobs.push(json!({
+            "challenge_id_hex": crate::receipts::encode_hex(&challenge_id),
+            "receipt_hash_hex": crate::receipts::encode_hex(&receipt_hash),
+            "accused_node_id": accused,
+            "challenger_node_id": challenger,
+            "receipt_ts_secs": receipt.ts_secs,
+            "created_ts_secs": created,
+            "receipt": receipt,
+            "inclusion": bundle,
+        }));
+    }
+    jobs
+}
+
+/// `GET /v1/audit/work` — trabajos de auditoría muestreados pendientes para el
+/// loop desatendido (`moev auditor start`, `iter-77`). Requiere auth Bearer.
+async fn get_audit_work(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+) -> Json<Value> {
+    let now = unix_now();
+    let jobs = build_audit_jobs(&st, &guard, now);
+    Json(json!({
+        "node_id": st.config.node_id,
+        "count": jobs.len(),
+        "max_jobs": MAX_WORK_JOBS,
+        "threshold": st.config.audit_certificate_threshold,
+        "audit_reward_per_mille": moev_core::credit::AUDIT_REWARD_MILLE,
+        "jobs": jobs,
+    }))
 }
 
 /// `POST /v1/audit/certificate` — verifica un certificado agregado `AUDC1`
@@ -1036,35 +1317,10 @@ async fn post_audit_certificate(
         .verify(&keys, threshold)
         .map_err(|e| GatewayError::InvalidRequest(format!("certificado rechazado: {e}")))?;
     let cert_id = cert.certificate_id();
-    let canonical = cert.encode();
-    {
-        let mut seen = guard
-            .seen_certificates
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if seen.contains(&cert_id) {
-            return Err(GatewayError::InvalidRequest(
-                "certificado de auditoría duplicado".into(),
-            ));
-        }
-        if seen.len() >= MAX_AUDIT_EVENTS || st.quota.audit_certificate_count() >= MAX_AUDIT_EVENTS
-        {
-            return Err(GatewayError::Overloaded);
-        }
-        seen.insert(cert_id);
-    }
-    let quota_bg = Arc::clone(&st.quota);
-    let write_res =
-        tokio::task::spawn_blocking(move || quota_bg.record_audit_certificate(&canonical))
-            .await
-            .map_err(|e| GatewayError::Storage(format!("worker de certificado abortó: {e}")))?;
-    if let Err(err) = write_res {
-        let mut seen = guard
-            .seen_certificates
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        seen.remove(&cert_id);
-        return Err(err);
+    if !persist_certificate_if_new(&st, &guard, &cert).await? {
+        return Err(GatewayError::InvalidRequest(
+            "certificado de auditoría duplicado".into(),
+        ));
     }
     Ok(Json(json!({
         "accepted": true,
@@ -2021,18 +2277,28 @@ mod tests {
         drop(permits);
     }
 
+    fn challenge_entry(seen_at: u64) -> ChallengeEntry {
+        ChallengeEntry {
+            seen_at,
+            receipt_hash: [0_u8; 32],
+            accused_node_id: 1,
+            challenger_node_id: 2,
+            created_ts_secs: seen_at,
+        }
+    }
+
     #[test]
     fn seen_challenges_poda_expirados_y_conserva_vigentes() {
         let mut map = std::collections::HashMap::new();
-        map.insert([0x11_u8; 32], ("pk-viejo".to_string(), 100_u64));
-        map.insert([0x22_u8; 32], ("pk-nuevo".to_string(), 1_000_u64));
+        map.insert([0x11_u8; 32], challenge_entry(100));
+        map.insert([0x22_u8; 32], challenge_entry(1_000));
         // now = 3_701: el primero tiene 3_601 s (> TTL) y se poda; el segundo
         // tiene 2_701 s y se conserva como antirreplay.
         prune_seen_challenges(&mut map, 3_701, CHALLENGE_TTL_SECS);
         assert!(!map.contains_key(&[0x11_u8; 32]));
         assert!(map.contains_key(&[0x22_u8; 32]));
         // Justo en el borde (3_600 s) sigue vigente.
-        map.insert([0x33_u8; 32], ("pk-borde".to_string(), 100_u64));
+        map.insert([0x33_u8; 32], challenge_entry(100));
         prune_seen_challenges(&mut map, 3_700, CHALLENGE_TTL_SECS);
         assert!(map.contains_key(&[0x33_u8; 32]));
     }

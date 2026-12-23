@@ -1341,6 +1341,193 @@ async fn iter76_rol_auditor_no_sirve_inferencia_y_lista_modelos_vacia() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn iter77_loop_auditor_2_auditores_auto_certifica_y_work_vacio() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{AuditCertificate, SAMPLING_CHALLENGER_ID};
+    use moev_core::transparency::leaf_hash;
+    use moev_gateway::auditor::{run_once, AuditorConfig};
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-audloop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("session.moevlog");
+    let quota = Arc::new(SessionLogQuota::open(&log_path, 1_000_000).expect("quota"));
+    let k2 = SigningKey::from_bytes(&[0x72; 32]);
+    let k3 = SigningKey::from_bytes(&[0x73; 32]);
+    let pk2 = encode_hex(k2.verifying_key().as_bytes());
+    let pk3 = encode_hex(k3.verifying_key().as_bytes());
+    let mut cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        rate_limit_per_min: 10_000,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    assert_eq!(cfg.node_id, 1);
+    cfg.audit_auditor_pubkeys.insert(2, pk2);
+    cfg.audit_auditor_pubkeys.insert(3, pk3);
+    cfg.validate().expect("config válida");
+    let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap());
+    let key = auth.generate_and_store().unwrap();
+    let st = AppState {
+        auth,
+        config: Arc::new(cfg),
+        quota: Arc::clone(&quota) as Arc<dyn moev_gateway::QuotaReader>,
+        backend: Arc::new(FakeBackend { tokens: 7 }),
+        limiter: Arc::new(RateLimiter::new(10_000)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x70; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
+    };
+    let router = app(st);
+
+    // `/v1/audit/work` exige auth y arranca vacío.
+    let noauth = router
+        .clone()
+        .oneshot(req_get("/v1/audit/work", None))
+        .await
+        .unwrap();
+    assert_eq!(noauth.status(), StatusCode::UNAUTHORIZED);
+    let empty = router
+        .clone()
+        .oneshot(req_get("/v1/audit/work", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(empty.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(empty).await["jobs"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    // Emite receipts hasta que el muestreo determinista (p0 = 20‰) marque uno.
+    let mut sampled: Option<[u8; 32]> = None;
+    for i in 0..600 {
+        let body = serde_json::json!({
+            "model": "tiny",
+            "messages": [{"role": "user", "content": format!("iter77-muestra-{i}")}],
+            "max_tokens": 8,
+        });
+        let res = router
+            .clone()
+            .oneshot(req_post("/v1/chat/completions", &key, &body))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let v = body_json(res).await;
+        if v["audit_sampled"] == true {
+            let rcpt: moev_gateway::SignedReceipt =
+                serde_json::from_value(v["receipt"].clone()).expect("receipt");
+            sampled = Some(leaf_hash(&rcpt.canonical_bytes()));
+            break;
+        }
+    }
+    let receipt_hash = sampled.expect("debe salir un receipt muestreado en 600 intentos");
+    let work = router
+        .clone()
+        .oneshot(req_get("/v1/audit/work", Some(&key)))
+        .await
+        .unwrap();
+    let wv = body_json(work).await;
+    let jobs = wv["jobs"].as_array().expect("jobs");
+    assert_eq!(jobs.len(), 1);
+    let job = &jobs[0];
+    assert_eq!(job["receipt_hash_hex"], encode_hex(&receipt_hash));
+    assert_eq!(job["accused_node_id"], 1);
+    assert_eq!(job["challenger_node_id"], SAMPLING_CHALLENGER_ID);
+    assert!(job["inclusion"]["checkpoint"]["sig_hex"].is_string());
+
+    // Gateway real en loopback: el worker usa un cliente HTTP bloqueante.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let srv_router = router.clone();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, srv_router).await;
+    });
+    let rich_url = format!("http://{addr}");
+    let cfg2 = AuditorConfig {
+        rich_url: rich_url.clone(),
+        api_key: key.clone(),
+        node_id: 2,
+        signing_key: k2,
+        interval_secs: 1,
+    };
+    let cfg3 = AuditorConfig {
+        rich_url,
+        api_key: key.clone(),
+        node_id: 3,
+        signing_key: k3,
+        interval_secs: 1,
+    };
+    let rep2 = tokio::task::spawn_blocking(move || run_once(&cfg2))
+        .await
+        .expect("join")
+        .expect("pass 2");
+    assert_eq!(rep2.jobs_seen, 1);
+    assert_eq!(rep2.valid, 1);
+    assert_eq!(rep2.verdicts_sent, 1);
+    assert_eq!(rep2.certificates_persisted, 0, "falta el segundo auditor");
+    let sv = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv["audit_events_persisted"], 1);
+    assert_eq!(sv["audit_certificates_persisted"], 0);
+
+    let rep3 = tokio::task::spawn_blocking(move || run_once(&cfg3))
+        .await
+        .expect("join")
+        .expect("pass 3");
+    assert_eq!(rep3.jobs_seen, 1);
+    assert_eq!(rep3.valid, 1);
+    assert_eq!(rep3.certificates_persisted, 1, "umbral 2: AUDC1 agregado");
+    let certs = quota.audit_certificate_records();
+    assert_eq!(certs.len(), 1);
+    let cert = AuditCertificate::decode_strict(&certs[0]).expect("AUDC1");
+    assert_eq!(cert.receipt_hash, receipt_hash);
+    assert_eq!(cert.accused_node_id, 1);
+    assert_eq!(cert.challenger_node_id, SAMPLING_CHALLENGER_ID);
+    let auditors: Vec<u64> = cert.verdicts.iter().map(|v| v.auditor_node_id).collect();
+    assert_eq!(auditors, vec![2, 3]);
+
+    // El receipt ya certificado sale de `/v1/audit/work`.
+    let work2 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/work", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(work2["jobs"].as_array().map(Vec::len), Some(0));
+    let sv2 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv2["audit_certificates_persisted"], 1);
+    assert_eq!(sv2["audit_events_persisted"], 2);
+    assert_eq!(sv2["node_id"], 1);
+    server.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn privacy_tier_y_hardware_class_headers_fail_closed() {
     let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 5 }));
     let key = generar_key(&st);

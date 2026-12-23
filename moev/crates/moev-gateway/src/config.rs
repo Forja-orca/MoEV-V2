@@ -175,6 +175,10 @@ pub struct GatewayConfig {
     /// Rol operativo del nodo (`ADR-027`, `iter-76`): `inference` (default),
     /// `auditor` o `hybrid`. Un nodo `auditor` no sirve inferencia.
     pub node_role: moev_core::role::NodeRole,
+    /// Identificador numérico del nodo (`accused_node_id` de los desafíos de
+    /// auditoría, `iter-77`). Default `1`; debe ser `>= 1` y distinto de
+    /// `SAMPLING_CHALLENGER_ID`.
+    pub node_id: u64,
     /// Claves públicas Ed25519 de auditores autorizados por `node_id`
     /// (`"2" = "<64 hex>"`) para verificar certificados `AUDC1`.
     pub audit_auditor_pubkeys: std::collections::BTreeMap<u64, String>,
@@ -216,6 +220,7 @@ impl Default for GatewayConfig {
             cluster_rh_per_hour_mille: None,
             audit_allowed_pubkeys: Vec::new(),
             node_role: moev_core::role::NodeRole::Inference,
+            node_id: 1,
             audit_auditor_pubkeys: std::collections::BTreeMap::new(),
             audit_certificate_threshold: moev_core::audit::AUDIT_CERT_MIN_AUDITORS,
             cluster_coordinator_pubkey: None,
@@ -352,6 +357,12 @@ impl GatewayConfig {
                     "audit_allowed_pubkeys contiene una clave Ed25519 inválida".into(),
                 ));
             }
+        }
+        if self.node_id == 0 || self.node_id == moev_core::audit::SAMPLING_CHALLENGER_ID {
+            return Err(GatewayError::Config(
+                "node_id debe estar en 1..u64::MAX-1 (0 y SAMPLING_CHALLENGER_ID están reservados)"
+                    .into(),
+            ));
         }
         if self.node_role == moev_core::role::NodeRole::Auditor && self.backend_url.is_some() {
             return Err(GatewayError::Config(
@@ -521,6 +532,9 @@ impl GatewayConfig {
                 ))
             })?;
         }
+        if let Some(nid) = f.node_id {
+            c.node_id = nid;
+        }
         if let Some(pks) = f.audit_auditor_pubkeys {
             for (k, v) in pks {
                 let nid: u64 = k.parse().map_err(|_| {
@@ -619,6 +633,7 @@ struct ConfigFile {
     cluster_rh_per_hour_mille: Option<u64>,
     audit_allowed_pubkeys: Option<Vec<String>>,
     role: Option<String>,
+    node_id: Option<u64>,
     audit_auditor_pubkeys: Option<std::collections::BTreeMap<String, String>>,
     audit_certificate_threshold: Option<usize>,
     cluster_coordinator_pubkey: Option<String>,
