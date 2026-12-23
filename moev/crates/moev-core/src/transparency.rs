@@ -428,7 +428,7 @@ pub fn write_hwm_atomic(path: &std::path::Path, sth: &SignedTreeHead) -> Result<
         let _ = std::fs::remove_file(&tmp);
         format!("renombrar hwm: {e}")
     })?;
-    #[cfg(unix)]
+    #[cfg(all(unix, not(miri)))]
     {
         if let Some(parent) = path.parent() {
             let dir = if parent.as_os_str().is_empty() {

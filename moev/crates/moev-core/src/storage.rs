@@ -53,7 +53,7 @@ pub struct SessionLog {
     lock_file: Option<std::fs::File>,
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(miri)))]
 fn sync_parent_dir(path: &Path) {
     if let Some(parent) = path.parent() {
         let dir = if parent.as_os_str().is_empty() {
@@ -67,7 +67,7 @@ fn sync_parent_dir(path: &Path) {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(any(not(unix), miri))]
 const fn sync_parent_dir(_path: &Path) {}
 
 fn acquire_exclusive_lock(path: &Path) -> Result<std::fs::File, CoreError> {
