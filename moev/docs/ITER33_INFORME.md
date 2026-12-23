@@ -1,5 +1,16 @@
 # ITER-33 — Autopsia del método, cierre científico de los 5 dolores y la Regla del 1%
 
+> **DEPRECATED (`iter-74`, 2026-12-23) — «Regla del 1%» retirada como concepto operativo.**
+> El número 1 % era arbitrario y su justificación física («Landauer 3×10⁵»,
+> «comensalismo computacional», «15 mW térmicamente invisibles») no fija ningún
+> tope de política: Landauer es un suelo termodinámico, no un techo. Los
+> principios que la regla intentaba expresar —consentimiento explícito y
+> revocable, crédito por lo aportado, salida en cualquier momento— se conservan
+> en [`ADR-026`](ADR-026-voluntary-contribution-honest.md): **ocioso por defecto
+> + opt-in + CU sobre lo donado + salida instantánea**. Este informe se mantiene
+> íntegro por trazabilidad histórica (regla epistémica del proyecto); su §4 ya
+> no es normativo.
+
 Fecha: 2026-12-13 · Sandbox: CI 2 vCPU · Rust 1.100.1 (pin del proyecto) ·
 Suite: **81 tests verdes, 0 fallos** (13 binarios de moev-core, incluidos 6 nuevos)
 
@@ -213,6 +224,9 @@ insostenible sin el check.
 ---
 
 ## 4. La Regla del 1% — física, partículas, bio, telecom y derecho
+
+> **DEPRECATED (`iter-74`):** se conserva como histórico; la formulación vigente
+> está en [`ADR-026`](ADR-026-voluntary-contribution-honest.md).
 
 Pregunta del operador: ¿se puede tomar 1% de la capacidad de los chips siempre
 encendidos sin uso (routers, SBCs, chips integrados) con un micronodo, uno

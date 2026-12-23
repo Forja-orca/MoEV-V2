@@ -5,6 +5,14 @@ y de motor (v1.0.0-rc en F6). Desde `iter-18` el registro detallado de cada
 iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 [`evidence/`](evidence/); este `CHANGELOG.md` resume los hitos verificados.
 
+## [iter-74] — Contribución voluntaria honesta (`ADR-026`), TTL de desafíos y estado al día — 2026-12-23
+
+- **Retirada de la «Regla del 1%» (`ADR-026`)**: se retiran el número 1 % y su justificación física (Landauer, «comensalismo») como concepto operativo; se conservan los principios (consentimiento explícito y revocable, crédito por lo aportado, salida sin pérdida del CU, SBOM + TUF). Formulación vigente: **ocioso por defecto + opt-in 0..=100 % + CU sobre lo donado + salida instantánea**. `docs/ITER33_INFORME.md` queda marcado `DEPRECATED` (histórico intacto), nota aclaratoria en `docs/SCALING_SECURITY.md` y `SUPUESTOS.md` `S-44`.
+- **`moev-core::credit`**: nuevo `ContributionMode` (`IdleOnly` / `OptInActive { max_percent }`) y `ContributionPolicy` (`default` sin consentimiento, `consented_idle_only`, `opt_in_active(0..=100)`, `active_cap_percent`, `may_contribute(idle)`, `revoke`, `credit_for_donated_work` = `cu_emitido_rh_milli`), con test `contribution_policy_ocioso_por_defecto_opt_in_y_salida`.
+- **`moev-gateway`**: `seen_challenges` gana TTL (`CHALLENGE_TTL_SECS = 3_600`) con poda al insertar (`prune_seen_challenges`) y test unitario `seen_challenges_poda_expirados_y_conserva_vigentes`.
+- **Simulación**: dominio 13 en `scripts/simulate_untrusted_world.py` (13 dominios) y §13 en `docs/SIMULATION_UNTRUSTED_WORLD.md`: `IdleOnly` dona `14 h/d` frente a `0,24 h/d` de la regla fija del 1 %, opt-in monótono `0/5/25/100 %`, CU lineal sobre lo donado y Landauer como suelo (`3,5×10⁸×` por debajo de CMOS real), no como techo.
+- **READMEs**: badge `iter--74`, bullets de `iter-73` (`MOEV-VOTE-2`) e `iter-74` y enlace a `ADR-026`.
+
 ## [iter-73] — `PR-P`: `Vote.view` (`MOEV-VOTE-2`) y puesta al día de `CHANGELOG.md` — 2026-12-23
 
 - **`moev-consensus` (`MOEV-VOTE-2` / `MOEV-QC-2`)**: añade `view: u64` a `Vote`, `WireVote` (sin `#[serde(default)]`), `vote_bytes` (`"MOEV-VOTE-2" || block || height || view`) y `qc_digest` (`MOEV-QC-2`). `HotStuffState::on_proposal` firma con `self.view` (`Vote::sign_in_view`); `on_vote` acota `vote.view` con `FUTURE_VIEW_WINDOW`, separa buckets en `(height, view, block)` y permite re-votar el **mismo** bloque en una vista estrictamente mayor (`voted: height → voter → (last_view, block)`, evitando deadlock tras view-change sin QC); `verify_qc` exige vista homogénea en todos los votos del `QC`.

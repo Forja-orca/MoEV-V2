@@ -844,6 +844,126 @@ impl AltruisticQuotaPolicy {
     }
 }
 
+/// Modo de contribución voluntaria de un nodo (`ADR-026`, `iter-74`).
+///
+/// Sustituye a la «Regla del 1%» (`iter-33`, `DEPRECATED`): no hay porcentaje
+/// fijo ni un tope justificado por la física. El consentimiento es binario y
+/// la cantidad es una decisión separada del usuario.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContributionMode {
+    /// Por defecto: solo se dona cuando el dispositivo está ocioso (sin
+    /// usuario activo y enchufado). No consume porcentaje de uso activo.
+    IdleOnly,
+    /// Opt-in explícito: autoriza además hasta `max_percent` (`0..=100`) de
+    /// uso activo.
+    OptInActive {
+        /// Porcentaje máximo de uso activo autorizado (`0..=100`).
+        max_percent: u8,
+    },
+}
+
+/// Política de contribución voluntaria (`ADR-026`, `iter-74`).
+///
+/// * `consent == false` ⇒ no se dona nada y el usuario puede salir en
+///   cualquier momento sin perder el CU ya acumulado (no hay *clawback*).
+/// * `consent == true` + [`ContributionMode::IdleOnly`] (default al
+///   consentir) ⇒ solo se dona en ociosidad; el uso activo no se toca.
+/// * [`ContributionMode::OptInActive`] ⇒ el usuario elige `0..=100`; no hay
+///   tope impuesto por el proyecto.
+/// * El crédito (`CU`) se calcula sobre el trabajo **realmente donado**
+///   (`cu_emitido_rh_milli`), sea cual sea el porcentaje elegido.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContributionPolicy {
+    /// Consentimiento explícito y revocable (`RGPD` arts. 6–7, `ePrivacy` 5.3).
+    pub consent: bool,
+    /// Modo de donación (ocioso por defecto; opt-in para uso activo).
+    pub mode: ContributionMode,
+}
+
+impl Default for ContributionPolicy {
+    fn default() -> Self {
+        Self {
+            consent: false,
+            mode: ContributionMode::IdleOnly,
+        }
+    }
+}
+
+impl ContributionPolicy {
+    /// Consentimiento explícito con el default honesto: solo en ociosidad.
+    #[must_use]
+    pub const fn consented_idle_only() -> Self {
+        Self {
+            consent: true,
+            mode: ContributionMode::IdleOnly,
+        }
+    }
+
+    /// Opt-in explícito para donar también en uso activo hasta `max_percent`.
+    /// Devuelve `None` si `max_percent > 100`.
+    #[must_use]
+    pub const fn opt_in_active(max_percent: u8) -> Option<Self> {
+        if max_percent <= 100 {
+            Some(Self {
+                consent: true,
+                mode: ContributionMode::OptInActive { max_percent },
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Porcentaje máximo de uso activo autorizado (`0` sin consentimiento o
+    /// en modo solo-ocioso).
+    #[must_use]
+    pub const fn active_cap_percent(self) -> u8 {
+        if self.consent {
+            match self.mode {
+                ContributionMode::IdleOnly => 0,
+                ContributionMode::OptInActive { max_percent } => max_percent,
+            }
+        } else {
+            0
+        }
+    }
+
+    /// `true` si el nodo puede donar en el estado actual (`idle` = ocioso y
+    /// enchufado). Sin consentimiento nunca dona; con solo-ocioso solo dona
+    /// en ociosidad; con opt-in ≥ 1 también en uso activo.
+    #[must_use]
+    pub const fn may_contribute(self, idle: bool) -> bool {
+        self.consent && (idle || self.active_cap_percent() > 0)
+    }
+
+    /// Salida inmediata: revoca el consentimiento y conserva el modo elegido.
+    /// El CU ya acumulado no se toca.
+    #[must_use]
+    pub const fn revoke(self) -> Self {
+        Self {
+            consent: false,
+            mode: self.mode,
+        }
+    }
+
+    /// Crédito a acreditar por trabajo REALMENTE donado (`mCU`, `ADR-023`).
+    ///
+    /// `0` sin consentimiento o sin tokens verificados; en otro caso delega
+    /// en [`cu_emitido_rh_milli`] (nunca usa reloj de pared).
+    #[must_use]
+    pub fn credit_for_donated_work(
+        self,
+        tokens_verificados: u64,
+        rho_ref_tok_h: u64,
+        hw: NodeHardware,
+        rol: Rol,
+    ) -> u64 {
+        if !self.consent || tokens_verificados == 0 {
+            return 0;
+        }
+        cu_emitido_rh_milli(tokens_verificados, rho_ref_tok_h, hw, rol)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1390,5 +1510,55 @@ mod tests {
         assert_eq!(pool_h, 288_000);
         assert_eq!(pol.daily_user_quota_mcu(pool_h * 24, 200), 1_200);
         assert_eq!(pol.daily_user_quota_mcu(pool_h * 24, 0), 0);
+    }
+
+    #[test]
+    fn contribution_policy_ocioso_por_defecto_opt_in_y_salida() {
+        let hw = NodeHardware::new(HardwareClass::Coordinator, false);
+
+        // Default: sin consentimiento no se dona nada (ni en ociosidad).
+        let d = ContributionPolicy::default();
+        assert!(!d.consent);
+        assert!(!d.may_contribute(true));
+        assert_eq!(d.active_cap_percent(), 0);
+        assert_eq!(d.credit_for_donated_work(1_000, 10_000, hw, Rol::Decode), 0);
+
+        // Consentimiento + default honesto: solo ocioso, uso activo intacto.
+        let idle = ContributionPolicy::consented_idle_only();
+        assert!(idle.may_contribute(true));
+        assert!(!idle.may_contribute(false));
+        assert_eq!(idle.active_cap_percent(), 0);
+
+        // Opt-in: el usuario elige 0..=100; no hay tope impuesto.
+        let opt5 = ContributionPolicy::opt_in_active(5).expect("5 % válido");
+        assert!(opt5.may_contribute(false));
+        assert!(opt5.may_contribute(true));
+        assert_eq!(opt5.active_cap_percent(), 5);
+        assert_eq!(
+            ContributionPolicy::opt_in_active(100)
+                .expect("100 % válido")
+                .active_cap_percent(),
+            100
+        );
+        assert!(ContributionPolicy::opt_in_active(101).is_none());
+
+        // Salida inmediata: revocar corta la donación; el CU ya devengado no
+        // se recalcula aquí (no hay clawback).
+        let revoked = opt5.revoke();
+        assert!(!revoked.may_contribute(true));
+        assert_eq!(revoked.active_cap_percent(), 0);
+        assert_eq!(
+            revoked.credit_for_donated_work(1_000, 10_000, hw, Rol::Decode),
+            0
+        );
+
+        // El crédito es lineal sobre el trabajo REALMENTE donado.
+        let expected = cu_emitido_rh_milli(1_000, 10_000, hw, Rol::Auditoria);
+        assert!(expected > 0);
+        assert_eq!(
+            idle.credit_for_donated_work(1_000, 10_000, hw, Rol::Auditoria),
+            expected
+        );
+        assert_eq!(idle.credit_for_donated_work(0, 10_000, hw, Rol::Decode), 0);
     }
 }

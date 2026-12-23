@@ -8,6 +8,12 @@ Complementa a `SCALING_LIMITS.md` (límites de RECURSOS) y
 `HANDOFF_SECURITY.md` (ataques al DESVÍO): este documento cubre lo que
 cambia con la ESCALA.
 
+> **Nota (`iter-74`):** «Sybil 1 %» en este documento es una *fracción de
+> atacantes* del modelo de seguridad (1 % de N nodos), **no** la «Regla del
+> 1 %» de contribución voluntaria retirada en
+> [`ADR-026`](ADR-026-voluntary-contribution-honest.md). Las cifras de Sybil,
+> eclipse y colusión no cambian.
+
 ## 1. Sybil por escala
 
 El coste de identidades es un LÍMITE DE TASA, no una garantía (los números

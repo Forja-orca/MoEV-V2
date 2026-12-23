@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--72-brightgreen.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--74-brightgreen.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -344,6 +344,8 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   - **`PR-K` (`#35`, `6229f92`, CI `51377457160` 6/6, Miri 0 UB)**: `TopLocPolyProof` (`TPLC1`) sobre primo de Mersenne $p = 2^{31}-1$ (`dim = 151.936`), verificador BLS12-381 `drand quicknet` (`drand-verify 0.6`, hidratación `DRND1` `kind=7`; *polling* en vivo a relays aún no cableado en `moev-gateway`), `ShardReceiptV2` (`SHRD2`, `AttestationMode` explícito) en `moev-core` + `moev-rpc-shim`, y `POST /v1/cluster/receipt` (`ShardReceipt` v1).
   - **`PR-L` (`#36`, `897fc1b`, CI `51387072216` 6/6, pin #22)**: migración de `moev-desktop` a **`eframe`/`egui 0.38.1`** (backend OpenGL `glow`, elimina `quick-xml 0.30.0` → **`R-30` cerrado**), `moev-gateway --init`, nueva portada luminosa, READMEs actualizados y smoke `iter-69-final`.
   - **`PR-M..PR-O` (`iter-70`–`iter-72`, pin #23)**: cerrados bypasses P0 de `TOPLOC`, `audit.rs` fail-closed P0, dedup QC / tolerancia `apply_view_change_quorum`, `NaN`/overflow en `moev-prefill`, deadlock de `view-change` en `moev daemon` bajo `f=1`, panic DoS UTF-8 en hex decoders, vínculo `peer_id` mTLS en `DaemonRelay`, X.509 v3 DER y límites QUIC estrictos, SSRF en `drand_relays` + **polling en vivo `drand quicknet`** (ronda mainnet **`35081333`**, hidratación offline `DRND1`), cota de frames vacíos SSE, rutas relativas `data_dir` en escritorio, `soak_cluster.py --resume`, CI SHA-pineada (11/11 crates en release + `moev-core --no-default-features`), sims de 12 dominios y **pin #23** (`evidence/iter72-olmoe-drand-final-smoke-real.log`, `pins/ITER72_OLMOE_DRAND_FINAL_SMOKE_PROOF.sha256`).
+  - **`iter-73` / `PR-P`** (PR [#40](https://github.com/Forja-orca/MoEV-V2/pull/40)): **view binding** en `moev-consensus` — `view: u64` en `Vote`, `WireVote`, `vote_bytes` (`MOEV-VOTE-2`) y `qc_digest` (`MOEV-QC-2`); `on_vote` separa buckets por `(height, view, block)` con mapa persistente `voted: height → voter → (last_view, block)` que rechaza doble voto, regresión de vista y equivocación, y permite re-votar el mismo bloque en una vista mayor tras view-change (sin deadlock de liveness); `verify_qc` exige vista homogénea; `ATK5` (`consensus_replayed_view`, `BadSignature` exacto) más `vote_view_binding_impide_replay_y_mezcla_en_qc` y `repropuesta_mismo_bloque_tras_view_change_alcanza_quorum_sin_deadlock`.
+  - **`iter-74` / `ADR-026`**: retirada de la «Regla del 1%» (número arbitrario + teatro de Landauer) como concepto operativo; se conservan consentimiento, crédito y salida en **ocioso por defecto + opt-in 0..=100 % + CU sobre lo donado + salida instantánea** (`moev_core::credit::ContributionPolicy`), aviso `DEPRECATED` en `docs/ITER33_INFORME.md` (histórico intacto), nota en `SCALING_SECURITY.md`, `SUPUESTOS.md` `S-44`, poda TTL de `seen_challenges` (`3_600 s`) y simulación de 13 dominios.
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a
@@ -431,7 +433,8 @@ docs/                contratos y diseño: HANDOFF_CONTRACT,
 - [docs/ADR-022-hotstuff-safenode-tc.md](docs/ADR-022-hotstuff-safenode-tc.md),
   [docs/ADR-023-fair-cluster-economics.md](docs/ADR-023-fair-cluster-economics.md),
   [docs/ADR-024-gpu-hardware-classes.md](docs/ADR-024-gpu-hardware-classes.md),
-  [docs/ADR-025-privacy-tiers-honest-threat-model.md](docs/ADR-025-privacy-tiers-honest-threat-model.md) — ADRs recientes.
+  [docs/ADR-025-privacy-tiers-honest-threat-model.md](docs/ADR-025-privacy-tiers-honest-threat-model.md),
+  [docs/ADR-026-voluntary-contribution-honest.md](docs/ADR-026-voluntary-contribution-honest.md) — ADRs recientes.
 - [docs/MATH_ONPATH.md](docs/MATH_ONPATH.md),
   [docs/ONPATH_VS_OFFPATH.md](docs/ONPATH_VS_OFFPATH.md),
   [docs/MULTI_CALL_PREFILL.md](docs/MULTI_CALL_PREFILL.md) — leyes on-path, `RD4` y beta corregida de prefill multi-llamada.
