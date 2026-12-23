@@ -177,6 +177,70 @@ cierra esos huecos en dos PRs.
   exige `audit_auditor_pubkeys` y umbral en el gateway rico; sin
   `If-None-Match`/304 (el `ETag` es estable; la caché es del cliente/proxy).
 
+## Addendum `iter-78` — recovery `AUDC1`→`AUPA1`, alcance del certificado y `MCP` beta
+
+La revisión posterior a `iter-77` firmó la dualidad operativa en happy path
+pero elevó dos P1: (a) un crash entre `AUDC1` (`kind = 8`) y `AUPA1`
+(`kind = 9`) dejaba el certificado sin pago y el re-POST no lo liquidaba;
+(b) faltaba documentar que el certificado prueba **integridad**, no
+**correctness**. `iter-78` cierra ambos y añade la beta de prefill
+multi-llamada (`MCP`).
+
+### 1. Recovery idempotente
+
+- `QuotaReader::receipt_json_snapshot()` expone los receipts persistidos
+  (`kind = 0`); `SessionLogQuota` reconstruye los suyos al abrir.
+- `settle_after_certificate` busca `cu_used_milli` en los receipts en memoria
+  y, si el gateway reinició, en los persistidos **verificando firma Ed25519 y
+  `leaf_hash`** contra `receipt_hash`.
+- `recover_pending_audit_payouts` corre en `build_router` (arranque): liquida
+  con `settlement_lock` y `audit_fund_ledger_strict` (fail-closed: un
+  `CLCR1`/`AUPA1` ilegible impide liquidar en vez de ignorarse) los `AUDC1`
+  sin `AUPA1`. Idempotente por `certificate_id`/`receipt_hash`.
+- On-read: `GET /v1/audit/certificate/{hash}` y el replay de `POST
+  /v1/audit/certificate` reintentan la liquidación pendiente antes de servir
+  o responder duplicado. `GET /v1/audit/status` publica
+  `audit_payouts_recovered`.
+- Si no hay receipt en memoria ni en el ledger persistido, no se inventa CU:
+  pago 0, sin deuda, con aviso; el certificado sigue consultable.
+- `AUDC1` y `AUPA1` siguen siendo dos appends no transaccionales; el recovery
+  los reconcilia (el doble pago es imposible por el libro y el conjunto de
+  certificados pagados).
+
+### 2. Qué certifica MoEV y qué no
+
+- `docs/ROLES_DUAL.md` y este ADR fijan el alcance: `AUDC1` certifica firma
+  Ed25519/no repudio, hash de hoja, inclusión RFC 6962, ventana de 24 h y
+  umbral de auditores distintos `Valid`. **No** certifica correctness de
+  tokens, `in_root`/`out_root`, `cu_used_milli` (declarado por el rico) ni
+  completitud del log.
+- Encaje prudente: evidencia técnica de *record-keeping* tamper-evident
+  (**EU AI Act Art. 12**); **no** cubre **Art. 14** (supervisión humana) ni
+  seguro de correctitud. La beta `MCP` y TEE son la vía para correctness.
+- Umbral: `audit_certificate_threshold` default `2` (`2..=64`); para
+  producción con 5 auditores se recomienda **3-de-5** (riesgo de quórum malo
+  con `f = 0,2`: `26,3 %` en 2-de-5 vs `5,8 %` en 3-de-5; con `f = 0,3`:
+  `47,2 %` vs `16,3 %`).
+
+### 3. Beta de prefill multi-llamada (`MCP`, `moev-prefill::multicall`)
+
+- Implementado el núcleo de verificación: `ChunkClaim` (huella `TOPLOC` por
+  chunk), `TraceCommitment` (raíz Merkle RFC 6962), `select_chunks`
+  determinista por `(root, receipt_hash)`, `ChunkOpening` con prueba de
+  inclusión, `verify_claim_activations` tolerante, `tally_pool` con mayoría
+  estricta (default `3-de-5`) y `PrefillCostModel` corregido (`H2..H7`).
+- Coste honesto (`gpt-oss-20b`, `1 TFLOP/s`): `5 × 131.072` tokens = `78,64
+  min` solo lineales; con atención causal = `4,61 h` (71,6 % atención);
+  atención completa = `7,91 h` (83,4 %). `H4` (`5 × 4.000`): `144,00 s`
+  lineales, `155,06 s` causales. `H6` KV `Q4`: `12.288 B/token` → `1,611 GB`
+  (`1,50 GiB`) a 131k.
+- Prueba real: Ring-Attention TCP (`run_tcp_ring_prefill`) sobre tensores
+  sintéticos con 5 nodos; honesto pasa `TOPLOC`, bloque KV alterado se
+  detecta. **Límite:** no cableado aún a receipts/`AUDC1`, sin benchmark con
+  pesos reales/GPU; `TOPLOC` no detecta decoding especulativo barato; si
+  `≥ threshold` verificadores coluden, el pool no lo ve. TEE real = roadmap
+  `iter-79+`.
+
 ## Consecuencias y límites honestos (`iter-76`)
 
 - No cambia la ruta on-path ni el consenso (`moev-consensus` intacto).

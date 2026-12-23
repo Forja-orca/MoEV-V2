@@ -1896,6 +1896,290 @@ async fn iter77b_liquidacion_doble_entrada_get_certificado_y_etag() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn session_state(cfg: GatewayConfig, quota: &Arc<SessionLogQuota>, seed: u8) -> (AppState, String) {
+    let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap());
+    let key = auth.generate_and_store().unwrap();
+    let st = AppState {
+        auth,
+        config: Arc::new(cfg),
+        quota: Arc::clone(quota) as Arc<dyn QuotaReader>,
+        backend: Arc::new(FakeBackend { tokens: 100_000 }),
+        limiter: Arc::new(RateLimiter::new(10_000)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([seed; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
+    };
+    (st, key)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{
+        challenge_id_for, AuditCertificate, AuditVerdict, VerdictKind, SAMPLING_CHALLENGER_ID,
+    };
+    use moev_core::credit::AuditPayoutRecord;
+    use moev_core::transparency::leaf_hash;
+    use moev_gateway::receipts::{decode_hex, encode_hex};
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-audrecover-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("session.moevlog");
+    let k2 = SigningKey::from_bytes(&[0xA2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xA3; 32]);
+    let pk2 = encode_hex(k2.verifying_key().as_bytes());
+    let pk3 = encode_hex(k3.verifying_key().as_bytes());
+    let cfg = || {
+        let mut c = GatewayConfig {
+            models: vec!["tiny".into(), "high".into()],
+            volatile_keys: true,
+            quota_mode: QuotaMode::SessionLog,
+            quota_log_path: log_path.clone(),
+            quota_initial_milli: 50_000_000,
+            rate_limit_per_min: 10_000,
+            audit_certificate_threshold: 2,
+            ..GatewayConfig::default()
+        };
+        c.audit_auditor_pubkeys.insert(2, pk2.clone());
+        c.audit_auditor_pubkeys.insert(3, pk3.clone());
+        c.validate().expect("config válida");
+        c
+    };
+    let make_cert = |receipt_hash: [u8; 32], ts: u64| {
+        let challenge_id = challenge_id_for(receipt_hash, 1, SAMPLING_CHALLENGER_ID, ts);
+        let v2 =
+            AuditVerdict::sign(challenge_id, 1, 2, VerdictKind::Valid, 0, ts, &k2).expect("v2");
+        let v3 =
+            AuditVerdict::sign(challenge_id, 1, 3, VerdictKind::Valid, 0, ts, &k3).expect("v3");
+        AuditCertificate {
+            receipt_hash,
+            accused_node_id: 1,
+            challenger_node_id: SAMPLING_CHALLENGER_ID,
+            created_ts_secs: ts,
+            verdicts: vec![v2, v3],
+        }
+    };
+
+    // 1) Gateway original: financia el fondo, emite un receipt muestreado y
+    //    simula el crash justo tras persistir `AUDC1` (sin `AUPA1`).
+    let quota1 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota1"));
+    let (st1, key1) = session_state(cfg(), &quota1, 0xA0);
+    let router1 = app(st1);
+    let funding = serde_json::json!({
+        "model": "high",
+        "messages": [{"role": "user", "content": "iter78-fondo"}],
+        "max_tokens": 8,
+    });
+    let fres = router1
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/chat/completions")
+                .header("authorization", format!("Bearer {key1}"))
+                .header("content-type", "application/json")
+                .header("x-cluster-id", "cluster-iter78")
+                .body(Body::from(funding.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fres.status(), StatusCode::OK);
+    let mut sampled = false;
+    for i in 0..600 {
+        let body = serde_json::json!({
+            "model": "tiny",
+            "messages": [{"role": "user", "content": format!("iter78-muestra-{i}")}],
+            "max_tokens": 8,
+        });
+        let res = router1
+            .clone()
+            .oneshot(req_post("/v1/chat/completions", &key1, &body))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        if body_json(res).await["audit_sampled"] == true {
+            sampled = true;
+            break;
+        }
+    }
+    assert!(sampled, "debe salir un receipt muestreado en 600 intentos");
+    let work = body_json(
+        router1
+            .clone()
+            .oneshot(req_get("/v1/audit/work", Some(&key1)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let job = &work["jobs"][0];
+    let receipt_hash =
+        decode_hex::<32>(job["receipt_hash_hex"].as_str().expect("rh")).expect("hex rh");
+    let receipt_ts = job["receipt_ts_secs"].as_u64().expect("ts");
+    let cu = job["receipt"]["cu_used_milli"].as_u64().expect("cu");
+    assert_eq!(cu, 40_000);
+    let cert1 = make_cert(receipt_hash, receipt_ts);
+    quota1
+        .record_audit_certificate(&cert1.encode())
+        .expect("crash: AUDC1 persistido sin AUPA1");
+    assert_eq!(quota1.audit_payout_records().len(), 0);
+    drop(router1);
+    drop(quota1);
+
+    // 2) Reinicio con ReceiptSigner nuevo (sin receipts en memoria): el
+    //    recovery al arranque liquida usando el receipt persistido (kind=0).
+    let quota2 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota2"));
+    let (st2, key2) = session_state(cfg(), &quota2, 0xA1);
+    let router2 = app(st2);
+    let payouts = quota2.audit_payout_records();
+    assert_eq!(payouts.len(), 1, "recovery al arranque crea AUPA1");
+    let rec = AuditPayoutRecord::decode_strict(&payouts[0]).expect("AUPA1 estricto");
+    assert_eq!(rec.certificate_id, cert1.certificate_id());
+    assert_eq!(rec.receipt_hash, receipt_hash);
+    assert_eq!(rec.cu_auditado_milli, 40_000);
+    assert_eq!(rec.per_auditor_milli, 4_000);
+    assert_eq!(rec.total_milli, 8_000);
+    assert!(!rec.capped);
+    let sv2 = body_json(
+        router2
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv2["audit_payouts_persisted"], 1);
+    assert_eq!(sv2["audit_payouts_recovered"], 1);
+    assert_eq!(sv2["audit_paid_total_milli"], 8_000);
+    assert_eq!(sv2["audit_pool_remaining_milli"], 16_000);
+    assert_eq!(sv2["auditor_balances_milli"]["2"], 4_000);
+    assert_eq!(sv2["auditor_balances_milli"]["3"], 4_000);
+    assert_eq!(sv2["audit_pool_conserves"], true);
+    assert_eq!(sv2["audit_pool_no_debt"], true);
+    drop(router2);
+    drop(quota2);
+
+    // 3) Segundo reinicio: idempotente, sin doble pago ni contador inflado.
+    let quota3 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota3"));
+    let (st3, key3) = session_state(cfg(), &quota3, 0xA2);
+    let router3 = app(st3);
+    assert_eq!(quota3.audit_payout_records().len(), 1);
+    let sv3 = body_json(
+        router3
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key3)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv3["audit_payouts_persisted"], 1);
+    assert_eq!(sv3["audit_payouts_recovered"], 0);
+    assert_eq!(sv3["audit_paid_total_milli"], 8_000);
+    assert_eq!(sv3["audit_pool_remaining_milli"], 16_000);
+
+    // 4) Recovery on-read: un AUDC1 sin receipt retenido se omite sin deuda al
+    //    arrancar; cuando el receipt llega al ledger, el GET lo liquida una vez.
+    let signer_extra = moev_gateway::ReceiptSigner::from_seed([0xAF; 32]);
+    let rcpt2 = signer_extra
+        .try_issue(
+            "tiny",
+            "iter78-onread",
+            &["tok".to_string()],
+            100_000,
+            40_000,
+            1_800_000_000,
+        )
+        .expect("receipt on-read");
+    let hash2 = leaf_hash(&rcpt2.canonical_bytes());
+    let cert2 = make_cert(hash2, 1_800_000_000);
+    quota3
+        .record_audit_certificate(&cert2.encode())
+        .expect("AUDC1 on-read");
+    drop(router3);
+    drop(quota3);
+    let quota4 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota4"));
+    let (st4, key4) = session_state(cfg(), &quota4, 0xA3);
+    let router4 = app(st4);
+    assert_eq!(
+        quota4.audit_payout_records().len(),
+        1,
+        "sin receipt retenido no se inventa pago"
+    );
+    let sv4 = body_json(
+        router4
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key4)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv4["audit_payouts_recovered"], 0);
+    assert_eq!(sv4["audit_paid_total_milli"], 8_000);
+    // El receipt llega al ledger persistido (p. ej. restaurado de backup).
+    quota4
+        .record_receipt_json(&serde_json::to_vec(&rcpt2).expect("json"))
+        .expect("persistir receipt");
+    let hash2_hex = encode_hex(&hash2);
+    let cres = router4
+        .clone()
+        .oneshot(req_get(
+            &format!("/v1/audit/certificate/{hash2_hex}"),
+            Some(&key4),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(cres.status(), StatusCode::OK);
+    assert_eq!(quota4.audit_payout_records().len(), 2, "GET liquida AUPA1");
+    let rec2 =
+        AuditPayoutRecord::decode_strict(&quota4.audit_payout_records()[1]).expect("AUPA1 on-read");
+    assert_eq!(rec2.certificate_id, cert2.certificate_id());
+    assert_eq!(rec2.total_milli, 8_000);
+    let sv5 = body_json(
+        router4
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key4)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv5["audit_payouts_persisted"], 2);
+    assert_eq!(sv5["audit_payouts_recovered"], 1);
+    assert_eq!(sv5["audit_paid_total_milli"], 16_000);
+    assert_eq!(sv5["audit_pool_remaining_milli"], 8_000);
+    assert_eq!(sv5["auditor_balances_milli"]["2"], 8_000);
+    assert_eq!(sv5["auditor_balances_milli"]["3"], 8_000);
+    assert_eq!(sv5["audit_pool_conserves"], true);
+    // Repetir GET: idempotente, sin tercer AUPA1 ni contador extra.
+    let cres2 = router4
+        .clone()
+        .oneshot(req_get(
+            &format!("/v1/audit/certificate/{hash2_hex}"),
+            Some(&key4),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(cres2.status(), StatusCode::OK);
+    assert_eq!(quota4.audit_payout_records().len(), 2);
+    let sv6 = body_json(
+        router4
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key4)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv6["audit_payouts_recovered"], 1);
+    assert_eq!(sv6["audit_paid_total_milli"], 16_000);
+    drop(router4);
+    drop(quota4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn privacy_tier_y_hardware_class_headers_fail_closed() {
     let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 5 }));

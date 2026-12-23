@@ -134,7 +134,11 @@ Al persistir un `AUDC1` nuevo (auto-certificación en `/v1/audit/verdict` o
   `audit_pool_mirror_fee_milli`, `audit_pool_retained_milli`,
   `audit_pool_remaining_milli`, `audit_paid_total_milli`,
   `auditor_balances_milli`, `audit_payouts_persisted`,
-  `audit_pool_conserves` y `audit_pool_no_debt`.
+  `audit_payouts_recovered`, `audit_pool_conserves` y `audit_pool_no_debt`.
+- **Recovery (`iter-78`)**: si un `AUDC1` quedó sin `AUPA1` (crash entre los
+  dos appends), se liquida al arrancar, en `GET /v1/audit/certificate/{hash}`
+  o en replay de `POST /v1/audit/certificate`; el `cu_used_milli` se recupera
+  del receipt persistido (`kind = 0`) si ya no está en memoria.
 
 ## Certificado consultable (`GET /v1/audit/certificate/{receipt_hash}`, `iter-77`)
 
@@ -148,17 +152,82 @@ Al persistir un `AUDC1` nuevo (auto-certificación en `/v1/audit/verdict` o
   `Cache-Control: no-store`.
 - Sin `If-None-Match`/304: la caché es del cliente o proxy.
 
+## Qué certifica MoEV y qué no (`iter-78`)
+
+**MoEV certifica integridad y no repudio del receipt; no certifica
+correctness de la inferencia.** El certificado `AUDC1` dice: «N auditores
+registrados confirmaron que este receipt está firmado por el rico, su hoja
+`BLAKE3(0x00 || canonical_bytes)` es la declarada, está incluido en el log de
+transparencia RFC 6962 y está dentro de la ventana de fraude». No dice: «los
+tokens son los que el modelo debía producir».
+
+| Afirmación | ¿La certifica `AUDC1`? | Nota |
+| --- | --- | --- |
+| Firma Ed25519 y no repudio del receipt | Sí | Verificación estricta en el auditor y en `AuditCertificate::verify`. |
+| Integridad de la hoja e inclusión RFC 6962 | Sí | Contra el checkpoint firmado con la misma pubkey. |
+| Ventana de fraude de 24 h y disjunción | Sí | `FraudWindow` y `auditor_node_id != accused_node_id`. |
+| Correctness de tokens/salidas (`in_root`/`out_root` reales) | **No** | El auditor no re-ejecuta el modelo; ver abajo `MCP` beta. |
+| `cu_used_milli` correcto | **No** (declarado) | Es el CU que declara el rico en el receipt; sin re-ejecución no se valida. Inflarlo le cuesta más CU y el tope del fondo lo trunca; no es ganancia neta. |
+| Completitud del log | **No** | Un receipt omitido no rompe la cadena de los presentes. |
+| Verdad de la entrada/salida, disponibilidad | **No** | Fuera del alcance del receipt. |
+
+**Lectura regulatoria prudente:** como evidencia técnica de *record-keeping*
+tamper-evident encaja con el **EU AI Act Art. 12** (logs automáticos,
+trazabilidad). **No** cubre el **Art. 14** (supervisión humana efectiva:
+capacidad de entender, anular o detener) ni una póliza de seguro de
+correctitud. Para Art. 14/seguro el rico necesita re-ejecución verificable
+(pool `MCP` o TEE) u otro control; `AUDC1` no debe venderse como «prueba de
+que el output es correcto».
+
+**Umbral de auditores:** `audit_certificate_threshold` es configurable
+(`2..=64`), default `2`. Para producción con 5 auditores se recomienda
+**3-de-5** (mayoría estricta): con fracción maliciosa `f = 0,2`, la
+probabilidad de quórum malo baja de `26,3 %` (2-de-5) a `5,8 %` (3-de-5); con
+`f = 0,3`, de `47,2 %` a `16,3 %`. `2-de-5` solo tolera 1 fallo/colusión y
+requiere 2; el default 2 se conserva por compatibilidad.
+
+## Recovery `AUDC1` → `AUPA1` (`iter-78`)
+
+`AUDC1` (`kind = 8`) y `AUPA1` (`kind = 9`) siguen siendo dos appends no
+transaccionales. Si el proceso cae entre ambos (o el append del pago falla),
+el pago no se pierde: es **reconciliable e idempotente**.
+
+- **Al arrancar (`build_router`)**: se escanean los `AUDC1` sin `AUPA1` y se
+  liquidan con `settlement_lock` y `AuditFundLedger` estricto (fail-closed:
+  un `CLCR1`/`AUPA1` ilegible no se ignora). El `cu_used_milli` sale del
+  receipt en memoria o, tras reinicio, del receipt persistido (`kind = 0`),
+  verificando su firma Ed25519 y su `leaf_hash` contra el certificado.
+- **On-read**: `GET /v1/audit/certificate/{receipt_hash}` liquida el `AUPA1`
+  si el certificado aún no estaba pagado (p. ej. el receipt llegó después).
+- **Replay**: un `POST /v1/audit/certificate` duplicado también reintenta la
+  liquidación pendiente antes de responder duplicado.
+- **Idempotencia**: el libro se reconstruye desde `CLCR1` + `AUPA1`; una vez
+  pagado un `certificate_id` o un `receipt_hash`, no se repite. El contador
+  `audit_payouts_recovered` en `/v1/audit/status` informa de los `AUPA1`
+  creados por recovery en esta instancia.
+- **Sin receipt en ningún sitio**: no se inventa CU; el pago queda en 0 sin
+  deuda (se registra aviso y el certificado sigue siendo consultable).
+
 ## Límites actuales (honestos)
 
 - El loop `moev auditor start` verifica integridad (firma, hash de hoja,
   inclusión en el log de transparencia): no recomputa tokens del modelo (el
   nodo pobre no tiene pesos). Los receipts sin prueba de inclusión o con
   ventana vencida se marcan `MismatchUnattributed` o se saltan.
+- **Correctness**: la beta de prefill multi-llamada (`moev-prefill::multicall`)
+  implementa compromiso Merkle de chunks con huellas `TOPLOC`, reto
+  determinista, apertura, comparación tolerante, recuento `3-de-5` y modelo de
+  coste; se prueba con el ejecutor Ring-Attention TCP sobre tensores
+  sintéticos. **No** está cableada aún a receipts/`AUDC1` ni medida con pesos
+  reales: a 128k, 5 llamadas cuestan `4,61 h` causales a `1 TFLOP/s` (71,6 %
+  atención) y el pool necesita shards de pesos (≈ `2,42 GB/nodo` para
+  `gpt-oss-20b` MXFP4 en 5 nodos). TEE real sigue en roadmap (`iter-79+`).
 - El descubrimiento es polling HTTP al gateway rico (`/v1/audit/work`); aún no
   hay registro en DHT ni empuje por canal.
-- La liquidación cubre solo el CU auditado de receipts aún retenidos en
-  memoria; un certificado de un receipt ausente paga 0 sin deuda.
-- `AUDC1` (`kind = 8`) y `AUPA1` (`kind = 9`) son dos appends: un fallo entre
-  ambos deja el certificado sin liquidar (no hay reintento automático).
+- `AUDC1` y `AUPA1` son dos appends (no una transacción); el recovery los
+  reconcilia al arrancar, on-read o en replay. Un certificado sin receipt
+  retenido en memoria ni en el ledger persistido paga 0 sin deuda.
+- `cu_used_milli` es declarado por el rico; el auditor no lo valida contra el
+  modelo sin re-ejecución (`MCP`/TEE).
 - `moev daemon` (consenso/DHT/relay) no tiene `--role`: es el plano de control
   del comité; un auditor puro no lo necesita.

@@ -86,6 +86,13 @@ pub trait QuotaReader: Send + Sync {
         let _ = id;
         None
     }
+
+    /// Copia de los receipts JSON persistidos (`kind = 0`) para recuperar el
+    /// `cu_used_milli` de un `AUDC1` sin liquidar (`iter-78`). Default: vacío
+    /// (cuota volátil sin ledger).
+    fn receipt_json_snapshot(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
     /// `true` si el saldo sobrevive reinicios (SessionLog en disco).
     /// La UI (F2/B12) usa esto para decidir el banner de cuota volátil.
     fn is_persistent(&self) -> bool {
@@ -583,6 +590,16 @@ impl QuotaReader for SessionLogQuota {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         e.receipts.get(id).cloned()
+    }
+
+    fn receipt_json_snapshot(&self) -> Vec<Vec<u8>> {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut out: Vec<Vec<u8>> = e.receipts.values().cloned().collect();
+        out.sort();
+        out
     }
 
     fn is_persistent(&self) -> bool {

@@ -158,3 +158,27 @@ SGX/SEV/TDX/CCA como familia de TEE con log de hashes. Este documento NO
 cita URLs específicas porque no se abrieron páginas durante la iteración
 (regla: solo se cita lo consultado de verdad); cada familia es identificable
 por su nombre y su organismo, y su inclusión aquí es de DISEÑO comparativo.
+
+## 6. Literatura 2024–2026 sobre verificación de inferencia y alcance del recibo (`iter-78`)
+
+Revisión de la iteración 78 (fuentes abiertas consultadas; datos reportados
+por sus autores, no reproducidos en esta máquina):
+
+| Trabajo | Qué prueba | Límite relevante para MoEV |
+| --- | --- | --- |
+| **PoSP / spML** (arXiv:2405.00295) | Cumplimiento racional por muestreo + arbitraje | No prueba correctness frente a actores irracionales/coludidos; el arbitraje necesita cómputo de `y_true`. |
+| **TopLoc** (arXiv:2501.16007, ICML 2025) | Consistencia de activaciones por hash local sensible top-k | No detecta decoding especulativo barato; tolerancia deja canal; requiere pesos/GPU en el verificador. |
+| **VeriLLM** (arXiv:2509.24257) | Re-ejecución de prefill por segmento + apertura de hojas | Ataque *prefill forgery* con modelo pequeño; requiere `≥ 1` verificador honesto y pesos. |
+| **Verde / RepOps** (arXiv:2502.19405) | Delegación con árbitro por operación (bisección) | Asume operaciones reproducibles y árbitro capaz de ejecutar. |
+| **DiFR** (arXiv:2511.20621) | Semilla de muestreo compartida / proyecciones de activación | Decisión estadística por batch, no prueba determinista. |
+| **Seal, Then Sample** (arXiv:2609.27367) y **FlashProve-Next** (arXiv:2611.33741) | Commit de fronteras antes del reto + apertura selectiva | Preprints; `FlashProve-Next` no cubre ring context parallelism; coste de pruebas. |
+| **zkLLM** (arXiv:2404.16109) y crítica zkML | Prueba criptográfica de ejecución fijada | `13B`/2k tokens ≈ `986 s` commit + `803 s` prove; no práctico para servir LLMs. |
+| **TEE attestation** (p. ej. Confidential Prompting, arXiv:2409.19134; TEE.Fail/DDRop 2026) | Pila medida ejecutada en hardware genuino | No prueba identidad de pesos ni correctness algorítmica; confianza en fabricante + ataques físicos recientes. |
+| **Dual-write / outbox** (imposibilidad de recovery solo-fuente, arXiv:2608.00501; transactional outbox) | Escritura de negocio + evento en una transacción; relay idempotente | Dos escrituras independientes no son atómicas; hace falta registro de aceptación del destino y deduplicación para reconciliar. |
+| **EU AI Act** Art. 12 vs Art. 14 (Reglamento (UE) 2024/1689) | Art. 12: logs automáticos y trazabilidad; Art. 14: supervisión humana efectiva | Logs tamper-evident no prueban correctness ni supervisión efectiva; «record-keeping como problema de diseño» (ScienceDirect 2026) señala que Art. 12 ni siquiera exige tamper-evidence por sí mismo. |
+
+Conclusión de posicionamiento (fijada en `docs/ROLES_DUAL.md` y `ADR-027`
+addendum `iter-78`): MoEV certifica **integridad/no repudio** del receipt
+(útil como evidencia técnica de Art. 12), **no correctness** (Art. 14/seguro)
+mientras no haya re-ejecución `MCP` cableada o TEE real. `cu_used_milli` es
+declarado por el rico; el auditor no lo valida sin re-ejecución.
