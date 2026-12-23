@@ -206,9 +206,28 @@ proptest! {
         } else {
             st.on_proposal(&bad_height).expect("altura correcta");
         }
+        let b1_hash = if height_skip == 1 {
+            bad_height.hash()
+        } else {
+            let b1 = Block {
+                height: 1,
+                parent: genesis,
+                payload_hash: [0x11; moev_consensus::HASH_LEN],
+                proposer: NodeId(0),
+            };
+            let h = b1.hash();
+            let _ = st.on_proposal(&b1).expect("altura 1");
+            h
+        };
+        // ADR-022: voto a altura 0 (génesis) rechazado siempre.
+        let zero_vote = moev_consensus::Vote::sign(&genesis, 0, NodeId(0), &keys[0]);
+        prop_assert!(matches!(
+            st.on_vote(&zero_vote),
+            Err(moev_consensus::ConsensusError::BadHeight)
+        ));
         // votante forastero
         let foreign_key = ed25519_dalek::SigningKey::from_bytes(&[0xEE; 32]);
-        let vote = moev_consensus::Vote::sign(&genesis, 0, NodeId(99), &foreign_key);
+        let vote = moev_consensus::Vote::sign(&b1_hash, 1, NodeId(99), &foreign_key);
         if foreign == 1 {
             prop_assert!(matches!(
                 st.on_vote(&vote),
@@ -216,7 +235,7 @@ proptest! {
             ));
         }
         // duplicado: la misma réplica vota dos veces
-        let legit = moev_consensus::Vote::sign(&genesis, 0, NodeId(0), &keys[0]);
+        let legit = moev_consensus::Vote::sign(&b1_hash, 1, NodeId(0), &keys[0]);
         st.on_vote(&legit).expect("primer voto");
         prop_assert!(matches!(
             st.on_vote(&legit),

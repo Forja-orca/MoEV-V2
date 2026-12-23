@@ -19,7 +19,6 @@
 //!
 //! Ejecutar: cargo test -p moev-consensus --test hotstuff_ledger_red -- --nocapture
 
-use ed25519_dalek::Verifier;
 use moev_agent::ledger::{Ledger, LedgerEntry, LedgerKind};
 use moev_consensus::wire::{WireBlock, WireMsg, WireQC, WireViewChange, WireVote};
 use moev_consensus::{
@@ -426,8 +425,11 @@ fn verify_vc_sig(state: &HotStuffState, vc: &ViewChange) -> bool {
         return false;
     };
     let sig = ed25519_dalek::Signature::from_bytes(&vc.sig);
-    pk.verify(&view_bytes(vc.new_view, vc.next_leader, vc.voter), &sig)
-        .is_ok()
+    pk.verify_strict(
+        &view_bytes(vc.new_view, vc.next_leader, vc.voter, vc.high_qc.as_ref()),
+        &sig,
+    )
+    .is_ok()
 }
 
 /// Espera con deadline un progreso concreto de una réplica.

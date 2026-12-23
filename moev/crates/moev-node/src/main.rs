@@ -2,10 +2,13 @@
 
 #![forbid(unsafe_code)]
 
-use moev_core::committee::LocalCommittee;
+use moev_core::committee::{CommitteeCandidate, LocalCommittee};
+use moev_core::credit::HardwareClass;
 use moev_core::model::{ModelConfig, TinyModel};
 use moev_core::platform::sim::SimClock;
-use moev_core::storage::SessionLog;
+use moev_core::storage::{
+    SessionLog, KIND_CLUSTER_CREDIT, KIND_QUOTA_APORTE, KIND_QUOTA_CONSUMO, KIND_RECEIPT,
+};
 use moev_core::verify::{reference_greedy_tokens, SpeculativeSession};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -60,15 +63,21 @@ fn saldo(opts: &Opts) {
         }
     };
     let records = log.records();
-    let aportado = records.iter().filter(|r| r.kind == 0).count();
-    let consumido: usize = records
+    let receipts = records.iter().filter(|r| r.kind == KIND_RECEIPT).count();
+    let aportes = records
         .iter()
-        .filter(|r| r.kind == 1)
-        .map(|r| r.payload.len())
-        .sum();
-    let saldo = i128::from(aportado as u64) - i128::from(consumido as u64);
+        .filter(|r| r.kind == KIND_QUOTA_APORTE)
+        .count();
+    let consumos = records
+        .iter()
+        .filter(|r| r.kind == KIND_QUOTA_CONSUMO)
+        .count();
+    let cluster_credits = records
+        .iter()
+        .filter(|r| r.kind == KIND_CLUSTER_CREDIT)
+        .count();
     println!(
-        "saldo CU (log local {}): aportado {aportado} receipts · consumido {consumido} tokens · saldo {saldo}",
+        "saldo local ({}): receipts(kind=0)={receipts} · aportes(kind=1)={aportes} · consumos(kind=2)={consumos} · cluster_credit(kind=3)={cluster_credits}",
         path.display()
     );
 }
@@ -161,11 +170,36 @@ fn parse_opts(args: &[String]) -> Opts {
 /// Semilla del fixture de selftest (misma en todas las plataformas).
 const SELFTEST_SEED: &[u8] = b"moev-selftest-v1";
 
+fn build_local_homogeneous_committee(session_id: u128, k: usize) -> LocalCommittee {
+    // Cableado real de `iter-58a` (`ADR-024 §5`): selecciona un comité
+    // estrictamente homogéneo vía `LocalCommittee::for_class`.
+    let candidates: Vec<CommitteeCandidate> = (0..k)
+        .map(|i| CommitteeCandidate {
+            node_id: u64::try_from(i + 1).unwrap_or(1),
+            hw_class: HardwareClass::Worker8GB,
+            score: 800,
+        })
+        .collect();
+    let classes: Vec<HardwareClass> = candidates.iter().map(|c| c.hw_class).collect();
+    let req =
+        LocalCommittee::verify_homogeneous_roster(&classes).expect("roster local homogéneo");
+    let (committee, _ids) = LocalCommittee::for_class(
+        SELFTEST_SEED,
+        session_id,
+        &candidates,
+        k,
+        0,
+        SimClock::new(),
+        Some(req),
+    )
+    .expect("comité homogéneo local");
+    committee
+}
+
 fn selftest(opts: &Opts) {
     eprintln!("INFO  selftest: iniciando verificación completa del núcleo");
     let k = opts.k.max(1);
-    let committee =
-        LocalCommittee::new(SELFTEST_SEED, 1, k, 0, SimClock::new()).expect("comité del selftest");
+    let committee = build_local_homogeneous_committee(1, k);
     let draft = TinyModel::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(1, committee, draft, 4, 3);
     let stats = session.run_until(40).expect("sesión del selftest");
@@ -198,11 +232,14 @@ fn selftest(opts: &Opts) {
     let log_path = opts.data_dir.join("selftest.moevlog");
     let mut log = SessionLog::create(&log_path).expect("ledger");
     for r in session.chain() {
-        log.append(0, &r.encode()).expect("append receipt");
+        log.append(KIND_RECEIPT, &r.encode())
+            .expect("append receipt");
     }
-    log.append(2, &root).expect("append root");
+    // No colisionar con `KIND_QUOTA_CONSUMO = 2` (JSON de gateway): la raíz
+    // Merkle se guarda aparte en `selftest.root`.
+    std::fs::write(opts.data_dir.join("selftest.root"), hex_root(&root)).expect("escribir raíz");
     let reopened = SessionLog::open(&log_path).expect("reabrir ledger");
-    assert_eq!(reopened.records().len(), session.chain().len() + 1);
+    assert_eq!(reopened.records().len(), session.chain().len());
 
     // 5. smoke FFI (buffer + ABI C)
     let ffi = moev_ffi::buffer_smoke().expect("smoke ffi");
@@ -221,8 +258,7 @@ fn selftest(opts: &Opts) {
 
 fn bench(opts: &Opts) {
     let k = opts.k.max(1);
-    let committee =
-        LocalCommittee::new(SELFTEST_SEED, 7, k, 0, SimClock::new()).expect("comité del bench");
+    let committee = build_local_homogeneous_committee(7, k);
     let draft = TinyModel::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(7, committee, draft, 4, 3);
     let target_tokens = opts.rounds * 3;
@@ -232,14 +268,18 @@ fn bench(opts: &Opts) {
     let stats = session.run_until(target_tokens).expect("sesión");
     let emitted = session.tokens().len() - before;
     let wall_ms = wall.elapsed().as_secs_f64() * 1000.0;
-    // rtt simulado en ms por ronda (iter-48: corregido error 1000× ms/s)
+    // Ley Spec v1.0 §10.1: `((K-1) * RTT) / b` ms de red por token (por ronda,
+    // no un RTT completo por token).
+    let hops = k.saturating_sub(1);
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss
     )]
+    let net_ms_per_tok = (hops as f64 * opts.rtt_ms as f64) / f64::from(stats.beta.max(1.0));
+    #[allow(clippy::cast_precision_loss)]
     for _ in 0..emitted {
-        per_token.push(wall_ms / emitted.max(1) as f64 + opts.rtt_ms as f64);
+        per_token.push(wall_ms / emitted.max(1) as f64 + net_ms_per_tok);
     }
     per_token.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let p50 = per_token.get(per_token.len() / 2).copied().unwrap_or(0.0);

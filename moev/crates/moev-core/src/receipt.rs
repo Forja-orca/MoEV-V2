@@ -19,6 +19,8 @@ use ed25519_dalek::{Signature, Signer};
 pub const RECEIPT_LEN: usize = 193;
 /// Longitud del cuerpo sin firma.
 pub const RECEIPT_BODY_LEN: usize = 129;
+/// Valor máximo de `fee` representable en 3 bytes LE (`u24`).
+pub const MAX_RECEIPT_FEE: u32 = 0x00FF_FFFF;
 /// Desplazamiento del `prev_hash` dentro del cuerpo.
 const PREV_HASH_OFF: usize = 22;
 
@@ -164,22 +166,22 @@ impl Receipt {
     /// # Errors
     /// Devuelve [`CoreError::BadSignature`] si no verifica.
     pub fn verify_signature(&self, pk: &ed25519_dalek::VerifyingKey) -> Result<(), CoreError> {
+        if self.fee > MAX_RECEIPT_FEE {
+            return Err(CoreError::BrokenChain(format!(
+                "fee {} excede MAX_RECEIPT_FEE ({MAX_RECEIPT_FEE})",
+                self.fee
+            )));
+        }
         pk.verify_strict(&self.body_bytes(), &self.sig)
             .map_err(|_| CoreError::BadSignature)
     }
 }
 
-/// Verifica la ESTRUCTURA de una cadena de receipts.
-///
-/// Comprueba `prev_hash` cero en el primero, enlaces prev→siguiente y la
-/// verificación cruzada de raíces. Las FIRMAS se verifican aparte con las
-/// claves del comité
-/// ([`verify_chain_with_keys`] o `Receipt::verify_signature`).
-///
-/// # Errors
-/// Devuelve [`CoreError::BrokenChain`] o [`CoreError::RootMismatch`] según la
-/// regla violada.
-pub fn verify_chain(chain: &[Receipt]) -> Result<(), CoreError> {
+/// Valida la estructura compartida de una cadena de receipts (`verify_chain` y
+/// `verify_chain_with_keys`, `iter-59a`): enlace `prev_hash`, cruce `in_root`,
+/// cota `fee <= 0xFFFFFF`, monotonía de `round` y avance estricto de `stage`
+/// dentro de la misma ronda.
+fn validate_chain_structure(chain: &[Receipt]) -> Result<(), CoreError> {
     if chain.is_empty() {
         return Err(CoreError::BrokenChain("cadena vacía".to_string()));
     }
@@ -188,7 +190,19 @@ pub fn verify_chain(chain: &[Receipt]) -> Result<(), CoreError> {
             "el primer receipt debe tener prev_hash cero".to_string(),
         ));
     }
+    if chain[0].fee > MAX_RECEIPT_FEE {
+        return Err(CoreError::BrokenChain(format!(
+            "receipt 0: fee {} excede MAX_RECEIPT_FEE",
+            chain[0].fee
+        )));
+    }
     for i in 1..chain.len() {
+        if chain[i].fee > MAX_RECEIPT_FEE {
+            return Err(CoreError::BrokenChain(format!(
+                "receipt {i}: fee {} excede MAX_RECEIPT_FEE",
+                chain[i].fee
+            )));
+        }
         let prev_enc = blake3::hash(&chain[i - 1].encode()).as_bytes().to_owned();
         if chain[i].prev_hash != prev_enc {
             return Err(CoreError::BrokenChain(format!(
@@ -196,14 +210,40 @@ pub fn verify_chain(chain: &[Receipt]) -> Result<(), CoreError> {
                 i - 1
             )));
         }
-        // La cruzada in_root[i] == out_root[i-1] aplica DENTRO de la misma
-        // ronda (mismo buffer de activaciones). Al cambiar de ronda el comité
-        // recomputa el buffer desde cero: in_root libre (§5.3 v1.1).
-        if chain[i].round == chain[i - 1].round && chain[i].in_root != chain[i - 1].out_root {
-            return Err(CoreError::RootMismatch);
+        if chain[i].round < chain[i - 1].round {
+            return Err(CoreError::BrokenChain(format!(
+                "receipt {i}: round retrocede ({} < {})",
+                chain[i].round,
+                chain[i - 1].round
+            )));
+        }
+        if chain[i].round == chain[i - 1].round {
+            if chain[i].stage <= chain[i - 1].stage {
+                return Err(CoreError::BrokenChain(format!(
+                    "receipt {i}: stage no avanza en ronda {} ({} <= {})",
+                    chain[i].round,
+                    chain[i].stage,
+                    chain[i - 1].stage
+                )));
+            }
+            // La cruzada in_root[i] == out_root[i-1] aplica DENTRO de la misma
+            // ronda (mismo buffer de activaciones). Al cambiar de ronda el comité
+            // recomputa el buffer desde cero: in_root libre (§5.3 v1.1).
+            if chain[i].in_root != chain[i - 1].out_root {
+                return Err(CoreError::RootMismatch);
+            }
         }
     }
     Ok(())
+}
+
+/// Verifica la ESTRUCTURA de una cadena de receipts.
+///
+/// # Errors
+/// Devuelve [`CoreError::BrokenChain`] o [`CoreError::RootMismatch`] según la
+/// regla violada.
+pub fn verify_chain(chain: &[Receipt]) -> Result<(), CoreError> {
+    validate_chain_structure(chain)
 }
 
 /// Versión de [`verify_chain`] que además verifica cada firma con las claves
@@ -211,31 +251,12 @@ pub fn verify_chain(chain: &[Receipt]) -> Result<(), CoreError> {
 /// sesión y el selftest).
 ///
 /// # Errors
-/// Igual que [`verify_chain`].
+/// Igual que [`verify_chain`] más [`CoreError::BadStage`] / [`CoreError::BadSignature`].
 pub fn verify_chain_with_keys(
     chain: &[Receipt],
     keys: &[ed25519_dalek::VerifyingKey],
 ) -> Result<(), CoreError> {
-    if chain.is_empty() {
-        return Err(CoreError::BrokenChain("cadena vacía".to_string()));
-    }
-    if chain[0].prev_hash != [0_u8; 32] {
-        return Err(CoreError::BrokenChain(
-            "el primer receipt debe tener prev_hash cero".to_string(),
-        ));
-    }
-    for i in 1..chain.len() {
-        let prev_enc = blake3::hash(&chain[i - 1].encode()).as_bytes().to_owned();
-        if chain[i].prev_hash != prev_enc {
-            return Err(CoreError::BrokenChain(format!(
-                "receipt {i}: prev_hash ≠ BLAKE3(receipt {})",
-                i - 1
-            )));
-        }
-        if chain[i].round == chain[i - 1].round && chain[i].in_root != chain[i - 1].out_root {
-            return Err(CoreError::RootMismatch);
-        }
-    }
+    validate_chain_structure(chain)?;
     for receipt in chain {
         let stage = usize::from(receipt.stage);
         if stage >= keys.len() {

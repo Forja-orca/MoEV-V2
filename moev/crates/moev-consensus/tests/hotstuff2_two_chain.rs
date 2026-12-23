@@ -146,6 +146,17 @@ fn hotstuff2_rechaza_high_qc_fabricado_en_view_change() {
     });
     assert_eq!(
         c.states[0].apply_view_change(&vc),
+        Err(ConsensusError::BadSignature)
+    );
+    let mut forged = c.states[3].clone();
+    forged.high_qc = Some(QC {
+        block: [0xAB; HASH_LEN],
+        height: 55,
+        votes: Vec::new(),
+    });
+    let vc_noq = forged.sign_new_view(1, NodeId(1), &c.keys[3]);
+    assert_eq!(
+        c.states[0].apply_view_change(&vc_noq),
         Err(ConsensusError::NoQuorum)
     );
     assert_eq!(c.states[0].view, 0);

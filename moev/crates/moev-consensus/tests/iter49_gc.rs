@@ -79,8 +79,28 @@ fn view_change_rechaza_lider_foraneo() {
         Err(ConsensusError::UnknownLeader)
     ));
     assert_eq!(st.view, 0, "la vista no avanza con un view-change inválido");
-    // Líder legítimo: se acepta.
-    let vc_ok = st.sign_new_view(1, NodeId(1), &keys[0]);
-    st.apply_view_change(&vc_ok).expect("líder del comité");
+    // Un solo ViewChange legítimo NO debe avanzar la vista (ADR-022: exige 2f+1).
+    let vc_one = st.sign_new_view(1, NodeId(1), &keys[0]);
+    st.apply_view_change(&vc_one).expect("buffer válido");
+    assert_eq!(st.view, 0, "1/4 no alcanza quórum 2f+1 = 3");
+    let vc_two = st.sign_new_view(1, NodeId(1), &keys[1]);
+    // Firmar como votante 1 y 2 desde sus estados.
+    let mut vc2 = vc_two;
+    vc2.voter = NodeId(1);
+    vc2.sig = ed25519_dalek::Signer::sign(
+        &keys[1],
+        &moev_consensus::view_bytes(1, NodeId(1), NodeId(1), vc2.high_qc.as_ref()),
+    )
+    .to_bytes();
+    let mut vc3 = st.sign_new_view(1, NodeId(1), &keys[2]);
+    vc3.voter = NodeId(2);
+    vc3.sig = ed25519_dalek::Signer::sign(
+        &keys[2],
+        &moev_consensus::view_bytes(1, NodeId(1), NodeId(2), vc3.high_qc.as_ref()),
+    )
+    .to_bytes();
+    st.apply_view_change(&vc2).expect("2/4 buffer");
+    assert_eq!(st.view, 0, "2/4 aún no alcanza quórum 2f+1 = 3");
+    st.apply_view_change(&vc3).expect("3/4 quórum alcanzado");
     assert_eq!(st.view, 1);
 }

@@ -239,16 +239,24 @@ pub struct ClusterReceipt {
 fn validate_shards_and_alloc(
     cluster_id: [u8; 32],
     session_id: u128,
+    coordinator_id: u64,
+    model_id: &str,
     gross_milli: u64,
     shards: &[ShardReceipt],
+    expected_worker_pks: Option<&std::collections::BTreeMap<u64, VerifyingKey>>,
 ) -> Result<(crate::credit::ClusterAllocation, [u8; 32]), String> {
+    if model_id.is_empty() {
+        return Err("cluster receipt sin model_id".into());
+    }
     if shards.is_empty() {
         return Err("cluster receipt sin shards".into());
     }
     let mut seen = BTreeSet::new();
     let mut members = Vec::with_capacity(shards.len());
     let mut leaf_hashes = Vec::with_capacity(shards.len());
-    let mut worker_count = 0_usize;
+    let mut worker_ids = Vec::with_capacity(shards.len());
+    let mut layer_ranges: Vec<(u16, u16)> = Vec::with_capacity(shards.len());
+    let mut coord_count = 0_usize;
     for s in shards {
         if s.cluster_id != cluster_id {
             return Err(format!("shard node={} de otro cluster_id", s.node_id));
@@ -259,14 +267,31 @@ fn validate_shards_and_alloc(
         if !seen.insert(s.node_id) {
             return Err(format!("shard node_id duplicado: {}", s.node_id));
         }
-        if s.rol != Rol::Coordinator {
-            worker_count += 1;
+        if let Some(pks) = expected_worker_pks {
+            let expected = pks
+                .get(&s.node_id)
+                .ok_or_else(|| format!("pubkey no pineada para node={}", s.node_id))?;
+            if s.pubkey != expected.to_bytes() {
+                return Err(format!("pubkey inesperada para node={}", s.node_id));
+            }
+        }
+        if s.rol == Rol::Coordinator {
+            coord_count += 1;
+            if s.node_id != coordinator_id {
+                return Err(format!(
+                    "shard coordinador {} != coordinator_id {coordinator_id}",
+                    s.node_id
+                ));
+            }
+        } else {
+            worker_ids.push(s.node_id);
             if s.layer_end <= s.layer_start {
                 return Err(format!(
                     "rango de capas inválido en worker {}: {}..{}",
                     s.node_id, s.layer_start, s.layer_end
                 ));
             }
+            layer_ranges.push((s.layer_start, s.layer_end));
         }
         s.verify()?;
         members.push(ClusterMember {
@@ -276,7 +301,29 @@ fn validate_shards_and_alloc(
         });
         leaf_hashes.push(s.leaf_hash());
     }
-    let bonus = scaled_coord_bonus_mille(worker_count);
+    if shards.len() > 1 && coord_count != 1 {
+        return Err(format!(
+            "clúster multi-nodo exige exactamente 1 coordinador (encontrados: {coord_count})"
+        ));
+    }
+    if worker_ids.is_empty() {
+        return Err("cluster receipt sin workers".into());
+    }
+    let expected_cid = compute_cluster_id(coordinator_id, &worker_ids, model_id)?;
+    if expected_cid != cluster_id {
+        return Err("cluster_id no coincide con compute_cluster_id(coord, workers, model)".into());
+    }
+    // Verifica cobertura no solapada y contigua de capas entre workers.
+    layer_ranges.sort_unstable();
+    for pair in layer_ranges.windows(2) {
+        if pair[0].1 != pair[1].0 {
+            return Err(format!(
+                "rango de capas no contiguo/solapado: {}..{} y {}..{}",
+                pair[0].0, pair[0].1, pair[1].0, pair[1].1
+            ));
+        }
+    }
+    let bonus = scaled_coord_bonus_mille(worker_ids.len());
     let alloc = distribuir_cluster_cu(gross_milli, &members, bonus)?;
     for (s, &(node_id, share)) in shards.iter().zip(alloc.shares.iter()) {
         if s.node_id != node_id || s.cu_earned_milli != share {
@@ -333,8 +380,24 @@ impl ClusterReceipt {
         ts_secs: u64,
         coordinator_key: &SigningKey,
     ) -> Result<Self, String> {
-        let (alloc, root) =
-            validate_shards_and_alloc(cluster_id, session_id, gross_milli, &shards)?;
+        let (alloc, root) = validate_shards_and_alloc(
+            cluster_id,
+            session_id,
+            coordinator_id,
+            model_id,
+            gross_milli,
+            &shards,
+            None,
+        )?;
+        if shards.len() > 1 {
+            let coord_pk = coordinator_key.verifying_key().to_bytes();
+            let Some(coord_shard) = shards.iter().find(|s| s.rol == Rol::Coordinator) else {
+                return Err("falta shard coordinador".into());
+            };
+            if coord_shard.pubkey != coord_pk {
+                return Err("pubkey de coordinador != shard coordinador".into());
+            }
+        }
         let mut r = Self {
             cluster_id,
             session_id,
@@ -361,6 +424,27 @@ impl ClusterReceipt {
     /// # Errors
     /// Devuelve `String` con la causa exacta del rechazo ante cualquier manipulación.
     pub fn verify(&self, expected_coordinator_pk: &VerifyingKey) -> Result<(), String> {
+        self.verify_internal(expected_coordinator_pk, None)
+    }
+
+    /// Verifica además cada shard contra un mapa externo de claves públicas pineadas
+    /// (`iter-59a`: evita claves efímeras inventadas por un coordinador malicioso).
+    ///
+    /// # Errors
+    /// Devuelve `String` si alguna clave, firma, cobertura o conservación falla.
+    pub fn verify_with_worker_keys(
+        &self,
+        expected_coordinator_pk: &VerifyingKey,
+        expected_worker_pks: &std::collections::BTreeMap<u64, VerifyingKey>,
+    ) -> Result<(), String> {
+        self.verify_internal(expected_coordinator_pk, Some(expected_worker_pks))
+    }
+
+    fn verify_internal(
+        &self,
+        expected_coordinator_pk: &VerifyingKey,
+        expected_worker_pks: Option<&std::collections::BTreeMap<u64, VerifyingKey>>,
+    ) -> Result<(), String> {
         if self.coordinator_pubkey != expected_coordinator_pk.to_bytes() {
             return Err("pubkey de coordinador inesperada".into());
         }
@@ -368,11 +452,22 @@ impl ClusterReceipt {
         expected_coordinator_pk
             .verify_strict(&self.canonical_bytes(), &sig)
             .map_err(|_| "firma de coordinador inválida".to_string())?;
+        if self.shards.len() > 1 {
+            let Some(coord_shard) = self.shards.iter().find(|s| s.rol == Rol::Coordinator) else {
+                return Err("falta shard coordinador".into());
+            };
+            if coord_shard.pubkey != expected_coordinator_pk.to_bytes() {
+                return Err("pubkey de coordinador != shard coordinador".into());
+            }
+        }
         let (alloc, root) = validate_shards_and_alloc(
             self.cluster_id,
             self.session_id,
+            self.coordinator_id,
+            &self.model_id,
             self.gross_milli,
             &self.shards,
+            expected_worker_pks,
         )?;
         if root != self.shards_merkle_root {
             return Err("raíz Merkle de shards no coincide".into());
@@ -542,11 +637,33 @@ impl ClusterCreditRecord {
                 .ok_or("overflow sumando shares CLCR1")?;
             participants.push((nid, NodeHardware::new(hw_class, tee_byte == 1), rol, share));
         }
-        if gross_milli != net_pool_milli.saturating_add(fee_milli) {
+        if participants.is_empty() {
+            return Err("CLCR1 sin participantes".into());
+        }
+        let expected_total = net_pool_milli
+            .checked_add(fee_milli)
+            .ok_or("overflow gross = net_pool + fee")?;
+        if gross_milli != expected_total {
             return Err("gross != net_pool + fee".into());
         }
-        if net_pool_milli != sum_shares.saturating_add(dust_milli) {
+        let expected_net = sum_shares
+            .checked_add(dust_milli)
+            .ok_or("overflow net_pool = Σ shares + dust")?;
+        if net_pool_milli != expected_net {
             return Err("net_pool != Σ shares + dust".into());
+        }
+        // Tasa de seguridad ADR-023 <= 5% (+1 mCU margen truncamiento) y bonus <= 25%.
+        let max_fee = gross_milli
+            .saturating_mul(u64::from(crate::credit::TOTAL_FEE_MILLE))
+            .div_ceil(1_000);
+        if fee_milli > max_fee {
+            return Err("fee_milli excede cota ADR-023".into());
+        }
+        let max_bonus = net_pool_milli
+            .saturating_mul(u64::from(crate::credit::COORD_BONUS_CAP_MILLE))
+            .div_ceil(1_000);
+        if coord_bonus_milli > max_bonus {
+            return Err("coord_bonus_milli excede cap 25% ADR-023".into());
         }
         Ok(Self {
             session_id,
@@ -801,5 +918,35 @@ mod tests {
         assert_eq!(hw_from_tag(4), Some(HardwareClass::GpuT4));
         assert_eq!(hw_from_tag(5), None);
         assert_eq!(hw_from_tag(6), None);
+    }
+
+    #[test]
+    fn test_clcr1_overflow_and_pinned_worker_keys_rejected() {
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        let (rcpt, coord_key) = build_cluster_receipt(2, w8, 57_600);
+        // Overflow que saturating_add aceptaba en versión anterior -> rechazado ahora.
+        let mut overflow = rcpt.to_credit_record();
+        overflow.gross_milli = u64::MAX;
+        overflow.net_pool_milli = u64::MAX;
+        overflow.fee_milli = 100;
+        assert!(ClusterCreditRecord::decode_strict(&overflow.encode()).is_err());
+
+        // Clave externa pineada distinta -> rechazado.
+        let mut pinned = std::collections::BTreeMap::new();
+        pinned.insert(0, coord_key.verifying_key());
+        pinned.insert(1, key(1).verifying_key());
+        pinned.insert(2, key(2).verifying_key());
+        assert!(rcpt
+            .verify_with_worker_keys(&coord_key.verifying_key(), &pinned)
+            .is_ok());
+        pinned.insert(2, key(99).verifying_key());
+        assert!(rcpt
+            .verify_with_worker_keys(&coord_key.verifying_key(), &pinned)
+            .is_err());
+
+        // cluster_id alterado -> rechazado.
+        let mut bad_cid = rcpt;
+        bad_cid.cluster_id[0] ^= 0xFF;
+        assert!(bad_cid.verify(&coord_key.verifying_key()).is_err());
     }
 }

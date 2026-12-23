@@ -39,6 +39,7 @@ pub enum Msg {
 }
 
 /// Attestation del tramo: hash `blake3` de (`seq` || `total` || `data` || `relay_id`).
+///
 /// El nodo destino la recalcula y compara — si no coincide, el tramo se
 /// descarta (integridad end-to-end sin confiar en el relay).
 #[must_use]

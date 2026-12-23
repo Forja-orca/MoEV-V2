@@ -443,10 +443,13 @@ fn q6_vc_particion_durante_view_change() {
     let _voto3 = states[3]
         .on_proposal(&block3)
         .expect("minoría acepta h3 tras saneo");
-    let vc_heal: moev_consensus::ViewChange = states[0].on_timeout(NodeId(2), &keys[0]);
+    let target_view = states[3].view + 1;
+    let vcs_heal: Vec<moev_consensus::ViewChange> = (0..3_usize)
+        .map(|i| states[i].sign_new_view(target_view, NodeId(2), &keys[i]))
+        .collect();
     states[3]
-        .apply_view_change(&vc_heal)
-        .expect("VC de saneamiento aplicado");
+        .apply_view_change_quorum(&vcs_heal)
+        .expect("quórum 2f+1 de VC de saneamiento aplicado");
     let h3 = block3.hash();
     let votos_mayoria: Vec<moev_consensus::Vote> = (0..3_u64)
         .map(|i| {
