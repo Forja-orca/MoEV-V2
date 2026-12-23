@@ -305,17 +305,26 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   `pubkey_hex` fuera del JSON y verificar firma, inclusión y STH por separado.
   Run CI [`51180862836`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51180862836)
   **5/5 `success`**, **15/15 pins**.
-- **iter-55a** ([`docs/AUDIT_ITER55A.md`](docs/AUDIT_ITER55A.md), `evidence/iter55a-workspace-gates.log`):
+- **iter-55a** ([`docs/AUDIT_ITER55A.md`](docs/AUDIT_ITER55A.md), PR [#11](https://github.com/Forja-orca/MoEV-V2/pull/11) `295182b`):
   `Retry-After` racional exacto `u128`, `log_capped` **fail-closed (`503`)**,
   `hold_guard` dentro de `spawn_blocking(settle)`, digesto de keychain y URL/modelos
   fail-closed, `moev saldo` fail-closed (`RC=1` ante `.moevlog` corrupto), FSM
   por acción + backoff exponencial + `try_append` + `is_finite()` en
   `moev-agent`, autodetect `python3`/`python` en `join-rpc-worker.sh`, y filtro
-  PS por env var + verificación real Ed25519 en `soak_cluster.py`. Gates
-  locales: **69 suites, 326 passed** ci-debug; **45 suites, 267 passed**
-  release; soak real 10 s `OLMoE-1B` `evidence/iter55a-olmoe-soak-real.jsonl`
-  (`5/5` `ed25519`); **16/16 pins** en `ci-raiz.yml` (pendiente de CI del PR y
-  revisión).
+  PS por env var + verificación real Ed25519 en `soak_cluster.py`. Run CI
+  [`51190085816`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51190085816)
+  **5/5 `success`**, **16/16 pins**.
+- **iter-56 (`ADR-023`, `iter-56e`, `iter-56d`)** ([`docs/AUDIT_ITER56.md`](docs/AUDIT_ITER56.md), [`docs/ITER56_CLUSTER_EVIDENCE.md`](docs/ITER56_CLUSTER_EVIDENCE.md)):
+  `iter-56a` (PR [#12](https://github.com/Forja-orca/MoEV-V2/pull/12) `8a0bb95`),
+  `iter-56b` (PR [#13](https://github.com/Forja-orca/MoEV-V2/pull/13) `0ac7454`),
+  `iter-56c` (PR [#14](https://github.com/Forja-orca/MoEV-V2/pull/14) `100397f`, CI `51209155472` **5/5 `success`**),
+  `iter-56e` (`GATEWAY_VERSION = "iter-56e-hardened"`, PR [#15](https://github.com/Forja-orca/MoEV-V2/pull/15) `6487036`, CI `51212643046` **5/5 `success`**, `FC-06..21` y `FE-03..27`),
+  y prueba real *single-node* vs **2 workers RPC loopback** `iter-56d`
+  (`evidence/iter56d-rpc-cluster-real.log`, **17/17 pins**,
+  `pins/ITER56_CLUSTER_PROOF.sha256`): `gpt-oss-20b` `PM_MB` coord
+  `10.120,7→318,1 MB` (`−96,9 %`, `eval 3,71 tok/s`), `qwen3-30b-a3b`
+  `13.969,0→271,4 MB` (`−98,1 %`, `eval 5,12 tok/s`, fix Windows MSVC
+  `1→16 MiB` `/STACK:16777216`), `6/6` `CLCR1` (`kind=3`) verificados.
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a
@@ -332,7 +341,7 @@ número que no rastree a un log en `evidence/`.
 **Sin modelo real**: moev-ffi compila sin enlazar llama.cpp y los tests de
 modelo real se saltan con mensaje claro. Sin modelo NO se afirma nada.
 
-## Economía de clúster (`ADR-023`, `iter-56b`)
+## Economía de clúster (`ADR-023`, `iter-56`)
 
 MoEV unifica la capa económica (`crates/moev-core/src/credit.rs`) con el motor
 distribuido (`ggml-rpc-server --split-mode layer`) bajo el principio *"nadie
@@ -357,11 +366,16 @@ carga el modelo solo"*:
   `τ_arranque`). Un clúster `8×8 GB + Coord` (`13,0 RH`) sirve `M20B`
   (`177,84 CU/h` netos); `16×8 GB + Coord` (`25,0 RH`) sirve `M230B`
   (`342,00 CU/h` netos).
-- **`/health` del gateway**: expone `economics_spec`, `resource_unit`,
-  `base_mcu_per_rh`, `fee_total_mille`, `hardware_class`, `tee_tier_a`,
-  `cluster_id`, `active_nodes` y `cluster_rh_per_hour_mille`. El registro
-  `SessionLog kind = 3`, `ClusterReceipt` Merkle y `X-Cluster-Id` llegan en
-  `iter-56c`.
+- **`/health` y liquidación (`iter-56c`/`56d`)**: `/health` expone
+  `economics_spec`, `resource_unit`, `base_mcu_per_rh`, `fee_total_mille`,
+  `hardware_class`, `tee_tier_a`, `cluster_id`, `active_nodes` y
+  `cluster_rh_per_hour_mille`. La cabecera opcional `X-Cluster-Id` registra
+  `SessionLog kind = 3` (`CLCR1`) con bonus entero Opción A
+  `scaled_coord_bonus_mille(N)` (`N=2→75‰`, `N=8→150‰`, `N=16→212‰`, tope
+  `250‰`); `shards_merkle_root` sigue en `[0; 32]` hasta que los workers
+  firmen shards sobre `ggml-rpc`. Verificado con 2 workers RPC loopback reales
+  (`gpt-oss-20b` y `qwen3-30b-a3b`,
+  [`docs/ITER56_CLUSTER_EVIDENCE.md`](docs/ITER56_CLUSTER_EVIDENCE.md)).
 
 ## Estructura del repo
 

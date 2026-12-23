@@ -77,10 +77,14 @@ desbalanceado. Coste: una proba extra por batch — O(1) de ancho de banda.
 
 ## §3. [A] Justicia del desvío — DRR ponderado por aporte (Shreedhar–Varghese)
 
-El derecho a absorber desvíos sigue el aporte real: pesos `w_i` del
-`DESIGN_CREDIT_LEDGER.md` §4 (per-mille: decode 1000, prefill 800,
-almacenamiento 300-400; §7: 1 h de prefill = 80,0 h de uso). Quantum
-`Q_i = q·w_i` con déficit que acarrea (DRR, O(1) por decisión):
+El derecho a absorber desvíos sigue el aporte real calibrado por
+*resource-hour* (`RH`) según [`ADR-023-fair-cluster-economics.md`](ADR-023-fair-cluster-economics.md)
+(`iter-56`, sustituyendo la ponderación heredada de `DESIGN_CREDIT_LEDGER.md`
+§4/§7 que daba `133,95×` Prefill/Decode): paridad `Prefill = 1,0`, `Decode = 1,0`,
+`Coordinator = 1,0` (con bonus escalado `isqrt` de Opción A hasta `25 %` cuando
+`N ≥ 2` workers), `Frio = 0,6`, `Auditoria = 1,2`, `BASE_MCU_PER_RH = 14.400 mCU/RH`
+y `τ_total = 5 %`. Quantum `Q_i = q·w_i` con déficit que acarrea (DRR, O(1) por
+decisión):
 
 - **Teorema (Shreedhar–Varghese 1995)**: `|S_i/w_i − S_j/w_j| ≤ 2q` — la
   desviación entre dos clusters es **independiente de N y de w**: un cluster

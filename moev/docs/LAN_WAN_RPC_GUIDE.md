@@ -69,7 +69,19 @@ python scripts/simulate_rpc_network.py --assert-physics
 python scripts/simulate_rpc_network.py --model gpt-oss-20b --workers 2 --kv-type q8_0 --ctx 4096 --cached
 ```
 
+## 4. Nota Windows MSVC para modelos MoE profundos (`≥ 40` capas)
+
+En Windows, MSVC asigna por defecto `SizeOfStackReserve = 1 MiB` (`1048576 B`),
+frente a `8 MiB` habituales en Linux. Con `qwen3-30b-a3b` (`48` capas, `3033`
+nodos) sobre 2 workers `ggml-rpc-server`, `llama-server.exe` terminó con
+`0xC00000FD` (`STATUS_STACK_OVERFLOW`) incluso con `--no-warmup -np 1`. Al
+elevar la reserva de pila a **`16 MiB`** (flag de enlazador MSVC
+`/STACK:16777216`), `qwen3-rpc-2w` cargó y sirvió sin errores (`eval_avg = 5,12
+tok/s`, coordinador `PM_MB = 271,4 MB`, ver
+[`ITER56_CLUSTER_EVIDENCE.md`](ITER56_CLUSTER_EVIDENCE.md)).
+
 > **Honestidad de estado**: la ejecución real verificada en este repositorio es
 > multi-proceso sobre loopback TCP en una estación física (`olmoe-7b` en
-> `iter-46`, `gpt-oss-20b` 12,11 GB en `iter-47`). El despliegue sobre 2+ PCs
-> físicos distintos en LAN/WAN sigue pendiente de prueba en campo con estos scripts.
+> `iter-46`, `gpt-oss-20b` 12,11 GB en `iter-47` y `iter-56d`, y
+> `qwen3-30b-a3b` 18,56 GB en `iter-56d`). El despliegue sobre 2+ PCs físicos
+> distintos en LAN/WAN sigue pendiente de prueba en campo con estos scripts.

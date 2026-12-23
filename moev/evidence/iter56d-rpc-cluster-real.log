@@ -1,0 +1,504 @@
+===== IDENTIDAD Y HASHES (2026-12-23T00:56:33Z) =====
+scope: multi-process loopback TCP RPC on ONE physical Windows host (NOT separate physical machines)
+threads_coord=16 threads_worker=16 ctx_size=2048 host_cpu=2x Intel Xeon E5-2680 v4 (28C/56T)
+gpt_oss_gguf: D:/Models/lmstudio-community/gpt-oss-20b-GGUF/gpt-oss-20b-MXFP4.gguf (read-only original)
+gpt_oss_size_bytes: 12109565632
+gpt_oss_mtime_before: 1756766331
+gpt_oss_mtime_after: 1756766331
+gguf_original_unchanged=1
+qwen3_gguf: D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf (18556685824 B)
+rpc_server_orig_sha256: 2aca711c97a3d8f969c7aa56706601c83f40547071630d2bd9610a98ba170691 (PE SizeOfStackReserve=1048576)
+llama_server_orig_sha256: 6c972668e48decdc2372a2b65bdec649910aa4e40f36ac1683564688e93d59d2 (PE SizeOfStackReserve=1048576)
+rpc_server_16m_scratch_sha256: 8b08bfb748a876d4c7084e95a3e6a86453a206b6805b64b9b5a5c791185487ec (PE SizeOfStackReserve=16777216, used ONLY for qwen3-rpc-2w)
+llama_server_16m_scratch_sha256: 4c244b5e984468fbf0e13fe9e808aa68946b93e32766da46253e2ad062ba50d5 (PE SizeOfStackReserve=16777216, used ONLY for qwen3-rpc-2w)
+moev_gateway_sha256: 17034cddbf7e6ee8c8856a539f12aafe093bad647738bfd03648310802560704
+windows_stack_fix_note: qwen3-rpc-2w (48 layers, 3033 graph nodes) crashed with 0xC00000FD (STATUS_STACK_OVERFLOW) on MSVC default 1 MiB stack even with --no-warmup -np 1; resolved with scratch PE SizeOfStackReserve=16 MiB (recommend MSVC /STACK:16777216 on Windows).
+
+===== CASO: gptoss-single (model=gpt-oss-20b, rpc=False) =====
+health: {"active_nodes": 1, "base_mcu_per_rh": 14400, "bind": "127.0.0.1", "chat_output": "harmony", "chat_template": "llama-server", "cluster_id": null, "cluster_rh_per_hour_mille": 1500, "economics_spec": "ADR-023", "enable_thinking": null, "fee_total_mille": 50, "hardware_class": "worker-8gb", "max_concurrent_streams": 64, "models": ["gpt-oss-20b", "standard"], "port": 8095, "quota_mode": "session-log", "reasoning_effort": "low", "receipt_key_persistent": true, "receipt_pubkey": "588f4a2143c06753c6092c7a140ca3f72253259a53569c29624893560e997f42", "resource_unit": "resource-hour", "status": "ok", "tee_tier_a": false, "transparency_log_persisted": false, "transparency_spec": "RFC-6962-BLAKE3", "transparency_tree_size": 0, "version": "iter-56e-hardened", "volatile_keys": true}
+auth_without_key_http=401
+req1_ms=4376 content='4' cluster_id=None receipt_id=rcpt-0bf86470a0187fd4
+req1_usage: {"completion_tokens": 16, "cu_used_milli": 16, "prompt_tokens": 79, "saldo_milli": 999999984, "total_tokens": 95}
+req2_ms=4982 content='7'
+req2_usage: {"completion_tokens": 15, "cu_used_milli": 15, "prompt_tokens": 104, "saldo_milli": 999999969, "total_tokens": 119}
+req3_sse_ms=6036 done=1 text='red, blue, yellow'
+req3_sse_usage: {"completion_tokens": 27, "cu_used_milli": 27, "prompt_tokens": 75, "saldo_milli": 999999942, "total_tokens": 102}
+no_channel_or_think_leak=1 transparency_tree_size=3
+moevlog_bytes=1731 moevlog_total_records=7 clcr1_kind3_count=0
+eval_tok_s=[7.55, 7.09, 6.99] eval_tok_s_avg=7.21
+prompt_eval_tok_s=[33.69, 35.27, 32.97] prompt_eval_tok_s_avg=33.98
+process_stats: [{"CPU_s": 316.02, "Id": 108564, "PM_MB": 10120.7, "ProcessName": "llama-server", "WS_MB": 20879}, {"CPU_s": 0.14, "Id": 52424, "PM_MB": 4.2, "ProcessName": "moev-gateway", "WS_MB": 9.5}]
+--- llama -lv 4 evidence ---
+0.00.010.730 I cmn  common_param: device_info:
+0.00.031.438 I common_params_fit_impl: getting device memory data for initial parameters:
+0.00.995.573 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |
+0.00.995.585 I common_memory_breakdown_print: |   - Host               |                 2024 =  1854 +      72 +      98                |
+0.00.995.586 I common_memory_breakdown_print: |   - CPU_REPACK         |                 9682 =  9682 +       0 +       0                |
+0.01.215.735 I common_params_fit_impl: projected to use 2024 MiB of host memory vs. 229255 MiB of total host memory
+0.01.215.750 I common_params_fit_impl: will leave 227230 >= 1024 MiB of system memory, no changes needed
+0.01.215.817 I common_fit_params: successfully fit params to free device memory
+0.01.215.826 I common_fit_params: fitting params to free memory took 1.18 seconds
+0.06.048.411 I load_tensors: offloading output layer to GPU
+0.06.048.429 I load_tensors: offloading 23 repeating layers to GPU
+0.06.048.430 I load_tensors: offloaded 25/25 layers to GPU
+0.06.048.441 I load_tensors:   CPU_Mapped model buffer size =  1200.95 MiB
+0.06.048.443 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.446 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.449 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.451 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.453 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.455 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.459 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.462 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.464 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.466 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.468 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.470 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.473 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.475 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.477 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.479 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.481 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.483 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.485 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.487 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.489 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.491 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.493 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.495 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.497 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.499 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.502 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.504 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.506 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.508 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.510 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.513 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.515 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.517 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.519 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.522 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.524 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.526 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.528 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.530 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.532 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.534 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.537 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.538 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.540 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.542 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.544 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.546 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.548 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.550 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.552 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.554 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.556 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.558 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.561 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.563 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.565 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.567 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.570 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.572 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.574 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.577 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.579 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.581 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.583 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.585 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.588 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.590 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.592 I load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+0.06.048.594 I load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+0.06.048.596 I load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+0.06.048.599 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.06.048.602 I load_tensors:   CPU_REPACK model buffer size =  9682.03 MiB
+0.27.846.260 I llama_kv_cache:        CPU KV buffer size =    48.00 MiB
+0.27.858.541 I llama_kv_cache:        CPU KV buffer size =    24.00 MiB
+0.27.877.319 I sched_reserve:        CPU compute buffer size =    98.70 MiB
+0.27.877.335 I sched_reserve: graph: nodes = 1353, splits = 1, input objects = 4, input tensors = 14
+0.34.007.589 I slot print_timing: id  0 | task 0 | prompt eval time =    2344.61 ms /    79 tokens (   29.68 ms per token,    33.69 tokens per second)
+0.34.007.610 I slot print_timing: id  0 | task 0 |        eval time =    1986.63 ms /    16 tokens (  132.44 ms per token,     7.55 tokens per second)
+0.34.007.613 I slot print_timing: id  0 | task 0 |       total time =    4331.24 ms /    95 tokens
+0.34.007.616 I slot print_timing: id  0 | task 0 |    graphs reused =         15
+0.34.007.619 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.38.968.071 I slot print_timing: id  0 | task 18 | prompt eval time =    2948.58 ms /   104 tokens (   28.35 ms per token,    35.27 tokens per second)
+0.38.968.095 I slot print_timing: id  0 | task 18 |        eval time =    1973.85 ms /    15 tokens (  140.99 ms per token,     7.09 tokens per second)
+0.38.968.099 I slot print_timing: id  0 | task 18 |       total time =    4922.43 ms /   119 tokens
+0.38.968.101 I slot print_timing: id  0 | task 18 |    graphs reused =         28
+0.38.968.105 I slot print_timing: id  0 | task 18 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.45.013.928 I slot print_timing: id  0 | task 35 | prompt eval time =    2274.73 ms /    75 tokens (   30.33 ms per token,    32.97 tokens per second)
+0.45.013.946 I slot print_timing: id  0 | task 35 |        eval time =    3717.25 ms /    27 tokens (  142.97 ms per token,     6.99 tokens per second)
+0.45.013.950 I slot print_timing: id  0 | task 35 |       total time =    5991.98 ms /   102 tokens
+0.45.013.953 I slot print_timing: id  0 | task 35 |    graphs reused =         53
+0.45.013.956 I slot print_timing: id  0 | task 35 |   graph reallocs =          0    /     0        (same size) / (changed size)
+
+===== CASO: gptoss-rpc-2w (model=gpt-oss-20b, rpc=True) =====
+health: {"active_nodes": 3, "base_mcu_per_rh": 14400, "bind": "127.0.0.1", "chat_output": "harmony", "chat_template": "llama-server", "cluster_id": "cluster-loopback-gptoss-2w", "cluster_rh_per_hour_mille": 4000, "economics_spec": "ADR-023", "enable_thinking": null, "fee_total_mille": 50, "hardware_class": "worker-8gb", "max_concurrent_streams": 64, "models": ["gpt-oss-20b", "standard"], "port": 8095, "quota_mode": "session-log", "reasoning_effort": "low", "receipt_key_persistent": true, "receipt_pubkey": "60b6ab507232a8ffce34cdcfb0a9761f033e3a7e17c12238da3e7de94cdc1892", "resource_unit": "resource-hour", "status": "ok", "tee_tier_a": false, "transparency_log_persisted": false, "transparency_spec": "RFC-6962-BLAKE3", "transparency_tree_size": 0, "version": "iter-56e-hardened", "volatile_keys": true}
+auth_without_key_http=401
+req1_ms=8116 content='4' cluster_id='cluster-loopback-gptoss-2w' receipt_id=rcpt-bb8018fd255603a6
+req1_usage: {"completion_tokens": 16, "cu_used_milli": 16, "prompt_tokens": 79, "saldo_milli": 999999984, "total_tokens": 95}
+req2_ms=8954 content='7'
+req2_usage: {"completion_tokens": 15, "cu_used_milli": 15, "prompt_tokens": 104, "saldo_milli": 999999969, "total_tokens": 119}
+req3_sse_ms=10474 done=1 text='red, blue, yellow'
+req3_sse_usage: {"completion_tokens": 27, "cu_used_milli": 27, "prompt_tokens": 75, "saldo_milli": 999999942, "total_tokens": 102}
+no_channel_or_think_leak=1 transparency_tree_size=3
+moevlog_bytes=2364 moevlog_total_records=10 clcr1_kind3_count=3
+clcr1[1]: {"cluster_id_hex": "c98077eb0536bb3e8805b29f45651b5aa49db99ed98fe7dc047747391d88dd46", "conservation_ok": true, "coord_bonus_milli": 1, "coordinator_id": 0, "dust_milli": 2, "fee_milli": 0, "gross_milli": 16, "net_pool_milli": 16, "participants": [{"hw_tag": 0, "node_id": 0, "rol_tag": 4, "share_milli": 4, "tee": 0}, {"hw_tag": 1, "node_id": 1, "rol_tag": 0, "share_milli": 5, "tee": 0}, {"hw_tag": 1, "node_id": 2, "rol_tag": 0, "share_milli": 5, "tee": 0}], "session_id_hex": "3e491bd2c7b56754ba2e034289b07a25", "shards_merkle_root_hex": "0000000000000000000000000000000000000000000000000000000000000000", "ts_secs": 1797986868}
+clcr1[2]: {"cluster_id_hex": "c98077eb0536bb3e8805b29f45651b5aa49db99ed98fe7dc047747391d88dd46", "conservation_ok": true, "coord_bonus_milli": 0, "coordinator_id": 0, "dust_milli": 2, "fee_milli": 0, "gross_milli": 15, "net_pool_milli": 15, "participants": [{"hw_tag": 0, "node_id": 0, "rol_tag": 4, "share_milli": 3, "tee": 0}, {"hw_tag": 1, "node_id": 1, "rol_tag": 0, "share_milli": 5, "tee": 0}, {"hw_tag": 1, "node_id": 2, "rol_tag": 0, "share_milli": 5, "tee": 0}], "session_id_hex": "23f849cbfeed558999cf80b55a21ce69", "shards_merkle_root_hex": "0000000000000000000000000000000000000000000000000000000000000000", "ts_secs": 1797986877}
+clcr1[3]: {"cluster_id_hex": "c98077eb0536bb3e8805b29f45651b5aa49db99ed98fe7dc047747391d88dd46", "conservation_ok": true, "coord_bonus_milli": 0, "coordinator_id": 0, "dust_milli": 2, "fee_milli": 1, "gross_milli": 27, "net_pool_milli": 26, "participants": [{"hw_tag": 0, "node_id": 0, "rol_tag": 4, "share_milli": 6, "tee": 0}, {"hw_tag": 1, "node_id": 1, "rol_tag": 0, "share_milli": 9, "tee": 0}, {"hw_tag": 1, "node_id": 2, "rol_tag": 0, "share_milli": 9, "tee": 0}], "session_id_hex": "6da58ff15630f57a75f101761e845afb", "shards_merkle_root_hex": "0000000000000000000000000000000000000000000000000000000000000000", "ts_secs": 1797986888}
+eval_tok_s=[3.63, 3.77, 3.74] eval_tok_s_avg=3.71
+prompt_eval_tok_s=[20.13, 20.1, 21.65] prompt_eval_tok_s_avg=20.63
+process_stats: [{"CPU_s": 218.41, "Id": 16196, "PM_MB": 5854.9, "ProcessName": "ggml-rpc-server", "WS_MB": 5703.2}, {"CPU_s": 220.34, "Id": 166276, "PM_MB": 5520.9, "ProcessName": "ggml-rpc-server", "WS_MB": 5422.3}, {"CPU_s": 67.41, "Id": 135000, "PM_MB": 318.1, "ProcessName": "llama-server", "WS_MB": 11111.2}, {"CPU_s": 0.09, "Id": 70644, "PM_MB": 4.2, "ProcessName": "moev-gateway", "WS_MB": 9.5}]
+--- worker banners ---
+Starting RPC server v11.0.0
+  endpoint       : 127.0.0.1:50052
+  local cache    : n/a
+Devices:
+  CPU: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (229255 MiB, 60810 MiB free)
+  transport      : TCP
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+Starting RPC server v11.0.0
+  endpoint       : 127.0.0.1:50053
+  local cache    : n/a
+Devices:
+  CPU: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (229255 MiB, 60810 MiB free)
+  transport      : TCP
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+--- llama -lv 4 evidence ---
+0.00.044.730 I cmn  common_param: device_info:
+0.00.046.480 I cmn  common_param:   - RPC0    : 127.0.0.1:50052 (229255 MiB, 60823 MiB free)
+0.00.048.429 I cmn  common_param:   - RPC1    : 127.0.0.1:50053 (229255 MiB, 60823 MiB free)
+0.00.065.598 I common_params_fit_impl: getting device memory data for initial parameters:
+0.01.575.434 I common_memory_breakdown_print: | memory breakdown [MiB]     |  total    free    self   model   context   compute    unaccounted |
+0.01.575.451 I common_memory_breakdown_print: |   - RPC0 (127.0.0.1:50052) | 229255 = 60701 + (5815 =  5613 +      38 +     164) +      162739 |
+0.01.575.453 I common_memory_breakdown_print: |   - RPC1 (127.0.0.1:50053) | 229255 = 60701 + (5506 =  5336 +      34 +     136) +      163048 |
+0.01.575.455 I common_memory_breakdown_print: |   - Host                   |                    655 =   586 +       0 +      68                |
+0.01.848.621 I common_params_fit_impl: projected memory use with initial parameters [MiB]:
+0.01.848.639 I common_params_fit_impl:   - RPC0 (127.0.0.1:50052): 229255 total,   5815 used,  54885 free vs. target of   1024
+0.01.848.642 I common_params_fit_impl:   - RPC1 (127.0.0.1:50053): 229255 total,   5506 used,  55194 free vs. target of   1024
+0.01.848.644 I common_params_fit_impl: projected to use 11321 MiB of device memory vs. 121402 MiB of free device memory
+0.01.848.646 I common_params_fit_impl: targets for free memory can be met on all devices, no changes needed
+0.01.848.774 I common_fit_params: successfully fit params to free device memory
+0.01.848.788 I common_fit_params: fitting params to free memory took 1.78 seconds
+0.02.122.594 I llama_prepare_model_devices: using device RPC0 (127.0.0.1:50052) (unknown id) - 60799 MiB free
+0.02.124.767 I llama_prepare_model_devices: using device RPC1 (127.0.0.1:50053) (unknown id) - 60799 MiB free
+0.05.632.651 I load_tensors: offloading output layer to GPU
+0.05.632.666 I load_tensors: offloading 23 repeating layers to GPU
+0.05.632.668 I load_tensors: offloaded 25/25 layers to GPU
+0.05.632.679 I load_tensors:   CPU_Mapped model buffer size =   586.82 MiB
+0.05.632.683 I load_tensors: RPC0[127.0.0.1:50052] model buffer size =  5613.03 MiB
+0.05.632.686 I load_tensors: RPC0[127.0.0.1:50053] model buffer size =  5336.32 MiB
+1.23.611.586 I llama_kv_cache: RPC0[127.0.0.1:50052] KV buffer size =    24.00 MiB
+1.23.612.818 I llama_kv_cache: RPC0[127.0.0.1:50053] KV buffer size =    24.00 MiB
+1.23.624.574 I llama_kv_cache: RPC0[127.0.0.1:50052] KV buffer size =    14.00 MiB
+1.23.628.780 I llama_kv_cache: RPC0[127.0.0.1:50053] KV buffer size =    10.00 MiB
+1.23.803.302 I sched_reserve: RPC0[127.0.0.1:50052] compute buffer size =   164.28 MiB
+1.23.803.322 I sched_reserve: RPC0[127.0.0.1:50053] compute buffer size =   113.64 MiB
+1.23.803.327 I sched_reserve:        CPU compute buffer size =    68.54 MiB
+1.23.803.336 I sched_reserve: graph: nodes = 1353, splits = 3, input objects = 4, input tensors = 14
+1.34.158.433 I slot print_timing: id  0 | task 0 | prompt eval time =    3924.29 ms /    79 tokens (   49.67 ms per token,    20.13 tokens per second)
+1.34.158.456 I slot print_timing: id  0 | task 0 |        eval time =    4127.87 ms /    16 tokens (  275.19 ms per token,     3.63 tokens per second)
+1.34.158.459 I slot print_timing: id  0 | task 0 |       total time =    8052.16 ms /    95 tokens
+1.34.158.462 I slot print_timing: id  0 | task 0 |    graphs reused =         15
+1.34.158.465 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+1.37.309.783 I slot print_timing: id  0 | task 18 | prompt processing, n_tokens =    100, progress = 0.96, t =   3.11 s / 32.18 tokens per second
+1.43.093.023 I slot print_timing: id  0 | task 18 | prompt eval time =    5173.48 ms /   104 tokens (   49.75 ms per token,    20.10 tokens per second)
+1.43.093.051 I slot print_timing: id  0 | task 18 |        eval time =    3717.05 ms /    15 tokens (  265.50 ms per token,     3.77 tokens per second)
+1.43.093.055 I slot print_timing: id  0 | task 18 |       total time =    8890.53 ms /   119 tokens
+1.43.093.058 I slot print_timing: id  0 | task 18 |    graphs reused =         28
+1.43.093.061 I slot print_timing: id  0 | task 18 |   graph reallocs =          0    /     0        (same size) / (changed size)
+1.53.567.836 I slot print_timing: id  0 | task 35 | prompt eval time =    3464.98 ms /    75 tokens (   46.20 ms per token,    21.65 tokens per second)
+1.53.567.852 I slot print_timing: id  0 | task 35 |        eval time =    6949.30 ms /    27 tokens (  267.28 ms per token,     3.74 tokens per second)
+1.53.567.856 I slot print_timing: id  0 | task 35 |       total time =   10414.28 ms /   102 tokens
+1.53.567.859 I slot print_timing: id  0 | task 35 |    graphs reused =         53
+1.53.567.862 I slot print_timing: id  0 | task 35 |   graph reallocs =          0    /     0        (same size) / (changed size)
+
+===== CASO: qwen3-single (model=qwen3-30b-a3b, rpc=False) =====
+health: {"active_nodes": 1, "base_mcu_per_rh": 14400, "bind": "127.0.0.1", "chat_output": "raw", "chat_template": "llama-server", "cluster_id": null, "cluster_rh_per_hour_mille": 1500, "economics_spec": "ADR-023", "enable_thinking": false, "fee_total_mille": 50, "hardware_class": "worker-8gb", "max_concurrent_streams": 64, "models": ["qwen3-30b-a3b", "standard"], "port": 8095, "quota_mode": "session-log", "reasoning_effort": null, "receipt_key_persistent": true, "receipt_pubkey": "74ebea5459ede0f1ea55ff0e818d23c2d57eb6d015c2c9ea8964068774501887", "resource_unit": "resource-hour", "status": "ok", "tee_tier_a": false, "transparency_log_persisted": false, "transparency_spec": "RFC-6962-BLAKE3", "transparency_tree_size": 0, "version": "iter-56e-hardened", "volatile_keys": true}
+auth_without_key_http=401
+req1_ms=1507 content='Four' cluster_id=None receipt_id=rcpt-7105d68748e973cd
+req1_usage: {"completion_tokens": 2, "cu_used_milli": 2, "prompt_tokens": 24, "saldo_milli": 999999998, "total_tokens": 26}
+req2_ms=1097 content='7'
+req2_usage: {"completion_tokens": 2, "cu_used_milli": 2, "prompt_tokens": 49, "saldo_milli": 999999996, "total_tokens": 51}
+req3_sse_ms=1095 done=1 text='Red, Blue, Yellow'
+req3_sse_usage: {"completion_tokens": 6, "cu_used_milli": 6, "prompt_tokens": 20, "saldo_milli": 999999990, "total_tokens": 26}
+no_channel_or_think_leak=1 transparency_tree_size=3
+moevlog_bytes=1725 moevlog_total_records=7 clcr1_kind3_count=0
+eval_tok_s=[8.58, 9.86, 9.52] eval_tok_s_avg=9.32
+prompt_eval_tok_s=[17.54, 39.08, 32.19] prompt_eval_tok_s_avg=29.6
+process_stats: [{"CPU_s": 148.23, "Id": 128396, "PM_MB": 13969, "ProcessName": "llama-server", "WS_MB": 30046.1}, {"CPU_s": 0.05, "Id": 196720, "PM_MB": 4.2, "ProcessName": "moev-gateway", "WS_MB": 9.5}]
+--- llama -lv 4 evidence ---
+0.00.019.899 I cmn  common_param: device_info:
+0.00.053.243 I common_params_fit_impl: getting device memory data for initial parameters:
+0.00.994.555 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
+0.00.994.575 I common_memory_breakdown_print: |   - Host               |                  4540 =  4258 +     192 +      90                |
+0.00.994.577 I common_memory_breakdown_print: |   - CPU_REPACK         |                 13432 = 13432 +       0 +       0                |
+0.01.172.715 I common_params_fit_impl: projected to use 4540 MiB of host memory vs. 229255 MiB of total host memory
+0.01.172.746 I common_params_fit_impl: will leave 224714 >= 1024 MiB of system memory, no changes needed
+0.01.172.958 I common_fit_params: successfully fit params to free device memory
+0.01.172.990 I common_fit_params: fitting params to free memory took 1.12 seconds
+0.07.455.655 I load_tensors: offloading output layer to GPU
+0.07.455.681 I load_tensors: offloading 47 repeating layers to GPU
+0.07.455.682 I load_tensors: offloaded 49/49 layers to GPU
+0.07.455.690 I load_tensors:   CPU_Mapped model buffer size =   410.36 MiB
+0.07.455.693 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.695 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.696 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.698 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.699 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.700 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.701 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.703 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.704 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.705 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.706 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.708 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.709 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.710 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.711 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.713 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.714 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.715 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.716 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.718 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.719 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.721 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.722 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.723 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.724 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.726 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.727 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.728 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.729 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.731 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.732 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.733 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.734 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.736 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.737 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.738 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.739 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.740 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.742 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.743 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.744 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.745 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.746 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.747 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.749 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.750 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.751 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.752 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.753 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.754 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.755 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.757 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.758 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.759 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.760 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.761 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.762 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.763 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.765 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.766 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.767 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.768 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.769 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.770 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.772 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.773 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.774 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.775 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.777 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.778 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.780 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.781 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.782 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.783 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.784 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.786 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.787 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.788 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.789 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.790 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.791 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.792 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.794 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.795 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.796 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.797 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.798 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.799 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.800 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.802 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.803 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.804 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.805 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.806 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.807 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.809 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.810 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.811 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.812 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.813 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.814 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.816 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.817 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.818 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.819 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.820 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.821 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.822 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.824 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.825 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.826 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.828 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.829 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.830 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.831 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.833 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.834 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.835 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.836 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.838 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.839 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.840 I load_tensors:   CPU_Mapped model buffer size =     0.00 MiB
+0.07.455.841 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.842 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.843 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.844 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.845 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.847 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.848 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.849 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.850 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.851 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.852 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.853 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.855 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.856 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.857 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.858 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.859 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.860 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.861 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.863 I load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+0.07.455.864 I load_tensors:   CPU_Mapped model buffer size =   158.32 MiB
+0.07.455.865 I load_tensors:   CPU_Mapped model buffer size =     1.01 MiB
+0.07.455.867 I load_tensors:   CPU_REPACK model buffer size = 13432.50 MiB
+0.49.325.391 I llama_kv_cache:        CPU KV buffer size =   192.00 MiB
+0.49.361.399 I sched_reserve:        CPU compute buffer size =    90.05 MiB
+0.49.361.421 I sched_reserve: graph: nodes = 3033, splits = 1, input objects = 4, input tensors = 9
+0.52.666.824 I slot print_timing: id  0 | task 0 | prompt eval time =    1368.40 ms /    24 tokens (   57.02 ms per token,    17.54 tokens per second)
+0.52.666.840 I slot print_timing: id  0 | task 0 |        eval time =     116.57 ms /     2 tokens (  116.57 ms per token,     8.58 tokens per second)
+0.52.666.842 I slot print_timing: id  0 | task 0 |       total time =    1484.97 ms /    26 tokens
+0.52.666.844 I slot print_timing: id  0 | task 0 |    graphs reused =          1
+0.52.666.846 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.53.754.520 I slot print_timing: id  0 | task 3 | prompt eval time =     972.36 ms /    38 tokens (   25.59 ms per token,    39.08 tokens per second)
+0.53.754.541 I slot print_timing: id  0 | task 3 |        eval time =     101.45 ms /     2 tokens (  101.45 ms per token,     9.86 tokens per second)
+0.53.754.543 I slot print_timing: id  0 | task 3 |       total time =    1073.82 ms /    40 tokens
+0.53.754.545 I slot print_timing: id  0 | task 3 |    graphs reused =          1
+0.53.754.548 I slot print_timing: id  0 | task 3 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.54.851.883 I slot print_timing: id  0 | task 6 | prompt eval time =     528.16 ms /    17 tokens (   31.07 ms per token,    32.19 tokens per second)
+0.54.851.896 I slot print_timing: id  0 | task 6 |        eval time =     525.00 ms /     6 tokens (  105.00 ms per token,     9.52 tokens per second)
+0.54.851.898 I slot print_timing: id  0 | task 6 |       total time =    1053.17 ms /    23 tokens
+0.54.851.899 I slot print_timing: id  0 | task 6 |    graphs reused =          5
+0.54.851.901 I slot print_timing: id  0 | task 6 |   graph reallocs =          0    /     0        (same size) / (changed size)
+
+===== CASO: qwen3-rpc-2w (model=qwen3-30b-a3b, rpc=True) =====
+health: {"active_nodes": 3, "base_mcu_per_rh": 14400, "bind": "127.0.0.1", "chat_output": "raw", "chat_template": "llama-server", "cluster_id": "cluster-loopback-qwen3-2w", "cluster_rh_per_hour_mille": 4000, "economics_spec": "ADR-023", "enable_thinking": false, "fee_total_mille": 50, "hardware_class": "worker-8gb", "max_concurrent_streams": 64, "models": ["qwen3-30b-a3b", "standard"], "port": 8095, "quota_mode": "session-log", "reasoning_effort": null, "receipt_key_persistent": true, "receipt_pubkey": "b8ae9d675bf348cfb82fc1ab3be213d04c819d8d7dd452a36f3126ea9700a0b2", "resource_unit": "resource-hour", "status": "ok", "tee_tier_a": false, "transparency_log_persisted": false, "transparency_spec": "RFC-6962-BLAKE3", "transparency_tree_size": 0, "version": "iter-56e-hardened", "volatile_keys": true}
+auth_without_key_http=401
+req1_ms=1339 content='Four' cluster_id='cluster-loopback-qwen3-2w' receipt_id=rcpt-7b618ea4370e7a80
+req1_usage: {"completion_tokens": 2, "cu_used_milli": 2, "prompt_tokens": 24, "saldo_milli": 999999998, "total_tokens": 26}
+req2_ms=1491 content='7'
+req2_usage: {"completion_tokens": 2, "cu_used_milli": 2, "prompt_tokens": 49, "saldo_milli": 999999996, "total_tokens": 51}
+req3_sse_ms=1652 done=1 text='Red, Blue, Yellow'
+req3_sse_usage: {"completion_tokens": 6, "cu_used_milli": 6, "prompt_tokens": 20, "saldo_milli": 999999990, "total_tokens": 26}
+no_channel_or_think_leak=1 transparency_tree_size=3
+moevlog_bytes=2358 moevlog_total_records=10 clcr1_kind3_count=3
+clcr1[1]: {"cluster_id_hex": "1d54e44a62d1febcf229055a87979d035f0a96306591714e998d0429059d00f8", "conservation_ok": true, "coord_bonus_milli": 0, "coordinator_id": 0, "dust_milli": 2, "fee_milli": 0, "gross_milli": 2, "net_pool_milli": 2, "participants": [{"hw_tag": 0, "node_id": 0, "rol_tag": 4, "share_milli": 0, "tee": 0}, {"hw_tag": 1, "node_id": 1, "rol_tag": 0, "share_milli": 0, "tee": 0}, {"hw_tag": 1, "node_id": 2, "rol_tag": 0, "share_milli": 0, "tee": 0}], "session_id_hex": "fa73d592e8abdbe6e96050d370e514ed", "shards_merkle_root_hex": "0000000000000000000000000000000000000000000000000000000000000000", "ts_secs": 1797987366}
+clcr1[2]: {"cluster_id_hex": "1d54e44a62d1febcf229055a87979d035f0a96306591714e998d0429059d00f8", "conservation_ok": true, "coord_bonus_milli": 0, "coordinator_id": 0, "dust_milli": 2, "fee_milli": 0, "gross_milli": 2, "net_pool_milli": 2, "participants": [{"hw_tag": 0, "node_id": 0, "rol_tag": 4, "share_milli": 0, "tee": 0}, {"hw_tag": 1, "node_id": 1, "rol_tag": 0, "share_milli": 0, "tee": 0}, {"hw_tag": 1, "node_id": 2, "rol_tag": 0, "share_milli": 0, "tee": 0}], "session_id_hex": "1d4a1e179ff5da4ae658737da61e6433", "shards_merkle_root_hex": "0000000000000000000000000000000000000000000000000000000000000000", "ts_secs": 1797987367}
+clcr1[3]: {"cluster_id_hex": "1d54e44a62d1febcf229055a87979d035f0a96306591714e998d0429059d00f8", "conservation_ok": true, "coord_bonus_milli": 0, "coordinator_id": 0, "dust_milli": 1, "fee_milli": 0, "gross_milli": 6, "net_pool_milli": 6, "participants": [{"hw_tag": 0, "node_id": 0, "rol_tag": 4, "share_milli": 1, "tee": 0}, {"hw_tag": 1, "node_id": 1, "rol_tag": 0, "share_milli": 2, "tee": 0}, {"hw_tag": 1, "node_id": 2, "rol_tag": 0, "share_milli": 2, "tee": 0}], "session_id_hex": "5aaf572d4c2885224089e12a64deb1a9", "shards_merkle_root_hex": "0000000000000000000000000000000000000000000000000000000000000000", "ts_secs": 1797987369}
+eval_tok_s=[3.36, 5.31, 6.7] eval_tok_s_avg=5.12
+prompt_eval_tok_s=[23.96, 31.39, 21.01] prompt_eval_tok_s_avg=25.45
+process_stats: [{"CPU_s": 66.22, "Id": 72896, "PM_MB": 9266.2, "ProcessName": "ggml-rpc-server", "WS_MB": 9125.4}, {"CPU_s": 58.95, "Id": 161060, "PM_MB": 8794.8, "ProcessName": "ggml-rpc-server", "WS_MB": 8690.8}, {"CPU_s": 36.34, "Id": 72952, "PM_MB": 271.4, "ProcessName": "llama-server", "WS_MB": 17626.3}, {"CPU_s": 0.06, "Id": 179788, "PM_MB": 4.2, "ProcessName": "moev-gateway", "WS_MB": 9.5}]
+--- worker banners ---
+Starting RPC server v11.0.0
+  endpoint       : 127.0.0.1:50052
+  local cache    : n/a
+Devices:
+  CPU: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (229255 MiB, 60043 MiB free)
+  transport      : TCP
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+Starting RPC server v11.0.0
+  endpoint       : 127.0.0.1:50053
+  local cache    : n/a
+Devices:
+  CPU: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (229255 MiB, 60042 MiB free)
+  transport      : TCP
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+--- llama -lv 4 evidence ---
+0.00.034.514 I cmn  common_param: device_info:
+0.00.036.082 I cmn  common_param:   - RPC0    : 127.0.0.1:50052 (229255 MiB, 59979 MiB free)
+0.00.037.760 I cmn  common_param:   - RPC1    : 127.0.0.1:50053 (229255 MiB, 59978 MiB free)
+0.00.055.043 I common_params_fit_impl: getting device memory data for initial parameters:
+0.00.985.573 I common_memory_breakdown_print: | memory breakdown [MiB]     |  total    free    self   model   context   compute    unaccounted |
+0.00.985.585 I common_memory_breakdown_print: |   - RPC0 (127.0.0.1:50052) | 229255 = 59923 + (9212 =  8975 +     100 +     136) +      160119 |
+0.00.985.587 I common_memory_breakdown_print: |   - RPC1 (127.0.0.1:50053) | 229255 = 59923 + (8757 =  8548 +      92 +     116) +      160574 |
+0.00.985.588 I common_memory_breakdown_print: |   - Host                   |                    215 =   166 +       0 +      48                |
+0.01.069.775 I common_params_fit_impl: projected memory use with initial parameters [MiB]:
+0.01.069.791 I common_params_fit_impl:   - RPC0 (127.0.0.1:50052): 229255 total,   9212 used,  50711 free vs. target of   1024
+0.01.069.792 I common_params_fit_impl:   - RPC1 (127.0.0.1:50053): 229255 total,   8757 used,  51165 free vs. target of   1024
+0.01.069.794 I common_params_fit_impl: projected to use 17969 MiB of device memory vs. 119846 MiB of free device memory
+0.01.069.795 I common_params_fit_impl: targets for free memory can be met on all devices, no changes needed
+0.01.069.806 I common_fit_params: successfully fit params to free device memory
+0.01.069.814 I common_fit_params: fitting params to free memory took 1.01 seconds
+0.01.179.905 I llama_prepare_model_devices: using device RPC0 (127.0.0.1:50052) (unknown id) - 60023 MiB free
+0.01.181.670 I llama_prepare_model_devices: using device RPC1 (127.0.0.1:50053) (unknown id) - 60023 MiB free
+0.05.086.034 I load_tensors: offloading output layer to GPU
+0.05.086.048 I load_tensors: offloading 47 repeating layers to GPU
+0.05.086.049 I load_tensors: offloaded 49/49 layers to GPU
+0.05.086.056 I load_tensors:   CPU_Mapped model buffer size =   166.92 MiB
+0.05.086.059 I load_tensors: RPC0[127.0.0.1:50052] model buffer size =  8975.63 MiB
+0.05.086.061 I load_tensors: RPC0[127.0.0.1:50053] model buffer size =  8548.79 MiB
+1.45.926.973 I llama_kv_cache: RPC0[127.0.0.1:50052] KV buffer size =   100.00 MiB
+1.46.392.653 I llama_kv_cache: RPC0[127.0.0.1:50053] KV buffer size =    92.00 MiB
+1.46.723.971 I sched_reserve: RPC0[127.0.0.1:50052] compute buffer size =   136.70 MiB
+1.46.723.985 I sched_reserve: RPC0[127.0.0.1:50053] compute buffer size =   100.68 MiB
+1.46.723.987 I sched_reserve:        CPU compute buffer size =    48.20 MiB
+1.46.723.993 I sched_reserve: graph: nodes = 3033, splits = 3, input objects = 4, input tensors = 9
+1.50.286.672 I slot print_timing: id  0 | task 0 | prompt eval time =    1001.74 ms /    24 tokens (   41.74 ms per token,    23.96 tokens per second)
+1.50.286.685 I slot print_timing: id  0 | task 0 |        eval time =     297.75 ms /     2 tokens (  297.75 ms per token,     3.36 tokens per second)
+1.50.286.687 I slot print_timing: id  0 | task 0 |       total time =    1299.49 ms /    26 tokens
+1.50.286.689 I slot print_timing: id  0 | task 0 |    graphs reused =          1
+1.50.286.691 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+1.51.767.439 I slot print_timing: id  0 | task 3 | prompt eval time =    1210.53 ms /    38 tokens (   31.86 ms per token,    31.39 tokens per second)
+1.51.767.455 I slot print_timing: id  0 | task 3 |        eval time =     188.29 ms /     2 tokens (  188.29 ms per token,     5.31 tokens per second)
+1.51.767.457 I slot print_timing: id  0 | task 3 |       total time =    1398.82 ms /    40 tokens
+1.51.767.460 I slot print_timing: id  0 | task 3 |    graphs reused =          1
+1.51.767.462 I slot print_timing: id  0 | task 3 |   graph reallocs =          0    /     0        (same size) / (changed size)
+1.53.419.445 I slot print_timing: id  0 | task 6 | prompt eval time =     809.20 ms /    17 tokens (   47.60 ms per token,    21.01 tokens per second)
+1.53.419.456 I slot print_timing: id  0 | task 6 |        eval time =     746.52 ms /     6 tokens (  149.30 ms per token,     6.70 tokens per second)
+1.53.419.459 I slot print_timing: id  0 | task 6 |       total time =    1555.72 ms /    23 tokens
+1.53.419.461 I slot print_timing: id  0 | task 6 |    graphs reused =          5
+1.53.419.462 I slot print_timing: id  0 | task 6 |   graph reallocs =          0    /     0        (same size) / (changed size)
+
+===== SUMMARY TABLE (SINGLE-NODE VS 2-WORKER RPC LOOPBACK, -t 16) =====
+===== CHEQUEO DE FUGA DE KEY =====
+sk_moev_occurrences=0
+ITER56D_RPC_CLUSTER_OK

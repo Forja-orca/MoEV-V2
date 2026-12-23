@@ -1764,4 +1764,18 @@ Las actas detalladas de `iter-36..iter-53` viven en `docs/historial/`.
 | `join-rpc-worker.sh` autodetect `python3`/`python`; `soak_cluster.py` env var PS + firma real Ed25519 + pin #16 | `scripts/{join-rpc-worker.sh,soak_cluster.py}`, `evidence/iter55a-olmoe-soak-real.jsonl`, `pins/ITER55A_OLMOE_SOAK_ED25519_PROOF.sha256` | Git Bash sin shim OK; soak `5/5` `ed25519` (`d5dbefa6…2888`, `16/16` pins) |
 | Docs `N1–N4`: 3 pasos verificación, `pubkey_hex` pineada, log volátil, `auth_mw` vs público | `docs/TRANSPARENCY.md`, `SECURITY.md`, `README.md`, `moev/README*.md` | `git diff` + `CR=0` |
 
-- **Acta y detalle**: [`docs/AUDIT_ITER55A.md`](docs/AUDIT_ITER55A.md) · [`docs/historial/LEDGER-iter55a-entrada-20261222.md`](docs/historial/LEDGER-iter55a-entrada-20261222.md).
+- **Acta y detalle**: [`docs/AUDIT_ITER55A.md`](docs/AUDIT_ITER55A.md) · [`docs/historial/LEDGER-iter55a-entrada-20261222.md`](docs/historial/LEDGER-iter55a-entrada-20261222.md) · PR [#11](https://github.com/Forja-orca/MoEV-V2/pull/11) mergeado (`295182b`, CI run [`51190085816`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51190085816) 5/5 `success`, 16/16 pins).
+
+---
+
+## Iteración 56 — 2026-12-23 (unificación motor + economía `ADR-023`, endurecimiento `iter-56e` y evidencia RPC `2w` `gpt-oss-20b` + `qwen3-30b-a3b`)
+
+| Cambio | Archivo(s) | Evidencia |
+| --- | --- | --- |
+| `iter-56a`: diagnóstico epistémico (3 correcciones) + `ADR-023` (`RH`, paridad `1:1`, `τ_total=5%`, cero inflación) + `S-60..S-63` | `docs/ITER56_DIAGNOSTICO.md`, `docs/ADR-023-fair-cluster-economics.md`, `SUPUESTOS.md` | PR [#12](https://github.com/Forja-orca/MoEV-V2/pull/12) (`8a0bb95`, CI `51196734434` 5/5 `success`) |
+| `iter-56b`: `ResourceUnit::ResourceHour`, `HardwareClass` CPU, `Rol::Coordinator`, `distribuir_cluster_cu`, fixes `FC-14`/`FC-15`, hooks `/health` | `crates/moev-core/src/credit.rs`, `crates/moev-gateway/src/{config,bridge,routes}.rs`, `tests/gateway_tests.rs` | PR [#13](https://github.com/Forja-orca/MoEV-V2/pull/13) (`0ac7454`, CI `51199284671` 5/5 `success`) |
+| `iter-56c`: `SessionLog kind = 3` (`CLCR1`), `ShardReceipt`/`ClusterReceipt` Merkle RFC 6962, Opción A `scaled_coord_bonus_mille(N)`, cabecera `X-Cluster-Id`, aclaración `15.552` vs `15.732`, optimización Miri loops 8–24 nodos | `crates/moev-core/src/{cluster,credit,storage,lib}.rs`, `crates/moev-gateway/src/{bridge,routes,lib}.rs`, `docs/AUDIT_FULL_WORKFLOW_ITER56.md` | PR [#14](https://github.com/Forja-orca/MoEV-V2/pull/14) (`100397f`, CI `51209155472` 5/5 `success`, Miri `13m40s` 0 UB) |
+| `iter-56e`: endurecimiento post-auditoría (`FC-06..21`, `FE-03..27`), `GATEWAY_VERSION = "iter-56e-hardened"`, `miri: 25m` | `moev-{core,consensus,dht,net,ffi,agent,gateway}`, `scripts/*`, `.github/{workflows/ci-raiz.yml,dependabot.yml}` | PR [#15](https://github.com/Forja-orca/MoEV-V2/pull/15) (`6487036`, CI `51212643046` 5/5 `success`, Miri `12m26s` 0 UB) |
+| `iter-56d`: benchmark real single-node vs 2w RPC loopback (`gpt-oss-20b` `PM` `10.120,7→318,1 MB`, `eval 3,71 tok/s`; `qwen3-30b-a3b` `PM` `13.969,0→271,4 MB`, `eval 5,12 tok/s`), `6/6` `CLCR1` verificados, hallazgo PE MSVC `/STACK:16777216`, pin #17 y docs sincronizados | `evidence/iter56d-rpc-cluster-real.log`, `pins/ITER56_CLUSTER_PROOF.sha256`, `docs/{ITER56_CLUSTER_EVIDENCE,AUDIT_ITER56,ROTACION_FRACTAL,LAN_WAN_RPC_GUIDE}.md`, `SECURITY.md`, `README.md`, `moev/README*.md`, `.github/workflows/ci-raiz.yml` | `ITER56D_RPC_CLUSTER_OK`, `sk_moev_occurrences=0`, `gguf_original_unchanged=1`, `SHA-256 271664c2…9f1b` (`17/17` pins) |
+
+- **Acta y detalle**: [`docs/AUDIT_ITER56.md`](docs/AUDIT_ITER56.md) · [`docs/ITER56_CLUSTER_EVIDENCE.md`](docs/ITER56_CLUSTER_EVIDENCE.md) · [`docs/AUDIT_FULL_WORKFLOW_ITER56.md`](docs/AUDIT_FULL_WORKFLOW_ITER56.md) · [`docs/historial/LEDGER-iter56-entrada-20261223.md`](docs/historial/LEDGER-iter56-entrada-20261223.md).
