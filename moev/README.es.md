@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--55a-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--57-lightgrey.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-hero.png)
 
@@ -10,9 +10,11 @@ MoEV es un motor de inferencia distribuida para modelos Mixture-of-Experts
 (MoE) con verificación criptográfica del trabajo: cada etapa de inferencia
 produce receipts firmados con Ed25519 y enlaces Merkle/BLAKE3 que un comité
 local verifica antes de liquidar crédito (CU, unidades enteras). El núcleo
-es Rust portable con determinismo bit a bit: `#![forbid(unsafe_code)]` en
-moev-core, todo `unsafe` confinado a moev-ffi, cuantización Int8 de escala
-declarada y canonicidad de receipts verificada entre x86_64 y aarch64.
+es Rust portable con determinismo bit a bit dentro de la misma clase de
+hardware/backend (`CPU↔CPU` o `GPU↔GPU`; `x86_64` vs `aarch64` verificado
+para el núcleo entero/Int8; `CPU↔CUDA sm_75` diverge según `iter-57e` /
+`ADR-024 §5`): `#![forbid(unsafe_code)]` en moev-core, todo `unsafe` confinado
+a moev-ffi y cuantización Int8 de escala declarada.
 
 ## ¿Qué es y qué NO es?
 
@@ -325,6 +327,15 @@ Este proyecto declara explícitamente qué está verificado y qué no.
   `10.120,7→318,1 MB` (`−96,9 %`, `eval 3,71 tok/s`), `qwen3-30b-a3b`
   `13.969,0→271,4 MB` (`−98,1 %`, `eval 5,12 tok/s`, fix Windows MSVC
   `1→16 MiB` `/STACK:16777216`), `6/6` `CLCR1` (`kind=3`) verificados.
+- **iter-57 (`ADR-024`, `GpuT4` y `moev-ffi -ngl`)** ([`docs/ADR-024-gpu-hardware-classes.md`](docs/ADR-024-gpu-hardware-classes.md), PR [#19](https://github.com/Forja-orca/MoEV-V2/pull/19) `53daa67`, PR [#20](https://github.com/Forja-orca/MoEV-V2/pull/20) `575435a`, **19/19 pins**):
+  calibración real en Colab Pro `NVIDIA Tesla T4` (`OLMoE-1B Q4_K_M`,
+  `7de1119fa`): `pp512 = 4.089,81 tok/s`, `tg128 = 196,87 tok/s`,
+  `VRAM = 4.421 MiB`; añadida `HardwareClass::GpuT4` (`8,0 RH/h`, `115,20 CU/h`
+  brutos / `109,44` netos, paridad `1:1`; `gpu-l4`/`gpu-a100` reservadas sin
+  medir). `moev-ffi -ngl 99` descargó `17/17` capas (`3.961,35 MiB`), revelando
+  **`EXACT_TOKENS=false` / `EXACT_RECEIPT=false` entre `CPU` y `CUDA sm_75`**
+  (`5/8` tokens iguales) — la verificación bit a bit de modelo exige **comités
+  homogéneos por clase de hardware/backend** (`ADR-014` enmendada).
 
 La suite completa del workspace y sus detalles están documentados en
 [LEDGER.md](LEDGER.md) y [evidence/](evidence/): cada afirmación rastrea a

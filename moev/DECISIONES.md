@@ -585,6 +585,9 @@ decisión, MoEV no puede verificar receipts entre nodos heterogéneos — que es
 razón de ser.
 Log: evidence/T1-cross-hardware.log (CROSS_HW_PASS x86_64 == aarch64-QEMU).
 
+**Enmienda `iter-57e` (2026-12-23 — alcance real CPU vs GPU, [`docs/ADR-024-gpu-hardware-classes.md`](docs/ADR-024-gpu-hardware-classes.md) §5):**
+las 3 reglas anteriores garantizan canonicidad bit a bit en el núcleo entero/Int8 de Rust (`x86_64 == aarch64`, `Q5`) y entre instancias del **mismo backend/clase de hardware** (`CPU↔CPU` o `GPU_T4↔GPU_T4`). En la medición real de `moev-ffi` con `OLMoE-1B-7B-0924-Instruct-Q4_K_M` (`evidence/iter57e-colab-t4-ffi-ngl.log`, pin #19), **`CPU` (`-ngl 0`) vs `CUDA sm_75` (`-ngl 99`, `Tesla T4`) coincidieron en `5/8` tokens pero dieron `EXACT_TOKENS=false`, `EXACT_STATE_ROOT=false` y `EXACT_RECEIPT=false`** por el orden de reducción FP16/MMQ en GPU. Por tanto, la verificación bit a bit de receipts de modelo **exige comités homogéneos por `HardwareClass`/backend** (o una futura ADR de verificación con tolerancia para cruces `CPU↔GPU`).
+
 ### D-45 — Limpieza del índice git al inicio de iter-22 (regla operativa)
 
 **Contexto:** al abrir la sesión de iter-22 el índice git contenía 30 ficheros

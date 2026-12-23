@@ -148,13 +148,17 @@ descubre la divergencia (los out_root no cuadran con la ejecución local
 del mismo pin).
 
 **Mitigación**: eco de pin firmado en los 7 mensajes + pin en el anchor +
-muestreo de re-verificación por perfil de hardware (la garantía
-intra-máquina de ADR-015 es la herramienta: cada nodo puede reproducir
-bit a bit la sesión del pin declarado EN SU MÁQUINA).
+muestreo de re-verificación por perfil de hardware (**misma clase de
+hardware/backend**: la garantía de `ADR-014`/`ADR-015` y `iter-57e` solo
+produce igualdad bit a bit intra-clase, `CPU↔CPU` o `GPU_T4↔GPU_T4`; ver
+enmienda en `DECISIONES.md` y `ADR-024 §5`).
 
 **Residual**: la re-verificación es por MUESTREO, no exhaustiva (coste de
-ejecutar todo dos veces). Un B malicioso apostando a que su sesión no es
-muestreada tiene esperanza de detección = tasa de muestreo; la política
+ejecutar todo dos veces), y **no aplica bit a bit entre clusters heterogéneos
+`CPU↔GPU`** (`iter-57e`: `5/8` tokens iguales, `EXACT_RECEIPT=false` entre
+CPU y `CUDA sm_75` sobre `OLMoE-1B Q4_K_M`). Un handoff `CPU↔GPU` requiere un
+comité verificador de la misma clase de hardware que el ejecutor (o una futura
+ADR de verificación con tolerancia sobre logits en `iter-58+`). La política
 sube el muestreo para pares nuevos o de reputación baja. Declarado.
 
 ---
@@ -167,7 +171,7 @@ sube el muestreo para pares nuevos o de reputación baja. Declarado.
 | Retención de fondos | n/a (CU local) | sin embargo no hay fondos retenidos: deuda por reputación/prueba pública; CU real en v2 |
 | Sybil | PoW 2⁴ por nodo (débil, declarado) | + PoW 2¹⁶ por cluster con lease + cap ASN |
 | Confianza en terceros | ninguna | directorio replicado que no firma trabajo (solo sirve registros firmados) |
-| Verificación | intra-máquina (ADR-015) | idéntica por cluster + verificación offline AC de anchors/bundles |
+| Verificación | intra-máquina / misma clase (`ADR-015`, `ADR-024 §5`: no bit a bit `CPU↔GPU`) | idéntica por cluster homogéneo + verificación offline AC de anchors/bundles |
 
 El principio no cambia con la escala: **sin verificación real no se paga,
 no se acredita y no se escala**. Los límites declarados aquí (colusión con
