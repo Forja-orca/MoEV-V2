@@ -14,6 +14,17 @@ set -u
 LIMIT_MB="${1:?uso: rss_gate.sh <limit_MB> <archivo_MAX_HWM>}"
 DATA="${2:?uso: rss_gate.sh <limit_MB> <archivo_MAX_HWM>}"
 
+case "$LIMIT_MB" in
+    ''|*[!0-9]*|0)
+        echo "RSS_GATE ERROR: limit_MB debe ser un entero positivo (recibido: $LIMIT_MB)" >&2
+        exit 2
+        ;;
+esac
+if [ ! -f "$DATA" ]; then
+    echo "RSS_GATE ERROR: fichero no encontrado: $DATA" >&2
+    exit 2
+fi
+
 HWM_KB=$(grep -oE 'MAX_HWM_KB=[0-9]+' "$DATA" | head -1 | cut -d= -f2)
 if [ -z "${HWM_KB:-}" ]; then
     echo "RSS_GATE ERROR: no hay MAX_HWM_KB en $DATA" >&2

@@ -84,7 +84,7 @@ def _fail(step: int, cause: str) -> int:
     return 1
 
 
-def verify_bundle(data: bytes) -> tuple[int, dict]:
+def verify_bundle(data: bytes, expected_pubkey_b: bytes | None = None) -> tuple[int, dict]:
     """Verifica el bundle en 3 pasos. Devuelve (exit_code, resumen)."""
     # ---- parseo del contenedor ------------------------------------------
     if data[0:4] != MAGIC_BUNDLE:
@@ -120,6 +120,8 @@ def verify_bundle(data: bytes) -> tuple[int, dict]:
     # ---- paso 1: cadena de B (prev_hash + firmas + cruce ADR-014) --------
     if not receipts:
         return _fail(1, "cadena vacía"), {}
+    if expected_pubkey_b is not None and pubkey_b != expected_pubkey_b:
+        return _fail(1, "pubkey_B del bundle no coincide con --expected-pubkey-b"), {}
     pub_b = Ed25519PublicKey.from_public_bytes(pubkey_b)
     prev_out = None
     for i, r in enumerate(receipts):
@@ -285,12 +287,26 @@ def selftest() -> int:
 def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[1] == "--selftest":
         return selftest()
-    if len(argv) != 2:
+    expected_pk: bytes | None = None
+    args = argv[1:]
+    if len(args) == 3 and args[1] == "--expected-pubkey-b":
+        try:
+            expected_pk = bytes.fromhex(args[2])
+        except ValueError:
+            print("ERROR: --expected-pubkey-b debe ser hex de 32 bytes (64 chars)", file=sys.stderr)
+            return 2
+        if len(expected_pk) != 32:
+            print("ERROR: --expected-pubkey-b debe medir 32 bytes exactos", file=sys.stderr)
+            return 2
+        bundle_path = args[0]
+    elif len(args) == 1:
+        bundle_path = args[0]
+    else:
         print(__doc__)
         return 2
-    with open(argv[1], "rb") as fh:
+    with open(bundle_path, "rb") as fh:
         data = fh.read()
-    rc, res = verify_bundle(data)
+    rc, res = verify_bundle(data, expected_pubkey_b=expected_pk)
     if rc == 0:
         print("OFFLINE_VERIFY_PASS " + " ".join(f"{k}={v}" for k, v in res.items()))
     return rc

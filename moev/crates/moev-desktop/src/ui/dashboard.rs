@@ -27,6 +27,10 @@ pub fn render(ctx: &egui::Context, vm: &DashboardViewModel) {
                 ui.label(vm.modelos.join(", "));
                 ui.end_row();
             });
+        if let Some(err) = vm.bind_error.as_deref() {
+            ui.add_space(6.0);
+            ui.colored_label(egui::Color32::RED, format!("Error de bind: {err}"));
+        }
         ui.add_space(12.0);
         ui.separator();
         ui.add_space(6.0);

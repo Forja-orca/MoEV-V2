@@ -1,0 +1,57 @@
+
+===== IDENTIDAD Y HASHES (2026-12-23T13:38:04Z) =====
+gguf: D:\moev-prueba-20261213\models\olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+gguf_size_bytes: 4213512672
+gguf_sha256: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+llama_server_sha256: fa41a455982620dc093ae2be1f2ad3593d3ce634c0b5dedc97a2158b96c023a1
+moev_gateway_sha256: ec235fc697154726b61c977aa333caec34751907b8e585ead6b03f83d0108593
+note_isolation: volatile_keys=true (OS Keychain untouched), tee_tier_a=true in TOML to prove tee_attested stays false, loopback TCP single host, D:\Models untouched
+
+===== ARRANQUE llama-server (127.0.0.1:8094) =====
+llama_server_ready=1
+
+===== ARRANQUE moev-gateway (127.0.0.1:8095) =====
+moev_gateway_ready=1 key_captured_in_memory=1 key_len=51
+
+===== GET /health (sin auth, headers seguridad, tee_attested=false pese a TOML tee_tier_a=true) =====
+HTTP_STATUS=200
+x_content_type_options=nosniff
+cache_control=no-store
+{"active_nodes":1,"audit_pubkey_allowlist_configured":false,"base_mcu_per_rh":14400,"billing_formula":"legacy-8.1-min-1mcu","bind":"127.0.0.1","chat_output":"raw","chat_template":"olmo","cluster_id":"iter65-local-loopback","cluster_rh_per_hour_mille":1800,"cluster_settlement_spec":"ADR-023","economics_spec":"ADR-023","enable_thinking":null,"fee_total_mille":50,"hardware_class":"worker-8gb","max_audit_events":10000,"max_concurrent_streams":64,"models":["olmoe-7b","tiny"],"port":8095,"privacy_default_tier":"tier-b","privacy_tier_b_disclosure":"Tier B protects transport and rotates session_id every 50 rounds (S-26), NOT plaintext privacy against the executing node (see arXiv:2507.16372, arXiv:2606.16461, ADR-025).","quota_mode":"session-log","reasoning_effort":null,"receipt_key_persistent":true,"receipt_pubkey":"bcd2b8f4e110870e53150fa298dbdcdcac7a9b17b283b5633307d2a7373fd286","resource_unit":"resource-hour","status":"ok","tee_attested":false,"tee_tier_a":true,"transparency_log_persisted":false,"transparency_spec":"RFC-6962-BLAKE3","transparency_tree_size":0,"version":"iter-65-hardened","volatile_keys":true}
+
+===== GET /v1/models SIN auth (esperado 401) =====
+HTTP_STATUS=401
+
+===== POST /v1/chat/completions & /message X-Privacy-Tier: tier-a (fail-closed 400) =====
+chat_tier_a_status=400 message_tier_a_status=400
+{"error":{"code":"invalid_request","message":"petición inválida: Tier A no disponible (fail-closed): sin quote TEE real verificada (SEV-SNP/TDX/SGX/NVIDIA CC); no se simula atestación","type":"invalid_request_error"}}
+{"error":{"code":"invalid_request","message":"petición inválida: Tier A no disponible (fail-closed): sin quote TEE real verificada (SEV-SNP/TDX/SGX/NVIDIA CC); no se simula atestación","type":"invalid_request_error"}}
+
+===== POST /v1/chat/completions NO-STREAM tier-b =====
+HTTP_STATUS=200 client_elapsed_ms=1581
+{"audit_prob_mille":20,"audit_sampled":false,"choices":[{"finish_reason":"stop","index":0,"message":{"content":"The answer to the question \"What is 2+2?\" is 4. This is a basic arithmetic problem that can be solved by following the rules of addition.","role":"assistant"}}],"cluster_id":"iter65-local-loopback","created":1798033116,"id":"chatcmpl-rcpt-b305e3e24bc8adb5","model":"olmoe-7b","object":"chat.completion","privacy_disclosure":"Tier B protects transport and rotates session_id every 50 rounds (S-26), NOT plaintext privacy against the executing node (see arXiv:2507.16372, arXiv:2606.16461, ADR-025).","privacy_tier":"tier-b","receipt":{"completion_merkle_root_hex":"57c2f6e1fcec4b9f7bf4ed03e8aad15765eefe5d11e3879a7361e3c121e16328","cu_used_milli":12,"model":"olmoe-7b","prompt_hash_hex":"f7c4ff587b3e61b8688d2a8bad45ed90229c08924d86c114b805e345d66b64e6","pubkey_hex":"bcd2b8f4e110870e53150fa298dbdcdcac7a9b17b283b5633307d2a7373fd286","receipt_id":"rcpt-b305e3e24bc8adb5","sig_hex":"824903697dd45348761646ec88ad07013916bfc62a041490bc2d48d574f2cb4d373df78abdf6f976ea3713f24c077054ab68d5392940403b5e1f1f76a60b700a","token_count":32,"ts_secs":1798033116},"receipt_id":"rcpt-b305e3e24bc8adb5","requested_hardware_class":"worker-8gb","usage":{"completion_tokens":32,"cu_used_milli":12,"prompt_tokens":24,"saldo_milli":999999988,"total_tokens":56}}
+
+===== POST /v1/chat/completions SSE tier-b (footer incluye privacy_disclosure) =====
+sse_http=200 sse_id=chatcmpl-moev-1798033116-0 sse_receipt_id=rcpt-1e3aed80dd1d773e privacy_tier=tier-b audit_sampled=False
+
+===== GET /v1/receipts/{id}/proof, /checkpoint, /v1/audit/status, /metrics =====
+proof_http=200 checkpoint_http=200 audit_http=200 metrics_http=200 metrics_ct=application/openmetrics-text; version=1.0.0; charset=utf-8
+audit_status={"audit_events_persisted":0,"audit_pubkey_allowlist_configured":false,"beacon_scope":"single-gateway-blake3-demo","grace_verified_stages":50,"max_audit_events":10000,"max_unattributed_strikes":3,"min_bond_standard_mcu":10000,"p0_mille":20,"p_max_mille":500,"p_min_mille":10,"spec":"S-15/S-18/S-28/S-29/S-31","t_fraude_secs":86400,"t_lock_secs":3600}
+checkpoint={"log_capped":false,"log_persisted":false,"pubkey_hex":"bcd2b8f4e110870e53150fa298dbdcdcac7a9b17b283b5633307d2a7373fd286","root_hash_hex":"cb414a9d9ddfb1895266d738097e8846e9184760b0926a4dc56ef3c949ad9929","sig_hex":"f6031d44fe3875c1cbc8050e4642272854de07ab916ad107d738fadf5ab044db39e1ad33203372166d21e3b2306714699838210633b1d1f497e4b4eab21dab03","spec":"RFC-6962-BLAKE3","tree_size":2,"ts_secs":1798033117}
+
+===== LLAMA-SERVER TIMINGS =====
+0.09.809.339 I srv  server_run_i: model loaded
+0.12.459.570 I slot print_timing: id  0 | task 0 | prompt eval time =     489.72 ms /    24 tokens (   20.40 ms per token,    49.01 tokens per second)
+0.12.459.586 I slot print_timing: id  0 | task 0 |        eval time =    1037.53 ms /    32 tokens (   33.47 ms per token,    29.88 tokens per second)
+0.12.459.588 I slot print_timing: id  0 | task 0 |       total time =    1527.24 ms /    56 tokens
+0.13.115.861 I slot print_timing: id  0 | task 33 | prompt eval time =     164.31 ms /    18 tokens (    9.13 ms per token,   109.55 tokens per second)
+0.13.115.877 I slot print_timing: id  0 | task 33 |        eval time =     458.72 ms /    16 tokens (   30.58 ms per token,    32.70 tokens per second)
+0.13.115.879 I slot print_timing: id  0 | task 33 |       total time =     623.03 ms /    34 tokens
+
+===== CIERRE =====
+ledger_bytes=1508
+gw_stderr: AVISO: key inicial generada; se muestra UNA vez y no se persiste en claro. Guárdala ahora (si se pierde, solo se puede rotar).
+gw_stderr: moev-gateway iter-65-hardened: config=C:\Users\FoRJa\AppData\Local\Temp\moev-iter65-smoke-aoqrsdhl\gateway.toml backend=Some("http://127.0.0.1:8094") chat_template=olmo chat_output=raw reasoning_effort=None enable_thinking=None models=["olmoe-7b", "tiny"] quota_mode=session-log
+gw_stderr: moev-gateway iter-65-hardened escuchando en 127.0.0.1:8095
+key_leak_check_sk_moev_occurrences=0
+ITER65_OLMOE_FINAL_SMOKE_OK

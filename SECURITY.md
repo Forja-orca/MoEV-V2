@@ -11,7 +11,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 ## Qué incluir en el reporte
 
 - Componente afectado (crate, binario o script) y versión/iteración
-  (versión soportada actualmente: **iter-62** / `iter-61-privacy-planner` gateway + `ADR-022..025`).
+  (versión soportada actualmente: **iter-65** / `iter-65-hardened` gateway + `ADR-022..025`).
 - Reproducción paso a paso: comando, entrada, salida observada.
 - Plataforma: SO, arquitectura (x86_64/aarch64/otra), y si hubo modelo real
   o mock.
@@ -24,7 +24,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 
 | Versión | Soportada |
 | --- | --- |
-| iter-62 (actual) | Sí |
+| iter-65 (actual) | Sí |
 | Iteraciones anteriores | No |
 
 Los arreglos de seguridad entran en la iteración actual; no hay ramas de
@@ -55,21 +55,31 @@ del trabajo:
   `LocalCommittee::for_class` / `new_for_class` exige homogeneidad por
   `HardwareClass` (cableado en `moev-node`, `moev-core::planner` y
   `gpu_en_comite.rs`).
-- **Consenso HotStuff-2 endurecido (`ADR-022`, `iter-59a`)**: `SafeNode`,
-  quórum `2f+1` de view-change (TC), enlace criptográfico de `high_qc`,
-  `FUTURE_HEIGHT_WINDOW` y caos bizantino 30 % (`n=13, f=4`).
-- **Auditoría adaptativa (`iter-60`)**: `moev-core::audit` (`S-15/18/28/29/31`),
-  `SessionLog kind = 4` (`AUDV1`) y endpoints `/v1/audit/{status,challenge,verdict}`
-  con verificación `verify_strict`.
-- **Privacidad honesta (`ADR-025`, `iter-61`)**: `PrivacyTier::TierA` es
-  **fail-closed** sin quote TEE real de hardware (no se simula atestación);
-  `TierB` es el default honesto con rotación `S-26` cada 50 rondas y
-  divulgación explícita de `arXiv:2507.16372` / `arXiv:2606.16461`.
-- **Hardening de red e IMDS (`iter-59b`)**: `moev-gateway` y
-  `scripts/join-rpc-worker.{sh,ps1}` bloquean `169.254.0.0/16` (incluido
-  `::ffff:169.254.169.254`), `0.0.0.0`, `::` y multicast; `/metrics`
-  (OpenMetrics `0.0.4`, protegido por `auth_mw`) usa `MatchedPath` de baja
-  cardinalidad.
+- **Consenso HotStuff-2 endurecido (`ADR-022`, `iter-59a` + `iter-63`)**:
+  `SafeNode`, quórum `2f+1` de view-change (TC), enlace criptográfico de
+  `high_qc`, `FUTURE_HEIGHT_WINDOW`, bloqueo de doble propuesta conflictiva
+  entre vistas sin QC (`local_voted_height`, `PR #29`) y caos bizantino 30 %
+  (`n=13, f=4`).
+- **Auditoría adaptativa (`iter-60` + `iter-63` + `iter-65`)**:
+  `moev-core::audit` (`S-15/18/28/29/31`), `SessionLog kind = 4` (`AUDV1`) y
+  endpoints `/v1/audit/{status,challenge,verdict}` con `verify_strict`,
+  recomputación canónica de `challenge_id`, allowlist opcional
+  `audit_allowed_pubkeys`, deduplicación de replay y tope `MAX_AUDIT_EVENTS = 10_000`.
+- **Privacidad honesta (`ADR-025`, `iter-61` + `iter-65`)**:
+  `PrivacyTier::TierA` es **siempre fail-closed** sin quote TEE real de
+  hardware (`tee_attested: false` estructural en `/health`, incluso si TOML
+  fija `tee_tier_a = true`); `TierB` es el default honesto con rotación `S-26`
+  cada 50 rondas y divulgación explícita de `arXiv:2507.16372` /
+  `arXiv:2606.16461` tanto en `/v1/chat/completions` (no-stream y SSE) como en
+  `/message`.
+- **Hardening de red e IMDS (`iter-59b` + `iter-65`)**: `moev-gateway`,
+  `scripts/join-rpc-worker.{sh,ps1}`, `scripts/cluster_llama_rpc.py` y
+  `scripts/soak_cluster.py` bloquean `169.254.0.0/16` (incluido
+  `::ffff:169.254.169.254` y `::169.254.169.254`), `100.100.100.200`,
+  `fd00:ec2::254`, `fe80::/10`, IPv4 numéricas no canónicas (decimal/octal/hex),
+  `0.0.0.0`, `::` y multicast; `/metrics` (OpenMetrics `0.0.4`, protegido por
+  `auth_mw`) usa `MatchedPath` de baja cardinalidad; respuestas incluyen
+  `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`.
 
 Una vulnerabilidad en cualquiera de estos cuatro puntos es crítica por
 defecto.
@@ -92,7 +102,7 @@ defecto.
   en modo **fail-closed** (`503` al llenar el tope) y conserva `index_by_id`
   hasta el límite completo (`FE-11`), pero sigue siendo **volátil en memoria
   (`log_persisted: false`)**: un reinicio devuelve `tree_size = 0` (persistencia
-  en `.moevlog` + marca alta monotónica prevista para `iter-57`). Los
+  en `.moevlog` + marca alta monotónica siguen pendientes en roadmap). Los
   verificadores deben fijar `pubkey_hex` fuera del JSON y ejecutar los 3 pasos
   documentados en [`moev/docs/TRANSPARENCY.md`](moev/docs/TRANSPARENCY.md).
 - GitHub secret scanning, push protection y Dependabot están activos en

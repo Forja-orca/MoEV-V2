@@ -205,10 +205,14 @@ def run_qemu(cmd: str):
     """Modo --qemu: lanza el firmware bajo qemu-system-xtensa y ejecuta la
     sesión Discovery→Chunk→Attestation→Ack sobre stdio (requiere el binario
     xtensa compilado — ver docstring; sin él NO se afirma nada)."""
+    import shlex
     import subprocess
 
+    argv = shlex.split(cmd, posix=True)
+    if not argv:
+        raise ValueError("comando --qemu vacío")
     proc = subprocess.Popen(
-        cmd, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        argv, shell=False, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
     )
     boot = proc.stdout.readline()
     if BOOT_MARKER not in boot:

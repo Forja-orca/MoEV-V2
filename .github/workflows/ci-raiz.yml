@@ -70,13 +70,14 @@ jobs:
           cargo fmt --all --check
           cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
           cargo test --locked --workspace --profile ci-debug --no-fail-fast
-          cargo test --locked --release -p moev-core -p moev-consensus -p moev-gateway -p moev-prefill -p moev-dht -p moev-relay
-      - name: física determinista, simulador RPC y pins de evidencia
+          cargo test --locked --release -p moev-core -p moev-consensus -p moev-gateway -p moev-prefill -p moev-dht -p moev-relay -p moev-desktop -p moev-node -p moev-agent -p moev-ffi
+      - name: física determinista, simulador RPC, mundo no confiable y pins de evidencia
         run: |
           python3 scripts/verify_physics.py
           python3 scripts/calc_onpath.py
           python3 scripts/simulate_rpc_network.py --assert-physics
-          sha256sum -c pins/OLMOE_GATEWAY_PROOF.sha256 pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256 pins/GPTOSS_GATEWAY_PROOF.sha256 pins/QWEN3_GATEWAY_PROOF.sha256 pins/OLMOE_RPC_PROOF.sha256 pins/GPTOSS_RPC_PROOF.sha256 pins/ITER49_OLMOE_GATEWAY_PROOF.sha256 pins/ITER50_OLMOE_EXACT_BILLING_PROOF.sha256 pins/ITER51_OLMOE_GATEWAY_PROOF.sha256 pins/ITER51_CI_AARCH64_PROOF.sha256 pins/ITER52_GATEWAY_HARDENING_PROOF.sha256 pins/ITER54A_OLMOE_GATEWAY_PROOF.sha256 pins/ITER54B_OLMOE_GATEWAY_PROOF.sha256 pins/ITER54B_GPTOSS_HARMONY_PROOF.sha256 pins/ITER55B_OLMOE_TRANSPARENCY_PROOF.sha256 pins/ITER55A_OLMOE_SOAK_ED25519_PROOF.sha256 pins/ITER56_CLUSTER_PROOF.sha256 pins/ITER57B_COLAB_T4_PROOF.sha256 pins/ITER57E_COLAB_T4_FFI_PROOF.sha256 pins/ITER62_OLMOE_FULL_SMOKE_PROOF.sha256
+          python3 scripts/simulate_untrusted_world.py
+          sha256sum -c pins/OLMOE_GATEWAY_PROOF.sha256 pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256 pins/GPTOSS_GATEWAY_PROOF.sha256 pins/QWEN3_GATEWAY_PROOF.sha256 pins/OLMOE_RPC_PROOF.sha256 pins/GPTOSS_RPC_PROOF.sha256 pins/ITER49_OLMOE_GATEWAY_PROOF.sha256 pins/ITER50_OLMOE_EXACT_BILLING_PROOF.sha256 pins/ITER51_OLMOE_GATEWAY_PROOF.sha256 pins/ITER51_CI_AARCH64_PROOF.sha256 pins/ITER52_GATEWAY_HARDENING_PROOF.sha256 pins/ITER54A_OLMOE_GATEWAY_PROOF.sha256 pins/ITER54B_OLMOE_GATEWAY_PROOF.sha256 pins/ITER54B_GPTOSS_HARMONY_PROOF.sha256 pins/ITER55B_OLMOE_TRANSPARENCY_PROOF.sha256 pins/ITER55A_OLMOE_SOAK_ED25519_PROOF.sha256 pins/ITER56_CLUSTER_PROOF.sha256 pins/ITER57B_COLAB_T4_PROOF.sha256 pins/ITER57E_COLAB_T4_FFI_PROOF.sha256 pins/ITER62_OLMOE_FULL_SMOKE_PROOF.sha256 pins/ITER65_OLMOE_FINAL_SMOKE_PROOF.sha256
       - name: shellcheck de scripts/*.sh (diagnóstico no bloqueante)
         continue-on-error: true
         run: shellcheck -S warning scripts/*.sh
@@ -205,5 +206,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-      - name: cargo audit --deny warnings
-        run: cargo audit --file Cargo.lock
+      - name: cargo audit --deny unsound --deny yanked (+ revisión fecha 2027-03-12)
+        run: |
+          python3 - <<'PY'
+          import datetime
+          limit = datetime.date(2027, 3, 12)
+          today = datetime.date.today()
+          if today > limit:
+              raise SystemExit(f"Excepciones en .cargo/audit.toml vencidas ({today} > {limit})")
+          print(f"audit.toml expiry OK ({today} <= {limit})")
+          PY
+          cargo audit --deny unsound --deny yanked --file Cargo.lock

@@ -24,6 +24,10 @@ pub struct GatewayStateView {
     pub port: u16,
     /// `true` cuando el listener ya aceptó su primer bind (task gateway).
     pub escuchando: bool,
+    /// `true` si hay `backend_url` configurado; sin él responde 503 honesto.
+    pub backend_configurado: bool,
+    /// Error de bind/arranque si el task del gateway falló.
+    pub bind_error: Option<String>,
 }
 
 /// Pantalla Dashboard: identidad y estado del nodo.
@@ -33,6 +37,8 @@ pub struct DashboardViewModel {
     pub bind: String,
     pub port: u16,
     pub escuchando: bool,
+    pub backend_configurado: bool,
+    pub bind_error: Option<String>,
 }
 
 impl DashboardViewModel {
@@ -45,14 +51,20 @@ impl DashboardViewModel {
             bind: s.bind.clone(),
             port: s.port,
             escuchando: s.escuchando,
+            backend_configurado: s.backend_configurado,
+            bind_error: s.bind_error.clone(),
         }
     }
 
     /// Estado textual del nodo (una sola decisión de formato, testeada).
     #[must_use]
     pub const fn estado_texto(&self) -> &'static str {
-        if self.escuchando {
+        if self.bind_error.is_some() {
+            "error al arrancar"
+        } else if self.escuchando && self.backend_configurado {
             "escuchando"
+        } else if self.escuchando {
+            "escuchando (sin backend)"
         } else {
             "arrancando"
         }
@@ -145,7 +157,11 @@ impl ConnectionsViewModel {
     /// Texto de conexión para el cliente `OpenAI` (`OPENAI_API_BASE`).
     #[must_use]
     pub fn endpoint_texto(&self) -> String {
-        format!("http://{}:{}/v1", self.bind, self.port)
+        if self.bind.contains(':') && !self.bind.starts_with('[') {
+            format!("http://[{}]:{}/v1", self.bind, self.port)
+        } else {
+            format!("http://{}:{}/v1", self.bind, self.port)
+        }
     }
 }
 
@@ -197,6 +213,8 @@ mod tests {
             bind: "127.0.0.1".into(),
             port: 8787,
             escuchando: true,
+            backend_configurado: true,
+            bind_error: None,
         };
         let vm = DashboardViewModel::from_gateway_state(&estado);
         assert_eq!(vm.version, "iter-41-f0f1-b8b13");
@@ -204,6 +222,17 @@ mod tests {
         assert_eq!(vm.bind, "127.0.0.1");
         assert_eq!(vm.port, 8787);
         assert_eq!(vm.estado_texto(), "escuchando");
+
+        let vm_sin_backend = DashboardViewModel::from_gateway_state(&GatewayStateView {
+            backend_configurado: false,
+            version: estado.version.clone(),
+            modelos: estado.modelos.clone(),
+            bind: estado.bind.clone(),
+            port: estado.port,
+            escuchando: true,
+            bind_error: None,
+        });
+        assert_eq!(vm_sin_backend.estado_texto(), "escuchando (sin backend)");
 
         let vm_arranque = DashboardViewModel::from_gateway_state(&GatewayStateView {
             escuchando: false,
@@ -245,6 +274,9 @@ mod tests {
 
         let vm_sin_key = ConnectionsViewModel::from_config("127.0.0.1", 8787, None, 0);
         assert!(vm_sin_key.key_visible.is_none());
+
+        let vm_v6 = ConnectionsViewModel::from_config("::1", 8787, None, 0);
+        assert_eq!(vm_v6.endpoint_texto(), "http://[::1]:8787/v1");
     }
 
     #[test]

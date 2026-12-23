@@ -5,14 +5,15 @@ use crate::key_modal::KeyModal;
 use crate::viewmodel::ConnectionsViewModel;
 use moev_gateway::AuthService;
 
-/// Render de la pantalla. El botón "Rotar key" invalida la anterior
-/// (`AuthService::rotate`) y vuelve a mostrar el modal con la nueva.
+/// Render de la pantalla. El botón "Rotar key" pide confirmación explícita
+/// antes de invalidar la anterior (`AuthService::rotate`).
 pub fn render(
     ctx: &egui::Context,
     vm: &ConnectionsViewModel,
     modal: &mut KeyModal,
     auth: &AuthService,
     rotation_error: &mut Option<String>,
+    confirm_rotate: &mut bool,
 ) {
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.heading("Conexiones");
@@ -45,17 +46,27 @@ pub fn render(
             )
             .weak(),
         );
-        if ui.button("Rotar key").clicked() {
-            match auth.rotate() {
-                Ok(nueva) => {
-                    // La nueva key vuelve al modal de una sola vez (B11).
-                    *modal = KeyModal::new(nueva);
-                    *rotation_error = None;
+        if *confirm_rotate {
+            ui.horizontal(|ui| {
+                if ui.button("Confirmar rotación").clicked() {
+                    *confirm_rotate = false;
+                    match auth.rotate() {
+                        Ok(nueva) => {
+                            // La nueva key vuelve al modal de una sola vez (B11).
+                            *modal = KeyModal::new(nueva);
+                            *rotation_error = None;
+                        }
+                        Err(e) => {
+                            *rotation_error = Some(format!("rotación falló: {e}"));
+                        }
+                    }
                 }
-                Err(e) => {
-                    *rotation_error = Some(format!("rotación falló: {e}"));
+                if ui.button("Cancelar").clicked() {
+                    *confirm_rotate = false;
                 }
-            }
+            });
+        } else if ui.button("Rotar key").clicked() {
+            *confirm_rotate = true;
         }
         if let Some(err) = rotation_error.as_deref() {
             ui.colored_label(egui::Color32::RED, err);

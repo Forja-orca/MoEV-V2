@@ -4,7 +4,10 @@
 # Requisitos del mandato: dos ejecuciones con hash idéntico del binario y del
 # .so, SBOM idéntico, firma verificada "Verified OK" con la versión pineada.
 set -euo pipefail
-cd "$(dirname "$0")/.."   # raíz del repo moev
+cd "$(dirname "$0")/.." || exit 1   # raíz del repo moev
+TMPKEY=""
+VERIFY_OUT=""
+trap 'rm -rf "${TMPKEY:-}" "${VERIFY_OUT:-}"' EXIT
 
 # FASE 0.3 (D6): modo --check = sólo verificación de pin/password, sin build.
 CHECK_MODE=0
@@ -39,9 +42,9 @@ if [ "$CHECK_MODE" = 1 ]; then
 fi
 
 # --- build limpio ---
-echo "-- [1] cargo clean + build --release --workspace --"
+echo "-- [1] cargo clean + build --release --workspace --locked --"
 cargo clean
-cargo build --release --workspace
+cargo build --locked --release --workspace
 BIN=target/release/moev
 SO=$(find target/release -maxdepth 1 -name 'libmoev_ffi.so' | head -1)
 if [ ! -f "$BIN" ] || [ -z "$SO" ]; then
@@ -56,17 +59,18 @@ echo "SO  sha256=$SO_SHA ($SO)"
 # --- SBOM CycloneDX ---
 echo "-- [2] SBOM (cargo cyclonedx) --"
 cargo cyclonedx --format json --describe binaries 2>/dev/null || cargo cyclonedx --format json
-SBOMS=$(find crates -name '*.cdx.json' | sort)
-if [ -z "$SBOMS" ]; then
+mapfile -t SBOMS < <(find crates -name '*.cdx.json' | sort)
+if [ "${#SBOMS[@]}" -eq 0 ]; then
     echo "FATAL: sin SBOM .cdx.json"
     exit 5
 fi
-for f in $SBOMS; do
+for f in "${SBOMS[@]}"; do
     echo "SBOM $f sha256=$(sha256sum "$f" | cut -d' ' -f1)"
 done
 
 # --- firma con par ad-hoc (cualificador: NO identidad de producción; ver D-31) ---
 echo "-- [3] firma cosign v2.4.1 (flags clásicos, --tlog-upload=false) --"
+umask 077
 TMPKEY=$(mktemp -d)
 ( cd "$TMPKEY" && "$COSIGN" generate-key-pair >/dev/null 2>&1 )
 SIG=$TMPKEY/moev.sig
@@ -79,13 +83,11 @@ if "$COSIGN" verify-blob --key "$TMPKEY/cosign.pub" --signature "$SIG" \
     --insecure-ignore-tlog "$BIN" > "$VERIFY_OUT" 2>&1 \
    && grep -F -q 'Verified OK' "$VERIFY_OUT"; then
     echo "VERIFY: Verified OK (blob $BIN sha256=$BIN_SHA)"
-    rm -f "$VERIFY_OUT"
 else
-    cat "$VERIFY_OUT"; rm -f "$VERIFY_OUT"
+    cat "$VERIFY_OUT"
     echo "FATAL: verificación cosign falló"
     exit 6
 fi
-rm -rf "$TMPKEY"
 
 echo "-- R3 RUN COMPLETE --"
 echo "RESUMEN BIN=$BIN_SHA SO=$SO_SHA"

@@ -130,6 +130,11 @@ pub trait QuotaReader: Send + Sync {
     fn audit_event_records(&self) -> Vec<Vec<u8>> {
         Vec::new()
     }
+
+    /// Conteo ligero de registros `kind = 4` sin clonar payloads.
+    fn audit_event_count(&self) -> usize {
+        self.audit_event_records().len()
+    }
 }
 
 /// Escritura de registros de cuota (B8): el lado escribano del ledger
@@ -555,6 +560,18 @@ impl QuotaReader for SessionLogQuota {
             .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_EVENT)
             .map(|r| r.payload.clone())
             .collect()
+    }
+
+    fn audit_event_count(&self) -> usize {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .records()
+            .iter()
+            .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_EVENT)
+            .count()
     }
 }
 

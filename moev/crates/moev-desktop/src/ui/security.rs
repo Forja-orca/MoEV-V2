@@ -29,5 +29,11 @@ pub fn render(ctx: &egui::Context, vm: &SecurityViewModel) {
             )
             .weak(),
         );
+        ui.add_space(6.0);
+        ui.colored_label(
+            egui::Color32::LIGHT_YELLOW,
+            "Privacidad por defecto: Tier B (sin TEE de hardware; los nodos podrían inferir \
+             contenido de activaciones). Tier A falla cerrado sin quote TEE real (ADR-025).",
+        );
     });
 }
