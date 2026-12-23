@@ -1528,6 +1528,375 @@ async fn iter77_loop_auditor_2_auditores_auto_certifica_y_work_vacio() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn iter77b_liquidacion_doble_entrada_get_certificado_y_etag() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::AuditCertificate;
+    use moev_core::credit::{AuditFundLedger, AuditPayoutRecord};
+    use moev_gateway::auditor::{run_once, AuditorConfig};
+    use moev_gateway::receipts::{decode_hex, encode_hex};
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-audsettle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("session.moevlog");
+    let quota = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota"));
+    let k2 = SigningKey::from_bytes(&[0x82; 32]);
+    let k3 = SigningKey::from_bytes(&[0x83; 32]);
+    let pk2 = encode_hex(k2.verifying_key().as_bytes());
+    let pk3 = encode_hex(k3.verifying_key().as_bytes());
+    let mut cfg = GatewayConfig {
+        models: vec!["tiny".into(), "high".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        quota_initial_milli: 50_000_000,
+        rate_limit_per_min: 10_000,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys.insert(2, pk2);
+    cfg.audit_auditor_pubkeys.insert(3, pk3);
+    cfg.validate().expect("config válida");
+    let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap());
+    let key = auth.generate_and_store().unwrap();
+    let st = AppState {
+        auth,
+        config: Arc::new(cfg),
+        quota: Arc::clone(&quota) as Arc<dyn moev_gateway::QuotaReader>,
+        backend: Arc::new(FakeBackend { tokens: 100_000 }),
+        limiter: Arc::new(RateLimiter::new(10_000)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x80; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
+    };
+    let router = app(st);
+
+    // 1) Petición «high» (M230B ×8) con X-Cluster-Id: 100.000 tokens → 800.000 mCU.
+    //    CLCR1: fee 40.000 (auditoría 24.000, espejo 16.000), neto 760.000.
+    let funding = serde_json::json!({
+        "model": "high",
+        "messages": [{"role": "user", "content": "iter77b-fondo"}],
+        "max_tokens": 8,
+    });
+    let fres = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/chat/completions")
+                .header("authorization", format!("Bearer {key}"))
+                .header("content-type", "application/json")
+                .header("x-cluster-id", "cluster-iter77b")
+                .body(Body::from(funding.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fres.status(), StatusCode::OK);
+    let fv = body_json(fres).await;
+    assert_eq!(fv["usage"]["cu_used_milli"], 800_000);
+    let clcr_records = quota.cluster_credit_records();
+    assert_eq!(clcr_records.len(), 1);
+    let clcr =
+        moev_core::cluster::ClusterCreditRecord::decode_strict(&clcr_records[0]).expect("CLCR1");
+    assert_eq!(clcr.gross_milli, 800_000);
+    assert_eq!(clcr.fee_milli, 40_000);
+    assert_eq!(clcr.net_pool_milli, 760_000);
+
+    let st0 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st0["audit_pool_retained_milli"], 24_000);
+    assert_eq!(st0["audit_pool_remaining_milli"], 24_000);
+    assert_eq!(st0["audit_paid_total_milli"], 0);
+    assert_eq!(st0["audit_pool_no_debt"], true);
+
+    // 2) Receipts «tiny» (M8B ×0,4: 100.000 tokens → 40.000 mCU) hasta que el
+    //    muestreo determinista (p0 = 20‰) marque al menos uno.
+    let mut sampled_any = false;
+    for i in 0..600 {
+        let body = serde_json::json!({
+            "model": "tiny",
+            "messages": [{"role": "user", "content": format!("iter77b-muestra-{i}")}],
+            "max_tokens": 8,
+        });
+        let res = router
+            .clone()
+            .oneshot(req_post("/v1/chat/completions", &key, &body))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let v = body_json(res).await;
+        if v["audit_sampled"] == true {
+            sampled_any = true;
+            break;
+        }
+    }
+    assert!(
+        sampled_any,
+        "debe salir un receipt muestreado en 600 intentos"
+    );
+    assert_eq!(
+        quota.cluster_credit_records().len(),
+        1,
+        "solo la petición con X-Cluster-Id financia el fondo"
+    );
+
+    // 3) Trabajos pendientes y libro esperado (misma aritmética que el gateway).
+    let work = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/work", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let jobs = work["jobs"].as_array().expect("jobs").clone();
+    assert_ne!(jobs.len(), 0);
+    let mut expected = AuditFundLedger::default();
+    expected
+        .credit_settlement(800_000, 40_000, 760_000)
+        .expect("fondo");
+    let mut job_info: Vec<([u8; 32], u64)> = Vec::new();
+    for job in &jobs {
+        let rh = decode_hex::<32>(job["receipt_hash_hex"].as_str().expect("rh")).expect("hex rh");
+        let cu = job["receipt"]["cu_used_milli"].as_u64().expect("cu");
+        let ch = decode_hex::<32>(job["challenge_id_hex"].as_str().expect("ch")).expect("hex ch");
+        let _ = expected.settle_certificate(ch, rh, cu, &[2, 3]);
+        job_info.push((rh, cu));
+    }
+    assert!(expected.paid_total_milli > 0);
+    assert!(expected.conserves());
+    assert!(job_info[0].1 >= 40_000);
+
+    // 4) Dos workers reales en loopback: 2 → AUDV1 sin cert; 3 → cert + liquidación.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let srv_router = router.clone();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, srv_router).await;
+    });
+    let rich_url = format!("http://{addr}");
+    let cfg2 = AuditorConfig {
+        rich_url: rich_url.clone(),
+        api_key: key.clone(),
+        node_id: 2,
+        signing_key: k2,
+        interval_secs: 1,
+    };
+    let cfg3 = AuditorConfig {
+        rich_url,
+        api_key: key.clone(),
+        node_id: 3,
+        signing_key: k3,
+        interval_secs: 1,
+    };
+    let rep2 = tokio::task::spawn_blocking(move || run_once(&cfg2))
+        .await
+        .expect("join")
+        .expect("pass 2");
+    assert_eq!(rep2.jobs_seen, jobs.len());
+    assert_eq!(rep2.valid, jobs.len());
+    assert_eq!(rep2.certificates_persisted, 0);
+    let rep3 = tokio::task::spawn_blocking(move || run_once(&cfg3))
+        .await
+        .expect("join")
+        .expect("pass 3");
+    assert_eq!(rep3.jobs_seen, jobs.len());
+    assert_eq!(rep3.valid, jobs.len());
+    assert_eq!(rep3.certificates_persisted, jobs.len());
+    server.abort();
+
+    // 5) Persistencia: AUDC1 (kind 8) y AUPA1 (kind 9) por cada certificado.
+    let certs = quota.audit_certificate_records();
+    let payouts = quota.audit_payout_records();
+    assert_eq!(certs.len(), jobs.len());
+    assert_eq!(payouts.len(), jobs.len());
+    let mut paid_sum = 0_u64;
+    for raw in &payouts {
+        let rec = AuditPayoutRecord::decode_strict(raw).expect("AUPA1 estricto");
+        assert_eq!(rec.entries.len(), 2);
+        assert_eq!(rec.entries[0].0, 2);
+        assert_eq!(rec.entries[1].0, 3);
+        assert_eq!(rec.entries[0].1, rec.per_auditor_milli);
+        assert_eq!(rec.entries[1].1, rec.per_auditor_milli);
+        paid_sum = paid_sum.saturating_add(rec.total_milli);
+    }
+    assert_eq!(paid_sum, expected.paid_total_milli);
+
+    // 6) Estado publicado: doble entrada y saldos por auditor.
+    let sv = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv["audit_gross_settled_milli"], 800_000);
+    assert_eq!(sv["audit_net_pool_settled_milli"], 760_000);
+    assert_eq!(sv["audit_pool_mirror_fee_milli"], 16_000);
+    assert_eq!(sv["audit_pool_retained_milli"], 24_000);
+    assert_eq!(
+        sv["audit_pool_remaining_milli"],
+        expected.audit_fund_remaining_milli
+    );
+    assert_eq!(sv["audit_paid_total_milli"], expected.paid_total_milli);
+    assert_eq!(
+        sv["auditor_balances_milli"]["2"],
+        expected.auditor_balance(2)
+    );
+    assert_eq!(
+        sv["auditor_balances_milli"]["3"],
+        expected.auditor_balance(3)
+    );
+    assert_eq!(sv["audit_payouts_persisted"], jobs.len());
+    assert_eq!(sv["audit_certificates_persisted"], jobs.len());
+    assert_eq!(sv["audit_pool_conserves"], true);
+    assert_eq!(sv["audit_pool_no_debt"], true);
+    let remaining = sv["audit_pool_remaining_milli"].as_u64().unwrap();
+    let paid = sv["audit_paid_total_milli"].as_u64().unwrap();
+    let retained = sv["audit_pool_retained_milli"].as_u64().unwrap();
+    assert_eq!(remaining + paid, retained, "fondo = disponible + pagado");
+    let emitido = sv["audit_net_pool_settled_milli"].as_u64().unwrap()
+        + sv["audit_pool_mirror_fee_milli"].as_u64().unwrap()
+        + retained;
+    assert_eq!(emitido, 800_000, "bruto = neto + espejo + auditoría");
+
+    // 7) GET /v1/audit/certificate/{receipt_hash}: auth, 404, ETag, caché inmutable.
+    let (first_hash, _) = job_info[0];
+    let first_hex = encode_hex(&first_hash);
+    let noauth = router
+        .clone()
+        .oneshot(req_get(&format!("/v1/audit/certificate/{first_hex}"), None))
+        .await
+        .unwrap();
+    assert_eq!(noauth.status(), StatusCode::UNAUTHORIZED);
+    let unknown_hex = encode_hex(&[0xEE; 32]);
+    let notfound = router
+        .clone()
+        .oneshot(req_get(
+            &format!("/v1/audit/certificate/{unknown_hex}"),
+            Some(&key),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(notfound.status(), StatusCode::NOT_FOUND);
+    let badhex = router
+        .clone()
+        .oneshot(req_get("/v1/audit/certificate/zz", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(badhex.status(), StatusCode::NOT_FOUND);
+    let cres = router
+        .clone()
+        .oneshot(req_get(
+            &format!("/v1/audit/certificate/{first_hex}"),
+            Some(&key),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(cres.status(), StatusCode::OK);
+    let cache = cres
+        .headers()
+        .get("cache-control")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert_eq!(cache, "public, max-age=31536000, immutable");
+    let etag = cres
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let cv = body_json(cres).await;
+    assert_eq!(cv["spec"], "AUDC1");
+    assert_eq!(cv["receipt_hash_hex"], first_hex);
+    assert_eq!(cv["auditors"], 2);
+    assert_eq!(cv["threshold"], 2);
+    assert_eq!(cv["verdicts"].as_array().map(Vec::len), Some(2));
+    assert_eq!(cv["verdicts"][0]["auditor_node_id"], 2);
+    assert_eq!(cv["verdicts"][1]["auditor_node_id"], 3);
+    let cert_id_hex = cv["certificate_id_hex"]
+        .as_str()
+        .expect("cert id")
+        .to_string();
+    assert_eq!(etag, format!("\"{cert_id_hex}\""));
+    let cert_hex = cv["certificate_hex"].as_str().expect("cert hex");
+    let cert_raw =
+        moev_gateway::receipts::decode_hex_vec(cert_hex, moev_core::audit::AUDIT_CERT_MAX_BYTES)
+            .expect("hex cert");
+    let cert = AuditCertificate::decode_strict(&cert_raw).expect("AUDC1");
+    assert_eq!(cert.receipt_hash, first_hash);
+    assert_eq!(encode_hex(&cert.certificate_id()), cert_id_hex);
+
+    // 8) Re-POST del mismo certificado: duplicado y sin doble pago.
+    let dup = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/certificate",
+            &key,
+            &serde_json::json!({"certificate_hex": cert_hex}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(dup.status(), StatusCode::BAD_REQUEST);
+    let sv_after = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        sv_after["audit_paid_total_milli"],
+        sv["audit_paid_total_milli"]
+    );
+    assert_eq!(
+        sv_after["audit_pool_remaining_milli"],
+        sv["audit_pool_remaining_milli"]
+    );
+    assert_eq!(sv_after["audit_payouts_persisted"], jobs.len());
+
+    // 9) /health conserva `no-store`; `/v1/audit/work` queda vacío.
+    let hres = router
+        .clone()
+        .oneshot(req_get("/health", None))
+        .await
+        .unwrap();
+    assert_eq!(
+        hres.headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    let work2 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/work", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(work2["jobs"].as_array().map(Vec::len), Some(0));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn privacy_tier_y_hardware_class_headers_fail_closed() {
     let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 5 }));
     let key = generar_key(&st);

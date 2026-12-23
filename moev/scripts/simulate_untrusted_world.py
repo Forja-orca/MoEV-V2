@@ -2,7 +2,7 @@
 """Simulaciones matemáticas, físicas y adversariales para MoEV en un mundo no confiable.
 
 Deterministic, seeded, zero third-party deps, no `assert` statements (safe under `python -O`).
-Modela 13 dominios críticos verificados por las auditorías iter-63..74:
+Modela 15 dominios críticos verificados por las auditorías iter-63..77:
   1. Speculative decoding exacto (Leviathan et al. 2023) vs aproximación ingenua 1+k*alpha
      y ahorro de ancho de banda DISCO (KAIST, Oct 2026) sobre WAN heterogénea.
   2. Verificación híbrida TOPLOC (arXiv:2501.16007) + VeriLLM OHV (arXiv:2509.24257):
@@ -556,6 +556,76 @@ def sim_dual_role_audit_economics() -> None:
     check(verify_micros < 10_000, "la verificación no requiere recomputar el modelo")
 
 
+def sim_audit_fund_settlement() -> None:
+    print("\n=== 15. Liquidación del fondo de auditoría: doble entrada, tope y sin deuda (iter-77) ===")
+    # Modelo declarado (no es una medición). Mismos números que el test Rust
+    # `liquidacion_auditoria_doble_entrada_tope_sin_deuda_y_replay_aupa1`.
+    # Clúster bruto 800.000 mCU: fee 5 % = 40.000 (auditoría 3 % = 24.000,
+    # espejo 2 % = 16.000), neto 760.000.
+    gross = 800_000
+    fee = gross * 5 // 100
+    net = gross - fee
+    retained = gross * 30 // 1_000
+    mirror = fee - retained
+    remaining = retained
+    paid = 0
+    balances = {2: 0, 3: 0}
+    check(net + mirror + retained == gross, "bruto = neto + espejo + auditoría")
+
+    def settle(cu_auditado: int, auditors: list[int], fund: int) -> tuple[int, int, bool]:
+        per_des = cu_auditado * 100 // 1_000
+        des = per_des * len(auditors)
+        total = min(des, fund)
+        per = total // len(auditors) if auditors else 0
+        return per * len(auditors), per, total < des
+
+    print(
+        f"fondo: bruto={gross:,} fee={fee:,} neto={net:,} "
+        f"auditoría={retained:,} espejo={mirror:,}"
+    )
+    # 1) AUDC1 normal: 40.000 mCU auditados, 2 auditores → 4.000 c/u = 8.000.
+    total_1, per_1, capped_1 = settle(40_000, [2, 3], remaining)
+    remaining -= total_1
+    paid += total_1
+    for nid in (2, 3):
+        balances[nid] += per_1
+    check(total_1 == 8_000 and per_1 == 4_000 and not capped_1, "pago base sin tope")
+    check(remaining == 16_000 and paid == 8_000, "fondo tras pago base")
+    print(
+        f"AUDC1 base (cu=40.000, 2 auditores): {per_1:,} mCU/auditor ({total_1:,} total); "
+        f"fondo={remaining:,}, pagado={paid:,}"
+    )
+    # 2) Crisis: 500.000 mCU auditados → deseo 100.000 > fondo 16.000 → tope duro.
+    total_2, per_2, capped_2 = settle(500_000, [2, 3], remaining)
+    remaining -= total_2
+    paid += total_2
+    for nid in (2, 3):
+        balances[nid] += per_2
+    check(capped_2 and total_2 == 16_000 and per_2 == 8_000, "tope duro en crisis")
+    check(remaining == 0 and paid == retained, "todo el fondo pagado, sin exceso")
+    print(
+        f"AUDC1 crisis (cu=500.000, deseo=100.000): tope={capped_2}, "
+        f"pagado={total_2:,} ({per_2:,}/auditor); fondo={remaining:,}"
+    )
+    # 3) Fondo vacío: pago 0 marcado capped, sin deuda ni saldo negativo.
+    total_3, per_3, capped_3 = settle(100_000, [5, 6], remaining)
+    check(total_3 == 0 and per_3 == 0 and capped_3, "fondo vacío paga 0 y marca tope")
+    check(remaining >= 0 and paid == retained, "sin deuda ni saldo negativo")
+    print(
+        f"AUDC1 con fondo 0 (cu=100.000): pagado={total_3:,}, capped={capped_3}, "
+        "deuda=0 (el exceso no es exigible)"
+    )
+    # 4) Doble entrada y saldos por auditor.
+    check(sum(balances.values()) == paid, "pagado = suma de saldos por auditor")
+    check(remaining + paid == retained, "retenido = disponible + pagado")
+    check(balances[2] == 12_000 and balances[3] == 12_000, "12.000 mCU por auditor")
+    check(balances.get(5, 0) == 0 and balances.get(6, 0) == 0, "fondo vacío no acredita saldo")
+    print(
+        f"doble entrada: retenido={retained:,} = disponible({remaining:,}) + pagado({paid:,}); "
+        f"saldos={balances} (suma={sum(balances.values()):,})"
+    )
+
+
 def main() -> int:
     sim_speculative_and_disco()
     sim_toploc_verillm()
@@ -571,6 +641,7 @@ def main() -> int:
     sim_ctlf1_enospc_and_sse_empty_frames()
     sim_voluntary_contribution()
     sim_dual_role_audit_economics()
+    sim_audit_fund_settlement()
     print("\nSIMULATE_UNTRUSTED_WORLD_PASS")
     return 0
 

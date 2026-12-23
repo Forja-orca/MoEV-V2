@@ -34,6 +34,8 @@ pub const KIND_TRANSPARENCY_STH: u8 = 6;
 pub const KIND_DRAND_BEACON: u8 = 7;
 /// Tipo de registro: certificado agregado de verificación (`AUDC1`, `ADR-027`, `iter-76`).
 pub const KIND_AUDIT_CERTIFICATE: u8 = 8;
+/// Tipo de registro: liquidación de recompensa de auditoría (`AUPA1`, `ADR-027`, `iter-77`).
+pub const KIND_AUDIT_PAYOUT: u8 = 9;
 
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]

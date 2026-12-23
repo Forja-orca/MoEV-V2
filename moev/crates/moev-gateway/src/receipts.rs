@@ -634,6 +634,20 @@ impl ReceiptSigner {
             .cloned()
     }
 
+    /// Busca un receipt retenido en memoria por el hash de su hoja de
+    /// transparencia (`BLAKE3(0x00 || canonical_bytes)`), para liquidar el
+    /// `cu_used_milli` de un `AUDC1` por `receipt_hash` (`iter-77`).
+    #[must_use]
+    pub fn find_by_receipt_hash(&self, receipt_hash: &[u8; 32]) -> Option<SignedReceipt> {
+        self.store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .by_id
+            .values()
+            .find(|r| moev_core::transparency::leaf_hash(&r.canonical_bytes()) == *receipt_hash)
+            .cloned()
+    }
+
     /// Tamaño actual del log de transparencia en memoria (`O(1)`).
     #[must_use]
     pub fn tree_size(&self) -> u64 {

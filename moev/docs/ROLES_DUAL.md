@@ -113,6 +113,41 @@ moev auditor start --rich-url https://rico.example.org --node-id 2 --once
 - El pago por fraude probado (`EscrowLedger`: 20 % de la fianza al auditor)
   ya existía y no cambia.
 
+## Liquidación del pago (`AUPA1`, `kind = 9`, `iter-77`)
+
+Al persistir un `AUDC1` nuevo (auto-certificación en `/v1/audit/verdict` o
+`POST /v1/audit/certificate`), el gateway reconstruye `AuditFundLedger` desde
+`CLCR1` (`kind = 3`) + `AUPA1` (`kind = 9`), liquida y persiste un `AUPA1`.
+
+- **Doble entrada**: `gross = net_pool + mirror_fee + audit_fund` (auditoría =
+  `floor(gross × 30‰)`), `audit_fund_retained = remaining + paid` y
+  `paid = Σ auditor_balances`. Cada `CLCR1` (`X-Cluster-Id` o `cluster_id`)
+  acredita el fondo; sin `CLCR1` el fondo es 0.
+- **Pago**: `recompensa_auditoria_milli(receipt.cu_used_milli, auditores,
+  fondo_disponible)`; una recompensa por `certificate_id` y una por
+  `receipt_hash`.
+- **Truncamiento sin deuda**: si el deseo supera el fondo, se paga el fondo
+  disponible (`capped = true`); el exceso y el polvo no se emiten ni crean
+  deuda exigible ni garantía. Fondo 0 → pago 0 (`capped`, sin saldo negativo).
+- **Publicación**: `GET /v1/audit/status` añade
+  `audit_gross_settled_milli`, `audit_net_pool_settled_milli`,
+  `audit_pool_mirror_fee_milli`, `audit_pool_retained_milli`,
+  `audit_pool_remaining_milli`, `audit_paid_total_milli`,
+  `auditor_balances_milli`, `audit_payouts_persisted`,
+  `audit_pool_conserves` y `audit_pool_no_debt`.
+
+## Certificado consultable (`GET /v1/audit/certificate/{receipt_hash}`, `iter-77`)
+
+- Auth Bearer; `200` con el `AUDC1` canónico (`spec`, `receipt_hash_hex`,
+  `challenge_id_hex`, `certificate_id_hex`, `accused_node_id`,
+  `challenger_node_id`, `created_ts_secs`, `auditors`, `threshold`,
+  `verdicts[]`, `certificate_hex`).
+- `404` si no hay certificado para ese `receipt_hash` o el hex no es de 32 B.
+- `ETag: "<certificate_id_hex>"` y `Cache-Control: public, max-age=31536000,
+  immutable` (el certificado es inmutable); el resto de respuestas mantiene
+  `Cache-Control: no-store`.
+- Sin `If-None-Match`/304: la caché es del cliente o proxy.
+
 ## Límites actuales (honestos)
 
 - El loop `moev auditor start` verifica integridad (firma, hash de hoja,
@@ -121,7 +156,9 @@ moev auditor start --rich-url https://rico.example.org --node-id 2 --once
   ventana vencida se marcan `MismatchUnattributed` o se saltan.
 - El descubrimiento es polling HTTP al gateway rico (`/v1/audit/work`); aún no
   hay registro en DHT ni empuje por canal.
-- La liquidación del pago y el `GET /v1/audit/certificate/{receipt_hash}`
-  llegan en el PR-B de `iter-77` (`docs/AUDIT_ITER77.md`).
+- La liquidación cubre solo el CU auditado de receipts aún retenidos en
+  memoria; un certificado de un receipt ausente paga 0 sin deuda.
+- `AUDC1` (`kind = 8`) y `AUPA1` (`kind = 9`) son dos appends: un fallo entre
+  ambos deja el certificado sin liquidar (no hay reintento automático).
 - `moev daemon` (consenso/DHT/relay) no tiene `--role`: es el plano de control
   del comité; un auditor puro no lo necesita.

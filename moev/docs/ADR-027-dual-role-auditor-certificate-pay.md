@@ -1,6 +1,6 @@
 # ADR-027 — Roles duales: auditor explícito, certificado `AUDC1` y pago CU de auditoría
 
-- **Estado:** aceptado (`iter-76`, 2026-12-23).
+- **Estado:** aceptado (`iter-76`, 2026-12-23); operativo con addendum `iter-77` (2026-12-23).
 - **Contexto:** la spec v1.1 y `docs/ONPATH_VS_OFFPATH.md` ya separan dos planos:
   on-path (inferencia: comité de decode/prefill + gateway) y off-path
   (verificación: receipts, Merkle, transparencia, auditoría `AUDV1`). Un nodo
@@ -133,11 +133,49 @@ cierra esos huecos en dos PRs.
   es un fichero semilla de 32 B (se crea 0600 si falta) y su clave pública se
   imprime al arrancar. `http://` solo se admite en loopback; para red, `https://`.
 
-### Liquidación del pago (`iter-77b`, ver `docs/AUDIT_ITER77.md`)
+### Liquidación del pago y certificado consultable (`iter-77b`)
 
-Pendiente de detalle en el PR-B de `iter-77` (doble entrada en
-`moev_core::credit`, registro `AUPA1` `kind = 9` y `GET
-/v1/audit/certificate/{receipt_hash}`).
+- **Doble entrada** (`moev_core::credit::AuditFundLedger`): cada `CLCR1`
+  (`kind = 3`) acredita `gross = net_pool + mirror_fee + audit_fund` con
+  `audit_fund = floor(gross × 30‰)` y `mirror_fee = fee − audit_fund`; cada
+  `AUDC1` liquida una sola vez por `certificate_id` y una sola vez por
+  `receipt_hash` con `recompensa_auditoria_milli(cu_auditado, auditores,
+  fondo_disponible)`. Cuadres: `gross_settled = net_pool_settled +
+  mirror_fee + audit_fund_retained`; `audit_fund_retained =
+  audit_fund_remaining + paid_total`; `paid_total = Σ auditor_balances`.
+  `cu_auditado = receipt.cu_used_milli` (si el receipt no sigue retenido en
+  memoria: pago 0, sin registro).
+- **Truncamiento sin deuda ni garantía**: si el deseo (`cu_auditoria ×
+  auditores`) supera el fondo disponible, el pago se trunca al disponible
+  (`capped = true`); el exceso y el polvo quedan en el fondo / se pierden para
+  el auditor **sin crear deuda exigible ni garantía** (`audit_pool_no_debt:
+  true`). Fondo en 0 → pago 0 marcado `capped`, sin saldo negativo. El
+  auditor no tiene garantía de pago: su derecho es `≤ 10 %` del CU auditado y
+  `≤` fondo disponible; el fondo disponible se publica antes de trabajar en
+  `GET /v1/audit/status` (`audit_pool_remaining_milli`,
+  `audit_paid_total_milli`, `auditor_balances_milli`, `audit_pool_conserves`).
+- **Registro `AUPA1`** (`SessionLog kind = 9`, `KIND_AUDIT_PAYOUT`):
+  `[AUPA1 5][cert 32][receipt 32][cu_auditado 8][per_auditor 8][total 8]
+  [capped 1][count u16][auditores × (node_id 8, monto 8)]`; `1..=64`
+  auditores, orden estricto; `decode_strict` valida importes, `total = per ×
+  count`, `total ≤ deseo` y `capped = (total < deseo)`. El gateway persiste el
+  `AUPA1` tras el `AUDC1` (auto-cert en `/v1/audit/verdict` o `POST
+  /v1/audit/certificate`) y reconstruye el libro desde `CLCR1` + `AUPA1`.
+- **`GET /v1/audit/certificate/{receipt_hash}`** (auth Bearer): devuelve el
+  `AUDC1` canónico (`certificate_id_hex`, `challenge_id_hex`, `verdicts`,
+  `certificate_hex`, ...), `ETag: "<certificate_id_hex>"` y `Cache-Control:
+  public, max-age=31536000, immutable`; `404` si no hay certificado o el hash
+  no es hex de 32 B. El middleware de seguridad usa `or_insert("no-store")`:
+  el resto de respuestas conserva `no-store`.
+- **Persistencia**: `AUDC1` (`kind = 8`) se escribe antes que `AUPA1`
+  (`kind = 9`); no es una transacción: un fallo de disco entre ambas deja el
+  certificado sin liquidar y no se reintenta automáticamente. El libro solo se
+  financia con liquidaciones de clúster (`X-Cluster-Id` o `cluster_id`); sin
+  ellas el fondo es 0 y los certificados pagan 0 sin deuda.
+- **Límites vigentes tras `iter-77`**: descubrimiento por polling HTTP (sin
+  DHT ni push); loop 24 h en máquinas reales sin medir; la auto-certificación
+  exige `audit_auditor_pubkeys` y umbral en el gateway rico; sin
+  `If-None-Match`/304 (el `ETag` es estable; la caché es del cliente/proxy).
 
 ## Consecuencias y límites honestos (`iter-76`)
 
@@ -155,3 +193,8 @@ Pendiente de detalle en el PR-B de `iter-77` (doble entrada en
 - El binario `moev` (`moev-node`) enlaza `moev-ffi` por su subcomando `bench`;
   el camino auditor puro es `moev-gateway` (`role = "auditor"`, solo
   `moev-core`) o un cliente HTTP.
+
+> Nota `iter-77`: el addendum de arriba supera los tres primeros límites de
+> `iter-76` (loop desatendido, liquidación automática y `GET` individual);
+> siguen vigentes los límites del addendum y que `moev daemon` no tiene
+> `--role`.
