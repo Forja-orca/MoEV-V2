@@ -3,8 +3,8 @@
 use crate::viewmodel::SecurityViewModel;
 
 /// Render de la pantalla (transparencia: sin secretos, solo estado).
-pub fn render(ctx: &egui::Context, vm: &SecurityViewModel) {
-    egui::CentralPanel::default().show(ctx, |ui| {
+pub fn render(ui: &mut egui::Ui, vm: &SecurityViewModel) {
+    egui::CentralPanel::default().show(ui, |ui| {
         ui.heading("Seguridad");
         ui.separator();
         egui::Grid::new("seguridad-grid")

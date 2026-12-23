@@ -8,14 +8,14 @@ use moev_gateway::AuthService;
 /// Render de la pantalla. El botón "Rotar key" pide confirmación explícita
 /// antes de invalidar la anterior (`AuthService::rotate`).
 pub fn render(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     vm: &ConnectionsViewModel,
     modal: &mut KeyModal,
     auth: &AuthService,
     rotation_error: &mut Option<String>,
     confirm_rotate: &mut bool,
 ) {
-    egui::CentralPanel::default().show(ctx, |ui| {
+    egui::CentralPanel::default().show(ui, |ui| {
         ui.heading("Conexiones");
         ui.separator();
         egui::Grid::new("conexiones-grid")

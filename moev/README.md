@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--65-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--69-brightgreen.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -335,14 +335,23 @@ This project states explicitly what is verified and what is not.
   tokens) — bit-for-bit model receipt verification requires **homogeneous
   hardware/backend classes** (`ADR-014` amended).
 
+- **iter-58–65** (`PR #22–#31`): homogeneous hardware committees (`LocalCommittee::for_class`), 8-receipt GPU chain (`gpu_en_comite.rs`), `ADR-022` HotStuff-2 `SafeNode`+TC, IMDS blocking & OpenMetrics `/metrics`, adaptive audit (`SessionLog kind = 4`, `AUDV1`), honest privacy tiers (`ADR-025`, `TierA` fail-closed), physical 2-host LAN proof `B-9` (`docs/INFORME-B9.md`, `94.23/94.51 Mbps`, `moev-handoff` `86.61 ms`), `TOPLOC` + `µCU` + altruistic quota, `moev-relay`/`moev-agent` `#![forbid(unsafe_code)]`, `iter-65-hardened` smoke (`pin #21`), and `scripts/simulate_untrusted_world.py`.
+- **iter-66–69 (`PR-I..PR-L`, current)**:
+  - **`PR-I` (`#32`, `280351f`)**: `R-28` persisted RFC 6962-BLAKE3 transparency log (`CTLF1` `kind=5`, `CTSH1` `kind=6`, `<log>.lock`, external monotonic `<log>.hwm`), `moev-core` P0 fixes, and keyless Sigstore OIDC + SLSA provenance workflow (`../.github/workflows/release.yml`).
+  - **`PR-J` (`#33`, `cf0cd1e`, CI `51370971437` 6/6)**: unified `moev daemon` over **QUIC TLS 1.3 mTLS** (`quinn 0.11` + `rustls 0.23`, pure-Rust Ed25519 X.509 v3 / PKCS#8, `PeerTrust::Allowlist`), `HotStuff-2` `sign_new_view()` (`2f+1` before advancing `view`) + `on_proposal_from_leader`, signed DHT admission, replay-windowed E2E relay, and 4-node QUIC loopback E2E test.
+  - **`PR-K` (`#35`, `6229f92`, CI `51377457160` 6/6, Miri 0 UB)**: `TopLocPolyProof` (`TPLC1`) over Mersenne prime $p = 2^{31}-1$ (`dim = 151,936`), `drand quicknet` BLS12-381 verifier (`drand-verify 0.6`, `DRND1` `kind=7` hydration; live relay polling not yet wired in `moev-gateway`), `ShardReceiptV2` (`SHRD2`, explicit `AttestationMode`) in `moev-core` + `moev-rpc-shim`, and `POST /v1/cluster/receipt` (V1 `ShardReceipt`).
+  - **`PR-L` (`iter-69-final`, pin #22)**: `moev-desktop` migrated to **`eframe`/`egui 0.38.1`** (`glow` OpenGL backend, eliminating `quick-xml 0.30.0` → **`R-30` closed**), `moev-gateway --init` zero-secret starter config, `NaN`/inf guard in `moev-prefill`, 8-domain `simulate_untrusted_world.py`, bright public hero artwork, and real `OLMoE-1B` smoke verifying restart persistence (`tree_size = 2`, `log_persisted = true`, `.hwm` `149 B`, `15.91/18.07 tok/s`, `sk-moev-` leaks `= 0`; `evidence/iter69-olmoe-final-smoke-real.log`, `pins/ITER69_OLMOE_FINAL_SMOKE_PROOF.sha256`).
+
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a
 log with its real context (model, hardware, mock/real).
 
 **NOT verified (stated explicitly)**:
 
-- Real multi-machine network.
-- 24 h continuous operation.
+- Multi-host WAN (>2 physical hosts; 2-host direct `100BASE-TX` LAN is verified in `docs/INFORME-B9.md`).
+- Live `GPU_T4↔GPU_T4` homogeneous committee proof (`iter-58c`, harness ready), `GpuL4`/`GpuA100` calibration, and unmeasured models (`qwen3-235b-a22b`, `Qwen/Qwen4-35B-A3B`).
+- 24 h continuous operation (`R-27`; only a 60 s loopback soak ran in `iter-47`).
+- Real hardware TEE quotes (`TierA` fails closed without them), external third-party security audit, and physical HSM signing (keyless Sigstore OIDC is configured).
 
 The project is honest about what is not measured; no number is claimed that
 does not trace to a log in `evidence/`.
@@ -366,8 +375,7 @@ principle *"nobody loads the model alone"*:
   `2 %` `τ_arranque` → `95 %` net pool).
 - **Hardware classes (CPU baseline)**: `coordinator` (`1.0 RH/h`),
   `worker-8gb` (`1.5`), `worker-8gb-vram4` (`2.0`), `worker-16gb-vram8` (`3.0`),
-  `tee_tier_a` (`× 1.2`). GPU classes calibrated on real GPUs (e.g., Colab Pro
-  with `-ngl`) belong to future **`ADR-024` (`iter-57`)**.
+  `tee_tier_a` (`× 1.2`). GPU classes calibrated on real hardware (`GpuT4 = 8.0 RH/h`) live in **`ADR-024` (`iter-57`)**; `gpu-l4` and `gpu-a100` remain reserved and unmeasured.
 - **Role parity**: `Prefill = 1.0`, `Decode = 1.0` (**1:1 gross / `0.95 h/h`
   net**, fixing the legacy `133.95×` skew from `iter-27 T6`),
   `Coordinator = 1.0` (`+15 %` only when `N ≥ 2` workers, double hard cap at
@@ -381,9 +389,11 @@ principle *"nobody loads the model alone"*:
   `hardware_class`, `tee_tier_a`, `cluster_id`, `active_nodes`, and
   `cluster_rh_per_hour_mille`. Optional `X-Cluster-Id` triggers `SessionLog
   kind = 3` (`CLCR1`) with Option A integer `scaled_coord_bonus_mille(N)`
-  (`N=2→75‰`, `N=8→150‰`, `N=16→212‰`, cap `250‰`); `shards_merkle_root` stays
-  `[0; 32]` until workers emit signed shards over `ggml-rpc`. Verified on real
-  2-worker loopback TCP (`gpt-oss-20b` & `qwen3-30b-a3b`,
+  (`N=2→75‰`, `N=8→150‰`, `N=16→212‰`, cap `250‰`). Since `iter-68` (`PR-K`),
+  `POST /v1/cluster/receipt` enforces `shards_merkle_root != [0; 32]`, pinned
+  coordinator/worker keys, and anti-replay `(cluster_id, session_id)` (the
+  loopback sidecar `moev-rpc-shim` declares `AttestationMode::RpcSidecar`).
+  Verified on real 2-worker loopback TCP (`gpt-oss-20b` & `qwen3-30b-a3b`,
   [`docs/ITER56_CLUSTER_EVIDENCE.md`](docs/ITER56_CLUSTER_EVIDENCE.md)).
 
 ## Repository layout

@@ -1,4 +1,4 @@
-# Simulación determinista del mundo no confiable — MoEV (`iter-63`–`iter-65`)
+# Simulación determinista del mundo no confiable — MoEV (`iter-63`–`iter-69`)
 
 Resultados exactos y reproducibles generados por
 [`scripts/simulate_untrusted_world.py`](../scripts/simulate_untrusted_world.py)
@@ -7,7 +7,9 @@ semilla determinista fija, `SIMULATE_UNTRUSTED_WORLD_PASS`).
 
 > **Regla epistémica:** estas cifras son modelos matemáticos/adversariales y
 > simulaciones deterministas con parámetros declarados en el script; **no**
-> sustituyen mediciones multi-host WAN en hardware físico.
+> sustituyen mediciones multi-host WAN en hardware físico. En la §8 se usa
+> `BLAKE2b-256` de la stdlib de Python como proxy estructural del árbol RFC 6962
+> (`0x00`/`0x01`), que en Rust emplea `BLAKE3`.
 
 ## 1. Decodificación especulativa exacta (Leviathan) + compresión `DISCO`
 
@@ -61,3 +63,33 @@ semilla determinista fija, `SIMULATE_UNTRUSTED_WORLD_PASS`).
   - `pre_fix = True` (**P0 confirmado**)
   - `post_fix = False` (**bloqueado** en `iter-63`, `PR #29`, test de regresión
     `no_doble_propuesta_conflictiva_entre_vistas_sin_qc`).
+
+## 6. `TOPLOC` polinómico `TPLC1` sobre $\mathbb{F}_{2^{31}-1}$, frontera de exponente y dedup (`iter-68`)
+
+- Primo de Mersenne $p = 2^{31} - 1 = 2.147.483.647$, dimensión `Qwen2.5`
+  `dim = 151.936` (`k = 4`): `horner_exact = True`, `off_peak_diff = True`,
+  tamaño codificado `TPLC1` exacto **`59 B`** (`5 + 4 + 2 + 4×4 + 32`).
+- Distancia cuantizada lineal `(exp << 8) | mant_hi`:
+  `|1.999 − 2.001| = 1` paso (`<= 8` aceptado en frontera), frente a
+  `|1.0 − 4.0| = 512` pasos (`> 8` rechazado; cierra el antiguo cortocircuito
+  `exp_delta > 0`).
+- Ataque por índices duplicados `[3, 3, 3, 3]`: `unique_overlap = 250‰`
+  (`< 750‰`, rechazado).
+
+## 7. `HotStuff-2`: salto prematuro de vista vs quórum `2f+1` y guardia de líder (`iter-67`)
+
+- `n = 4, f = 1`, `200` épocas con 1 nodo bizantino emitiendo timeouts y
+  propuestas suplantadas:
+  - Pre-fix (`on_timeout()` avanza vista sin quórum y sin guardia de líder):
+    `view_splits = 200`, `spoof_leader_accepted = 200`.
+  - Post-fix (`sign_new_view()` espera quórum `2f+1` y `on_proposal_from_leader`
+    exige `leader(view)`): `view_splits = 0`, `spoof_leader_accepted = 0`.
+
+## 8. Persistencia `CTSH1` y marca alta externa `.hwm` anti-rollback (`R-28`, `iter-66`)
+
+- Proxy estructural RFC 6962 (`BLAKE2b-256` en Python; `BLAKE3` en Rust) con
+  `HWM = (64, 6889649cb9d6…)`:
+  - Truncamiento/rollback a `32` hojas: `truncate_32 = False` (rechazado).
+  - Equivocación/fork en tamaño `64`: `fork_64 = False` (rechazado).
+  - Reinicio y extensión legítima a `80` hojas preservando el prefijo `0..64`:
+    `grow_80_consistent = True` (aceptado).

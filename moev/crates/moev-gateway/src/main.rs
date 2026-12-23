@@ -3,7 +3,7 @@
 //!
 //! Uso:
 //! ```text
-//! moev-gateway --config gateway.toml [--new-key]
+//! moev-gateway --config gateway.toml [--new-key] [--init]
 //! ```
 //! `MOEV_GATEWAY_CONFIG` fija la ruta si no se pasa `--config`.
 //!
@@ -18,15 +18,37 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 fn usage() -> ! {
-    eprintln!("uso: moev-gateway [--config <gateway.toml>] [--new-key]");
+    eprintln!("uso: moev-gateway [--config <gateway.toml>] [--new-key] [--init]");
     std::process::exit(2);
 }
+
+const STARTER_CONFIG_TOML: &str = r#"# Configuración inicial de MoEV Gateway (sin secretos — la API key se guarda
+# como digest SHA-256 en el keychain del SO y se muestra una sola vez).
+bind = "127.0.0.1"
+port = 8787
+models = ["olmoe-7b", "gpt-oss-20b", "qwen3-30b-a3b"]
+backend_url = "http://127.0.0.1:8080"
+chat_template = "llama-server"
+chat_output = "raw"
+receipt_key_path = "receipt.key"
+drand_relays = [
+  "https://api.drand.sh",
+  "https://api2.drand.sh",
+  "https://drand.cloudflare.com",
+]
+
+[quota]
+mode = "session-log"
+path = "moev-session.moevlog"
+initial_milli = 1000000
+"#;
 
 #[tokio::main]
 async fn main() -> Result<(), moev_gateway::GatewayError> {
     let mut config_path: Option<PathBuf> =
         std::env::var_os("MOEV_GATEWAY_CONFIG").map(PathBuf::from);
     let mut new_key = false;
+    let mut init_cfg = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -34,6 +56,7 @@ async fn main() -> Result<(), moev_gateway::GatewayError> {
                 config_path = Some(PathBuf::from(args.next().unwrap_or_else(|| usage())));
             }
             "--new-key" => new_key = true,
+            "--init" => init_cfg = true,
             "-h" | "--help" => usage(),
             other => {
                 eprintln!("argumento desconocido: {other}");
@@ -42,6 +65,23 @@ async fn main() -> Result<(), moev_gateway::GatewayError> {
         }
     }
     let path = config_path.unwrap_or_else(|| PathBuf::from("gateway.toml"));
+    if init_cfg {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        let mut f = match opts.open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                eprintln!("ERROR: {} ya existe; no se sobrescribe", path.display());
+                std::process::exit(1);
+            }
+            Err(e) => return Err(moev_gateway::GatewayError::Io(e)),
+        };
+        f.write_all(STARTER_CONFIG_TOML.as_bytes())
+            .and_then(|()| f.sync_all())
+            .map_err(moev_gateway::GatewayError::Io)?;
+        println!("config inicial escrita en {}", path.display());
+        return Ok(());
+    }
     let cfg = GatewayConfig::load(&path)?;
     cfg.validate()?;
     let state = AppState::from_config(&cfg)?;

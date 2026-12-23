@@ -569,11 +569,19 @@ mod tests {
 
     #[test]
     fn toploc_poly_tplc1_roundtrip_qwen_dim_y_verificacion_horner() {
-        let mut vals = vec![0.0_f32; 151_936];
-        vals[150_001] = 12.5;
-        vals[123_456] = -9.25;
-        vals[777] = 7.75;
-        vals[149_999] = 6.125;
+        // En Miri usamos dim=64 para evitar reservar ~608 KiB repetidamente bajo intérprete;
+        // la interpolación/evaluación F_{2^31-1} y el códec TPLC1 se ejecutan completos.
+        #[cfg(miri)]
+        let (dim, idx0, idx1, idx2, idx3, bad0, bad1) = (64_usize, 60, 42, 7, 55, 11, 3);
+        #[cfg(not(miri))]
+        let (dim, idx0, idx1, idx2, idx3, bad0, bad1) =
+            (151_936_usize, 150_001, 123_456, 777, 149_999, 42, 7);
+
+        let mut vals = vec![0.0_f32; dim];
+        vals[idx0] = 12.5;
+        vals[idx1] = -9.25;
+        vals[idx2] = 7.75;
+        vals[idx3] = 6.125;
         let proof = extract_toploc(&vals, 4);
         let poly = TopLocPolyProof::from_proof(&proof).expect("interpolación F_p");
         let encoded = poly.encode();
@@ -590,10 +598,10 @@ mod tests {
         );
 
         let mut wrong = vals;
-        wrong[150_001] = 0.0;
-        wrong[123_456] = 0.0;
-        wrong[42] = 99.0;
-        wrong[7] = -88.0;
+        wrong[idx0] = 0.0;
+        wrong[idx1] = 0.0;
+        wrong[bad0] = 99.0;
+        wrong[bad1] = -88.0;
         let p_wrong = extract_toploc(&wrong, 4);
         assert!(
             !decoded

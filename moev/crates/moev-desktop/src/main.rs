@@ -1,20 +1,16 @@
-//! moev-desktop (F2, B9): UN solo binario, UN solo proceso.
+//! moev-desktop (F2/PR-L): UN solo binario, UN solo proceso (`egui 0.38`).
 //!
 //! - El gateway (`build_router` + `axum::serve`) corre en un task del
 //!   runtime tokio dedicado; la UI egui se queda el hilo principal.
-//! - La API key se genera UNA vez en el arranque (`getrandom` vía
-//!   `AuthService::generate_and_store`) y su digest va al keychain del SO
-//!   (o a memoria volátil en desarrollo); la key en claro solo existe en
-//!   el modal de una sola vez (B11).
-//! - Cuota persistente por defecto: `session-log` sobre el ledger de
-//!   sesión en `moev-desktop-data/moev-session.moevlog` (B8). Al cerrar la
-//!   app, el hook `on_exit` descarga el ledger (`flush_ledger`) y el
-//!   proceso muere con su gateway — sin daemon separado en F2 (eso es
-//!   F5/F6).
-//!
-//! La UI exige display X11/Wayland EN RUNTIME (la compilación es headless);
-//! la lógica de presentación (`ViewModels`, modal, banner) está testeada sin
-//! display en `viewmodel.rs` y `key_modal.rs`.
+//! - Data-dir estándar del SO (`%LOCALAPPDATA%\MoEV` en Windows,
+//!   `$XDG_DATA_HOME/moev` o `$HOME/.local/share/moev` en Unix) con carga
+//!   opcional de `<data_dir>/gateway.toml` y override `MOEV_BACKEND_URL` para
+//!   probar la beta sin fricción ni recompilar.
+//! - La API key se genera UNA vez cuando el almacén está vacío (`getrandom`
+//!   vía `AuthService::generate_and_store`) y su digest va al keychain del SO;
+//!   la key en claro solo existe en el modal de una sola vez (B11).
+//! - Al cerrar la app, `on_exit` señala apagado ordenado, espera brevemente
+//!   a que drene el servidor HTTP (`gateway_join`) y descarga el ledger.
 
 use anyhow::Context as _;
 use moev_gateway::bridge::QuotaReader;
@@ -24,6 +20,7 @@ use moev_gateway::{AuthService, GATEWAY_VERSION};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 mod key_modal;
 mod ui;
@@ -43,31 +40,74 @@ enum Pantalla {
     Seguridad,
 }
 
-fn main() -> anyhow::Result<()> {
-    // Data-dir del esqueleto F2: relativo al cwd. El instalador (F5/F6)
-    // lo ubicará en el data-dir de plataforma; se documenta como decisión
-    // del esqueleto, no como layout final.
-    let data_dir = PathBuf::from("moev-desktop-data");
-    std::fs::create_dir_all(&data_dir).context("crear data-dir del escritorio")?;
-    let cfg = GatewayConfig {
-        key_service: "moev-desktop".into(),
-        quota_mode: QuotaMode::SessionLog,
-        quota_log_path: data_dir.join("moev-session.moevlog"),
-        ..GatewayConfig::default()
+/// Directorio de datos estándar de la plataforma con fallback relativo seguro.
+fn default_data_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            if !local.is_empty() {
+                return PathBuf::from(local).join("MoEV");
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            let p = PathBuf::from(xdg);
+            if p.is_absolute() {
+                return p.join("moev");
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            if !home.is_empty() {
+                return PathBuf::from(home).join(".local/share/moev");
+            }
+        }
+    }
+    PathBuf::from("moev-desktop-data")
+}
+
+fn load_desktop_config(data_dir: &std::path::Path) -> anyhow::Result<GatewayConfig> {
+    let cfg_path = data_dir.join("gateway.toml");
+    let mut cfg = if cfg_path.is_file() {
+        GatewayConfig::load(&cfg_path)
+            .with_context(|| format!("cargar config de escritorio {}", cfg_path.display()))?
+    } else {
+        GatewayConfig {
+            key_service: "moev-desktop".into(),
+            quota_mode: QuotaMode::SessionLog,
+            quota_log_path: data_dir.join("moev-session.moevlog"),
+            receipt_key_path: Some(data_dir.join("receipt.key")),
+            ..GatewayConfig::default()
+        }
     };
+    if let Ok(url) = std::env::var("MOEV_BACKEND_URL") {
+        let trimmed = url.trim();
+        if !trimmed.is_empty() {
+            cfg.backend_url = Some(trimmed.to_string());
+        }
+    }
     cfg.validate().context("config del gateway inválida")?;
+    Ok(cfg)
+}
+
+fn main() -> anyhow::Result<()> {
+    let data_dir = default_data_dir();
+    std::fs::create_dir_all(&data_dir).context("crear data-dir del escritorio")?;
+    let cfg = load_desktop_config(&data_dir)?;
 
     let escuchando = Arc::new(AtomicBool::new(false));
     let bind_error: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
-    // Runtime tokio DEDICADO en segundo plano: eframe se queda el hilo
-    // principal (su event loop no es tokio).
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .context("runtime tokio")?;
-    let state = AppState::from_config(&cfg).context("estado del gateway")?;
-    // Solo genera una key nueva si el keychain aún no tiene ninguna (`iter-54b`):
-    // antes se añadía una key permanente en cada arranque.
+    let state = AppState::from_config(&cfg).map_err(|e| {
+        anyhow::anyhow!(
+            "no se pudo iniciar el estado del gateway ({e}); comprueba el keychain del SO o \
+             genera un gateway.toml inicial con `moev-gateway --init`"
+        )
+    })?;
     let modal = if state.auth.ids().is_empty() {
         let key = state.auth.generate_and_store().context("generar API key")?;
         KeyModal::new(key)
@@ -81,7 +121,7 @@ fn main() -> anyhow::Result<()> {
     let esc_task = Arc::clone(&escuchando);
     let err_task = Arc::clone(&bind_error);
     let cfg_task = cfg;
-    rt.spawn(async move {
+    let gateway_join = rt.spawn(async move {
         match gateway_task(cfg_task, state, esc_task, shutdown_rx).await {
             Ok(()) => eprintln!("moev-desktop: gateway terminado"),
             Err(e) => {
@@ -107,6 +147,8 @@ fn main() -> anyhow::Result<()> {
         confirm_rotate: false,
         copied_until: None,
         shutdown_tx: Some(shutdown_tx),
+        rt: Some(rt),
+        gateway_join: Some(gateway_join),
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -118,7 +160,6 @@ fn main() -> anyhow::Result<()> {
         "MoEV",
         options,
         Box::new(move |cc| {
-            // Tema oscuro configurado UNA vez al iniciar (no en cada frame).
             let mut visuals = egui::Visuals::dark();
             visuals.panel_fill = egui::Color32::from_rgb(20, 22, 26);
             visuals.window_fill = egui::Color32::from_rgb(26, 29, 35);
@@ -170,21 +211,25 @@ struct MoevApp {
     copied_until: Option<std::time::Instant>,
     /// Canal de apagado ordenado del servidor HTTP embebido.
     shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Runtime Tokio para esperar brevemente el drenado del gateway en `on_exit`.
+    rt: Option<tokio::runtime::Runtime>,
+    gateway_join: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl MoevApp {
     fn render_key_modal(&mut self, ctx: &egui::Context) {
-        // Modal de key de una sola vez (B11): centrado con fondo atenuado
-        // (iter-47: antes se superponía sobre la esquina del Dashboard).
-        egui::Area::new(egui::Id::new("modal-backdrop"))
+        egui::Area::new(egui::Id::unique("modal-backdrop"))
             .fixed_pos(egui::pos2(0.0, 0.0))
             .order(egui::Order::Middle)
             .interactable(true)
             .show(ctx, |ui| {
-                let rect = ctx.screen_rect();
+                let rect = ctx.content_rect();
                 ui.allocate_rect(rect, egui::Sense::click());
-                ui.painter()
-                    .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(150));
+                ui.painter().rect_filled(
+                    rect,
+                    egui::CornerRadius::ZERO,
+                    egui::Color32::from_black_alpha(150),
+                );
             });
 
         egui::Window::new("API key — guárdala AHORA, no se puede recuperar")
@@ -201,7 +246,7 @@ impl MoevApp {
                 );
                 ui.add_space(8.0);
                 egui::Frame::group(ui.style())
-                    .inner_margin(egui::Margin::same(10.0))
+                    .inner_margin(egui::Margin::same(10))
                     .fill(egui::Color32::from_rgb(15, 17, 20))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
@@ -212,13 +257,16 @@ impl MoevApp {
                     if ui.button("Copiar").clicked() {
                         ctx.copy_text(self.modal.key().to_owned());
                         self.copied_until =
-                            Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+                            Some(std::time::Instant::now() + Duration::from_secs(2));
+                        ctx.request_repaint_after(Duration::from_millis(200));
                     }
-                    if self
-                        .copied_until
-                        .is_some_and(|t| std::time::Instant::now() < t)
-                    {
-                        ui.colored_label(egui::Color32::LIGHT_GREEN, "Copiado");
+                    if let Some(until) = self.copied_until {
+                        if std::time::Instant::now() < until {
+                            ui.colored_label(egui::Color32::LIGHT_GREEN, "Copiado");
+                            ctx.request_repaint_after(Duration::from_millis(200));
+                        } else {
+                            self.copied_until = None;
+                        }
                     }
                     ui.add_space(12.0);
                     ui.checkbox(&mut self.guardada_check, "He guardado la key");
@@ -265,9 +313,8 @@ impl MoevApp {
 }
 
 impl eframe::App for MoevApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // ViewModels puros, reconstruidos cada frame desde datos vivos
-        // (constructores idempotentes — el estado NO vive en la UI).
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
         let bind_error = self
             .bind_error
             .lock()
@@ -285,7 +332,6 @@ impl eframe::App for MoevApp {
         let dashboard_vm = DashboardViewModel::from_gateway_state(&estado);
         let quota_vm =
             QuotaViewModel::from_ledger(self.quota.snapshot(), self.quota.is_persistent());
-        // No clonar la key cruda en el ViewModel cada frame (preserva Zeroize).
         let key_visible = if self.modal.debe_mostrarse() {
             Some("(visible en el modal de una sola vez)".to_string())
         } else {
@@ -303,10 +349,10 @@ impl eframe::App for MoevApp {
             GATEWAY_VERSION,
         );
 
-        egui::SidePanel::left("nav")
-            .default_width(180.0)
+        egui::Panel::left("nav")
+            .default_size(180.0)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.add_space(8.0);
                 ui.heading(egui::RichText::new("MoEV").strong());
                 ui.label(
@@ -326,7 +372,7 @@ impl eframe::App for MoevApp {
                     let selected = self.pantalla == p;
                     let btn = ui.add_sized(
                         [ui.available_width(), 28.0],
-                        egui::SelectableLabel::new(selected, nombre),
+                        egui::Button::selectable(selected, nombre),
                     );
                     if btn.clicked() {
                         self.pantalla = p;
@@ -335,11 +381,11 @@ impl eframe::App for MoevApp {
             });
 
         match self.pantalla {
-            Pantalla::Dashboard => ui::dashboard::render(ctx, &dashboard_vm),
-            Pantalla::Cuota => ui::quota::render(ctx, &quota_vm),
+            Pantalla::Dashboard => ui::dashboard::render(ui, &dashboard_vm),
+            Pantalla::Cuota => ui::quota::render(ui, &quota_vm),
             Pantalla::Conexiones => {
                 ui::connections::render(
-                    ctx,
+                    ui,
                     &conexiones_vm,
                     &mut self.modal,
                     &self.auth,
@@ -347,18 +393,25 @@ impl eframe::App for MoevApp {
                     &mut self.confirm_rotate,
                 );
             }
-            Pantalla::Seguridad => ui::security::render(ctx, &seguridad_vm),
+            Pantalla::Seguridad => ui::security::render(ui, &seguridad_vm),
         }
 
         if self.modal.debe_mostrarse() {
-            self.render_key_modal(ctx);
+            self.render_key_modal(&ctx);
         }
     }
 
-    /// Hook de cierre (B8): apagar el gateway ordenadamente y descargar el ledger.
+    /// Hook de cierre: apagar el gateway ordenadamente, esperar su drenado y
+    /// descargar el ledger.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
+        }
+        if let (Some(rt), Some(handle)) = (self.rt.take(), self.gateway_join.take()) {
+            rt.block_on(async move {
+                let _ = tokio::time::timeout(Duration::from_secs(2), handle).await;
+            });
+            rt.shutdown_timeout(Duration::from_millis(500));
         }
         if let Err(e) = self.quota.flush_ledger() {
             eprintln!("moev-desktop: flush del ledger al cerrar falló: {e}");

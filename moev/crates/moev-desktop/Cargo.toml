@@ -6,8 +6,17 @@ license.workspace = true
 description = "App de escritorio MoEV (F2): gateway embebido en el mismo proceso + UI egui con 4 pantallas (Dashboard, Cuota, Conexiones, Seguridad)"
 
 [dependencies]
-eframe = "0.29"
-egui = "0.29"
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "links",
+    "system_fonts",
+    "wayland",
+    "x11",
+] }
+egui = { version = "0.38", features = ["default_fonts"] }
 moev-gateway = { path = "../moev-gateway" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 axum = "0.8"

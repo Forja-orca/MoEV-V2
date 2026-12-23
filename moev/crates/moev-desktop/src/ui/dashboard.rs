@@ -3,8 +3,8 @@
 use crate::viewmodel::DashboardViewModel;
 
 /// Render de la pantalla (tema oscuro lo aplica `main.rs`, no aquí).
-pub fn render(ctx: &egui::Context, vm: &DashboardViewModel) {
-    egui::CentralPanel::default().show(ctx, |ui| {
+pub fn render(ui: &mut egui::Ui, vm: &DashboardViewModel) {
+    egui::CentralPanel::default().show(ui, |ui| {
         ui.add_space(8.0);
         ui.heading("Dashboard");
         ui.add_space(4.0);
