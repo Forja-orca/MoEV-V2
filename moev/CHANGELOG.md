@@ -5,6 +5,11 @@ y de motor (v1.0.0-rc en F6). Desde `iter-18` el registro detallado de cada
 iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 [`evidence/`](evidence/); este `CHANGELOG.md` resume los hitos verificados.
 
+## [iter-75] — Aislamiento del keychain en los smokes de gateway — 2026-12-23
+
+- **Scripts**: `smoke-olmoe-gateway.sh`, `smoke-moe-gateway.sh`, `smoke-rpc-cluster.sh` y `smoke-rpc-gptoss.sh` generan `$WORK_DIR/gateway-effective.toml` con `volatile_keys = true` (copia si ya lo trae; si no, lo antepone y elimina el previo) y lanzan el gateway con esa config efectiva. El keychain del operador (`moev-gateway`) no se toca en los smokes; la clave vive solo en memoria y se imprime una vez en `gw.out`.
+- **Evidencia**: smoke real OLMoE en loopback `8092/8093` con config de entrada sin `volatile_keys`: `SMOKE_OLMOE_GATEWAY_OK`, `sse_receipt_token_count: 32`, `sse_receipt_cu_used_milli: 12`, `key_leak_check_sk_moev_occurrences=0` (`evidence/iter75-smoke-keychain-isolation.log`, sha256 `200bfa5f…4e5c`).
+
 ## [iter-74] — Contribución voluntaria honesta (`ADR-026`), TTL de desafíos y estado al día — 2026-12-23
 
 - **Retirada de la «Regla del 1%» (`ADR-026`)**: se retiran el número 1 % y su justificación física (Landauer, «comensalismo») como concepto operativo; se conservan los principios (consentimiento explícito y revocable, crédito por lo aportado, salida sin pérdida del CU, SBOM + TUF). Formulación vigente: **ocioso por defecto + opt-in 0..=100 % + CU sobre lo donado + salida instantánea**. `docs/ITER33_INFORME.md` queda marcado `DEPRECATED` (histórico intacto), nota aclaratoria en `docs/SCALING_SECURITY.md` y `SUPUESTOS.md` `S-44`.

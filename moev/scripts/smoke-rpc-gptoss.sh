@@ -24,6 +24,13 @@ GW_PORT=8087
 LEDGER="moev-session-gptoss-rpc.moevlog"
 
 mkdir -p "$WORK_DIR"
+# Aislamiento del keychain (iter-75): copia efectiva con `volatile_keys = true`.
+EFFECTIVE_CFG="$WORK_DIR/gateway-effective.toml"
+if grep -q '^[[:space:]]*volatile_keys[[:space:]]*=[[:space:]]*true' "$GATEWAY_CFG"; then
+  cp "$GATEWAY_CFG" "$EFFECTIVE_CFG"
+else
+  { printf 'volatile_keys = true\n'; grep -v '^[[:space:]]*volatile_keys' "$GATEWAY_CFG"; } > "$EFFECTIVE_CFG"
+fi
 rm -f "$WORK_DIR/$LEDGER" "$WORK_DIR/gw.out" "$WORK_DIR/gw.err" \
       "$WORK_DIR/w1.log" "$WORK_DIR/w2.log" "$WORK_DIR/llama-rpc.log" \
       "$WORK_DIR/resp1.json" "$WORK_DIR/resp_mt.json" "$WORK_DIR/resp2.sse" \
@@ -118,7 +125,7 @@ print("gptoss_reasoning_effort_low_applied:", int("Reasoning: low" in p))
 PY
 
 sec "ARRANQUE moev-gateway (127.0.0.1:$GW_PORT)"
-( umask 077; cd "$WORK_DIR" && exec "$MOEV_GATEWAY" --config "$GATEWAY_CFG" --new-key > "$WORK_DIR/gw.out" 2> "$WORK_DIR/gw.err" ) &
+( umask 077; cd "$WORK_DIR" && exec "$MOEV_GATEWAY" --config "$EFFECTIVE_CFG" --new-key > "$WORK_DIR/gw.out" 2> "$WORK_DIR/gw.err" ) &
 GPID=$!
 GREADY=0
 for _ in $(seq 1 30); do

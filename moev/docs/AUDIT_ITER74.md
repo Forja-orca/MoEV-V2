@@ -39,6 +39,6 @@ brechas P1/P2 de la auditoría fresca anterior.
 - `seen_cluster_sessions`: ventana/rotación (hoy tope permanente `10.000`) y frescura de `ts_secs`.
 - SSE: timeout de `blocking_send` y frame JSON de error acotado.
 - `release.yml`: gate `cargo test` y SBOM por artefacto (hoy un SBOM agregado).
-- Aislamiento de keychain en `smoke-*.sh` (hoy la config de smoke usa `volatile_keys = true`).
+- Aislamiento de keychain en `smoke-*.sh` → **cerrado en `iter-75`** (`docs/AUDIT_ITER75.md`).
 - **Beta multi-call prefill** (código + experimentos `H3–H7` de `docs/MATH_ONPATH.md` / `MULTI_CALL_PREFILL.md`): documentada, aún no implementada.
 - Límites ya declarados: multi-máquina WAN (>2), soak 24 h, TEE real (SEV-SNP/TDX/CC), `qwen3-235b-a22b`/Qwen4, Dependabot pendiente de revisión dedicada.
