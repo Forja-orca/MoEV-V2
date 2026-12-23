@@ -42,6 +42,8 @@ pub mod receipt;
 /// Ventana deslizante + umbral 20% + enrutamiento por cola menor: el
 /// código del motor, con reglas documentadas en el propio módulo.
 pub mod replica;
+/// Rol operativo del nodo: inferencia, auditor o híbrido (`ADR-027`, `iter-76`).
+pub mod role;
 /// Rotación fractal de carga (ADR-019, iter-30).
 ///
 /// Justicia DRR por aporte, asignación 2-elecciones, dedup `(epoch, seq)`

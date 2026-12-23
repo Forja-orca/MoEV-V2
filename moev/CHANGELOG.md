@@ -5,6 +5,13 @@ y de motor (v1.0.0-rc en F6). Desde `iter-18` el registro detallado de cada
 iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 [`evidence/`](evidence/); este `CHANGELOG.md` resume los hitos verificados.
 
+## [iter-76] — Roles duales: auditor explícito, certificado `AUDC1` y pago de auditoría — 2026-12-23
+
+- **Rol de nodo (`ADR-027`)**: `moev_core::role::NodeRole` (`inference | auditor | hybrid`). `moev-gateway` acepta `role` en TOML y `--role` en CLI; un gateway `auditor` rechaza `backend_url` (fail-closed), responde `403 inference_disabled_for_role` en `/v1/chat/completions` y `/message`, devuelve `[]` en `/v1/models` y declara `node_role`/`can_infer`/`can_audit` en `/health`. `moev profile set auditor` añade el perfil local. Sin GPU, sin pesos y sin `moev-ffi` en el camino auditor.
+- **Certificado `AUDC1`**: `moev_core::audit::AuditCertificate` agrega `≥ 2` veredictos `Valid` de auditores distintos con `challenge_id` recalculado, firmas Ed25519 estrictas y claves fijadas; binario canónico `[AUDC1]...` (≤ 64 veredictos), persistido como `SessionLog kind = 8` (`KIND_AUDIT_CERTIFICATE`). `POST /v1/audit/certificate` valida contra `audit_auditor_pubkeys` + `audit_certificate_threshold` y deduplica por `certificate_id`.
+- **Pago CU de auditoría**: `AUDIT_REWARD_MILLE = 100` (10 % del CU auditado por auditor `Valid`); `recompensa_auditoria_milli` aplica tope duro al fondo de auditoría ya retenido (`FEE_AUDIT_MILLE = 30‰`), sin emisión nueva. Base: `20.000 mCU` auditados → `4.000 mCU` totales (`13,3 %` del fondo); crisis `p = 500‰` → tope en `30.000 mCU`. Dominio 14 de `simulate_untrusted_world.py`.
+- **Límites**: falta el loop cliente desatendido del auditor y cablear el pago a la liquidación automática de sesión; `moev daemon` no tiene `--role` (un auditor puro no lo necesita).
+
 ## [iter-75] — Aislamiento del keychain en los smokes de gateway — 2026-12-23
 
 - **Scripts**: `smoke-olmoe-gateway.sh`, `smoke-moe-gateway.sh`, `smoke-rpc-cluster.sh` y `smoke-rpc-gptoss.sh` generan `$WORK_DIR/gateway-effective.toml` con `volatile_keys = true` (copia si ya lo trae; si no, lo antepone y elimina el previo) y lanzan el gateway con esa config efectiva. El keychain del operador (`moev-gateway`) no se toca en los smokes; la clave vive solo en memoria y se imprime una vez en `gw.out`.

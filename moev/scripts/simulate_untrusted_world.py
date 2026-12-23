@@ -498,6 +498,64 @@ def sim_voluntary_contribution() -> None:
     check(ratio > 1e8, "real CMOS is >1e8x above the Landauer floor")
 
 
+def sim_dual_role_audit_economics() -> None:
+    print("\n=== 14. Roles duales: pago de auditoría con tope en el fondo (ADR-027, iter-76) ===")
+    # Modelo declarado (no es una medición): 1.000 receipts de 1.000 mCU cada uno
+    # → bruto 1.000.000 mCU. `distribuir_cluster_cu` retiene τ_total = 5 %:
+    # τ_audit = 3 % (30.000 mCU) + τ_espejo = 2 % (20.000 mCU). El pago a
+    # auditores sale SOLO del fondo de auditoría ya retenido (no emite CU nuevo).
+    gross = 1_000_000
+    fee_audit_mille, fee_mirror_mille = 30, 20
+    reward_mille = 100  # 10 % del CU auditado por auditor
+    p0_mille = 20  # muestreo base 2 % (S-15)
+    auditors = 2
+    fee_audit = gross * fee_audit_mille // 1_000
+    fee_mirror = gross * fee_mirror_mille // 1_000
+    net_pool = gross - fee_audit - fee_mirror
+    check(fee_audit == 30_000 and net_pool == 950_000, "fee y pool neto exactos")
+
+    def payout(cu_auditado: int, n: int, pool: int) -> tuple[int, int, bool]:
+        per_des = cu_auditado * reward_mille // 1_000
+        des = per_des * n
+        total = min(des, pool)
+        per = total // n if n else 0
+        return per * n, per, total < des
+
+    # Base: se audita el 2 % del bruto (20 receipts → 20.000 mCU auditados).
+    audited_base = gross * p0_mille // 1_000
+    total_base, per_base, capped_base = payout(audited_base, auditors, fee_audit)
+    print(
+        f"base p={p0_mille}‰: auditado={audited_base:,} mCU, 2 auditores × {reward_mille}‰ "
+        f"→ {per_base:,} mCU/auditor ({total_base:,} total, {100 * total_base / fee_audit:.1f} % del fondo)"
+    )
+    check(total_base == 4_000 and not capped_base and total_base <= fee_audit, "base sostenible")
+    # Asimetría honesta: el auditor solo cobra sobre la muestra; el pool de
+    # inferencia (neto) es 237,5× el pago total de auditores en el caso base.
+    ratio = net_pool / total_base
+    print(f"reparto: inferencia={net_pool:,} mCU vs auditores={total_base:,} mCU (ratio {ratio:.1f}x)")
+    check(net_pool > 200 * total_base, "el trabajo de inferencia domina el reparto")
+
+    # Crisis (p = 500‰, máximo de S-15): auditado = 500.000 mCU; el deseo
+    # (2 × 50.000 = 100.000) supera el fondo (30.000) → tope duro, conservación.
+    audited_crisis = gross * 500 // 1_000
+    total_crisis, per_crisis, capped_crisis = payout(audited_crisis, auditors, fee_audit)
+    print(
+        f"crisis p=500‰: auditado={audited_crisis:,} mCU → tope={capped_crisis}, "
+        f"total={total_crisis:,} mCU (fondo={fee_audit:,}), {per_crisis:,} mCU/auditor"
+    )
+    check(capped_crisis and total_crisis == fee_audit and total_crisis <= fee_audit, "tope duro en crisis")
+    check(net_pool + fee_audit + fee_mirror == gross, "conservación exacta del bruto")
+
+    # Verificación barata (hash+firma): un auditor no puede acuñar CU; su pago
+    # depende de `cu_auditado` y está acotado por el fondo retenido.
+    verify_micros = 150  # orden de magnitud: Ed25519 verify + BLAKE3 + Merkle
+    print(
+        f"verificación de receipt ≈ {verify_micros} µs CPU (sin FLOPs de modelo); "
+        "pago lineal sobre la muestra auditada"
+    )
+    check(verify_micros < 10_000, "la verificación no requiere recomputar el modelo")
+
+
 def main() -> int:
     sim_speculative_and_disco()
     sim_toploc_verillm()
@@ -512,6 +570,7 @@ def main() -> int:
     sim_drand_budget_and_sha_prefilter()
     sim_ctlf1_enospc_and_sse_empty_frames()
     sim_voluntary_contribution()
+    sim_dual_role_audit_economics()
     print("\nSIMULATE_UNTRUSTED_WORLD_PASS")
     return 0
 

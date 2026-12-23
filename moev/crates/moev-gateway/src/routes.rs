@@ -260,6 +260,7 @@ struct AuditReplayGuard {
     seen_challenges: Mutex<std::collections::HashMap<[u8; 32], (String, u64)>>,
     seen_verdicts: Mutex<HashSet<([u8; 32], u64)>>,
     seen_cluster_sessions: Mutex<HashSet<([u8; 32], u128)>>,
+    seen_certificates: Mutex<HashSet<[u8; 32]>>,
 }
 
 impl AuditReplayGuard {
@@ -276,10 +277,17 @@ impl AuditReplayGuard {
                 seen_cluster_sessions.insert((rec.cluster_id, rec.session_id));
             }
         }
+        let mut seen_certificates = HashSet::new();
+        for raw in quota.audit_certificate_records() {
+            if moev_core::audit::AuditCertificate::decode_strict(&raw).is_ok() {
+                seen_certificates.insert(*blake3::hash(&raw).as_bytes());
+            }
+        }
         Self {
             seen_challenges: Mutex::new(std::collections::HashMap::new()),
             seen_verdicts: Mutex::new(seen_verdicts),
             seen_cluster_sessions: Mutex::new(seen_cluster_sessions),
+            seen_certificates: Mutex::new(seen_certificates),
         }
     }
 }
@@ -319,6 +327,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/audit/status", get(get_audit_status))
         .route("/v1/audit/challenge", post(post_audit_challenge))
         .route("/v1/audit/verdict", post(post_audit_verdict))
+        .route("/v1/audit/certificate", post(post_audit_certificate))
         .route("/v1/cluster/receipt", post(post_cluster_receipt))
         .route("/v1/receipts/{id}", get(get_receipt))
         .route("/v1/receipts/{id}/proof", get(get_receipt_proof))
@@ -419,6 +428,9 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         // TOML nunca debe reportar `tee_attested = true` ni habilitar Tier A.
         "tee_attested": false,
         "audit_pubkey_allowlist_configured": !st.config.audit_allowed_pubkeys.is_empty(),
+        "node_role": st.config.node_role.as_str(),
+        "can_infer": st.config.node_role.can_infer(),
+        "can_audit": st.config.node_role.can_audit(),
         "max_audit_events": MAX_AUDIT_EVENTS,
         "beacon_source": beacon_source,
         "drand_latest_round": drand_round,
@@ -741,6 +753,11 @@ async fn get_audit_status(State(st): State<Arc<AppState>>) -> Json<Value> {
         "audit_events_persisted": count,
         "max_audit_events": MAX_AUDIT_EVENTS,
         "audit_pubkey_allowlist_configured": !st.config.audit_allowed_pubkeys.is_empty(),
+        "audit_certificates_persisted": st.quota.audit_certificate_count(),
+        "audit_certificate_threshold": st.config.audit_certificate_threshold,
+        "audit_auditor_pubkeys_configured": !st.config.audit_auditor_pubkeys.is_empty(),
+        "audit_reward_per_mille": moev_core::credit::AUDIT_REWARD_MILLE,
+        "fee_audit_mille": moev_core::credit::FEE_AUDIT_MILLE,
         "beacon_scope": st.beacon.snapshot().0,
     }))
 }
@@ -964,6 +981,101 @@ async fn post_audit_verdict(
     })))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditCertificateReq {
+    certificate_hex: String,
+}
+
+/// Construye el mapa `node_id → clave` de auditores autorizados desde la config.
+fn configured_auditor_keys(
+    cfg: &GatewayConfig,
+) -> Result<std::collections::BTreeMap<u64, ed25519_dalek::VerifyingKey>, GatewayError> {
+    let mut keys = std::collections::BTreeMap::new();
+    for (&nid, pk_hex) in &cfg.audit_auditor_pubkeys {
+        let Some(pk_bytes) = crate::receipts::decode_hex::<32>(pk_hex) else {
+            return Err(GatewayError::Config(format!(
+                "audit_auditor_pubkeys[{nid}] inválida"
+            )));
+        };
+        let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes).map_err(|_| {
+            GatewayError::Config(format!("audit_auditor_pubkeys[{nid}] Ed25519 inválida"))
+        })?;
+        keys.insert(nid, vk);
+    }
+    Ok(keys)
+}
+
+/// `POST /v1/audit/certificate` — verifica un certificado agregado `AUDC1`
+/// (`ADR-027`): `≥ threshold` auditores distintos con veredicto `Valid` sobre
+/// el mismo receipt, firma Ed25519 estricta, deduplicación por
+/// `certificate_id` y persistencia en `SessionLog kind = 8`.
+async fn post_audit_certificate(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    OpenAiJson(req): OpenAiJson<AuditCertificateReq>,
+) -> Result<Json<Value>, GatewayError> {
+    if st.config.audit_auditor_pubkeys.is_empty() {
+        return Err(GatewayError::InvalidRequest(
+            "sin audit_auditor_pubkeys configuradas: el nodo no puede verificar certificados"
+                .into(),
+        ));
+    }
+    let raw = crate::receipts::decode_hex_vec(
+        &req.certificate_hex,
+        moev_core::audit::AUDIT_CERT_MAX_BYTES,
+    )
+    .ok_or_else(|| {
+        GatewayError::InvalidRequest("certificate_hex inválido o excede el tamaño máximo".into())
+    })?;
+    let cert = moev_core::audit::AuditCertificate::decode_strict(&raw)
+        .map_err(|e| GatewayError::InvalidRequest(format!("certificado rechazado: {e}")))?;
+    let keys = configured_auditor_keys(&st.config)?;
+    let threshold = st.config.audit_certificate_threshold;
+    let auditors = cert
+        .verify(&keys, threshold)
+        .map_err(|e| GatewayError::InvalidRequest(format!("certificado rechazado: {e}")))?;
+    let cert_id = cert.certificate_id();
+    let canonical = cert.encode();
+    {
+        let mut seen = guard
+            .seen_certificates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if seen.contains(&cert_id) {
+            return Err(GatewayError::InvalidRequest(
+                "certificado de auditoría duplicado".into(),
+            ));
+        }
+        if seen.len() >= MAX_AUDIT_EVENTS || st.quota.audit_certificate_count() >= MAX_AUDIT_EVENTS
+        {
+            return Err(GatewayError::Overloaded);
+        }
+        seen.insert(cert_id);
+    }
+    let quota_bg = Arc::clone(&st.quota);
+    let write_res =
+        tokio::task::spawn_blocking(move || quota_bg.record_audit_certificate(&canonical))
+            .await
+            .map_err(|e| GatewayError::Storage(format!("worker de certificado abortó: {e}")))?;
+    if let Err(err) = write_res {
+        let mut seen = guard
+            .seen_certificates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        seen.remove(&cert_id);
+        return Err(err);
+    }
+    Ok(Json(json!({
+        "accepted": true,
+        "certificate_id_hex": crate::receipts::encode_hex(&cert_id),
+        "receipt_hash_hex": crate::receipts::encode_hex(&cert.receipt_hash),
+        "auditors": auditors,
+        "threshold": threshold,
+        "persisted_kind": moev_core::storage::KIND_AUDIT_CERTIFICATE,
+    })))
+}
+
 /// Evalúa muestreo determinista `S-15` para un receipt recién emitido.
 fn receipt_audit_decision(receipt: &crate::receipts::SignedReceipt) -> (bool, u32) {
     let beacon = *blake3::hash(&receipt.canonical_bytes()).as_bytes();
@@ -993,12 +1105,15 @@ async fn get_metrics(State(st): State<Arc<AppState>>) -> Response {
 
 /// `GET /v1/models` — auth + rate limit (vía `auth_mw`).
 async fn models(State(st): State<Arc<AppState>>) -> Json<Value> {
-    let data: Vec<Value> = st
-        .config
-        .models
-        .iter()
-        .map(|m| json!({"id": m, "object": "model", "owned_by": "moev"}))
-        .collect();
+    let data: Vec<Value> = if st.config.node_role.can_infer() {
+        st.config
+            .models
+            .iter()
+            .map(|m| json!({"id": m, "object": "model", "owned_by": "moev"}))
+            .collect()
+    } else {
+        Vec::new()
+    };
     Json(json!({"object": "list", "data": data}))
 }
 
@@ -1289,6 +1404,9 @@ async fn chat_completions(
     headers: HeaderMap,
     OpenAiJson(req): OpenAiJson<ChatRequest>,
 ) -> Result<Response, GatewayError> {
+    if !st.config.node_role.can_infer() {
+        return Err(GatewayError::RoleForbidden);
+    }
     let hdrs = parse_chat_headers(&headers, &st.config)?;
     let cap = st.config.max_tokens_cap;
     validar_peticion(&req, cap)?;
@@ -1723,6 +1841,9 @@ async fn message(
     headers: HeaderMap,
     OpenAiJson(req): OpenAiJson<MessageRequest>,
 ) -> Result<Json<Value>, GatewayError> {
+    if !st.config.node_role.can_infer() {
+        return Err(GatewayError::RoleForbidden);
+    }
     let hdrs = parse_chat_headers(&headers, &st.config)?;
     // Mismos límites de entrada que /v1/chat/completions (iter-51/59b): /message
     // exige prompt no vacío, tope 1 MiB y max_tokens >= 1.

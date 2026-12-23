@@ -7,8 +7,9 @@ use moev_core::credit::HardwareClass;
 use moev_core::model::{ModelConfig, TinyModel};
 use moev_core::platform::sim::SimClock;
 use moev_core::storage::{
-    SessionLog, KIND_AUDIT_EVENT, KIND_CLUSTER_CREDIT, KIND_DRAND_BEACON, KIND_QUOTA_APORTE,
-    KIND_QUOTA_CONSUMO, KIND_RECEIPT, KIND_TRANSPARENCY_LEAF, KIND_TRANSPARENCY_STH,
+    SessionLog, KIND_AUDIT_CERTIFICATE, KIND_AUDIT_EVENT, KIND_CLUSTER_CREDIT, KIND_DRAND_BEACON,
+    KIND_QUOTA_APORTE, KIND_QUOTA_CONSUMO, KIND_RECEIPT, KIND_TRANSPARENCY_LEAF,
+    KIND_TRANSPARENCY_STH,
 };
 use moev_core::verify::{reference_greedy_tokens, SpeculativeSession};
 use std::io::Write as _;
@@ -39,8 +40,9 @@ fn main() {
     }
 }
 
-/// Roles de donación del nodo (mandato v1.2 C1: prefill-first).
-const ROLES: [&str; 3] = ["prefill", "decode", "both"];
+/// Roles de donación del nodo (mandato v1.2 C1: prefill-first) y rol auditor
+/// puro sin inferencia (`ADR-027`, `iter-76`).
+const ROLES: [&str; 4] = ["prefill", "decode", "both", "auditor"];
 
 /// Saldo de `CU` visible para el operador (mandato v1.2 3.4): lee el log
 /// local de sesión y muestra cuánto aporta y cuánto consume.
@@ -89,6 +91,10 @@ fn saldo(opts: &Opts) {
         .iter()
         .filter(|r| r.kind == KIND_AUDIT_EVENT)
         .count();
+    let audit_certs = records
+        .iter()
+        .filter(|r| r.kind == KIND_AUDIT_CERTIFICATE)
+        .count();
     let ct_leaves = records
         .iter()
         .filter(|r| r.kind == KIND_TRANSPARENCY_LEAF)
@@ -102,7 +108,7 @@ fn saldo(opts: &Opts) {
         .filter(|r| r.kind == KIND_DRAND_BEACON)
         .count();
     println!(
-        "saldo local ({}): receipts(kind=0)={receipts} · aportes(kind=1)={aportes} · consumos(kind=2)={consumos} · cluster_credit(kind=3)={cluster_credits} · audit(kind=4)={audit_events} · ct_leaf(kind=5)={ct_leaves} · ct_sth(kind=6)={ct_sths} · drand(kind=7)={drand_beacons}",
+        "saldo local ({}): receipts(kind=0)={receipts} · aportes(kind=1)={aportes} · consumos(kind=2)={consumos} · cluster_credit(kind=3)={cluster_credits} · audit(kind=4)={audit_events} · ct_leaf(kind=5)={ct_leaves} · ct_sth(kind=6)={ct_sths} · drand(kind=7)={drand_beacons} · audit_cert(kind=8)={audit_certs}",
         path.display()
     );
 }
@@ -140,18 +146,18 @@ fn profile(args: &[String]) {
             println!("perfil fijado: {role} (persistido en {})", path.display());
         }
         ["set", other] => {
-            eprintln!("rol inválido: {other} (roles: prefill|decode|both)");
+            eprintln!("rol inválido: {other} (roles: prefill|decode|both|auditor)");
             std::process::exit(2);
         }
         ["set"] => {
-            eprintln!("uso: moev profile set prefill|decode|both [--data-dir RUTA]");
+            eprintln!("uso: moev profile set prefill|decode|both|auditor [--data-dir RUTA]");
             std::process::exit(2);
         }
         [] => {
-            println!("perfil actual: {current} (roles: prefill|decode|both — por defecto prefill)");
+            println!("perfil actual: {current} (roles: prefill|decode|both|auditor — por defecto prefill)");
         }
         _ => {
-            eprintln!("uso: moev profile [set prefill|decode|both] [--data-dir RUTA]");
+            eprintln!("uso: moev profile [set prefill|decode|both|auditor] [--data-dir RUTA]");
             std::process::exit(2);
         }
     }

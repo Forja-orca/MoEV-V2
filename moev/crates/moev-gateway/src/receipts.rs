@@ -817,6 +817,23 @@ pub fn decode_hex<const N: usize>(hex: &str) -> Option<[u8; N]> {
     Some(out)
 }
 
+/// Decodifica una cadena hex minúscula de longitud par a bytes, con tope
+/// `max_bytes` (anti-DoS antes de decodificar `AUDC1`).
+#[must_use]
+pub fn decode_hex_vec(hex: &str, max_bytes: usize) -> Option<Vec<u8>> {
+    if !hex.is_ascii() || !hex.len().is_multiple_of(2) || hex.len() / 2 > max_bytes {
+        return None;
+    }
+    let bytes = hex.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for chunk in bytes.as_chunks::<2>().0 {
+        let hi = hex_val(chunk[0])?;
+        let lo = hex_val(chunk[1])?;
+        out.push((hi << 4) | lo);
+    }
+    Some(out)
+}
+
 const fn hex_val(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
