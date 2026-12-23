@@ -63,7 +63,8 @@ impl RingPlan {
     /// cada paso transfiere el bloque y espera el RTT.
     #[must_use]
     pub fn comm_time_upper_s(&self) -> f64 {
-        let bytes_time = self.steps as f64 * self.kv_bytes_per_step as f64 / self.bandwidth_bps;
+        let bw = self.bandwidth_bps.max(1.0);
+        let bytes_time = self.steps as f64 * self.kv_bytes_per_step as f64 / bw;
         let rtt_total = self.steps as f64 * self.rtt_s;
         bytes_time + rtt_total
     }
@@ -73,8 +74,9 @@ impl RingPlan {
     /// acumulada de los pasos.
     #[must_use]
     pub fn comm_time_lower_s(&self) -> f64 {
+        let bw = self.bandwidth_bps.max(1.0);
         let total_bytes = self.steps as f64 * self.kv_bytes_per_step as f64;
-        let bytes_time = total_bytes / self.bandwidth_bps;
+        let bytes_time = total_bytes / bw;
         let latency = self.steps as f64 * self.rtt_s;
         bytes_time.max(latency)
     }

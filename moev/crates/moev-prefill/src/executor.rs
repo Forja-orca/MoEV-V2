@@ -242,26 +242,12 @@ impl OnlineSoftmaxState {
                 "NaN o infinito detectado en Q/K/V",
             ));
         }
-        self.accumulate_unchecked(q, kv, causal);
-        Ok(())
-    }
-
-    /// Acumula la contribución de un bloque `K`/`V` usando reescalado LSE exacto.
-    ///
-    /// # Panics
-    /// Si las dimensiones de `q`, `kv.k` o `kv.v` no coinciden o contienen `NaN`/infinito.
-    pub fn accumulate(&mut self, q: &TensorChunk, kv: &KvChunk, causal: bool) {
-        self.try_accumulate(q, kv, causal)
-            .expect("entrada inválida (dimensiones o no-finito) en OnlineSoftmaxState::accumulate");
-    }
-
-    fn accumulate_unchecked(&mut self, q: &TensorChunk, kv: &KvChunk, causal: bool) {
         let scale = 1.0_f32 / (self.d_head as f32).sqrt();
+        // Comprobar overflow finito de `dot * scale` antes de mutar el estado.
+        let mut scores = Vec::with_capacity(self.q_len * kv.k.seq_len);
         for qi in 0..self.q_len {
             let q_pos = q.global_offset + qi;
             let q_row = q.row(qi);
-            let mut m_blk = f32::NEG_INFINITY;
-            let mut scores = Vec::with_capacity(kv.k.seq_len);
             for ki in 0..kv.k.seq_len {
                 let k_pos = kv.k.global_offset + ki;
                 if causal && k_pos > q_pos {
@@ -274,10 +260,38 @@ impl OnlineSoftmaxState {
                     dot += q_row[d] * k_row[d];
                 }
                 let s = dot * scale;
+                if !s.is_finite() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "overflow finito en producto punto Q·K",
+                    ));
+                }
+                scores.push(s);
+            }
+        }
+        self.accumulate_with_scores(&scores, kv);
+        Ok(())
+    }
+
+    /// Acumula la contribución de un bloque `K`/`V` usando reescalado LSE exacto.
+    ///
+    /// # Panics
+    /// Si las dimensiones de `q`, `kv.k` o `kv.v` no coinciden, contienen `NaN`/infinito
+    /// o `Q·K` desborda a infinito.
+    pub fn accumulate(&mut self, q: &TensorChunk, kv: &KvChunk, causal: bool) {
+        self.try_accumulate(q, kv, causal)
+            .expect("entrada inválida (dimensiones o no-finito) en OnlineSoftmaxState::accumulate");
+    }
+
+    fn accumulate_with_scores(&mut self, all_scores: &[f32], kv: &KvChunk) {
+        let k_len = kv.k.seq_len;
+        for qi in 0..self.q_len {
+            let scores = &all_scores[qi * k_len..(qi + 1) * k_len];
+            let mut m_blk = f32::NEG_INFINITY;
+            for &s in scores {
                 if s > m_blk {
                     m_blk = s;
                 }
-                scores.push(s);
             }
             if m_blk.is_infinite() && m_blk.is_sign_negative() {
                 continue;
@@ -389,7 +403,9 @@ pub fn run_tcp_ring_prefill(
             .map(|(rank, ((listener, q), own_kv))| {
                 let next_addr = addrs[(rank + 1) % g];
                 scope.spawn(move || {
-                    let tx_handle = thread::spawn(move || TcpStream::connect(next_addr));
+                    let tx_handle = thread::spawn(move || {
+                        TcpStream::connect_timeout(&next_addr, std::time::Duration::from_secs(10))
+                    });
                     let (mut rx, _) = listener.accept()?;
                     let mut tx = tx_handle
                         .join()
@@ -488,15 +504,13 @@ pub struct PrimaSchedulePlan {
 
 impl PrimaSchedulePlan {
     /// Calcula un plan PRP proporcional a la memoria útil `usable_ram_mib`.
-    ///
-    /// # Panics
     /// Devuelve `None` si no hay nodos, ninguna memoria > 0 o `total_layers == 0`.
     #[must_use]
     pub fn plan(total_layers: u32, usable_ram_mib: &[u64]) -> Option<Self> {
         if total_layers == 0 || usable_ram_mib.is_empty() {
             return None;
         }
-        let sum: u64 = usable_ram_mib.iter().copied().sum();
+        let sum: u128 = usable_ram_mib.iter().copied().map(u128::from).sum();
         if sum == 0 {
             return None;
         }
@@ -509,9 +523,8 @@ impl PrimaSchedulePlan {
             } else if i == last_nonzero {
                 total_layers.saturating_sub(assigned)
             } else {
-                let raw =
-                    u64::try_from((u128::from(total_layers) * u128::from(ram)) / u128::from(sum))
-                        .unwrap_or_else(|_| u64::from(total_layers));
+                let raw = u64::try_from((u128::from(total_layers) * u128::from(ram)) / sum)
+                    .unwrap_or_else(|_| u64::from(total_layers));
                 let capped = u32::try_from(raw)
                     .unwrap_or(total_layers)
                     .min(total_layers.saturating_sub(assigned));
@@ -763,6 +776,12 @@ mod tests {
         assert!(st.try_accumulate(&q, &kv_bad, false).is_err());
         let mut st2 = OnlineSoftmaxState::new(2, 8);
         assert!(st2.try_accumulate(&q, &kv_small_d, false).is_err());
+        // iter-70 (P1): overflow finito en Q·K (1e20) se rechaza antes de mutar el estado.
+        let (mut q_big, mut kv_big) = synth(0, 0, 2, 4, 0.1);
+        q_big.data.fill(1e20_f32);
+        kv_big.k.data.fill(1e20_f32);
+        let mut st3 = OnlineSoftmaxState::new(2, 4);
+        assert!(st3.try_accumulate(&q_big, &kv_big, false).is_err());
         // PR-L: rechaza NaN/infinito antes de contaminar acumuladores (m, l, acc).
         let (mut q_nan, kv_ok) = synth(0, 0, 2, 8, 0.1);
         q_nan.data[0] = f32::NAN;

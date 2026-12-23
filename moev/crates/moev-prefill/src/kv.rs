@@ -167,6 +167,18 @@ impl KvCompressor {
     /// longitud) en un [`KvBlob`] con escala por bloque.
     // el empaquetado byte a byte ES el contrato del formato (i8↔u8 bit
     // pattern, nibbles): los casts de signo son exactos por diseño (R-16)
+    /// Versión estricta de [`Self::encode`] que rechaza `NaN`/infinito antes de
+    /// cuantizar (impide que `±Inf`/`NaN` eludan comprobaciones río abajo).
+    ///
+    /// # Errors
+    /// Devuelve `Err(&'static str)` si algún elemento no es finito.
+    pub fn try_encode(&self, vals: &[f32]) -> Result<KvBlob, &'static str> {
+        if vals.iter().any(|v| !v.is_finite()) {
+            return Err("KV contiene valores NaN o infinitos");
+        }
+        Ok(self.encode(vals))
+    }
+
     #[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
     #[must_use]
     pub fn encode(&self, vals: &[f32]) -> KvBlob {

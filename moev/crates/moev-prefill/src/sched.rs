@@ -123,30 +123,24 @@ pub fn assign_lpt(chunk_costs: &[f64], nodes: &[NodeSpec]) -> Vec<Option<u32>> {
     if nodes.is_empty() {
         return vec![None; chunk_costs.len()];
     }
-    // orden LPT: índices de chunks por coste descendente (estable en empates
-    // por índice: sort_by con comparación determinista)
+    // orden LPT: índices de chunks por coste descendente (estable y sin panic con NaN)
+    let cost_of = |c: f64| if c.is_finite() { c.max(0.0) } else { 0.0 };
     let mut order: Vec<usize> = (0..chunk_costs.len()).collect();
     order.sort_by(|a, b| {
-        chunk_costs[*b]
-            .partial_cmp(&chunk_costs[*a])
-            .unwrap_or(std::cmp::Ordering::Equal)
+        cost_of(chunk_costs[*b])
+            .total_cmp(&cost_of(chunk_costs[*a]))
             .then((*a).cmp(b))
     });
     let mut loads = vec![0.0_f64; nodes.len()];
     let mut out = vec![None; chunk_costs.len()];
     for &ci in &order {
-        // nodo de menor carga acumulada (empates → menor índice, y por el
-        // orden de construcción, menor id) — determinista
+        // nodo de menor carga acumulada (empates → menor índice, determinista)
         let best = loads
             .iter()
             .enumerate()
-            .min_by(|(ia, la), (ib, lb)| {
-                la.partial_cmp(lb)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then(ia.cmp(ib))
-            })
+            .min_by(|(ia, la), (ib, lb)| la.total_cmp(lb).then(ia.cmp(ib)))
             .map_or(0, |(i, _)| i);
-        loads[best] += chunk_costs[ci].max(0.0);
+        loads[best] += cost_of(chunk_costs[ci]);
         out[ci] = Some(nodes[best].id);
     }
     out

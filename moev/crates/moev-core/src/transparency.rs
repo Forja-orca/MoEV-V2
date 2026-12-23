@@ -417,8 +417,13 @@ pub fn decode_leaf_record_strict(bytes: &[u8]) -> Result<(u64, [u8; 32]), &'stat
 /// Devuelve un mensaje de error en fallo de I/O.
 pub fn write_hwm_atomic(path: &std::path::Path, sth: &SignedTreeHead) -> Result<(), String> {
     use std::io::Write as _;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     let encoded = sth.encode();
-    let tmp = std::path::PathBuf::from(format!("{}.tmp.{}", path.display(), std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut tmp_os = path.as_os_str().to_os_string();
+    tmp_os.push(format!(".tmp.{}.{seq}", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp_os);
     let mut f = std::fs::File::create(&tmp).map_err(|e| format!("crear hwm tmp: {e}"))?;
     f.write_all(&encoded)
         .and_then(|()| f.sync_all())

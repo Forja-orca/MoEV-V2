@@ -376,8 +376,12 @@ pub fn plan_committee(
     session_id: u128,
     risk_extra_auditors: usize,
 ) -> Result<CommitteePlan, PlanError> {
-    let pool_count = candidates.iter().filter(|c| c.hw_class == hw_class).count();
-    let mode = choose_degraded_mode(
+    let mut unique_ids = std::collections::BTreeSet::new();
+    let pool_count = candidates
+        .iter()
+        .filter(|c| c.hw_class == hw_class && unique_ids.insert(c.node_id))
+        .count();
+    let mode = choose_degraded_mode_leviathan(
         model,
         usable_vram_mb,
         rtt_ms,

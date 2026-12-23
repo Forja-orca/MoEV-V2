@@ -126,6 +126,11 @@ pub fn verify_quicknet_beacon(
     if round == 0 {
         return Err(CoreError::BrokenChain("round drand debe ser >= 1".into()));
     }
+    // Verifica primero SHA-256(sig) == randomness (barato) antes del pairing BLS12-381 (anti-DoS).
+    let digest = Sha256::digest(signature);
+    if digest.as_slice() != randomness.as_slice() {
+        return Err(CoreError::BadSignature);
+    }
     let pk = G2PubkeyRfc::from_fixed(QUICKNET_PUBKEY_G2).map_err(|_| CoreError::BadSignature)?;
     let valid = pk
         .verify(round, &[], signature)
@@ -133,11 +138,16 @@ pub fn verify_quicknet_beacon(
     if !valid {
         return Err(CoreError::BadSignature);
     }
-    let digest = Sha256::digest(signature);
-    if digest.as_slice() != randomness.as_slice() {
-        return Err(CoreError::BadSignature);
-    }
     Ok(())
+}
+
+/// Comprueba si `round` cae dentro de `[expected - max_skew_rounds, expected + max_skew_rounds]`.
+#[must_use]
+pub const fn is_round_fresh(round: u64, unix_secs: u64, max_skew_rounds: u64) -> bool {
+    let Some(expected) = expected_quicknet_round(unix_secs) else {
+        return false;
+    };
+    round.abs_diff(expected) <= max_skew_rounds
 }
 
 /// Stub fail-closed cuando `moev-core` se compila sin la feature `drand`.
