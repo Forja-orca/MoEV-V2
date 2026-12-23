@@ -29,6 +29,10 @@ pub mod merkle;
 pub mod mock_qwen4;
 /// Modelo TinyMoE del fixture.
 pub mod model;
+/// Planificador determinista on-path (`S-1..S-6`, `RD4`, `Tabla 2/11/12/14`).
+pub mod planner;
+/// Niveles de privacidad y modelo de amenaza honesto (`ADR-025`, `S-26`).
+pub mod privacy;
 /// Receipts firmados y cadenas de verificación.
 pub mod receipt;
 /// Réplica ADAPTIVA de expertos calientes (ISS-7, iter-22 T1).

@@ -69,7 +69,7 @@ pub use receipts::{
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-60-audit";
+pub const GATEWAY_VERSION: &str = "iter-61-privacy-planner";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///

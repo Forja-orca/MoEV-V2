@@ -1,0 +1,12 @@
+# ONPATH_VS_OFFPATH.md — Separación arquitectónica de MoEV
+
+| Capa | Componentes en `MoEV-V2` | ¿Añade RTT por token? | Estado real |
+| --- | --- | --- | --- |
+| **On-path (ruta crítica del token)** | Comité de decode `K` etapas (`ggml-rpc-server` / `llama-server --rpc --split-mode layer`), KV cache **local** en cada worker, activaciones pequeñas entre etapas, `planner.rs` (`K_min`/`K_max`/`RD4`), **speculative decoding distribuido** (`b = 1 + k·α`) | **Sí** (`(K - 1) · RTT / b`) | Layer split + KV local verificados en loopback (12–18 GB, `-97 %` RAM coord) y LAN física 2 hosts (`INFORME-B9.md`). **Pendiente:** speculative decoding multi-host real sobre QUIC TLS 1.3 (`SpeculativeSession` aún es single-process). |
+| **Off-path (asíncrono / control)** | Consenso `HotStuff-2` two-chain (`ADR-022`), crédito `resource-hour` (`ADR-023`/`024`), `CLCR1` (`kind = 3`), receipts Ed25519 + log de transparencia RFC 6962, auditoría adaptativa `S-15`/`S-29` (`AUDV1` `kind = 4`), privacidad `ADR-025`, `DHT` Kademlia, `moev-prefill` Ring-Attention | **No** (0 ms en ruta crítica del token; solo cómputo async `2–5 %` y control plane) | Implementado y verificado en CI (5/5 jobs, `Miri`, `aarch64 QEMU`, `Windows MSVC`) + `HotStuff-2` TCP cross-OS (`11.78 ms` voto medio) + `moev-handoff` LAN (`86.61 ms`, `TinyMoE`). |
+
+## Regla de diseño
+
+Ningún avance en capas off-path sustituye la viabilidad física del on-path:
+- La latencia por token depende de `RTT`, `K` y `b`, **no** del número total de nodos voluntarios (`Tabla 13`).
+- Añadir nodos aumenta **capacidad concurrente** (número de comités simultáneos), réplicas y auditores disjuntos.

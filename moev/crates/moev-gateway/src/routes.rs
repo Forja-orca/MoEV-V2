@@ -317,6 +317,9 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "cluster_id": st.config.cluster_id,
         "active_nodes": st.config.cluster_active_nodes,
         "cluster_rh_per_hour_mille": cluster_rh_mille,
+        "privacy_default_tier": moev_core::privacy::PrivacyTier::TierB.as_str(),
+        "privacy_tier_b_disclosure": moev_core::privacy::TIER_B_HONEST_DISCLOSURE,
+        "tee_attested": st.config.tee_tier_a,
     }))
 }
 
@@ -645,6 +648,47 @@ fn validar_peticion(req: &ChatRequest, cap: u32) -> Result<(), GatewayError> {
     Ok(())
 }
 
+/// Valida la cabecera opcional `X-Privacy-Tier` (`ADR-025`, fail-closed sin TEE).
+fn parse_privacy_tier_header(
+    headers: &HeaderMap,
+    tee_attested: bool,
+) -> Result<moev_core::privacy::PrivacyTier, GatewayError> {
+    let tier = match headers.get("x-privacy-tier") {
+        None => moev_core::privacy::PrivacyTier::default(),
+        Some(hv) => {
+            let s = hv.to_str().map_err(|_| {
+                GatewayError::InvalidRequest("X-Privacy-Tier no es ASCII válido".into())
+            })?;
+            moev_core::privacy::PrivacyTier::parse(s).ok_or_else(|| {
+                GatewayError::InvalidRequest(
+                    "X-Privacy-Tier inválido (valores: tier-a|tier-b|tier-c)".into(),
+                )
+            })?
+        }
+    };
+    moev_core::privacy::admit_session_tier(tier, tee_attested)
+        .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    Ok(tier)
+}
+
+/// Valida la cabecera opcional `X-Hardware-Class` (`ADR-024 §5`).
+fn parse_hardware_class_header(
+    headers: &HeaderMap,
+) -> Result<Option<moev_core::credit::HardwareClass>, GatewayError> {
+    let Some(hv) = headers.get("x-hardware-class") else {
+        return Ok(None);
+    };
+    let s = hv
+        .to_str()
+        .map_err(|_| GatewayError::InvalidRequest("X-Hardware-Class no es ASCII válido".into()))?;
+    let cls = moev_core::credit::HardwareClass::parse(s.trim()).ok_or_else(|| {
+        GatewayError::InvalidRequest(
+            "X-Hardware-Class inválido (valores: coordinator|worker-8gb|worker-8gb-vram4|worker-16gb-vram8|gpu-t4)".into(),
+        )
+    })?;
+    Ok(Some(cls))
+}
+
 /// Extrae y valida la cabecera opcional `X-Cluster-Id` (`iter-56c`): solo
 /// caracteres seguros `[A-Za-z0-9._:-]` y longitud `1..=128`.
 fn parse_cluster_id_header(headers: &HeaderMap) -> Result<Option<String>, GatewayError> {
@@ -766,13 +810,72 @@ async fn persist_receipt_and_cluster(
     }
 }
 
+struct ChatHeaders {
+    cluster_id: Option<String>,
+    privacy_tier: moev_core::privacy::PrivacyTier,
+    requested_hw: Option<moev_core::credit::HardwareClass>,
+}
+
+fn parse_chat_headers(
+    headers: &HeaderMap,
+    cfg: &GatewayConfig,
+) -> Result<ChatHeaders, GatewayError> {
+    Ok(ChatHeaders {
+        cluster_id: parse_cluster_id_header(headers)?.or_else(|| cfg.cluster_id.clone()),
+        privacy_tier: parse_privacy_tier_header(headers, cfg.tee_tier_a)?,
+        requested_hw: parse_hardware_class_header(headers)?,
+    })
+}
+
+struct CompletionUsage {
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cu_used_milli: u64,
+    saldo_milli: i64,
+}
+
+fn build_chat_completion_json(
+    model: &str,
+    receipt: &crate::receipts::SignedReceipt,
+    hdrs: &ChatHeaders,
+    text: &str,
+    usage: &CompletionUsage,
+) -> Value {
+    let (audit_sampled, audit_prob_mille) = receipt_audit_decision(receipt);
+    let mut resp = json!({
+        "id": format!("chatcmpl-{}", receipt.receipt_id),
+        "object": "chat.completion",
+        "created": unix_now(),
+        "model": model,
+        "receipt_id": receipt.receipt_id,
+        "receipt": receipt,
+        "audit_sampled": audit_sampled,
+        "audit_prob_mille": audit_prob_mille,
+        "privacy_tier": hdrs.privacy_tier.as_str(),
+        "privacy_disclosure": hdrs.privacy_tier.honest_disclosure(),
+        "requested_hardware_class": hdrs.requested_hw.map(moev_core::credit::HardwareClass::as_str),
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+        "usage": {
+            "prompt_tokens": usage.prompt_tokens,
+            "completion_tokens": usage.completion_tokens,
+            "total_tokens": usage.prompt_tokens.saturating_add(usage.completion_tokens),
+            "cu_used_milli": usage.cu_used_milli,
+            "saldo_milli": usage.saldo_milli,
+        },
+    });
+    if let Some(cid) = &hdrs.cluster_id {
+        resp["cluster_id"] = json!(cid);
+    }
+    resp
+}
+
 async fn chat_completions(
     State(st): State<Arc<AppState>>,
     Extension(kid): Extension<KeyId>,
     headers: HeaderMap,
     OpenAiJson(req): OpenAiJson<ChatRequest>,
 ) -> Result<Response, GatewayError> {
-    let cluster_id = parse_cluster_id_header(&headers)?.or_else(|| st.config.cluster_id.clone());
+    let hdrs = parse_chat_headers(&headers, &st.config)?;
     let cap = st.config.max_tokens_cap;
     validar_peticion(&req, cap)?;
     let class = ModelClass::from_name(&req.model)
@@ -798,7 +901,16 @@ async fn chat_completions(
             active: true,
         };
         return chat_stream_sse(
-            st, &kid, req, class, cap, estimado, permit, hold_guard, slot_guard, cluster_id,
+            st,
+            &kid,
+            req,
+            class,
+            cap,
+            estimado,
+            permit,
+            hold_guard,
+            slot_guard,
+            hdrs.cluster_id,
         )
         .await;
     }
@@ -849,30 +961,20 @@ async fn chat_completions(
         )
         .map_err(|_| GatewayError::Overloaded)?;
     st.metrics.record_receipt(out.tokens_generated);
-    persist_receipt_and_cluster(&st, &receipt, cluster_id.as_deref(), real).await;
-    let (audit_sampled, audit_prob_mille) = receipt_audit_decision(&receipt);
+    persist_receipt_and_cluster(&st, &receipt, hdrs.cluster_id.as_deref(), real).await;
     let _ = kid;
-    let mut resp = json!({
-        "id": format!("chatcmpl-{}", receipt.receipt_id),
-        "object": "chat.completion",
-        "created": unix_now(),
-        "model": req.model,
-        "receipt_id": receipt.receipt_id,
-        "receipt": receipt,
-        "audit_sampled": audit_sampled,
-        "audit_prob_mille": audit_prob_mille,
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": out.text}, "finish_reason": "stop"}],
-        "usage": {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": out.tokens_generated,
-            "total_tokens": prompt_tokens.saturating_add(out.tokens_generated),
-            "cu_used_milli": real,
-            "saldo_milli": after.saldo_milli,
+    let resp = build_chat_completion_json(
+        &req.model,
+        &receipt,
+        &hdrs,
+        &out.text,
+        &CompletionUsage {
+            prompt_tokens,
+            completion_tokens: out.tokens_generated,
+            cu_used_milli: real,
+            saldo_milli: after.saldo_milli,
         },
-    });
-    if let Some(cid) = cluster_id {
-        resp["cluster_id"] = json!(cid);
-    }
+    );
     Ok(Json(resp).into_response())
 }
 
