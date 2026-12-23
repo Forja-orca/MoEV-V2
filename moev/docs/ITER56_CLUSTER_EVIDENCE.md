@@ -30,6 +30,16 @@
    - `gpt-oss-20b` Harmony (`reasoning_effort=low`): `req1="4"`, `req2="7"`, `sse="red, blue, yellow"`, `no_channel_or_think_leak=1`, `transparency_tree_size=3`.
    - `qwen3-30b-a3b` ChatML (`enable_thinking=false`): `req1="Four"`, `req2="7"`, `sse="Red, Blue, Yellow"`, `no_channel_or_think_leak=1`, `transparency_tree_size=3`.
 
+### 1.1 Requisitos mínimos de hardware por máquina física (derivados de `PM_MB` medido)
+
+| Modelo (GGUF) | `PM_MB` medido total (coord + workers) | Coordinador (solo orquestación + `moev-gateway`) | Topología mínima real de workers |
+| --- | ---: | --- | --- |
+| `olmoe-7b` Instruct (`4,21 GB`, `iter-46`) | `~4,3 GB` | `≥ 2 GB` RAM libre | **1×8 GB** o **2×4 GB** |
+| `gpt-oss-20b` MXFP4 (`12,11 GB`, `iter-56d`) | `11.693,9 MB` (`318,1 + 5.854,9 + 5.520,9`) | `≥ 2 GB` RAM libre (`318 MB` `llama-server` + `4,2 MB` gateway) | **2×8 GB** (con margen ~`2,1–2,5 GB` para SO/KV por worker) |
+| `qwen3-30b-a3b` Q4_K_M (`18,56 GB`, `iter-56d`) | `18.332,4 MB` (`271,4 + 9.266,2 + 8.794,8`) | `≥ 2 GB` RAM libre (`271 MB` `llama-server` + `4,2 MB` gateway) | **2×12 GB** o **3×8 GB** (**NO cabe en 2×8 GB**: `9,27` y `8,79 GB` `PM_MB` superan `8 GB` por worker) |
+
+> **Nota**: con `ctx_size > 2048` o sin `-ctk q8_0 -ctv q8_0`, añade margen adicional para caché KV y buffers de cómputo en cada worker.
+
 ---
 
 ## 2. Hallazgo real de producción en Windows: `STATUS_STACK_OVERFLOW` (`0xC00000FD`)
