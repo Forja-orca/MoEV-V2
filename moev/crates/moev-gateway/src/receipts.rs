@@ -610,6 +610,19 @@ impl ReceiptSigner {
         .expect("log de transparencia con capacidad")
     }
 
+    /// Copia ordenada de los receipts retenidos en memoria (máx.
+    /// `MAX_RECEIPTS_IN_MEMORY`), para `GET /v1/audit/work` (`iter-77`).
+    #[must_use]
+    pub fn receipts_snapshot(&self) -> Vec<SignedReceipt> {
+        self.store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .by_id
+            .values()
+            .cloned()
+            .collect()
+    }
+
     /// Recupera un receipt previamente emitido por su ID.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<SignedReceipt> {

@@ -97,6 +97,48 @@
 - El rol explícito permite desplegar nodos sin VRAM con la misma base de
   código y sin tocar la ruta crítica on-path.
 
+## Addendum `iter-77` — loop desatendido, liquidación y certificado consultable
+
+La revisión posterior de `iter-76` aceptó el diseño (rol + certificado + pago)
+pero lo declaró **no operativo**: el auditor no verificaba solo, el pago no se
+liquidaba y el certificado no se podía presentar individualmente. `iter-77`
+cierra esos huecos en dos PRs.
+
+### Loop del auditor (`moev auditor start`, `iter-77a`)
+
+- **Quién lo ejecuta:** el CLI `moev auditor start` (`moev-node`), un proceso
+  trabajador desatendido en el nodo pobre. La lógica vive en
+  `moev-gateway::auditor` (sin keychain del SO ni GPU/pesos). El gateway sigue
+  siendo API; el CLI es el trabajador.
+- **Descubrimiento:** `GET /v1/audit/work` (auth Bearer) devuelve los receipts
+  muestreados (`S-15`, `p0 = 20‰`) aún sin `AUDC1` y dentro de la ventana de
+  fraude de 24 h, con un desafío determinista por receipt:
+  `challenger_node_id = SAMPLING_CHALLENGER_ID = u64::MAX`,
+  `created_ts_secs = receipt.ts_secs`; el gateway usa `node_id` (config,
+  default `1`) como `accused_node_id`. Cada job incluye el receipt firmado y
+  la prueba de inclusión RFC 6962 + checkpoint firmado.
+- **Trabajo del auditor:** verifica `challenge_id`, firma Ed25519 y hash de
+  hoja (`BLAKE3(0x00 || canonical_bytes)`) del receipt, prueba de inclusión
+  contra la raíz del checkpoint (fijando `checkpoint.pubkey_hex ==
+  receipt.pubkey_hex`), ventana temporal y disjunción; firma `AUDV1` `Valid`
+  si todo cuadra o `MismatchUnattributed` si no, y lo envía a
+  `POST /v1/audit/verdict`.
+- **Agregación automática:** el gateway acumula los veredictos `Valid` de
+  auditores de `audit_auditor_pubkeys`; al alcanzar
+  `audit_certificate_threshold` construye `AuditCertificate`, lo verifica con
+  las claves fijadas y lo persiste (`kind = 8`) una sola vez. La respuesta de
+  `/v1/audit/verdict` incluye `certificate_persisted` y `certificate_id_hex`.
+- **Credenciales:** la API key del gateway rico se lee de
+  `MOEV_AUDITOR_API_KEY` (nunca por argumentos); la clave Ed25519 del auditor
+  es un fichero semilla de 32 B (se crea 0600 si falta) y su clave pública se
+  imprime al arrancar. `http://` solo se admite en loopback; para red, `https://`.
+
+### Liquidación del pago (`iter-77b`, ver `docs/AUDIT_ITER77.md`)
+
+Pendiente de detalle en el PR-B de `iter-77` (doble entrada en
+`moev_core::credit`, registro `AUPA1` `kind = 9` y `GET
+/v1/audit/certificate/{receipt_hash}`).
+
 ## Consecuencias y límites honestos (`iter-76`)
 
 - No cambia la ruta on-path ni el consenso (`moev-consensus` intacto).

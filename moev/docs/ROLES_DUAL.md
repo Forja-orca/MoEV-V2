@@ -57,18 +57,50 @@ moev profile set auditor --data-dir <dir>   # perfil local del operador
 1. El rico emite un receipt Ed25519 (`GET /v1/receipts/{id}` y
    `/v1/receipts/{id}/proof`) y lo publica en el log de transparencia
    (`/v1/transparency/checkpoint`, `/consistency`).
-2. Un retador abre un desafío (`POST /v1/audit/challenge`).
+2. Un retador abre un desafío (`POST /v1/audit/challenge`), o el propio
+   gateway crea un desafío determinista de muestreo (`GET /v1/audit/work`,
+   `challenger_node_id = SAMPLING_CHALLENGER_ID = u64::MAX`,
+   `created_ts_secs = receipt.ts_secs`).
 3. `N` auditores distintos (≥ 2) verifican el receipt y firman
    `AuditVerdict::Valid` (`POST /v1/audit/verdict`, persistido como `AUDV1`,
    `kind = 4`).
-4. Un agregador empaqueta los veredictos en `AuditCertificate` (`AUDC1`) y lo
-   presenta en `POST /v1/audit/certificate`. El gateway verifica firmas,
-   disjunción, `challenge_id` recalculado, umbral y anti-replay, y lo persiste
-   (`kind = 8`). Respuesta: `auditors`, `threshold`, `certificate_id_hex`,
-   `persisted_kind = 8`.
+4. El gateway del rico acumula los veredictos `Valid` de auditores de
+   `audit_auditor_pubkeys` y, al alcanzar `audit_certificate_threshold`,
+   construye y verifica `AuditCertificate` (`AUDC1`), lo persiste (`kind = 8`)
+   y responde en `/v1/audit/verdict` con `certificate_persisted` y
+   `certificate_id_hex`. Un agregador externo también puede presentarlo con
+   `POST /v1/audit/certificate`.
 
 Verificar un certificado es hash + firma Ed25519 + Merkle: no recomputa el
 modelo. El registro persistido y el conteo se consultan en `GET /v1/audit/status`.
+
+## Loop desatendido del auditor (`moev auditor start`, `iter-77`)
+
+El nodo pobre ejecuta el trabajador como proceso aparte; el gateway sigue
+siendo API y el CLI hace el loop. No necesita GPU, pesos, `moev-ffi` ni
+`moev daemon` (`moev daemon` es el plano de control del comité y **no** tiene
+`--role`: el auditor vive en `moev-gateway --role auditor` + `moev auditor`).
+
+```bash
+export MOEV_AUDITOR_API_KEY='<API key Bearer del gateway rico>'
+# primera vez: crea <data-dir>/auditor.key (32 B, 0600) e imprime la pubkey
+moev auditor start --rich-url http://127.0.0.1:8787 --node-id 2 --data-dir ~/.moev
+# una sola pasada (smoke / cron): añade --once
+moev auditor start --rich-url https://rico.example.org --node-id 2 --once
+```
+
+- `--node-id` debe estar en `1..u64::MAX-1` y ser distinto por auditor.
+- La clave pública que imprime el arranque se pega en `audit_auditor_pubkeys`
+  del gateway rico (`2 = "<64 hex>"`).
+- `--key-file RUTA` sobrescribe la ruta de la semilla; `--interval-secs N` fija
+  la cadencia del loop (default 10 s).
+- `http://` solo se acepta en loopback (`127.0.0.1`, `localhost`, `[::1]`);
+  para red, `https://`.
+- Cada pasada: `GET /v1/audit/work` → verifica `challenge_id`, firma y hash de
+  hoja del receipt, prueba de inclusión RFC 6962 contra el checkpoint firmado
+  (misma pubkey que el receipt) y ventana de 24 h → firma `AUDV1` (`Valid` o
+  `MismatchUnattributed`) → `POST /v1/audit/verdict`. Un duplicado (400) se
+  cuenta como saltado.
 
 ## Pago de auditoría (`moev_core::credit`)
 
@@ -83,9 +115,13 @@ modelo. El registro persistido y el conteo se consultan en `GET /v1/audit/status
 
 ## Límites actuales (honestos)
 
-- No hay aún un binario `moev auditor` que haga el ciclo completo
-  (descargar → recomputar → firmar → enviar) de forma desatendida.
-- El pago está modelado y probado en `credit.rs` y en la simulación; falta
-  cablearlo a la liquidación automática de sesión.
+- El loop `moev auditor start` verifica integridad (firma, hash de hoja,
+  inclusión en el log de transparencia): no recomputa tokens del modelo (el
+  nodo pobre no tiene pesos). Los receipts sin prueba de inclusión o con
+  ventana vencida se marcan `MismatchUnattributed` o se saltan.
+- El descubrimiento es polling HTTP al gateway rico (`/v1/audit/work`); aún no
+  hay registro en DHT ni empuje por canal.
+- La liquidación del pago y el `GET /v1/audit/certificate/{receipt_hash}`
+  llegan en el PR-B de `iter-77` (`docs/AUDIT_ITER77.md`).
 - `moev daemon` (consenso/DHT/relay) no tiene `--role`: es el plano de control
   del comité; un auditor puro no lo necesita.

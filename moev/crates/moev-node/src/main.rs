@@ -24,6 +24,13 @@ fn main() {
         "bench" => bench(&parse_opts(&args)),
         "profile" => profile(&args),
         "saldo" => saldo(&parse_opts(&args)),
+        #[cfg(feature = "auditor")]
+        "auditor" => auditor(&args),
+        #[cfg(not(feature = "auditor"))]
+        "auditor" => {
+            eprintln!("ERROR: este binario se compiló sin la feature `auditor`");
+            std::process::exit(2);
+        }
         #[cfg(feature = "daemon")]
         "daemon" => moev_node::daemon::run_cli(&args),
         #[cfg(not(feature = "daemon"))]
@@ -33,7 +40,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "uso: moev <selftest|bench|profile|saldo|daemon> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N] [--config RUTA.toml]"
+                "uso: moev <selftest|bench|profile|saldo|auditor|daemon> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N] [--config RUTA.toml]"
             );
             std::process::exit(2);
         }
@@ -179,6 +186,166 @@ fn write_profile_atomic(
         return Err(e);
     }
     Ok(())
+}
+
+/// `moev auditor start` — loop desatendido del auditor (`iter-77`, `ADR-027`).
+///
+/// Pide trabajos al gateway rico (`GET /v1/audit/work`), verifica receipts y
+/// pruebas de inclusión, firma `AUDV1` y lo envía a `POST /v1/audit/verdict`.
+/// La API key Bearer se lee de `MOEV_AUDITOR_API_KEY` (nunca por argumentos).
+/// La clave Ed25519 del auditor es un fichero semilla de 32 B (se crea 0600 si
+/// no existe); su clave pública se imprime al arrancar para configurarla en
+/// `audit_auditor_pubkeys` del gateway rico.
+#[cfg(feature = "auditor")]
+#[allow(clippy::too_many_lines)]
+fn auditor(args: &[String]) {
+    use moev_gateway::auditor::{
+        load_or_create_key_file, run_forever, run_once, validate_rich_url, AuditorConfig,
+        API_KEY_ENV,
+    };
+    const USO: &str = "uso: moev auditor start --rich-url URL --node-id N [--key-file RUTA] [--data-dir RUTA] [--interval-secs N] [--once]";
+    if args.get(2).map(String::as_str) != Some("start") {
+        eprintln!("{USO}");
+        eprintln!("  API key Bearer del gateway rico en la variable de entorno {API_KEY_ENV}");
+        std::process::exit(2);
+    }
+    let mut rich_url: Option<String> = None;
+    let mut node_id: Option<u64> = None;
+    let mut data_dir = PathBuf::from("/tmp/moev-data");
+    let mut key_file: Option<PathBuf> = None;
+    let mut interval_secs: u64 = 10;
+    let mut once = false;
+    let mut i = 3;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--rich-url" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --rich-url");
+                    std::process::exit(2);
+                };
+                rich_url = Some(v.clone());
+            }
+            "--node-id" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --node-id");
+                    std::process::exit(2);
+                };
+                let parsed: u64 = v.parse().unwrap_or_else(|_| {
+                    eprintln!("ERROR: --node-id inválido: {v}");
+                    std::process::exit(2);
+                });
+                if parsed == 0 || parsed == moev_core::audit::SAMPLING_CHALLENGER_ID {
+                    eprintln!("ERROR: --node-id debe estar en 1..u64::MAX-1");
+                    std::process::exit(2);
+                }
+                node_id = Some(parsed);
+            }
+            "--key-file" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --key-file");
+                    std::process::exit(2);
+                };
+                key_file = Some(PathBuf::from(v));
+            }
+            "--data-dir" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --data-dir");
+                    std::process::exit(2);
+                };
+                data_dir = PathBuf::from(v);
+            }
+            "--interval-secs" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --interval-secs");
+                    std::process::exit(2);
+                };
+                let parsed: u64 = v.parse().unwrap_or_else(|_| {
+                    eprintln!("ERROR: --interval-secs inválido: {v}");
+                    std::process::exit(2);
+                });
+                if parsed == 0 {
+                    eprintln!("ERROR: --interval-secs debe ser >= 1");
+                    std::process::exit(2);
+                }
+                interval_secs = parsed;
+            }
+            "--once" => once = true,
+            "-h" | "--help" => {
+                println!("{USO}");
+                return;
+            }
+            other => {
+                eprintln!("ERROR: argumento desconocido: {other}");
+                eprintln!("{USO}");
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+    let Some(rich_url_raw) = rich_url else {
+        eprintln!("ERROR: falta --rich-url");
+        std::process::exit(2);
+    };
+    let Some(node_id) = node_id else {
+        eprintln!("ERROR: falta --node-id");
+        std::process::exit(2);
+    };
+    let rich_url = validate_rich_url(&rich_url_raw).unwrap_or_else(|e| {
+        eprintln!("ERROR: {e}");
+        std::process::exit(2);
+    });
+    let api_key = std::env::var(API_KEY_ENV)
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            eprintln!("ERROR: falta la API key del gateway rico en {API_KEY_ENV}");
+            std::process::exit(2);
+        });
+    let key_path = key_file.unwrap_or_else(|| data_dir.join("auditor.key"));
+    let signing_key = load_or_create_key_file(&key_path).unwrap_or_else(|e| {
+        eprintln!("ERROR: {e}");
+        std::process::exit(1);
+    });
+    let cfg = AuditorConfig {
+        rich_url,
+        api_key,
+        node_id,
+        signing_key,
+        interval_secs,
+    };
+    eprintln!(
+        "moev auditor: node_id={} pubkey={} rich={} intervalo={}s",
+        cfg.node_id,
+        cfg.pubkey_hex(),
+        cfg.rich_url,
+        cfg.interval_secs.max(1)
+    );
+    if once {
+        match run_once(&cfg) {
+            Ok(r) => println!(
+                "AUDITOR PASS OK jobs={} verdicts={} valid={} invalid={} skipped={} errors={} certificates={}",
+                r.jobs_seen,
+                r.verdicts_sent,
+                r.valid,
+                r.invalid,
+                r.skipped,
+                r.errors,
+                r.certificates_persisted
+            ),
+            Err(e) => {
+                eprintln!("ERROR auditor: {e}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        eprintln!("moev auditor: loop desatendido iniciado (Ctrl-C para salir)");
+        run_forever(&cfg);
+    }
 }
 
 struct Opts {

@@ -6,7 +6,10 @@ license.workspace = true
 description = "Nodo MoEV: selftest y bench"
 
 [features]
-default = ["daemon"]
+default = ["daemon", "auditor"]
+# Loop cliente desatendido del auditor (`moev auditor start`, `iter-77`):
+# solo necesita `moev-gateway` (sin keychain del SO) y `moev-core`.
+auditor = ["dep:moev-gateway"]
 # Demonio P2P completo (QUIC mTLS Ed25519 via ring/rustls + HotStuff-2 + DHT + relay + agent).
 # Los builds mínimos `aarch64-unknown-linux-musl` sin cross-compilador C usan `--no-default-features`.
 daemon = [
@@ -28,6 +31,7 @@ daemon = [
 [dependencies]
 moev-core = { path = "../moev-core" }
 moev-ffi = { path = "../moev-ffi" }
+moev-gateway = { path = "../moev-gateway", default-features = false, optional = true }
 moev-consensus = { path = "../moev-consensus", optional = true }
 moev-dht = { path = "../moev-dht", optional = true }
 moev-net = { path = "../moev-net", features = ["quic"], optional = true }

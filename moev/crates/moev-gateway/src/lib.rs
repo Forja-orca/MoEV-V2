@@ -44,6 +44,7 @@
 )]
 
 pub mod audit;
+pub mod auditor;
 pub mod auth;
 pub mod backend;
 pub mod beacon;
