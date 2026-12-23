@@ -922,7 +922,7 @@ ISS-8b (no se edita HANDOFF_CONTRACT §8 en iter-30).
 
 ---
 
-## Índice de ADRs posteriores (`ADR-020` – `ADR-026`)
+## Índice de ADRs posteriores (`ADR-020` – `ADR-027`)
 
 - [`ADR-020`](docs/ADR-020-commit-rule.md) — Regla de commit `OneChain` (solo opt-in explícito vía `HotStuffState::new_one_chain`; no es BFT completo bajo partición).
 - [`ADR-021`](docs/ADR-021-hotstuff2-two-chain.md) — HotStuff-2 `TwoChain` (default desde `iter-53`).
@@ -931,3 +931,4 @@ ISS-8b (no se edita HANDOFF_CONTRACT §8 en iter-30).
 - [`ADR-024`](docs/ADR-024-gpu-hardware-classes.md) — Clases de hardware GPU (`GpuT4 = 8,0 RH/h` calibrada en silicio real; divergencia `CPU↔CUDA sm_75`, `iter-57`, enmienda `ADR-014`).
 - [`ADR-025`](docs/ADR-025-privacy-tiers-honest-threat-model.md) — Niveles de privacidad y modelo de amenaza honesto (`TierA` fail-closed sin TEE real, `TierB` default con rotación `S-26` cada 50 rondas y divulgación `arXiv:2507.16372` / `2606.16461`, `iter-61`, PR #27).
 - [`ADR-026`](docs/ADR-026-voluntary-contribution-honest.md) — Contribución voluntaria honesta: retira la «Regla del 1%» (`iter-33`, `DEPRECATED`) y fija «ocioso por defecto + opt-in 0..=100 % + CU sobre lo donado + salida instantánea» (`ContributionPolicy`, `iter-74`).
+- [`ADR-027`](docs/ADR-027-dual-role-auditor-certificate-pay.md) — Roles duales: `NodeRole` explícito (`inference | auditor | hybrid`; gateway rechaza inferencia en `auditor`), certificado agregado `AUDC1` (`kind = 8`, `≥ 2` auditores `Valid`), pago de auditoría `10 %` del CU auditado con tope en el fondo del `3 %` (`iter-76`).

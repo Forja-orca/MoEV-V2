@@ -34,6 +34,8 @@ pub enum GatewayError {
     StreamingNoSoportado,
     /// No hay backend de inferencia configurado (`backend_url` vacío).
     BackendUnavailable,
+    /// El nodo tiene un rol que no sirve inferencia (p. ej. `auditor`).
+    RoleForbidden,
     /// El backend respondió con error.
     Backend(String),
     /// El almacén de digestos (keychain) falló.
@@ -67,6 +69,7 @@ impl std::fmt::Display for GatewayError {
             Self::InvalidRequest(w) => write!(f, "petición inválida: {w}"),
             Self::StreamingNoSoportado => write!(f, "streaming no soportado por el backend"),
             Self::BackendUnavailable => write!(f, "backend no configurado"),
+            Self::RoleForbidden => write!(f, "rol de nodo sin inferencia (auditor)"),
             Self::Backend(w) => write!(f, "backend: {w}"),
             Self::KeyStore(w) => write!(f, "keystore: {w}"),
             Self::Storage(w) => write!(f, "storage: {w}"),
@@ -177,6 +180,15 @@ impl IntoResponse for GatewayError {
                 "service_unavailable",
                 "backend_unavailable",
                 "ningún backend de inferencia configurado (backend_url)".to_string(),
+                None,
+            ),
+            Self::RoleForbidden => (
+                StatusCode::FORBIDDEN,
+                "permission_error",
+                "inference_disabled_for_role",
+                "nodo con rol auditor: la inferencia está deshabilitada; usar /v1/audit/*, \
+                 /v1/receipts/* o /v1/transparency/*"
+                    .to_string(),
                 None,
             ),
             Self::Backend(w) => (

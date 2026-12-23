@@ -1,0 +1,115 @@
+# ADR-027 — Roles duales: auditor explícito, certificado `AUDC1` y pago CU de auditoría
+
+- **Estado:** aceptado (`iter-76`, 2026-12-23).
+- **Contexto:** la spec v1.1 y `docs/ONPATH_VS_OFFPATH.md` ya separan dos planos:
+  on-path (inferencia: comité de decode/prefill + gateway) y off-path
+  (verificación: receipts, Merkle, transparencia, auditoría `AUDV1`). Un nodo
+  con cómputo (rico) sirve inferencia; un nodo sin GPU (pobre) verifica
+  receipts y pruebas sin recomputar el modelo. La revisión de ojos nuevos
+  (`docs/AUDIT_ITER76.md`) confirmó la arquitectura y señaló tres piezas que
+  faltaban para que la dualidad fuese operativa y verificable:
+  1. rol de auditor explícito en la configuración del nodo;
+  2. certificado agregado de `N` auditores («prueba de compliance» del rico);
+  3. pago CU por verificación cuantificado y acotado.
+
+## Decisión
+
+### 1. Rol explícito (`moev_core::role::NodeRole`)
+
+- `NodeRole::{Inference, Auditor, Hybrid}` con `as_str`, `parse` estricto
+  (`inference | auditor | hybrid`), `can_infer` y `can_audit`.
+- `moev-gateway`: clave TOML `role` (default `inference`) y flag
+  `--role <rol>` (sobrescribe la config antes de `validate()`).
+  - `role = "auditor"` **no admite** `backend_url` (fail-closed en
+    `GatewayConfig::validate`).
+  - En un gateway `auditor`: `/v1/chat/completions` y `/message` responden
+    `403 inference_disabled_for_role`; `/v1/models` devuelve lista vacía;
+    `/health` declara `node_role`, `can_infer`, `can_audit`.
+  - `/v1/audit/*`, `/v1/receipts/*` y `/v1/transparency/*` siguen disponibles:
+    son las herramientas del nodo auditor.
+- `moev profile set auditor` se acepta además de `prefill|decode|both`
+  (`moev-node`, perfil local del operador).
+- Un auditor puro **no necesita** GPU, pesos, `moev-ffi` ni `moev daemon`
+  (este es el plano de control BFT del comité): `moev-gateway` depende solo de
+  `moev-core` y corre en CPU modesta.
+
+### 2. Certificado agregado `AUDC1` (`kind = 8`)
+
+- `moev_core::audit::AuditCertificate`:
+  `receipt_hash`, `accused_node_id`, `challenger_node_id`,
+  `created_ts_secs`, `verdicts: Vec<AuditVerdict>`.
+- `challenge_id` se **recalcula** con `challenge_id_for()` (misma preimagen que
+  `AuditChallenge`): el certificado es autocontenido y no confía en el emisor.
+- `verify(keys, threshold)` exige:
+  - umbral efectivo `max(threshold, 2)` (`AUDIT_CERT_MIN_AUDITORS = 2`);
+  - todos los veredictos `VerdictKind::Valid` (es prueba de cumplimiento, no
+    un sumario mixto; cualquier otro veredicto → `CertificateNotClean`);
+  - mismo `challenge_id` y mismo acusado que el certificado;
+  - un solo veredicto por `auditor_node_id` (`DuplicateAuditor`);
+  - clave registrada (`UnknownAuditor`), auditor ≠ acusado (`NotDisjoint`) y
+    firma Ed25519 estricta (`BadSignature`).
+- Formato binario canónico `AUDC1` (`AUDIT_CERT_MAGIC`):
+  `[AUDC1 5][receipt 32][acusado 8][retador 8][ts 8][count u16][veredictos × 122]`.
+  `decode_strict` rechaza magia, longitud, `count` fuera de `1..=64`
+  (`MAX_CERT_VERDICTS`), bytes sobrantes y `kind` inválido. Tope
+  `AUDIT_CERT_MAX_BYTES = 7.871 B`.
+- Gateway: `POST /v1/audit/certificate` (auth Bearer) recibe
+  `{"certificate_hex": "..."}`, decodifica estricto, verifica contra
+  `audit_auditor_pubkeys` (mapa `node_id = "<64 hex>"`) y
+  `audit_certificate_threshold` (default `2`, `2..=64`), deduplica por
+  `certificate_id = BLAKE3(encode())` (anti-replay, reconstruido al arrancar
+  desde el ledger) y persiste en `SessionLog kind = 8`
+  (`KIND_AUDIT_CERTIFICATE`) con tope `MAX_AUDIT_EVENTS = 10_000`.
+  `GET /v1/audit/status` informa `audit_certificates_persisted`,
+  `audit_certificate_threshold`, `audit_auditor_pubkeys_configured`,
+  `audit_reward_per_mille` y `fee_audit_mille`.
+- El pago por fraude ya existente (`EscrowLedger::apply_verdict`, 20 % de la
+  fianza del defraudador al auditor) no cambia.
+
+### 3. Pago CU por verificación (`moev_core::credit`)
+
+- `AUDIT_REWARD_MILLE = 100`: cada auditor con veredicto `Valid` recibe el
+  **10 %** del valor CU del trabajo auditado (`cu_auditoria_milli`).
+- `recompensa_auditoria_milli(cu_auditado_milli, auditores, fee_disponible_milli)`
+  → `AuditPayout { total_milli, per_auditor_milli, capped }` con **tope duro**
+  en el fondo de auditoría ya retenido (`FEE_AUDIT_MILLE = 30‰`, 3 % del bruto
+  en `distribuir_cluster_cu`). Conservación exacta:
+  `total_milli <= fee_disponible_milli` y `total_milli = per_auditor × auditores`
+  (el polvo y el exceso quedan en el fondo). No se emite CU nuevo.
+- Economía base (`p0 = 20‰`, 2 auditores): pago esperado =
+  `20‰ × 2 × 100‰ = 0,4 %` del bruto, `7,5×` por debajo del fondo del 3 %.
+  Con bruto `1.000.000 mCU`: fondo `30.000 mCU`, auditado `20.000 mCU`,
+  pago total `4.000 mCU` (`2.000` por auditor, 13,3 % del fondo). En crisis
+  (`p = 500‰`) el deseo (`100.000 mCU`) excede el fondo → pago limitado a
+  `30.000 mCU`.
+- Asimetría coherente con la física: el rico cobra por inferencia (95 % del
+  bruto tras tasas, repartido entre el clúster); los auditores cobran solo
+  sobre la muestra auditada (`ratio 237,5×` en el caso base).
+
+## Justificación
+
+- Verificar es hash + firma + Merkle (microsegundos, 0 FLOPs de modelo); el
+  cómputo caro es la inferencia. Un pago por verificación acotado al fondo de
+  auditoría evita inflación y evita que un auditor acuñe CU sin trabajo.
+- Un certificado `N-de-M` con umbral mínimo 2 y claves fijadas convierte la
+  auditoría en una prueba presentable ante terceros (compliance, seguro,
+  reputación) sin recomputar el modelo.
+- El rol explícito permite desplegar nodos sin VRAM con la misma base de
+  código y sin tocar la ruta crítica on-path.
+
+## Consecuencias y límites honestos (`iter-76`)
+
+- No cambia la ruta on-path ni el consenso (`moev-consensus` intacto).
+- El **loop cliente del auditor** (descargar receipt + prueba, recomputar la
+  muestra, firmar `AUDV1` y enviarlo) sigue siendo trabajo manual/script:
+  esta iteración añade el tipo, la verificación, la persistencia y el pago
+  modelado, no un binario `moev auditor` desatendido.
+- El pago (`recompensa_auditoria_milli`) está en `credit.rs`, simulado
+  (dominio 14) y expuesto en `/v1/audit/status`; **no** se liquida aún de
+  forma automática en `distribuir_cluster_cu` (el fondo se retiene, pero el
+  reparto a auditores no está cableado al cierre de sesión).
+- `moev daemon` no tiene `--role`: es el plano de control de comités; un
+  auditor puro no lo necesita.
+- El binario `moev` (`moev-node`) enlaza `moev-ffi` por su subcomando `bench`;
+  el camino auditor puro es `moev-gateway` (`role = "auditor"`, solo
+  `moev-core`) o un cliente HTTP.

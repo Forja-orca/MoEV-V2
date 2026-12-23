@@ -28,6 +28,18 @@ const PRF_DOMAIN: &[u8] = b"MOEV-AUDIT-PRF-1";
 const SELECT_DOMAIN: &[u8] = b"MOEV-AUDITOR-SEL-1";
 /// Cabecera mágica de registro `SessionLog kind = 4` (`KIND_AUDIT_EVENT`).
 pub const AUDIT_RECORD_MAGIC: &[u8; 5] = b"AUDV1";
+/// Cabecera mágica del certificado agregado de verificación `AUDC1` (`kind = 8`).
+pub const AUDIT_CERT_MAGIC: &[u8; 5] = b"AUDC1";
+/// Mínimo de auditores disjuntos para un certificado válido (`2-de-N` como mínimo).
+pub const AUDIT_CERT_MIN_AUDITORS: usize = 2;
+/// Máximo de veredictos admitidos en un certificado (cota `DoS` de decodificación).
+pub const MAX_CERT_VERDICTS: usize = 64;
+/// Tamaño fijo de un veredicto serializado en `AUDC1` (122 B).
+const CERT_VERDICT_BYTES: usize = 32 + 8 + 8 + 1 + 1 + 8 + 64;
+/// Cabecera fija de `AUDC1`: magia 5 + receipt 32 + acusado 8 + retador 8 + ts 8 + count u16.
+const CERT_HEADER_BYTES: usize = 5 + 32 + 8 + 8 + 8 + 2;
+/// Tamaño máximo de un `AUDC1` canónico (`63 + 64 × 122 = 7.871 B`).
+pub const AUDIT_CERT_MAX_BYTES: usize = CERT_HEADER_BYTES + MAX_CERT_VERDICTS * CERT_VERDICT_BYTES;
 
 /// Ventana de fraude y retención de insumos (`S-18`, `S-28`): 24 h.
 pub const T_FRAUDE_SECS: u64 = 24 * 3_600;
@@ -59,8 +71,16 @@ pub enum AuditError {
     InsufficientBond { have_milli: u64, needed_milli: u64 },
     /// Fianza aún bloqueada por ventana `T_lock` / `T_fraude`.
     BondLocked,
-    /// Registro `AUDV1` malformado.
+    /// Registro `AUDV1` o certificado `AUDC1` malformado.
     BadRecord(&'static str),
+    /// Certificado `AUDC1` con menos auditores disjuntos que el umbral.
+    CertificateThreshold { needed: usize, valid: usize },
+    /// Certificado con dos veredictos del mismo auditor.
+    DuplicateAuditor(u64),
+    /// Certificado firmado por un auditor no registrado.
+    UnknownAuditor(u64),
+    /// Certificado con veredictos que no son `Valid` (no es prueba de cumplimiento).
+    CertificateNotClean,
 }
 
 impl fmt::Display for AuditError {
@@ -80,7 +100,25 @@ impl fmt::Display for AuditError {
                 needed_milli,
             } => write!(f, "fianza insuficiente: {have_milli} < {needed_milli} mCU"),
             Self::BondLocked => write!(f, "fianza bloqueada durante T_lock/T_fraude"),
-            Self::BadRecord(why) => write!(f, "registro AUDV1 inválido: {why}"),
+            Self::BadRecord(why) => write!(f, "registro AUDV1/AUDC1 inválido: {why}"),
+            Self::CertificateThreshold { needed, valid } => {
+                write!(
+                    f,
+                    "certificado AUDC1 con {valid} auditores < umbral {needed}"
+                )
+            }
+            Self::DuplicateAuditor(id) => {
+                write!(f, "certificado AUDC1 con auditor duplicado: {id}")
+            }
+            Self::UnknownAuditor(id) => {
+                write!(f, "certificado AUDC1 con auditor no registrado: {id}")
+            }
+            Self::CertificateNotClean => {
+                write!(
+                    f,
+                    "certificado AUDC1 con veredicto no válido (no es prueba de cumplimiento)"
+                )
+            }
         }
     }
 }
@@ -267,6 +305,27 @@ pub fn verify_int8_tolerance(
     }
 }
 
+/// `challenge_id` canónico de `AuditChallenge`:
+/// `BLAKE3("MOEV-AUDIT-CHAL-1" || receipt_hash || acusado || retador || created_ts)`.
+///
+/// Se incluye en el certificado `AUDC1` para que un verificador externo lo
+/// recalcule sin confiar en el emisor.
+#[must_use]
+pub fn challenge_id_for(
+    receipt_hash: [u8; 32],
+    accused_node_id: u64,
+    challenger_node_id: u64,
+    created_ts_secs: u64,
+) -> [u8; 32] {
+    let mut h = Hasher::new();
+    h.update(CHALLENGE_DOMAIN);
+    h.update(&receipt_hash);
+    h.update(&accused_node_id.to_le_bytes());
+    h.update(&challenger_node_id.to_le_bytes());
+    h.update(&created_ts_secs.to_le_bytes());
+    *h.finalize().as_bytes()
+}
+
 /// Desafío de auditoría firmado con Ed25519 (`verify_strict`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditChallenge {
@@ -311,14 +370,13 @@ impl AuditChallenge {
         if !FraudWindow::can_challenge(receipt_ts_secs, created_ts_secs) {
             return Err(AuditError::WindowExpired);
         }
-        let mut h = Hasher::new();
-        h.update(CHALLENGE_DOMAIN);
-        h.update(&receipt_hash);
-        h.update(&accused_node_id.to_le_bytes());
-        h.update(&challenger_node_id.to_le_bytes());
-        h.update(&created_ts_secs.to_le_bytes());
         let mut c = Self {
-            challenge_id: *h.finalize().as_bytes(),
+            challenge_id: challenge_id_for(
+                receipt_hash,
+                accused_node_id,
+                challenger_node_id,
+                created_ts_secs,
+            ),
             receipt_hash,
             accused_node_id,
             challenger_node_id,
@@ -725,6 +783,205 @@ impl AuditEventRecord {
     }
 }
 
+/// Certificado agregado de verificación (`AUDC1`, `ADR-027`, `iter-76`).
+///
+/// Agrega `≥ 2` veredictos `Valid` de auditores **distintos** y disjuntos
+/// sobre el mismo `receipt_hash`. Es la prueba que un nodo rico puede
+/// presentar (compliance, seguro, reputación) de que `N` auditores externos
+/// verificaron su receipt. El verificador solo hace hash + firma Ed25519 +
+/// Merkle: no recomputa el modelo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditCertificate {
+    /// Hash del receipt auditado.
+    pub receipt_hash: [u8; 32],
+    /// Nodo acusado/auditado (dueño del receipt).
+    pub accused_node_id: u64,
+    /// Nodo que abrió el desafío.
+    pub challenger_node_id: u64,
+    /// Marca del desafío (la del `AuditChallenge` original).
+    pub created_ts_secs: u64,
+    /// Veredictos `Valid` firmados por auditores distintos.
+    pub verdicts: Vec<AuditVerdict>,
+}
+
+impl AuditCertificate {
+    /// `challenge_id` canónico derivado de los campos del certificado.
+    #[must_use]
+    pub fn challenge_id(&self) -> [u8; 32] {
+        challenge_id_for(
+            self.receipt_hash,
+            self.accused_node_id,
+            self.challenger_node_id,
+            self.created_ts_secs,
+        )
+    }
+
+    /// Identificador estable del certificado: `BLAKE3(encode())` (anti-replay).
+    #[must_use]
+    pub fn certificate_id(&self) -> [u8; 32] {
+        *blake3::hash(&self.encode()).as_bytes()
+    }
+
+    /// Verifica el certificado contra claves de auditor registradas.
+    ///
+    /// Exige `threshold.max(AUDIT_CERT_MIN_AUDITORS)` auditores distintos,
+    /// todos con veredicto `Valid`, misma sesión (`challenge_id` y acusado),
+    /// sin auto-auditoría, uno solo por `auditor_node_id` y firma Ed25519
+    /// estricta. Devuelve el número de auditores válidos.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] si excede el máximo de veredictos o un
+    /// veredicto no coincide con el certificado; [`AuditError::CertificateNotClean`]
+    /// si algún veredicto no es `Valid`; [`AuditError::DuplicateAuditor`] si un
+    /// auditor repite; [`AuditError::UnknownAuditor`] si falta su clave;
+    /// [`AuditError::NotDisjoint`] o [`AuditError::BadSignature`] si la firma o
+    /// disjunción falla; [`AuditError::CertificateThreshold`] si no se alcanza
+    /// el umbral efectivo.
+    pub fn verify(
+        &self,
+        auditor_keys: &BTreeMap<u64, VerifyingKey>,
+        threshold: usize,
+    ) -> Result<usize, AuditError> {
+        if self.verdicts.len() > MAX_CERT_VERDICTS {
+            return Err(AuditError::BadRecord("demasiados veredictos en AUDC1"));
+        }
+        let needed = threshold.max(AUDIT_CERT_MIN_AUDITORS);
+        let expected = self.challenge_id();
+        let mut seen = BTreeSet::new();
+        for verdict in &self.verdicts {
+            if verdict.kind != VerdictKind::Valid {
+                return Err(AuditError::CertificateNotClean);
+            }
+            if verdict.challenge_id != expected || verdict.accused_node_id != self.accused_node_id {
+                return Err(AuditError::BadRecord(
+                    "veredicto no coincide con el certificado",
+                ));
+            }
+            if !seen.insert(verdict.auditor_node_id) {
+                return Err(AuditError::DuplicateAuditor(verdict.auditor_node_id));
+            }
+            let Some(vk) = auditor_keys.get(&verdict.auditor_node_id) else {
+                return Err(AuditError::UnknownAuditor(verdict.auditor_node_id));
+            };
+            verdict.verify(vk)?;
+        }
+        if seen.len() < needed {
+            return Err(AuditError::CertificateThreshold {
+                needed,
+                valid: seen.len(),
+            });
+        }
+        Ok(seen.len())
+    }
+
+    /// Codifica `AUDC1` canónico:
+    /// `[AUDC1][receipt 32][acusado 8][retador 8][ts 8][count u16][veredictos × 122]`.
+    /// Los veredictos se limitan a [`MAX_CERT_VERDICTS`] para que la salida sea
+    /// siempre decodificable por [`Self::decode_strict`].
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let n = self.verdicts.len().min(MAX_CERT_VERDICTS);
+        let count = u16::try_from(n).unwrap_or(u16::MAX);
+        let mut out = Vec::with_capacity(CERT_HEADER_BYTES + n * CERT_VERDICT_BYTES);
+        out.extend_from_slice(AUDIT_CERT_MAGIC);
+        out.extend_from_slice(&self.receipt_hash);
+        out.extend_from_slice(&self.accused_node_id.to_le_bytes());
+        out.extend_from_slice(&self.challenger_node_id.to_le_bytes());
+        out.extend_from_slice(&self.created_ts_secs.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        for verdict in self.verdicts.iter().take(n) {
+            out.extend_from_slice(&verdict.challenge_id);
+            out.extend_from_slice(&verdict.accused_node_id.to_le_bytes());
+            out.extend_from_slice(&verdict.auditor_node_id.to_le_bytes());
+            out.push(verdict.kind as u8);
+            out.push(verdict.max_delta);
+            out.extend_from_slice(&verdict.ts_secs.to_le_bytes());
+            out.extend_from_slice(&verdict.sig);
+        }
+        out
+    }
+
+    /// Decodifica estrictamente un `AUDC1` (sin bytes sobrantes).
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] si la longitud, la magia, la cuenta de
+    /// veredictos o el `kind` de algún veredicto son inválidos.
+    pub fn decode_strict(buf: &[u8]) -> Result<Self, AuditError> {
+        if buf.len() > AUDIT_CERT_MAX_BYTES {
+            return Err(AuditError::BadRecord("AUDC1 excede el tamaño máximo"));
+        }
+        if buf.len() < CERT_HEADER_BYTES {
+            return Err(AuditError::BadRecord("AUDC1 truncado"));
+        }
+        if &buf[..5] != AUDIT_CERT_MAGIC {
+            return Err(AuditError::BadRecord("magia != AUDC1"));
+        }
+        let mut receipt_hash = [0_u8; 32];
+        receipt_hash.copy_from_slice(&buf[5..37]);
+        let accused_arr: [u8; 8] = buf[37..45]
+            .try_into()
+            .map_err(|_| AuditError::BadRecord("AUDC1 accused_node_id"))?;
+        let challenger_arr: [u8; 8] = buf[45..53]
+            .try_into()
+            .map_err(|_| AuditError::BadRecord("AUDC1 challenger_node_id"))?;
+        let created_arr: [u8; 8] = buf[53..61]
+            .try_into()
+            .map_err(|_| AuditError::BadRecord("AUDC1 created_ts_secs"))?;
+        let count_arr: [u8; 2] = buf[61..63]
+            .try_into()
+            .map_err(|_| AuditError::BadRecord("AUDC1 count"))?;
+        let count = usize::from(u16::from_le_bytes(count_arr));
+        if count == 0 {
+            return Err(AuditError::BadRecord("AUDC1 sin veredictos"));
+        }
+        if count > MAX_CERT_VERDICTS {
+            return Err(AuditError::BadRecord("AUDC1 excede MAX_CERT_VERDICTS"));
+        }
+        let expected_len = CERT_HEADER_BYTES + count * CERT_VERDICT_BYTES;
+        if buf.len() != expected_len {
+            return Err(AuditError::BadRecord(
+                "longitud AUDC1 no coincide con count",
+            ));
+        }
+        let mut verdicts = Vec::with_capacity(count);
+        for i in 0..count {
+            let base = CERT_HEADER_BYTES + i * CERT_VERDICT_BYTES;
+            let off = &buf[base..base + CERT_VERDICT_BYTES];
+            let mut challenge_id = [0_u8; 32];
+            challenge_id.copy_from_slice(&off[..32]);
+            let accused_arr: [u8; 8] = off[32..40]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("veredicto accused_node_id"))?;
+            let auditor_arr: [u8; 8] = off[40..48]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("veredicto auditor_node_id"))?;
+            let kind = VerdictKind::from_u8(off[48])
+                .ok_or(AuditError::BadRecord("veredicto kind inválido"))?;
+            let ts_arr: [u8; 8] = off[50..58]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("veredicto ts_secs"))?;
+            let mut sig = [0_u8; 64];
+            sig.copy_from_slice(&off[58..122]);
+            verdicts.push(AuditVerdict {
+                challenge_id,
+                accused_node_id: u64::from_le_bytes(accused_arr),
+                auditor_node_id: u64::from_le_bytes(auditor_arr),
+                kind,
+                max_delta: off[49],
+                ts_secs: u64::from_le_bytes(ts_arr),
+                sig,
+            });
+        }
+        Ok(Self {
+            receipt_hash,
+            accused_node_id: u64::from_le_bytes(accused_arr),
+            challenger_node_id: u64::from_le_bytes(challenger_arr),
+            created_ts_secs: u64::from_le_bytes(created_arr),
+            verdicts,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -941,5 +1198,155 @@ mod tests {
         let bytes = ev.encode();
         assert_eq!(AuditEventRecord::decode_strict(&bytes).expect("decode"), ev);
         assert!(AuditEventRecord::decode_strict(&bytes[..100]).is_err());
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn certificado_audc1_agrega_validos_y_rechaza_ataques() {
+        let k_acc = SigningKey::from_bytes(&[1_u8; 32]);
+        let k2 = SigningKey::from_bytes(&[2_u8; 32]);
+        let k3 = SigningKey::from_bytes(&[3_u8; 32]);
+        let mut keys = BTreeMap::new();
+        keys.insert(1_u64, k_acc.verifying_key());
+        keys.insert(2_u64, k2.verifying_key());
+        keys.insert(3_u64, k3.verifying_key());
+
+        let receipt_hash = [0xAB_u8; 32];
+        let accused = 1_u64;
+        let challenger = 8_u64;
+        let created = 1_000_u64;
+        let cid = challenge_id_for(receipt_hash, accused, challenger, created);
+        // El challenge_id del certificado coincide con el que firma AuditChallenge.
+        let ch = AuditChallenge::sign(
+            receipt_hash,
+            accused,
+            challenger,
+            created - 1,
+            created,
+            &k_acc,
+        )
+        .expect("challenge");
+        assert_eq!(ch.challenge_id, cid);
+
+        let verd2 = AuditVerdict::sign(cid, accused, 2, VerdictKind::Valid, 0, created + 1, &k2)
+            .expect("verd2");
+        let verd3 = AuditVerdict::sign(cid, accused, 3, VerdictKind::Valid, 0, created + 2, &k3)
+            .expect("verd3");
+        let cert = AuditCertificate {
+            receipt_hash,
+            accused_node_id: accused,
+            challenger_node_id: challenger,
+            created_ts_secs: created,
+            verdicts: vec![verd2.clone(), verd3.clone()],
+        };
+        assert_eq!(cert.challenge_id(), cid);
+
+        // Roundtrip binario AUDC1 estricto (307 B = 63 + 2 × 122).
+        let bytes = cert.encode();
+        assert_eq!(bytes.len(), 63 + 2 * 122);
+        assert_eq!(&bytes[..5], &AUDIT_CERT_MAGIC[..]);
+        assert_eq!(
+            AuditCertificate::decode_strict(&bytes).expect("decode"),
+            cert
+        );
+        assert_eq!(cert.certificate_id(), *blake3::hash(&bytes).as_bytes());
+
+        // 2-de-3 válido: devuelve el número de auditores distintos.
+        assert_eq!(cert.verify(&keys, 2).expect("2-de-3"), 2);
+        // Umbral 3 no alcanzado; umbral 1 se eleva al mínimo 2.
+        assert_eq!(
+            cert.verify(&keys, 3),
+            Err(AuditError::CertificateThreshold {
+                needed: 3,
+                valid: 2
+            })
+        );
+        let make = |verdicts: Vec<AuditVerdict>| AuditCertificate {
+            receipt_hash,
+            accused_node_id: accused,
+            challenger_node_id: challenger,
+            created_ts_secs: created,
+            verdicts,
+        };
+        let solo = make(vec![verd2.clone()]);
+        assert_eq!(
+            solo.verify(&keys, 1),
+            Err(AuditError::CertificateThreshold {
+                needed: 2,
+                valid: 1
+            })
+        );
+        // Auditor duplicado (mismo node_id dos veces).
+        let dup = make(vec![verd2.clone(), verd2.clone()]);
+        assert_eq!(dup.verify(&keys, 2), Err(AuditError::DuplicateAuditor(2)));
+        // Auditor no registrado.
+        let mut keys_sin_2 = BTreeMap::new();
+        keys_sin_2.insert(3_u64, k3.verifying_key());
+        assert_eq!(
+            cert.verify(&keys_sin_2, 2),
+            Err(AuditError::UnknownAuditor(2))
+        );
+        // Firma alterada.
+        let mut verd2_bad = verd2.clone();
+        verd2_bad.sig[0] ^= 0x01;
+        let bad = make(vec![verd2_bad, verd3.clone()]);
+        assert_eq!(bad.verify(&keys, 2), Err(AuditError::BadSignature));
+        // Auto-auditoría: auditor == acusado (verify rechaza antes de la firma).
+        let mut self_v = verd3;
+        self_v.auditor_node_id = accused;
+        let self_cert = make(vec![verd2.clone(), self_v]);
+        assert_eq!(
+            self_cert.verify(&keys, 2),
+            Err(AuditError::NotDisjoint(accused))
+        );
+        // Veredicto no limpio: no es prueba de cumplimiento.
+        let fraud = AuditVerdict::sign(
+            cid,
+            accused,
+            3,
+            VerdictKind::FraudAttributed,
+            5,
+            created + 4,
+            &k3,
+        )
+        .expect("fraud");
+        let mixed = make(vec![verd2.clone(), fraud]);
+        assert_eq!(mixed.verify(&keys, 2), Err(AuditError::CertificateNotClean));
+        // challenge_id incoherente con el receipt declarado.
+        let other_cid = challenge_id_for([0xCD_u8; 32], accused, challenger, created);
+        let verd_wrong = AuditVerdict::sign(
+            other_cid,
+            accused,
+            3,
+            VerdictKind::Valid,
+            0,
+            created + 5,
+            &k3,
+        )
+        .expect("wrong");
+        let incoherent = make(vec![verd2, verd_wrong]);
+        assert_eq!(
+            incoherent.verify(&keys, 2),
+            Err(AuditError::BadRecord(
+                "veredicto no coincide con el certificado"
+            ))
+        );
+        // Decodificación estricta: magia, longitud, count y kind inválidos.
+        let mut bad_magic = bytes.clone();
+        bad_magic[0] = b'X';
+        assert!(AuditCertificate::decode_strict(&bad_magic).is_err());
+        assert!(AuditCertificate::decode_strict(&bytes[..bytes.len() - 1]).is_err());
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(AuditCertificate::decode_strict(&trailing).is_err());
+        let mut zero_count = bytes.clone();
+        zero_count[61..63].copy_from_slice(&0_u16.to_le_bytes());
+        assert!(AuditCertificate::decode_strict(&zero_count).is_err());
+        let mut too_many = bytes.clone();
+        too_many[61..63].copy_from_slice(&65_u16.to_le_bytes());
+        assert!(AuditCertificate::decode_strict(&too_many).is_err());
+        let mut bad_kind = bytes;
+        bad_kind[63 + 48] = 9;
+        assert!(AuditCertificate::decode_strict(&bad_kind).is_err());
     }
 }

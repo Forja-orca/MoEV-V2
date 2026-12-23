@@ -32,6 +32,8 @@ pub const KIND_TRANSPARENCY_LEAF: u8 = 5;
 pub const KIND_TRANSPARENCY_STH: u8 = 6;
 /// Tipo de registro: ronda verificada de beacon `drand` (`DRND1`, Paso 3).
 pub const KIND_DRAND_BEACON: u8 = 7;
+/// Tipo de registro: certificado agregado de verificación (`AUDC1`, `ADR-027`, `iter-76`).
+pub const KIND_AUDIT_CERTIFICATE: u8 = 8;
 
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -172,6 +172,14 @@ pub struct GatewayConfig {
     /// para `/v1/audit/{challenge,verdict}`. Vacía = modo demo (se marca
     /// `auditor_pubkey_registered: false` en las respuestas).
     pub audit_allowed_pubkeys: Vec<String>,
+    /// Rol operativo del nodo (`ADR-027`, `iter-76`): `inference` (default),
+    /// `auditor` o `hybrid`. Un nodo `auditor` no sirve inferencia.
+    pub node_role: moev_core::role::NodeRole,
+    /// Claves públicas Ed25519 de auditores autorizados por `node_id`
+    /// (`"2" = "<64 hex>"`) para verificar certificados `AUDC1`.
+    pub audit_auditor_pubkeys: std::collections::BTreeMap<u64, String>,
+    /// Umbral mínimo de auditores distintos para aceptar un `AUDC1` (`≥ 2`, `≤ 64`).
+    pub audit_certificate_threshold: usize,
     /// Clave pública Ed25519 pineada del coordinador para `POST /v1/cluster/receipt`.
     pub cluster_coordinator_pubkey: Option<String>,
     /// Claves públicas Ed25519 pineadas por `node_id` (`"1" = "<64 hex>"`) para shards.
@@ -207,6 +215,9 @@ impl Default for GatewayConfig {
             cluster_active_nodes: 1,
             cluster_rh_per_hour_mille: None,
             audit_allowed_pubkeys: Vec::new(),
+            node_role: moev_core::role::NodeRole::Inference,
+            audit_auditor_pubkeys: std::collections::BTreeMap::new(),
+            audit_certificate_threshold: moev_core::audit::AUDIT_CERT_MIN_AUDITORS,
             cluster_coordinator_pubkey: None,
             cluster_worker_pubkeys: std::collections::BTreeMap::new(),
             drand_relays: Vec::new(),
@@ -342,6 +353,46 @@ impl GatewayConfig {
                 ));
             }
         }
+        if self.node_role == moev_core::role::NodeRole::Auditor && self.backend_url.is_some() {
+            return Err(GatewayError::Config(
+                "role = \"auditor\" no admite backend_url: un nodo auditor no sirve inferencia"
+                    .into(),
+            ));
+        }
+        if self.audit_certificate_threshold < moev_core::audit::AUDIT_CERT_MIN_AUDITORS
+            || self.audit_certificate_threshold > moev_core::audit::MAX_CERT_VERDICTS
+        {
+            return Err(GatewayError::Config(format!(
+                "audit_certificate_threshold debe estar en {}..={}",
+                moev_core::audit::AUDIT_CERT_MIN_AUDITORS,
+                moev_core::audit::MAX_CERT_VERDICTS
+            )));
+        }
+        let mut seen_auditor_pks = std::collections::BTreeSet::new();
+        for (nid, pk_hex) in &self.audit_auditor_pubkeys {
+            let Some(bytes) = crate::receipts::decode_hex::<32>(pk_hex) else {
+                return Err(GatewayError::Config(format!(
+                    "audit_auditor_pubkeys[{nid}] inválida (64 hex minúsculas)"
+                )));
+            };
+            if ed25519_dalek::VerifyingKey::from_bytes(&bytes).is_err() {
+                return Err(GatewayError::Config(format!(
+                    "audit_auditor_pubkeys[{nid}] contiene una clave Ed25519 inválida"
+                )));
+            }
+            if !seen_auditor_pks.insert(bytes) {
+                return Err(GatewayError::Config(format!(
+                    "audit_auditor_pubkeys[{nid}] repite la clave de otro node_id"
+                )));
+            }
+        }
+        if !self.audit_auditor_pubkeys.is_empty()
+            && self.audit_certificate_threshold > self.audit_auditor_pubkeys.len()
+        {
+            return Err(GatewayError::Config(
+                "audit_certificate_threshold supera el número de audit_auditor_pubkeys".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -463,6 +514,26 @@ impl GatewayConfig {
         if let Some(pks) = f.audit_allowed_pubkeys {
             c.audit_allowed_pubkeys = pks;
         }
+        if let Some(role) = f.role {
+            c.node_role = moev_core::role::NodeRole::parse(&role).ok_or_else(|| {
+                GatewayError::Config(format!(
+                    "role inválido: {role:?} (valores: inference | auditor | hybrid)"
+                ))
+            })?;
+        }
+        if let Some(pks) = f.audit_auditor_pubkeys {
+            for (k, v) in pks {
+                let nid: u64 = k.parse().map_err(|_| {
+                    GatewayError::Config(format!(
+                        "clave node_id inválida en audit_auditor_pubkeys: {k}"
+                    ))
+                })?;
+                c.audit_auditor_pubkeys.insert(nid, v);
+            }
+        }
+        if let Some(t) = f.audit_certificate_threshold {
+            c.audit_certificate_threshold = t;
+        }
         if let Some(cpk) = f.cluster_coordinator_pubkey {
             c.cluster_coordinator_pubkey = Some(cpk);
         }
@@ -547,6 +618,9 @@ struct ConfigFile {
     cluster_active_nodes: Option<usize>,
     cluster_rh_per_hour_mille: Option<u64>,
     audit_allowed_pubkeys: Option<Vec<String>>,
+    role: Option<String>,
+    audit_auditor_pubkeys: Option<std::collections::BTreeMap<String, String>>,
+    audit_certificate_threshold: Option<usize>,
     cluster_coordinator_pubkey: Option<String>,
     cluster_worker_pubkeys: Option<std::collections::BTreeMap<String, String>>,
     drand_relays: Option<Vec<String>>,

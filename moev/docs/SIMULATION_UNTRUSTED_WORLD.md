@@ -145,3 +145,22 @@ dispositivo (no es una medición). Sustituye a la «Regla del 1 %» (`iter-33`,
 - Física: piso de Landauer a 300 K = `2,871×10⁻²¹ J/op`; CMOS real a `1 pJ/op`
   está **`3,5×10⁸×`** por encima del piso — el margen no justifica un tope
   porcentual.
+
+## 14. Roles duales: pago de auditoría con tope en el fondo (`ADR-027`, `iter-76`)
+
+Modelo declarado en el script (no es una medición): `1.000` receipts de
+`1.000 mCU` cada uno → bruto `1.000.000 mCU`. `distribuir_cluster_cu` retiene
+`τ_total = 5 %`: `τ_audit = 3 %` (`30.000 mCU`) + `τ_espejo = 2 %`
+(`20.000 mCU`), pool neto `950.000 mCU`. La recompensa de auditoría sale
+**solo** del fondo de auditoría retenido, nunca de emisión nueva.
+
+- Base (`p0 = 20‰`, 2 auditores, `AUDIT_REWARD_MILLE = 100`): auditado
+  `20.000 mCU` → `2.000 mCU` por auditor (`4.000 mCU` total, `13,3 %` del
+  fondo). Ratio inferencia/auditores: **`237,5×`**.
+- Crisis (`p = 500‰`, máximo de `S-15`): auditado `500.000 mCU`; el deseo
+  (`2 × 50.000 = 100.000 mCU`) supera el fondo → **tope duro** `True`, pago
+  total `30.000 mCU` (`15.000` por auditor).
+- Conservación exacta: `net_pool + fee_audit + fee_mirror = gross` y
+  `pago ≤ fee_audit`.
+- Verificación de receipt ≈ `150 µs` CPU (hash + firma Ed25519 + Merkle, sin
+  FLOPs de modelo); el pago es lineal sobre la muestra auditada.

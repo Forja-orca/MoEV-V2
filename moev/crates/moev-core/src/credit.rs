@@ -964,6 +964,57 @@ impl ContributionPolicy {
     }
 }
 
+/// Recompensa por auditoría (`ADR-027`, `iter-76`).
+///
+/// Fracción del valor `CU` del trabajo auditado que recibe **cada auditor**
+/// por un veredicto `Valid` (`10 %` = `100‰`). Se paga con el fondo de
+/// auditoría ya retenido (`FEE_AUDIT_MILLE = 30‰` en
+/// [`distribuir_cluster_cu`]), nunca con emisión nueva: la verificación es
+/// barata y no puede acuñar CU.
+pub const AUDIT_REWARD_MILLE: u32 = 100;
+
+/// Resultado de repartir la recompensa de auditoría de una verificación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuditPayout {
+    /// Total pagado a los auditores (`mCU`); nunca mayor que el fondo disponible.
+    pub total_milli: u64,
+    /// Parte por auditor (`mCU`); el polvo de truncamiento queda en el fondo.
+    pub per_auditor_milli: u64,
+    /// `true` si la recompensa deseada superaba el fondo y se aplicó el tope.
+    pub capped: bool,
+}
+
+/// Recompensa deseada por auditor para un trabajo auditado de
+/// `cu_auditado_milli` (truncamiento entero hacia abajo, nunca a favor del nodo).
+#[must_use]
+pub fn cu_auditoria_milli(cu_auditado_milli: u64) -> u64 {
+    u64::try_from(u128::from(cu_auditado_milli) * u128::from(AUDIT_REWARD_MILLE) / 1_000)
+        .unwrap_or(u64::MAX)
+}
+
+/// Reparte la recompensa de auditoría (`cu_auditado_milli`, `auditores`) con
+/// tope duro en el fondo de auditoría disponible (`fee_disponible_milli`).
+///
+/// Conservación exacta: `total_milli <= fee_disponible_milli` y
+/// `total_milli == per_auditor_milli * auditores` (el polvo y el exceso
+/// quedan en el fondo).
+#[must_use]
+pub fn recompensa_auditoria_milli(
+    cu_auditado_milli: u64,
+    auditores: u64,
+    fee_disponible_milli: u64,
+) -> AuditPayout {
+    let per_auditor_deseado = cu_auditoria_milli(cu_auditado_milli);
+    let deseado = per_auditor_deseado.saturating_mul(auditores);
+    let total = deseado.min(fee_disponible_milli);
+    let per_auditor_milli = total.checked_div(auditores).unwrap_or(0);
+    AuditPayout {
+        total_milli: per_auditor_milli.saturating_mul(auditores),
+        per_auditor_milli,
+        capped: total < deseado,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1560,5 +1611,64 @@ mod tests {
             expected
         );
         assert_eq!(idle.credit_for_donated_work(0, 10_000, hw, Rol::Decode), 0);
+    }
+
+    #[test]
+    fn pago_auditoria_fraccion_del_cu_auditado_y_tope_en_fondo() {
+        // 1.000 mCU auditados → 100 mCU por auditor (10 %), truncando a la baja.
+        assert_eq!(cu_auditoria_milli(1_000), 100);
+        assert_eq!(cu_auditoria_milli(999), 99);
+        assert_eq!(cu_auditoria_milli(0), 0);
+        assert_eq!(cu_auditoria_milli(u64::MAX), 1_844_674_407_370_955_161);
+
+        // Escenario base: bruto 1.000.000 mCU → fondo de auditoría 30.000 mCU
+        // (3 %); muestreo p0 = 20‰ → 20.000 mCU auditados; 2 auditores ×
+        // 10 % → 4.000 mCU (13,3 % del fondo).
+        let fee_pool = 1_000_000_u64 * u64::from(FEE_AUDIT_MILLE) / 1_000;
+        assert_eq!(fee_pool, 30_000);
+        let base = recompensa_auditoria_milli(20_000, 2, fee_pool);
+        assert_eq!(
+            base,
+            AuditPayout {
+                total_milli: 4_000,
+                per_auditor_milli: 2_000,
+                capped: false,
+            }
+        );
+        assert!(base.total_milli <= fee_pool);
+
+        // Crisis (p = 500‰, 500.000 mCU auditados): el deseo (100.000) supera
+        // el fondo (30.000) → tope duro; el pago no puede exceder el fondo.
+        let crisis = recompensa_auditoria_milli(500_000, 2, fee_pool);
+        assert!(crisis.capped);
+        assert_eq!(crisis.total_milli, fee_pool);
+        assert_eq!(crisis.per_auditor_milli, 15_000);
+        assert!(crisis.total_milli <= fee_pool);
+
+        // Sin auditores o sin fondo: pago 0 y conservación.
+        assert_eq!(
+            recompensa_auditoria_milli(1_000, 0, fee_pool),
+            AuditPayout {
+                total_milli: 0,
+                per_auditor_milli: 0,
+                capped: false,
+            }
+        );
+        assert_eq!(
+            recompensa_auditoria_milli(1_000, 2, 0),
+            AuditPayout {
+                total_milli: 0,
+                per_auditor_milli: 0,
+                capped: true,
+            }
+        );
+
+        // Polvo: 3 auditores y fondo 290 → 96 por auditor (288 pagados), 2
+        // mCU quedan en el fondo.
+        let dust = recompensa_auditoria_milli(1_000, 3, 290);
+        assert_eq!(dust.total_milli % 3, 0);
+        assert_eq!(dust.total_milli, 288);
+        assert!(dust.total_milli <= 290);
+        assert!(dust.capped);
     }
 }

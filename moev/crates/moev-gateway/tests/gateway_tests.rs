@@ -1062,6 +1062,284 @@ async fn audit_endpoints_challenge_verdict_kind4_y_negativos() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn iter76_rol_auditor_y_config_de_certificados_fail_closed() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::role::NodeRole;
+    use moev_gateway::receipts::encode_hex;
+
+    // Rol auditor sin backend: válido y sin inferencia.
+    let cfg = GatewayConfig::load_from_str("role = \"auditor\"\nvolatile_keys = true\n")
+        .expect("config auditor");
+    assert_eq!(cfg.node_role, NodeRole::Auditor);
+    assert!(!cfg.node_role.can_infer());
+    assert!(cfg.node_role.can_audit());
+    assert_eq!(cfg.audit_certificate_threshold, 2);
+
+    // Rol auditor con backend_url: rechazado fail-closed.
+    let err = GatewayConfig::load_from_str(
+        "role = \"auditor\"\nbackend_url = \"http://127.0.0.1:8080\"\n",
+    )
+    .expect_err("auditor con backend");
+    assert!(err.to_string().contains("auditor"));
+
+    // Rol desconocido rechazado (sin alias ambiguos).
+    assert!(GatewayConfig::load_from_str("role = \"both\"\n").is_err());
+
+    // Claves de auditores por node_id y umbral.
+    let k2 = SigningKey::from_bytes(&[0x52; 32]);
+    let k3 = SigningKey::from_bytes(&[0x53; 32]);
+    let pk2 = encode_hex(k2.verifying_key().as_bytes());
+    let pk3 = encode_hex(k3.verifying_key().as_bytes());
+    let toml_ok = format!(
+        "role = \"hybrid\"\naudit_certificate_threshold = 2\n[audit_auditor_pubkeys]\n2 = \"{pk2}\"\n3 = \"{pk3}\"\n"
+    );
+    let cfg = GatewayConfig::load_from_str(&toml_ok).expect("config con auditores");
+    assert_eq!(cfg.node_role, NodeRole::Hybrid);
+    assert_eq!(cfg.audit_auditor_pubkeys.len(), 2);
+
+    // Umbral mayor que auditores configurados, umbral < 2, clave repetida o inválida.
+    let too_high = toml_ok.replace(
+        "audit_certificate_threshold = 2",
+        "audit_certificate_threshold = 3",
+    );
+    assert!(GatewayConfig::load_from_str(&too_high).is_err());
+    let low = toml_ok.replace(
+        "audit_certificate_threshold = 2",
+        "audit_certificate_threshold = 1",
+    );
+    assert!(GatewayConfig::load_from_str(&low).is_err());
+    let dup = format!("[audit_auditor_pubkeys]\n2 = \"{pk2}\"\n3 = \"{pk2}\"\n");
+    assert!(GatewayConfig::load_from_str(&dup).is_err());
+    let bad = toml_ok.replace(&pk3, &"zz".repeat(32));
+    assert!(GatewayConfig::load_from_str(&bad).is_err());
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn iter76_certificado_audc1_2_de_3_persistencia_y_negativos() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{challenge_id_for, AuditCertificate, AuditVerdict, VerdictKind};
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-audcert-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("session.moevlog");
+    let quota = Arc::new(SessionLogQuota::open(&log_path, 1_000_000).expect("quota"));
+    let k2 = SigningKey::from_bytes(&[0x62; 32]);
+    let k3 = SigningKey::from_bytes(&[0x63; 32]);
+    let k4 = SigningKey::from_bytes(&[0x64; 32]);
+    let pk2 = encode_hex(k2.verifying_key().as_bytes());
+    let pk3 = encode_hex(k3.verifying_key().as_bytes());
+    let pk4 = encode_hex(k4.verifying_key().as_bytes());
+    let mut cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys.insert(2, pk2);
+    cfg.audit_auditor_pubkeys.insert(3, pk3);
+    cfg.audit_auditor_pubkeys.insert(4, pk4);
+    cfg.validate().expect("config válida");
+    let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap());
+    let key = auth.generate_and_store().unwrap();
+    let st = AppState {
+        auth,
+        config: Arc::new(cfg),
+        quota: Arc::clone(&quota) as Arc<dyn moev_gateway::QuotaReader>,
+        backend: Arc::new(FakeBackend { tokens: 5 }),
+        limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x66; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
+    };
+    let router = app(st);
+
+    // /health declara el rol y sus capacidades.
+    let hres = router
+        .clone()
+        .oneshot(req_get("/health", None))
+        .await
+        .unwrap();
+    assert_eq!(hres.status(), StatusCode::OK);
+    let hv = body_json(hres).await;
+    assert_eq!(hv["node_role"], "inference");
+    assert_eq!(hv["can_infer"], true);
+    assert_eq!(hv["can_audit"], false);
+
+    // /v1/audit/status declara umbral, recompensa y 0 certificados.
+    let sres = router
+        .clone()
+        .oneshot(req_get("/v1/audit/status", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(sres.status(), StatusCode::OK);
+    let sv = body_json(sres).await;
+    assert_eq!(sv["audit_certificates_persisted"], 0);
+    assert_eq!(sv["audit_certificate_threshold"], 2);
+    assert_eq!(sv["audit_auditor_pubkeys_configured"], true);
+    assert_eq!(sv["audit_reward_per_mille"], 100);
+    assert_eq!(sv["fee_audit_mille"], 30);
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let receipt_hash = [0xAB; 32];
+    let cid = challenge_id_for(receipt_hash, 1, 8, now - 5);
+    let verd2 = AuditVerdict::sign(cid, 1, 2, VerdictKind::Valid, 0, now, &k2).unwrap();
+    let verd3 = AuditVerdict::sign(cid, 1, 3, VerdictKind::Valid, 0, now, &k3).unwrap();
+    let cert = AuditCertificate {
+        receipt_hash,
+        accused_node_id: 1,
+        challenger_node_id: 8,
+        created_ts_secs: now - 5,
+        verdicts: vec![verd2.clone(), verd3.clone()],
+    };
+    let bytes = cert.encode();
+    let body = serde_json::json!({"certificate_hex": encode_hex(&bytes)});
+    let res = router
+        .clone()
+        .oneshot(req_post("/v1/audit/certificate", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let rv = body_json(res).await;
+    assert_eq!(rv["accepted"], true);
+    assert_eq!(rv["auditors"], 2);
+    assert_eq!(rv["threshold"], 2);
+    assert_eq!(rv["persisted_kind"], 8);
+    assert_eq!(rv["certificate_id_hex"], encode_hex(&cert.certificate_id()));
+    let stored = quota.audit_certificate_records();
+    assert_eq!(stored.len(), 1);
+    let decoded = AuditCertificate::decode_strict(&stored[0]).expect("AUDC1 persistido");
+    assert_eq!(decoded, cert);
+
+    // Replay del mismo certificado rechazado (400).
+    let replay = router
+        .clone()
+        .oneshot(req_post("/v1/audit/certificate", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+
+    // Firma alterada y hex inválido rechazados (400).
+    let mut tampered = bytes.clone();
+    tampered[63 + 122 + 58] ^= 0x01;
+    let bad_body = serde_json::json!({"certificate_hex": encode_hex(&tampered)});
+    let bad = router
+        .clone()
+        .oneshot(req_post("/v1/audit/certificate", &key, &bad_body))
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let odd = serde_json::json!({"certificate_hex": "abc"});
+    let odd_res = router
+        .clone()
+        .oneshot(req_post("/v1/audit/certificate", &key, &odd))
+        .await
+        .unwrap();
+    assert_eq!(odd_res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(quota.audit_certificate_count(), 1);
+
+    // Certificado con 3 auditores (2-de-3 válido): se acepta con 3 firmas.
+    let verd4 = AuditVerdict::sign(cid, 1, 4, VerdictKind::Valid, 0, now, &k4).unwrap();
+    let cert3 = AuditCertificate {
+        verdicts: vec![verd2, verd3, verd4],
+        ..cert.clone()
+    };
+    let body3 = serde_json::json!({"certificate_hex": encode_hex(&cert3.encode())});
+    let res3 = router
+        .clone()
+        .oneshot(req_post("/v1/audit/certificate", &key, &body3))
+        .await
+        .unwrap();
+    assert_eq!(res3.status(), StatusCode::OK);
+    let rv3 = body_json(res3).await;
+    assert_eq!(rv3["auditors"], 3);
+    assert_eq!(quota.audit_certificate_count(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn iter76_rol_auditor_no_sirve_inferencia_y_lista_modelos_vacia() {
+    use moev_core::role::NodeRole;
+
+    let cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        node_role: NodeRole::Auditor,
+        ..GatewayConfig::default()
+    };
+    cfg.validate().expect("auditor sin backend es válido");
+    let quota = Arc::new(VolatileQuota::new(1_000_000));
+    let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap());
+    let key = auth.generate_and_store().unwrap();
+    let st = AppState {
+        auth,
+        config: Arc::new(cfg),
+        quota: Arc::clone(&quota) as Arc<dyn moev_gateway::QuotaReader>,
+        backend: Arc::new(FakeBackend { tokens: 5 }),
+        limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x67; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
+    };
+    let router = app(st);
+
+    let hres = router
+        .clone()
+        .oneshot(req_get("/health", None))
+        .await
+        .unwrap();
+    let hv = body_json(hres).await;
+    assert_eq!(hv["node_role"], "auditor");
+    assert_eq!(hv["can_infer"], false);
+    assert_eq!(hv["can_audit"], true);
+
+    // /v1/models no anuncia modelos: el nodo no sirve inferencia.
+    let mres = router
+        .clone()
+        .oneshot(req_get("/v1/models", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(mres.status(), StatusCode::OK);
+    let mv = body_json(mres).await;
+    assert_eq!(mv["data"].as_array().map(Vec::len), Some(0));
+
+    // /v1/chat/completions y /message rechazan con 403 y no tocan la cuota.
+    let body = serde_json::json!({
+        "model": "tiny",
+        "messages": [{"role": "user", "content": "hola"}],
+        "max_tokens": 8,
+    });
+    let chat = router
+        .clone()
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(chat.status(), StatusCode::FORBIDDEN);
+    let cv = body_json(chat).await;
+    assert_eq!(cv["error"]["code"], "inference_disabled_for_role");
+    let msg_body = serde_json::json!({"model": "tiny", "prompt": "hola", "max_tokens": 4});
+    let msg = router
+        .oneshot(req_post("/message", &key, &msg_body))
+        .await
+        .unwrap();
+    assert_eq!(msg.status(), StatusCode::FORBIDDEN);
+    assert_eq!(quota.snapshot().saldo_milli, 1_000_000);
+}
+
 #[tokio::test]
 async fn privacy_tier_y_hardware_class_headers_fail_closed() {
     let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 5 }));

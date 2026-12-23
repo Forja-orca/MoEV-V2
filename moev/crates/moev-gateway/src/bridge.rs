@@ -147,6 +147,22 @@ pub trait QuotaReader: Send + Sync {
         self.audit_event_records().len()
     }
 
+    /// Persiste un certificado de auditoría (`kind = 8`, `AUDC1`). Default: no-op.
+    fn record_audit_certificate(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 8` (`AUDC1`) persistidos en el ledger.
+    fn audit_certificate_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de certificados `kind = 8` sin clonar payloads.
+    fn audit_certificate_count(&self) -> usize {
+        self.audit_certificate_records().len()
+    }
+
     /// `true` si el log de transparencia `RFC-6962-BLAKE3` (`R-28`) persiste
     /// en disco con marca alta monotónica anti-rollback (`.hwm`).
     fn is_transparency_persisted(&self) -> bool {
@@ -650,6 +666,41 @@ impl QuotaReader for SessionLogQuota {
             .records()
             .iter()
             .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_EVENT)
+            .count()
+    }
+
+    fn record_audit_certificate(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_AUDIT_CERTIFICATE, payload)?;
+        Ok(())
+    }
+
+    fn audit_certificate_records(&self) -> Vec<Vec<u8>> {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .records()
+            .iter()
+            .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_CERTIFICATE)
+            .map(|r| r.payload.clone())
+            .collect()
+    }
+
+    fn audit_certificate_count(&self) -> usize {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .records()
+            .iter()
+            .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_CERTIFICATE)
             .count()
     }
 

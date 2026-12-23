@@ -10,3 +10,11 @@
 Ningún avance en capas off-path sustituye la viabilidad física del on-path:
 - La latencia por token depende de `RTT`, `K` y `b`, **no** del número total de nodos voluntarios (`Tabla 13`).
 - Añadir nodos aumenta **capacidad concurrente** (número de comités simultáneos), réplicas y auditores disjuntos.
+
+## Roles duales (`ADR-027`, `iter-76`)
+
+La misma separación permite dos roles sin cambiar la arquitectura:
+
+- **Rico (`role = "inference"` o `"hybrid"`)**: sirve inferencia on-path y paga `CU` por `resource-hour`; aloja `/v1/audit/*` para que otros verifiquen sus receipts.
+- **Pobre (`role = "auditor"`)**: solo CPU; no sirve inferencia (`403 inference_disabled_for_role`, `/v1/models` vacío), verifica receipts/transparencia/certificados (`AUDC1`, `kind = 8`) y cobra del fondo de auditoría (`10 %` del CU auditado por auditor, con tope en el `3 %` retenido). No necesita GPU, pesos, `moev-ffi` ni `moev daemon`.
+- Guía operativa y límites: `docs/ROLES_DUAL.md` y `docs/ADR-027-dual-role-auditor-certificate-pay.md`.

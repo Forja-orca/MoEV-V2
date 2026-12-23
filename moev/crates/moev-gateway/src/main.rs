@@ -3,7 +3,7 @@
 //!
 //! Uso:
 //! ```text
-//! moev-gateway --config gateway.toml [--new-key] [--init]
+//! moev-gateway --config gateway.toml [--role inference|auditor|hybrid] [--new-key] [--init]
 //! ```
 //! `MOEV_GATEWAY_CONFIG` fija la ruta si no se pasa `--config`.
 //!
@@ -18,7 +18,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 fn usage() -> ! {
-    eprintln!("uso: moev-gateway [--config <gateway.toml>] [--new-key] [--init]");
+    eprintln!("uso: moev-gateway [--config <gateway.toml>] [--role inference|auditor|hybrid] [--new-key] [--init]");
     std::process::exit(2);
 }
 
@@ -49,11 +49,23 @@ async fn main() -> Result<(), moev_gateway::GatewayError> {
         std::env::var_os("MOEV_GATEWAY_CONFIG").map(PathBuf::from);
     let mut new_key = false;
     let mut init_cfg = false;
+    let mut role_override: Option<moev_core::role::NodeRole> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--config" => {
                 config_path = Some(PathBuf::from(args.next().unwrap_or_else(|| usage())));
+            }
+            "--role" => {
+                let role_txt = args.next().unwrap_or_else(|| usage());
+                role_override = Some(moev_core::role::NodeRole::parse(&role_txt).unwrap_or_else(
+                    || {
+                        eprintln!(
+                            "rol inválido: {role_txt} (valores: inference | auditor | hybrid)"
+                        );
+                        std::process::exit(2);
+                    },
+                ));
             }
             "--new-key" => new_key = true,
             "--init" => init_cfg = true,
@@ -82,7 +94,10 @@ async fn main() -> Result<(), moev_gateway::GatewayError> {
         println!("config inicial escrita en {}", path.display());
         return Ok(());
     }
-    let cfg = GatewayConfig::load(&path)?;
+    let mut cfg = GatewayConfig::load(&path)?;
+    if let Some(role) = role_override {
+        cfg.node_role = role;
+    }
     cfg.validate()?;
     let state = AppState::from_config(&cfg)?;
 
@@ -111,9 +126,10 @@ async fn main() -> Result<(), moev_gateway::GatewayError> {
     }
 
     eprintln!(
-        "moev-gateway {GATEWAY_VERSION}: config={} backend={:?} chat_template={} chat_output={} \
+        "moev-gateway {GATEWAY_VERSION}: config={} role={} backend={:?} chat_template={} chat_output={} \
          reasoning_effort={:?} enable_thinking={:?} models={:?} quota_mode={}",
         path.display(),
+        cfg.node_role.as_str(),
         cfg.backend_url,
         cfg.chat_template.as_str(),
         cfg.chat_output.as_str(),

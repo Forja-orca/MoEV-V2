@@ -1,0 +1,90 @@
+== iter-76 gates (UTC 2026-12-23T19:48:42Z) ==
+== cargo fmt --all --check
+FMT_EXIT=0
+== cargo check --locked -p moev-core --no-default-features
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.48s
+CORE_NODEFAULT_EXIT=0
+== cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.50s
+CLIPPY_WORKSPACE_EXIT=0
+== cargo test --locked -p moev-core -p moev-gateway -p moev-node --profile ci-debug
+running 91 tests
+test result: ok. 91 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+running 6 tests
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+running 2 tests
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+running 4 tests
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.14s
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 13 tests
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.66s
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 4 tests
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+running 4 tests
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+running 26 tests
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 73 tests
+test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+TESTS_EXIT=0
+== python scripts/verify_physics.py
+[OK] PREFILL_LIMITS §1: tiempos single-link (bytes*8/bps) exactos (error 8x eliminado)
+[OK] MBB: H=1.06s, W_min=1.51s, W=2.00s, lambda*H=10600, sincronizado con mbb.rs
+[OK] Colas: M/M/1 conservador vs M/G/1 (Kingman CV2=0.75) verificado
+[OK] Cauchy GF(2^8): y = r + j disjunto para todo k+r <= 255 (RS(30,10) habilitado)
+[OK] Catálogo MoE: 4 modelos Apache-2.0/MIT verificados con sizing K_min consistente
+[OK] Consenso: pending por (height, view, block), voted por (last_view, block), dominio MOEV-VOTE-2 y walk de ancestros presentes
+VERIFY_PHYSICS_PASS
+VERIFY_PHYSICS_EXIT=0
+== python scripts/calc_onpath.py
+CALC_ONPATH_PASS
+CALC_ONPATH_EXIT=0
+== python scripts/simulate_rpc_network.py --assert-physics
+RPC_NET_SIM_ASSERT_PASS
+SIM_RPC_EXIT=0
+== python scripts/simulate_untrusted_world.py
+=== 13. Contribución voluntaria honesta: ocioso por defecto + opt-in (ADR-026, iter-74) ===
+=== 14. Roles duales: pago de auditoría con tope en el fondo (ADR-027, iter-76) ===
+base p=20‰: auditado=20,000 mCU, 2 auditores × 100‰ → 2,000 mCU/auditor (4,000 total, 13.3 % del fondo)
+reparto: inferencia=950,000 mCU vs auditores=4,000 mCU (ratio 237.5x)
+crisis p=500‰: auditado=500,000 mCU → tope=True, total=30,000 mCU (fondo=30,000), 15,000 mCU/auditor
+SIMULATE_UNTRUSTED_WORLD_PASS
+SIM_EXIT=0
+== python -O scripts/simulate_untrusted_world.py
+SIMULATE_UNTRUSTED_WORLD_PASS
+SIM_O_EXIT=0
+== CLI moev profile set auditor + moev-gateway --role
+perfil fijado: auditor (persistido en C:\Users\FoRJa\AppData\Local\Temp\moev-i76-profile\profile)
+PROFILE_SET_EXIT=0
+perfil actual: auditor (roles: prefill|decode|both|auditor — por defecto prefill)
+PROFILE_GET_EXIT=0
+rol inválido: bogus (valores: inference | auditor | hybrid)
+GW_BAD_ROLE_EXIT=2
