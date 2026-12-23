@@ -3,8 +3,9 @@
 //! Incluye:
 //! - [`compute_cluster_id`]: hash canónico `BLAKE3("MOEV-CLUSTER-1" || …)`.
 //! - [`ShardReceipt`]: comprobante por nodo firmado con Ed25519 (`verify_strict`).
-//! - [`ClusterReceipt`]: recibo agregado del coordinador con raíz Merkle RFC 6962
-//!   (`0x00`/`0x01`) y verificación integral de conservación (`cero inflación`).
+//! - [`ClusterReceipt`]: recibo agregado del coordinador con raíz Merkle
+//!   (`merkle::root_from_leaf_hashes`, promoción impar) y verificación integral
+//!   de conservación (`cero inflación`).
 //! - [`ClusterCreditRecord`]: codificación binaria canónica para `SessionLog`
 //!   `kind = 3` (`KIND_CLUSTER_CREDIT`), sin dependencias extra ni floats.
 
@@ -595,6 +596,11 @@ impl ClusterReceipt {
             if coord_shard.pubkey != coord_pk {
                 return Err("pubkey de coordinador != shard coordinador".into());
             }
+        } else if let Some(solo) = shards.first() {
+            let coord_pk = coordinator_key.verifying_key().to_bytes();
+            if solo.node_id != coordinator_id || solo.pubkey != coord_pk {
+                return Err("shard single-node debe coincidir con coordinator_id y pubkey".into());
+            }
         }
         let mut r = Self {
             cluster_id,
@@ -889,6 +895,13 @@ impl ClusterCreditRecord {
         }
         // PR-K (iter-68): verificar también el reparto exacto ADR-023 por
         // participante (impide alterar pesos entre nodos manteniendo la suma).
+        let coord_count = participants
+            .iter()
+            .filter(|(_, _, r, _)| *r == Rol::Coordinator)
+            .count();
+        if participants.len() > 1 && coord_count != 1 {
+            return Err("CLCR1 multi-nodo exige exactamente 1 coordinador".into());
+        }
         let worker_count = participants
             .iter()
             .filter(|(_, _, r, _)| *r != Rol::Coordinator)
@@ -1378,7 +1391,9 @@ mod tests {
             1,
             &w2_key,
         );
-        let rcpt1 = ClusterReceipt::build_and_sign(
+        // iter-70 (P1): build_and_sign rechaza ahora directamente el shard single-node
+        // con pubkey ajena al coordinador (antes solo lo rechazaba verify()).
+        assert!(ClusterReceipt::build_and_sign(
             cid1,
             9,
             1,
@@ -1388,8 +1403,7 @@ mod tests {
             1,
             &coord_key,
         )
-        .unwrap();
-        assert!(rcpt1.verify(&coord_key.verifying_key()).is_err());
+        .is_err());
 
         // Hueco 4: CLCR1 con shares intercambiados manteniendo suma exacta rechazado.
         let (good_rcpt, _) = build_cluster_receipt(2, w8, 57_600);

@@ -271,6 +271,27 @@ pub struct ClusterAllocation {
 ///
 /// Nunca usa reloj de pared auto-reportado: `RH = T / ρ_ref(modelo, rol, hw)`.
 /// Devuelve `0` si `rho_ref_tok_h == 0` y satura a `u64::MAX` sin panic.
+/// Versión *fail-closed* de [`cu_emitido_rh_milli`]: rechaza `rho_ref_tok_h == 0`.
+///
+/// # Errors
+/// Devuelve `Err` si `rho_ref_tok_h == 0`.
+pub fn try_cu_emitido_rh_milli(
+    tokens_verificados: u64,
+    rho_ref_tok_h: u64,
+    hw: NodeHardware,
+    rol: Rol,
+) -> Result<u64, &'static str> {
+    if rho_ref_tok_h == 0 {
+        return Err("rho_ref_tok_h no puede ser 0");
+    }
+    Ok(cu_emitido_rh_milli(
+        tokens_verificados,
+        rho_ref_tok_h,
+        hw,
+        rol,
+    ))
+}
+
 #[must_use]
 pub fn cu_emitido_rh_milli(
     tokens_verificados: u64,

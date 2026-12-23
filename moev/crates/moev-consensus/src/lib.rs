@@ -94,12 +94,12 @@ impl Block {
     /// Hash del bloque (BLAKE3-256 sobre el layout serializado determinista).
     #[must_use]
     pub fn hash(&self) -> [u8; HASH_LEN] {
-        let mut input = Vec::with_capacity(64);
-        input.extend_from_slice(&self.height.to_le_bytes());
-        input.extend_from_slice(&self.parent);
-        input.extend_from_slice(&self.payload_hash);
-        input.extend_from_slice(&self.proposer.0.to_le_bytes());
-        blake3::hash(&input).as_bytes().to_owned()
+        let mut input = [0_u8; 8 + HASH_LEN + HASH_LEN + 8];
+        input[..8].copy_from_slice(&self.height.to_le_bytes());
+        input[8..8 + HASH_LEN].copy_from_slice(&self.parent);
+        input[8 + HASH_LEN..8 + 2 * HASH_LEN].copy_from_slice(&self.payload_hash);
+        input[8 + 2 * HASH_LEN..].copy_from_slice(&self.proposer.0.to_le_bytes());
+        *blake3::hash(&input).as_bytes()
     }
 }
 
@@ -939,10 +939,17 @@ impl HotStuffState {
         } else {
             bucket.insert(vc.voter, digest);
             if let Some(qc) = &vc.high_qc {
-                self.pending_vc_qcs
+                let entry = self
+                    .pending_vc_qcs
                     .entry((vc.new_view, vc.next_leader))
-                    .or_default()
-                    .push(qc.clone());
+                    .or_default();
+                let q_hash = qc_digest(Some(qc));
+                if !entry
+                    .iter()
+                    .any(|existing| qc_digest(Some(existing)) == q_hash)
+                {
+                    entry.push(qc.clone());
+                }
             }
         }
         let reached_quorum = bucket.len() >= self.config.quorum();
@@ -996,7 +1003,8 @@ impl HotStuffState {
         let mut first_err: Option<ConsensusError> = None;
         for vc in vcs {
             if vc.new_view != target_view || vc.next_leader != target_leader {
-                return Err(ConsensusError::NoQuorum);
+                first_err.get_or_insert(ConsensusError::NoQuorum);
+                continue;
             }
             let Some(pk) = self.committee.get(&vc.voter) else {
                 first_err.get_or_insert(ConsensusError::BadVoter);

@@ -71,7 +71,9 @@ fn sync_parent_dir(path: &Path) {
 const fn sync_parent_dir(_path: &Path) {}
 
 fn acquire_exclusive_lock(path: &Path) -> Result<std::fs::File, CoreError> {
-    let lock_path = PathBuf::from(format!("{}.lock", path.display()));
+    let mut lock_os = path.as_os_str().to_os_string();
+    lock_os.push(".lock");
+    let lock_path = PathBuf::from(lock_os);
     let f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -113,7 +115,16 @@ impl SessionLog {
     /// Devuelve [`CoreError::Storage`] si otro proceso ya retiene el lock o en fallo de I/O.
     pub fn create_exclusive(path: &Path) -> Result<Self, CoreError> {
         let lock = acquire_exclusive_lock(path)?;
-        let mut log = Self::create(path)?;
+        let mut log = match Self::create(path) {
+            Ok(l) => l,
+            Err(e) => {
+                drop(lock);
+                let mut lock_os = path.as_os_str().to_os_string();
+                lock_os.push(".lock");
+                let _ = std::fs::remove_file(PathBuf::from(lock_os));
+                return Err(e);
+            }
+        };
         log.lock_file = Some(lock);
         Ok(log)
     }
@@ -165,6 +176,7 @@ impl SessionLog {
                     .map_err(|err| CoreError::Storage(err.to_string()))?;
                 f.sync_all()
                     .map_err(|err| CoreError::Storage(err.to_string()))?;
+                sync_parent_dir(path);
                 Ok((
                     Self {
                         path: path.to_path_buf(),

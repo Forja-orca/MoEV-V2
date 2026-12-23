@@ -538,6 +538,11 @@ impl EscrowLedger {
     /// # Errors
     /// [`AuditError::BadSignature`], [`AuditError::NotDisjoint`], o
     /// [`AuditError::WindowExpired`] si está fuera de `T_fraude`.
+    ///
+    /// # Seguridad (`iter-70`, P0)
+    /// Falla cerrado si `self.auditor_keys` está vacío (nunca acepta un
+    /// veredicto auto-firmado sin registro previo) y actualiza
+    /// `last_activity_ts_secs` del auditor al acreditar recompensa.
     pub fn apply_verdict(
         &mut self,
         verdict: &AuditVerdict,
@@ -545,15 +550,11 @@ impl EscrowLedger {
         receipt_ts_secs: u64,
         slash_fraction_mille: u32,
     ) -> Result<SlashOutcome, AuditError> {
-        // iter-63 / iter-66 (P0): si el ledger tiene auditores registrados,
-        // exigir registro explícito y coincidencia exacta de clave (fail-closed).
-        if !self.auditor_keys.is_empty() {
-            let Some(expected_vk) = self.auditor_keys.get(&verdict.auditor_node_id) else {
-                return Err(AuditError::BadSignature);
-            };
-            if expected_vk.as_bytes() != auditor_vk.as_bytes() {
-                return Err(AuditError::BadSignature);
-            }
+        let Some(expected_vk) = self.auditor_keys.get(&verdict.auditor_node_id) else {
+            return Err(AuditError::BadSignature);
+        };
+        if expected_vk.as_bytes() != auditor_vk.as_bytes() {
+            return Err(AuditError::BadSignature);
         }
         verdict.verify(auditor_vk)?;
         if !FraudWindow::can_challenge(receipt_ts_secs, verdict.ts_secs) {
@@ -614,6 +615,7 @@ impl EscrowLedger {
                 self.burned_total_milli = self.burned_total_milli.saturating_add(burned_milli);
                 let aud = self.accounts.entry(verdict.auditor_node_id).or_default();
                 aud.balance_milli = aud.balance_milli.saturating_add(auditor_reward_milli);
+                aud.last_activity_ts_secs = aud.last_activity_ts_secs.max(verdict.ts_secs);
                 Ok(SlashOutcome::Slashed {
                     amount_milli,
                     auditor_reward_milli,
@@ -813,12 +815,30 @@ mod tests {
         .is_err());
     }
 
+    #[allow(clippy::too_many_lines)]
     #[test]
     fn slashing_conservacion_gracia_s31_ventana_24h_y_audv1() {
         let k_aud = SigningKey::from_bytes(&[0x11; 32]);
         let vk_aud = k_aud.verifying_key();
         let mut ledger = EscrowLedger::default();
         ledger.deposit(10, MIN_BOND_STANDARD_MCU, 1_000);
+
+        // iter-70 (P0): sin auditores registrados, incluso un veredicto válido falla cerrado.
+        let v_unreg = AuditVerdict::sign(
+            [0xFE; 32],
+            10,
+            99,
+            VerdictKind::FraudAttributed,
+            40,
+            1_500,
+            &k_aud,
+        )
+        .expect("veredicto");
+        assert_eq!(
+            ledger.apply_verdict(&v_unreg, &vk_aud, 1_000, 1_000),
+            Err(AuditError::BadSignature)
+        );
+        ledger.register_auditor(99, vk_aud);
 
         // Auto-auditor rechazado (S-29).
         assert_eq!(

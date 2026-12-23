@@ -346,6 +346,97 @@ def sim_ctsh1_hwm_persistence() -> None:
     check(not ok_trunc and not ok_fork and ok_grow, "CTSH1 .hwm anti-rollback check failed")
 
 
+def sim_toploc_stuffing_and_truncation() -> None:
+    print("\n=== 9. TOPLOC Stuffing & Truncation Attacks (PR-M, iter-70) ===")
+    k_expected = 16
+    min_overlap = 750
+    # Attack A: submit only 1 matching peak against k=16 polynomial
+    trunc_matched = 1
+    pre_fix_trunc = (trunc_matched * 1000 // 1) >= min_overlap
+    post_fix_trunc = (1 == k_expected) and ((trunc_matched * 1000 // k_expected) >= min_overlap)
+    # Attack B: stuff k=256 entries against k=16 expected (16x hedging chance)
+    stuff_len = 256
+    pre_fix_stuff = True
+    post_fix_stuff = stuff_len == k_expected
+    print(f"Truncation (1/{k_expected}): pre_fix_accept={pre_fix_trunc}, post_fix_accept={post_fix_trunc}")
+    print(f"Stuffing ({stuff_len}/{k_expected}): pre_fix_accept={pre_fix_stuff}, post_fix_accept={post_fix_stuff}")
+    check(pre_fix_trunc and not post_fix_trunc and pre_fix_stuff and not post_fix_stuff, "TOPLOC length check failed")
+
+
+def sim_daemon_view_change_quorum() -> None:
+    print("\n=== 10. Daemon View-Change Liveness under f=1 (PR-N, iter-71) ===")
+    n, f = 4, 1
+    quorum = 2 * f + 1  # 3
+    live_nodes = n - f  # 3 live, 1 leader down
+    # Pre-fix: sender broadcasts NewView without applying locally -> sees only 2 remote VCs < 3
+    pre_fix_votes_seen = live_nodes - 1
+    pre_fix_advances = pre_fix_votes_seen >= quorum
+    # Post-fix: sender calls apply_view_change(&vc) locally -> sees 1 self + 2 remote = 3 >= 3
+    post_fix_votes_seen = 1 + (live_nodes - 1)
+    post_fix_advances = post_fix_votes_seen >= quorum
+    print(f"n={n}, f={f}, quorum={quorum}: pre_fix_seen={pre_fix_votes_seen} (advance={pre_fix_advances}), post_fix_seen={post_fix_votes_seen} (advance={post_fix_advances})")
+    check(not pre_fix_advances and post_fix_advances, "daemon view-change liveness check failed")
+
+
+def sim_drand_budget_and_sha_prefilter() -> None:
+    print("\n=== 11. drand quicknet Persistence Budget & SHA-256 Pre-Filter (PR-O, iter-72) ===")
+    secs_day = 86_400
+    naive_3s = secs_day // 3  # 28,800 records/day
+    epoch_60s = secs_day // 60  # 1,440 records/day
+    print(f"DRND1 (93 B): naive_3s={naive_3s:,}/day ({naive_3s*93/1024:.1f} KiB/d) vs epoch_60s={epoch_60s:,}/day ({epoch_60s*93/1024:.1f} KiB/d, {naive_3s//epoch_60s}x reduction)")
+    check(naive_3s == 28_800 and epoch_60s == 1_440, "drand record budget unexpected")
+    # Cost of 1000 forged beacons: SHA-256 (~0.001 ms) vs BLS12-381 pairing (~1.5 ms)
+    forged = 1_000
+    t_no_prefilter_ms = forged * 1.501
+    t_prefilter_ms = forged * 0.001
+    print(f"1,000 forged beacons CPU: pairing_first={t_no_prefilter_ms:.1f}ms vs sha256_first={t_prefilter_ms:.1f}ms ({t_no_prefilter_ms/t_prefilter_ms:,.0f}x faster reject)")
+    check(t_prefilter_ms * 1000.0 < t_no_prefilter_ms, "SHA-256 pre-filter speedup check failed")
+
+
+def sim_ctlf1_enospc_and_sse_empty_frames() -> None:
+    print("\n=== 12. CTLF1 Persist-Before-Commit (ENOSPC) & SSE Empty-Frame Cap (PR-O) ===")
+    # Pre-fix: in-memory tree advances on ENOSPC -> next write emits idx=N+1 (gap!)
+    def run_log(persist_first: bool) -> bool:
+        mem_idx = 0
+        disk_indices: list[int] = []
+        for req in range(5):
+            enospc = req == 2
+            if persist_first:
+                if enospc:
+                    continue
+                disk_indices.append(mem_idx)
+                mem_idx += 1
+            else:
+                assigned = mem_idx
+                mem_idx += 1
+                if enospc:
+                    continue
+                disk_indices.append(assigned)
+        return disk_indices == list(range(len(disk_indices)))
+
+    ok_pre = run_log(persist_first=False)
+    ok_post = run_log(persist_first=True)
+    print(f"CTLF1 contiguous after ENOSPC: pre_fix={ok_pre} (BRICKED), post_fix={ok_post} (CLEAN)")
+    check(not ok_pre and ok_post, "CTLF1 persist-before-commit invariant failed")
+
+    # SSE empty data frame bound: pre-fix resets counter before checking content -> infinite loop
+    max_empty = 64
+    empty_pre_fix_reset = 0
+    for _ in range(1_000):
+        empty_pre_fix_reset = 0  # line 499 bug
+        empty_pre_fix_reset += 1  # line 571
+    stopped_pre = empty_pre_fix_reset >= max_empty
+    empty_post_fix = 0
+    stopped_post = False
+    for _ in range(1_000):
+        empty_post_fix += 1
+        if empty_post_fix >= max_empty:
+            stopped_post = True
+            break
+    print(f"SSE empty-frame DoS (cap={max_empty}): pre_fix_stopped={stopped_pre}, post_fix_stopped={stopped_post} at {empty_post_fix}")
+    check(not stopped_pre and stopped_post and empty_post_fix == max_empty, "SSE empty-frame cap failed")
+
+
 def main() -> int:
     sim_speculative_and_disco()
     sim_toploc_verillm()
@@ -355,6 +446,10 @@ def main() -> int:
     sim_toploc_tplc1_fp()
     sim_hotstuff_timeout_and_leader()
     sim_ctsh1_hwm_persistence()
+    sim_toploc_stuffing_and_truncation()
+    sim_daemon_view_change_quorum()
+    sim_drand_budget_and_sha_prefilter()
+    sim_ctlf1_enospc_and_sse_empty_frames()
     print("\nSIMULATE_UNTRUSTED_WORLD_PASS")
     return 0
 

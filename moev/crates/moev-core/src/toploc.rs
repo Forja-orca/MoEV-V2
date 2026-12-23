@@ -186,24 +186,70 @@ fn has_valid_unique_entries(entries: &[TopLocEntry]) -> bool {
     true
 }
 
-/// Extrae una huella `TOPLOC` de los `k` valores finitos de mayor magnitud en
-/// tiempo `O(n + k log k)` vía `select_nth_unstable_by` (acotada a [`MAX_TOPLOC_K`]).
+/// Extrae una huella `TOPLOC` de los `k` valores finitos de mayor magnitud
+/// usando un heap acotado de tamaño `k` (sin clonar ni ordenar todo el vocabulario
+/// en memoria; acotada a [`MAX_TOPLOC_K`]).
 #[must_use]
 pub fn extract_toploc(values: &[f32], k: usize) -> TopLocProof {
-    let mut ranked: Vec<(u32, f32)> = values
-        .iter()
-        .enumerate()
-        .filter(|(_, v)| v.is_finite())
-        .filter_map(|(i, v)| u32::try_from(i).ok().map(|idx| (idx, *v)))
-        .collect();
-    let cmp = |a: &(u32, f32), b: &(u32, f32)| b.1.abs().total_cmp(&a.1.abs()).then(a.0.cmp(&b.0));
-    let take_k = k.min(MAX_TOPLOC_K).min(ranked.len());
-    if take_k < ranked.len() && take_k > 0 {
-        ranked.select_nth_unstable_by(take_k - 1, cmp);
+    use std::cmp::Ordering;
+    use std::collections::BinaryHeap;
+
+    #[derive(Clone, Copy)]
+    struct MinRanked {
+        idx: u32,
+        val: f32,
     }
-    ranked.truncate(take_k);
-    ranked.sort_by(cmp);
-    let entries: Vec<TopLocEntry> = ranked.into_iter().map(|(i, v)| entry_from(i, v)).collect();
+    impl PartialEq for MinRanked {
+        fn eq(&self, other: &Self) -> bool {
+            self.idx == other.idx && self.val.to_bits() == other.val.to_bits()
+        }
+    }
+    impl Eq for MinRanked {}
+    // Orden inverso para que `BinaryHeap` actúe como min-heap sobre `(abs desc, idx asc)`:
+    // el peor de los top-k queda arriba y se expulsa en O(log k).
+    impl Ord for MinRanked {
+        fn cmp(&self, other: &Self) -> Ordering {
+            other
+                .val
+                .abs()
+                .total_cmp(&self.val.abs())
+                .then(self.idx.cmp(&other.idx))
+        }
+    }
+    impl PartialOrd for MinRanked {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+
+    let take_k = k.min(MAX_TOPLOC_K);
+    let mut heap: BinaryHeap<MinRanked> = BinaryHeap::with_capacity(take_k);
+    if take_k > 0 {
+        for (i, &v) in values.iter().enumerate() {
+            if !v.is_finite() {
+                continue;
+            }
+            let Ok(idx) = u32::try_from(i) else {
+                break;
+            };
+            let item = MinRanked { idx, val: v };
+            if heap.len() < take_k {
+                heap.push(item);
+            } else if let Some(worst) = heap.peek() {
+                // `item < *worst` significa que `item` es MEJOR (mayor magnitud o menor índice).
+                if item < *worst {
+                    heap.pop();
+                    heap.push(item);
+                }
+            }
+        }
+    }
+    let mut ranked: Vec<MinRanked> = heap.into_vec();
+    ranked.sort_by(|a, b| b.val.abs().total_cmp(&a.val.abs()).then(a.idx.cmp(&b.idx)));
+    let entries: Vec<TopLocEntry> = ranked
+        .into_iter()
+        .map(|r| entry_from(r.idx, r.val))
+        .collect();
     let dim = u32::try_from(values.len()).unwrap_or(u32::MAX);
     let digest = compute_digest(dim, &entries);
     TopLocProof {
@@ -230,6 +276,7 @@ pub fn verify_toploc(
     if expected.dim != candidate.dim
         || !has_valid_unique_entries(&expected.entries)
         || !has_valid_unique_entries(&candidate.entries)
+        || expected.entries.len() != candidate.entries.len()
         || compute_digest(expected.dim, &expected.entries) != expected.digest
         || compute_digest(candidate.dim, &candidate.entries) != candidate.digest
     {
@@ -477,6 +524,8 @@ impl TopLocPolyProof {
         if self.dim != candidate.dim
             || self.coeffs.is_empty()
             || self.coeffs.len() > MAX_TOPLOC_K
+            || self.coeffs.iter().any(|&c| u64::from(c) >= TOPLOC_PRIME)
+            || candidate.entries.len() != self.coeffs.len()
             || compute_poly_digest(self.dim, &self.coeffs) != self.digest
             || !has_valid_unique_entries(&candidate.entries)
             || compute_digest(candidate.dim, &candidate.entries) != candidate.digest
@@ -494,7 +543,7 @@ impl TopLocPolyProof {
                 matched += 1;
             }
         }
-        let total = candidate.entries.len();
+        let total = self.coeffs.len();
         let overlap_mille = u32::try_from(
             u128::try_from(matched).unwrap_or(0) * 1_000 / u128::try_from(total).unwrap_or(1),
         )
@@ -612,5 +661,28 @@ mod tests {
         let mut bad_bytes = encoded;
         bad_bytes[11] ^= 0x01;
         assert!(TopLocPolyProof::decode_strict(&bad_bytes).is_err());
+
+        // iter-70 (P0): truncar candidato a 1 entrada coincidente NO debe dar 1000‰.
+        let one_entry = vec![proof.entries[0]];
+        let truncated_proof = TopLocProof {
+            dim: proof.dim,
+            digest: compute_digest(proof.dim, &one_entry),
+            entries: one_entry,
+        };
+        assert!(
+            !decoded
+                .verify_candidate(&truncated_proof, TopLocTolerance::default())
+                .accepted
+        );
+
+        // iter-70 (P0): stuffing de más entradas en verify_toploc se rechaza.
+        let mut big = vec![0.0_f32; 64];
+        big[0] = 9.0;
+        big[1] = 8.0;
+        big[2] = 7.0;
+        big[3] = 6.0;
+        let p_small = extract_toploc(&big, 2);
+        let p_stuffed = extract_toploc(&big, 4);
+        assert!(!verify_toploc(&p_small, &p_stuffed, TopLocTolerance::default()).accepted);
     }
 }

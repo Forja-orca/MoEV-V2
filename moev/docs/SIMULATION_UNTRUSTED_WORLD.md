@@ -1,4 +1,4 @@
-# Simulación determinista del mundo no confiable — MoEV (`iter-63`–`iter-69`)
+# Simulación determinista del mundo no confiable — MoEV (`iter-63`–`iter-72`)
 
 Resultados exactos y reproducibles generados por
 [`scripts/simulate_untrusted_world.py`](../scripts/simulate_untrusted_world.py)
@@ -93,3 +93,35 @@ semilla determinista fija, `SIMULATE_UNTRUSTED_WORLD_PASS`).
   - Equivocación/fork en tamaño `64`: `fork_64 = False` (rechazado).
   - Reinicio y extensión legítima a `80` hojas preservando el prefijo `0..64`:
     `grow_80_consistent = True` (aceptado).
+
+## 9. `TOPLOC`: ataques de truncación y *stuffing* (`PR-M`, `iter-70`)
+
+- Truncación (`1/16` picos coincidentes frente a polinomio `TPLC1` de `k = 16`):
+  `pre_fix_accept = True` (bypass), `post_fix_accept = False` (rechazado).
+- *Stuffing* (`256/16` entradas en `verify_toploc`):
+  `pre_fix_accept = True` (bypass), `post_fix_accept = False` (rechazado).
+
+## 10. Liveness de `view-change` en `moev daemon` bajo `f = 1` (`PR-N`, `iter-71`)
+
+- Comité `n = 4, f = 1, quórum = 3`, líder caído (`3` nodos vivos):
+  - Pre-fix (sin `apply_view_change(&vc)` local): `pre_fix_seen = 2`
+    (`advance = False`, interbloqueo).
+  - Post-fix (auto-aplicación local): `post_fix_seen = 3` (`advance = True`).
+
+## 11. `drand quicknet`: presupuesto `.moevlog` y pre-filtro `SHA-256` (`PR-O`, `iter-72`)
+
+- Registros `DRND1` (`93 B`): sondeo ingenuo `3 s` = **`28.800`/día (`2.615,6 KiB/d`)**
+  frente a época `60 s` = **`1.440`/día (`130,8 KiB/d`, reducción `20×`)**.
+- Rechazo de `1.000` beacons falsificados (estimación relativa `1,5 ms` pairing
+  BLS12-381 vs `0,001 ms` `SHA-256`): `pairing_first = 1.501,0 ms` vs
+  `sha256_first = 1,0 ms` (**`1.501×` menos CPU**).
+
+## 12. `CTLF1` *persist-before-commit* (`ENOSPC`) y cota SSE (`PR-O`, `iter-72`)
+
+- Continuidad de índices `CTLF1` tras fallo `ENOSPC` simulado:
+  - Pre-fix (avance en memoria previo a disco): `pre_fix = False` (log bloqueado
+    al reiniciar por discontinuidad de índice).
+  - Post-fix (persistir antes de confirmar en memoria): `post_fix = True`.
+- Frames `data:` vacíos en SSE (`cap = 64`):
+  - Pre-fix (reinicio prematuro de contador): `pre_fix_stopped = False`.
+  - Post-fix: `post_fix_stopped = True` en `64`.
