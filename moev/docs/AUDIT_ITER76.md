@@ -84,7 +84,7 @@ Log único: `evidence/iter76-gates.log` (`4 837 B`, 90 líneas LF, 0 CR, sha256
 - CLI real: `moev profile set auditor` persiste `auditor` y `moev profile` lo
   muestra (`PROFILE_SET_EXIT=0`, `PROFILE_GET_EXIT=0`);
   `moev-gateway --role bogus` sale con `2` y mensaje de roles válidos.
-- CI real: pendiente al escribir esta acta; se registra en `LEDGER.md`.
+- CI real: pendiente al escribir esta acta (PR [#44](https://github.com/Forja-orca/MoEV-V2/pull/44)); se registra en `LEDGER.md`.
 
 ## 4. Límites honestos y backlog
 
