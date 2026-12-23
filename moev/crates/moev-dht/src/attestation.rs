@@ -601,17 +601,36 @@ pub fn cymru_whois_lookup(ip: [u8; 4]) -> Option<u32> {
     use std::net::{TcpStream, ToSocketAddrs};
     use std::time::Duration;
 
-    let addr = ("whois.cymru.com", 43_u16).to_socket_addrs().ok()?.next()?;
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).ok()?;
+    if ip[0] == 0
+        || ip[0] == 10
+        || ip[0] == 127
+        || (ip[0] == 100 && (64..=127).contains(&ip[1]))
+        || (ip[0] == 169 && ip[1] == 254)
+        || (ip[0] == 172 && (16..=31).contains(&ip[1]))
+        || (ip[0] == 192 && ip[1] == 168)
+        || ip[0] >= 224
+    {
+        return None;
+    }
+    let addrs = ("whois.cymru.com", 43_u16).to_socket_addrs().ok()?;
+    let mut stream = None;
+    for addr in addrs {
+        if let Ok(s) = TcpStream::connect_timeout(&addr, Duration::from_secs(3)) {
+            stream = Some(s);
+            break;
+        }
+    }
+    let mut stream = stream?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
     let query = format!(" -v {}.{}.{}.{}\n", ip[0], ip[1], ip[2], ip[3]);
     stream.write_all(query.as_bytes()).ok()?;
-    let mut buf = String::new();
+    let mut raw = Vec::new();
     stream
         .take(MAX_WHOIS_RESPONSE_BYTES)
-        .read_to_string(&mut buf)
+        .read_to_end(&mut raw)
         .ok()?;
+    let buf = String::from_utf8_lossy(&raw);
     parse_cymru_whois_response_for_ip(&buf, Some(ip))
 }
 

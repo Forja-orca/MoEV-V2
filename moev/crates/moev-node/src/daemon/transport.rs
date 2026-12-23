@@ -76,18 +76,22 @@ pub async fn send_envelope(
     Ok(peer_id)
 }
 
-/// Lee un sobre [`DaemonEnvelope`] desde un stream entrante QUIC mTLS y emite
-/// el ACK de 1 byte confirmando recepción.
+/// Lee un sobre [`DaemonEnvelope`] desde un stream entrante QUIC mTLS (con
+/// timeout anti-slowloris) y emite el ACK de 1 byte confirmando recepción.
 ///
 /// # Errors
-/// Error si el frame es inválido, excede [`MAX_CONTROL_MSG_BYTES`] o falla E/S.
+/// Error si expira el timeout, excede [`MAX_CONTROL_MSG_BYTES`] o falla E/S.
 pub async fn recv_envelope(
     send: &mut SendStream,
     recv: &mut RecvStream,
 ) -> Result<DaemonEnvelope, String> {
-    let env = read_msg_quic_limited::<DaemonEnvelope>(recv, MAX_CONTROL_MSG_BYTES)
-        .await
-        .map_err(|e| format!("read_msg_quic_limited: {e}"))?;
+    let env = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        read_msg_quic_limited::<DaemonEnvelope>(recv, MAX_CONTROL_MSG_BYTES),
+    )
+    .await
+    .map_err(|_| "timeout leyendo sobre QUIC".to_string())?
+    .map_err(|e| format!("read_msg_quic_limited: {e}"))?;
     send.write_all(&[0x01])
         .await
         .map_err(|e| format!("envío ACK QUIC: {e}"))?;

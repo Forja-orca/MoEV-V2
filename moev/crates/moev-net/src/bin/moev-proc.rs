@@ -227,12 +227,16 @@ fn prefill_main(relay_addr: &str) {
                     eprintln!("PREFILL_ERR attestation seq={seq}: {e:?}");
                     std::process::exit(1);
                 }
-                // prefill REAL del chunk por el trait Model (T1)
+                // prefill REAL del chunk por el trait Model (T1): validar tamaño
+                // antes de chunks(4) para evitar panic si data.len() % 4 != 0.
                 let mut payload_ok = data.len() == TOKENS_POR_CHUNK * 4;
-                for w in data.chunks(4) {
-                    let t = u32::from_le_bytes(w.try_into().expect("4 bytes")) as usize;
-                    if t >= model.vocab_len() {
-                        payload_ok = false;
+                if payload_ok {
+                    for &w in data.as_chunks::<4>().0 {
+                        let t = u32::from_le_bytes(w) as usize;
+                        if t >= model.vocab_len() {
+                            payload_ok = false;
+                            break;
+                        }
                     }
                 }
                 if !payload_ok {

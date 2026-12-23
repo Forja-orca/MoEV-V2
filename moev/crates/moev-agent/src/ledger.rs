@@ -142,14 +142,36 @@ impl Ledger {
         }
         let bytes = serde_json::to_vec_pretty(&self.entries)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
-        let mut f = std::fs::File::create(&tmp)?;
+        let seq = {
+            static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        };
+        let tmp = path.with_extension(format!("json.tmp.{}.{seq}", std::process::id()));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
         f.write_all(&bytes)?;
         f.sync_all()?;
         drop(f);
         if let Err(e) = std::fs::rename(&tmp, path) {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
+        }
+        #[cfg(unix)]
+        if let Some(parent) = path.parent() {
+            let dir = if parent.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                parent
+            };
+            if let Ok(d) = std::fs::File::open(dir) {
+                let _ = d.sync_all();
+            }
         }
         Ok(())
     }
@@ -158,10 +180,27 @@ impl Ledger {
     /// con [`Self::save_json`]. Si no existe, devuelve un ledger vacío nuevo.
     ///
     /// # Errors
-    /// `io::Error` si el JSON no es legible o no verifica cadena/firmas.
+    /// `io::Error` si excede 16 MiB, es symlink, el JSON no es legible o no verifica.
     pub fn load_or_create_json(seed: [u8; 32], path: &std::path::Path) -> std::io::Result<Self> {
-        if !path.exists() {
-            return Ok(Self::from_seed(seed));
+        const MAX_LEDGER_BYTES: u64 = 16 * 1024 * 1024;
+        let meta = match std::fs::symlink_metadata(path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::from_seed(seed));
+            }
+            Err(e) => return Err(e),
+        };
+        if meta.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "ledger symlink rechazado",
+            ));
+        }
+        if meta.len() > MAX_LEDGER_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "ledger excede límite de 16 MiB",
+            ));
         }
         let raw = std::fs::read(path)?;
         let entries: Vec<LedgerEntry> = serde_json::from_slice(&raw)

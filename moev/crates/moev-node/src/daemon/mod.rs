@@ -202,11 +202,12 @@ pub fn spawn_daemon(cfg: &DaemonConfig, signing_key: SigningKey) -> Result<Daemo
         ledger_entries: agent.agent.ledger.entries().len(),
     }));
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
-    let (in_tx, mut in_rx) = mpsc::channel::<(u32, Vec<u8>)>(256);
+    let (in_tx, mut in_rx) = mpsc::channel::<([u8; 32], u32, Vec<u8>)>(256);
 
-    // Tarea receptora QUIC mTLS (cada stream bidi transporta un sobre protobuf).
+    // Tarea receptora QUIC mTLS (tope 64 conexiones simultáneas + peer_id autenticado).
     let accept_ep = endpoint.clone();
     let mut accept_shutdown = shutdown_rx.clone();
+    let conn_sem = Arc::new(tokio::sync::Semaphore::new(64));
     let accept_task = tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -219,14 +220,21 @@ pub fn spawn_daemon(cfg: &DaemonConfig, signing_key: SigningKey) -> Result<Daemo
                     let Some(inc) = incoming else {
                         break;
                     };
+                    let Ok(permit) = Arc::clone(&conn_sem).try_acquire_owned() else {
+                        continue;
+                    };
                     let tx = in_tx.clone();
                     tokio::spawn(async move {
+                        let _permit = permit;
                         let Ok(conn) = inc.await else {
+                            return;
+                        };
+                        let Some(peer_id) = moev_net::quic_config::peer_id_of(&conn) else {
                             return;
                         };
                         while let Ok((mut send, mut recv)) = conn.accept_bi().await {
                             if let Ok(env) = recv_envelope(&mut send, &mut recv).await {
-                                let _ = tx.send((env.kind, env.payload)).await;
+                                let _ = tx.send((peer_id, env.kind, env.payload)).await;
                             }
                         }
                     });
@@ -237,6 +245,14 @@ pub fn spawn_daemon(cfg: &DaemonConfig, signing_key: SigningKey) -> Result<Daemo
 
     let ep_send = endpoint.clone();
     let peer_map = peer_addrs;
+    let peer_id_to_addr: BTreeMap<[u8; 32], SocketAddr> = cfg
+        .peers
+        .iter()
+        .filter_map(|p| {
+            let pk = decode_hex_32(&p.pubkey_hex).ok()?;
+            Some((peer_id_from_pk(&pk), p.addr))
+        })
+        .collect();
     let shared_loop = Arc::clone(&shared);
     let my_id = NodeId(cfg.node_id);
     let view_timeout = Duration::from_millis(cfg.view_timeout_ms);
@@ -273,7 +289,7 @@ pub fn spawn_daemon(cfg: &DaemonConfig, signing_key: SigningKey) -> Result<Daemo
                     }
                 }
                 maybe_msg = in_rx.recv() => {
-                    let Some((kind, payload)) = maybe_msg else {
+                    let Some((from_peer_id, kind, payload)) = maybe_msg else {
                         break;
                     };
                     match kind {
@@ -284,14 +300,16 @@ pub fn spawn_daemon(cfg: &DaemonConfig, signing_key: SigningKey) -> Result<Daemo
                         }
                         KIND_RELAY_CHUNK => {
                             if let Ok(chunk) = serde_json::from_slice::<SignedRelayChunk>(&payload) {
-                                let _ = relay.verify_and_admit(&chunk);
+                                let _ = relay.verify_and_admit_from_peer(Some(from_peer_id), &chunk);
                             }
                         }
                         KIND_CONSENSUS => {
                             if let Ok(msg) = serde_json::from_slice::<WireMsg>(&payload) {
+                                let reply_addr = peer_id_to_addr.get(&from_peer_id).copied();
                                 handle_consensus_msg(
                                     &mut hs,
                                     msg,
+                                    reply_addr,
                                     &ep_send,
                                     &peer_map,
                                     &mut tip_hash,
@@ -346,14 +364,22 @@ pub fn spawn_daemon(cfg: &DaemonConfig, signing_key: SigningKey) -> Result<Daemo
                                 }
                             }
                         }
-                    } else if last_progress.elapsed() >= view_timeout {
+                    }
+                    if last_progress.elapsed() >= view_timeout {
                         let next_v = hs.view.saturating_add(1);
                         let next_l = NodeId(next_v % u64::try_from(hs.config.n).unwrap_or(1));
                         let vc = hs.sign_new_view(next_v, next_l, &my_key);
+                        // iter-71 (P0 liveness): aplicar nuestro propio NewView localmente
+                        // para alcanzar quórum 2f+1 con f=1 caída (2 remotos + 1 propio = 3).
+                        let _ = hs.apply_view_change(&vc);
                         if let Ok(bytes) = serde_json::to_vec(&WireMsg::NewView(WireViewChange::from(&vc))) {
                             broadcast(&ep_send, &peer_map, KIND_CONSENSUS, bytes);
                         }
                         last_progress = tokio::time::Instant::now();
+                    }
+                    if hs.committed_height > 64 {
+                        // `prune_committed` recibe `keep_depth`, no la altura de corte.
+                        hs.prune_committed(32);
                     }
                     let _ = &pending_qc;
                 }
@@ -421,6 +447,7 @@ pub fn spawn_daemon(cfg: &DaemonConfig, signing_key: SigningKey) -> Result<Daemo
 fn handle_consensus_msg(
     hs: &mut HotStuffState,
     msg: WireMsg,
+    reply_addr: Option<SocketAddr>,
     ep_send: &Endpoint,
     peer_map: &BTreeMap<NodeId, SocketAddr>,
     tip_hash: &mut [u8; HASH_LEN],
@@ -481,19 +508,30 @@ fn handle_consensus_msg(
             let _ = hs.apply_view_change(&vc);
         }
         WireMsg::BlockSyncReq(req) => {
+            // iter-71 (P0): respuesta unicast, ordenada por height y acotada a 16 bloques.
+            let Some(dst) = reply_addr else {
+                return;
+            };
+            let mut blocks: Vec<&Block> = hs
+                .blocks
+                .values()
+                .filter(|b| b.height >= req.from_height)
+                .collect();
+            blocks.sort_by_key(|b| b.height);
             let mut entries = Vec::new();
-            for b in hs.blocks.values() {
-                if b.height >= req.from_height {
-                    if let Some(qc) = hs.qcs.get(&b.parent) {
-                        entries.push((WireBlock::from(b), WireQC::from(qc)));
-                    }
+            for b in blocks.into_iter().take(16) {
+                if let Some(qc) = hs.qcs.get(&b.parent) {
+                    entries.push((WireBlock::from(b), WireQC::from(qc)));
                 }
             }
             if !entries.is_empty() {
                 if let Ok(bytes) = serde_json::to_vec(&WireMsg::BlockSyncResp(
                     moev_consensus::wire::WireBlockSyncResp { entries },
                 )) {
-                    broadcast(ep_send, peer_map, KIND_CONSENSUS, bytes);
+                    let ep_c = ep_send.clone();
+                    tokio::spawn(async move {
+                        let _ = send_envelope(&ep_c, dst, KIND_CONSENSUS, bytes).await;
+                    });
                 }
             }
         }
@@ -509,6 +547,21 @@ fn handle_consensus_msg(
         }
         WireMsg::Hello(_) | WireMsg::SignedCheckpoint(_) => {}
     }
+}
+
+async fn wait_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// Punto de entrada CLI: `moev daemon --config <RUTA>`.
@@ -548,6 +601,7 @@ pub fn run_cli(args: &[String]) {
         }
     };
     let rt = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
         .enable_all()
         .build()
     {
@@ -564,7 +618,7 @@ pub fn run_cli(args: &[String]) {
             handle.local_addr,
             encode_hex(&handle.peer_id)
         );
-        let _ = tokio::signal::ctrl_c().await;
+        wait_shutdown_signal().await;
         handle.request_shutdown();
         handle.join().await
     });

@@ -120,7 +120,7 @@ impl std::error::Error for ProfileError {}
 /// Longitud mínima de un perfil REAL: campo 1 (`node_id`) requiere al menos
 /// 2 bytes de cabecera + 32 de id; cualquier perfil anunciado legítimo la
 /// supera con holgura (hardware, vram, rtt, tiers, reliability...).
-pub const MIN_PROFILE_BYTES: usize = 40;
+pub const MIN_PROFILE_BYTES: usize = 38;
 
 /// Decodificación ESTRICTA (B3 iter-11): cierra el PARCIAL de iter-10 —
 /// prost tolera prefijos cortos (decodifican como perfil con defaults);
@@ -154,17 +154,23 @@ pub fn decode_strict(buf: &[u8]) -> Result<NodeProfile, ProfileError> {
     if p.asn == 0 {
         return Err(ProfileError::OutOfPhysicalBounds);
     }
-    if p.node_id.is_empty() || p.tiers.is_empty() {
+    if p.node_id.is_empty() || p.tiers.is_empty() || p.tiers.len() > 3 {
         return Err(ProfileError::Malformed);
     }
     // Validar discriminantes de HardwareClass y PrivacyTier (PR-J / iter-67)
     // y exigir la regla física ADR-014 (Android nunca anuncia TierA).
     let hw = HardwareClass::try_from(p.hardware).map_err(|_| ProfileError::Malformed)?;
+    let mut seen_tiers = [false; 8];
     for &t in &p.tiers {
         let tier = PrivacyTier::try_from(t).map_err(|_| ProfileError::Malformed)?;
         if hw == HardwareClass::Android && tier == PrivacyTier::TierA {
             return Err(ProfileError::OutOfPhysicalBounds);
         }
+        let idx = usize::try_from(t).unwrap_or(seen_tiers.len());
+        if idx >= seen_tiers.len() || seen_tiers[idx] {
+            return Err(ProfileError::Malformed);
+        }
+        seen_tiers[idx] = true;
     }
     let re = p.encode_to_vec();
     if re.as_slice() != buf {
