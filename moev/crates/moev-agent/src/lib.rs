@@ -154,15 +154,20 @@ impl MapeKAgent {
                 "snapshot obsoleto o del futuro".to_string(),
             ));
         }
-        snap.validate()?; // C1 Monitor: rechaza sensores mentirosos
+        if let Err(err) = snap.validate() {
+            // iter-64: registrar la violación en el ledger (coherente con docstring).
+            let _ = self.ledger.try_append(
+                now_ms,
+                LedgerKind::Decision {
+                    rule_id: "schema-violation".to_string(),
+                    action: format!("{err:?}"),
+                    executed: false,
+                },
+            );
+            return Err(err);
+        }
         let decision = rules::classify(snap, &self.rules, cpu_sustained_windows); // C2
-        let step = self
-            .planner
-            .propose(&decision, &self.actions, self.rules.stage, now_ms); // C3
-                                                                          // Ledger: TODA decisión queda registrada (executed=false en stage 1).
-                                                                          // C4 caos iter-10 (disk-full): ledger lleno → degradación CONTROLADA:
-                                                                          // se registra el intento imposible como GuardFailed hacia ticket y NO
-                                                                          // se ejecuta acción alguna (no crash, no pérdida silenciosa).
+        // iter-64: comprobar `is_degraded()` ANTES de mutar el estado del planner.
         if self.ledger.is_degraded() {
             let step = PlanStep::GuardFailed {
                 action: crate::actions::AgentAction::OpenDiagnosticTicket,
@@ -176,9 +181,14 @@ impl MapeKAgent {
                 loop_us: t_loop,
             });
         }
+        let step = self
+            .planner
+            .propose(&decision, &self.actions, self.rules.stage, now_ms); // C3
         let (rule, action, executed) = match (&step, &decision.primary) {
             (PlanStep::Execute { action, .. }, Some(o)) => {
-                (o.rule_id.clone(), action.name().to_string(), true)
+                // iter-64: en `observe()` la acción aún NO se ha ejecutado; el
+                // resultado real queda registrado en `verify_repair()`.
+                (o.rule_id.clone(), action.name().to_string(), false)
             }
             // WouldExecute + GuardFailed/EscalateTicket (caos iter-9/10):
             // el ledger registra la acción CONCRETA propuesta/guardada/

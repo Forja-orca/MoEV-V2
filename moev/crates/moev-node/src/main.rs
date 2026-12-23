@@ -101,7 +101,9 @@ fn profile(opts: &Opts, args: &[String]) {
         Some("set") => match args.get(3).map(String::as_str) {
             Some(role) if ROLES.contains(&role) => {
                 std::fs::create_dir_all(&opts.data_dir).expect("data dir");
-                std::fs::write(&path, role).expect("persistir perfil");
+                let tmp = opts.data_dir.join("profile.tmp");
+                std::fs::write(&tmp, role).expect("escribir perfil temporal");
+                std::fs::rename(&tmp, &path).expect("persistir perfil de forma atómica");
                 println!("perfil fijado: {role} (persistido en {})", path.display());
             }
             Some(other) => {
@@ -138,29 +140,49 @@ fn parse_opts(args: &[String]) -> Opts {
         match args[i].as_str() {
             "--data-dir" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    o.data_dir = PathBuf::from(v);
-                }
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --data-dir");
+                    std::process::exit(2);
+                };
+                o.data_dir = PathBuf::from(v);
             }
             "--k" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    o.k = v.parse().unwrap_or(4);
-                }
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --k");
+                    std::process::exit(2);
+                };
+                o.k = v.parse().unwrap_or_else(|_| {
+                    eprintln!("ERROR: --k inválido: {v}");
+                    std::process::exit(2);
+                });
             }
             "--rounds" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    o.rounds = v.parse().unwrap_or(30);
-                }
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --rounds");
+                    std::process::exit(2);
+                };
+                o.rounds = v.parse().unwrap_or_else(|_| {
+                    eprintln!("ERROR: --rounds inválido: {v}");
+                    std::process::exit(2);
+                });
             }
             "--rtt-ms" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    o.rtt_ms = v.parse().unwrap_or(0);
-                }
+                let Some(v) = args.get(i) else {
+                    eprintln!("ERROR: falta valor para --rtt-ms");
+                    std::process::exit(2);
+                };
+                o.rtt_ms = v.parse().unwrap_or_else(|_| {
+                    eprintln!("ERROR: --rtt-ms inválido: {v}");
+                    std::process::exit(2);
+                });
             }
-            _ => {}
+            other => {
+                eprintln!("ERROR: argumento desconocido: {other}");
+                std::process::exit(2);
+            }
         }
         i += 1;
     }
@@ -226,9 +248,14 @@ fn selftest(opts: &Opts) {
     // 3. raíz Merkle del ledger de tokens
     let root = session.tokens_root().expect("raíz de tokens");
 
-    // 4. storage: ledger .moevlog con receipts y verificación
+    // 4. storage: no sobrescribir un `selftest.moevlog` existente con saldo previo (`iter-64`).
     std::fs::create_dir_all(&opts.data_dir).expect("data dir");
-    let log_path = opts.data_dir.join("selftest.moevlog");
+    let primary_log = opts.data_dir.join("selftest.moevlog");
+    let log_path = if primary_log.exists() {
+        opts.data_dir.join("selftest-check.moevlog")
+    } else {
+        primary_log
+    };
     let mut log = SessionLog::create(&log_path).expect("ledger");
     for r in session.chain() {
         log.append(KIND_RECEIPT, &r.encode())
@@ -260,15 +287,26 @@ fn bench(opts: &Opts) {
     let committee = build_local_homogeneous_committee(7, k);
     let draft = TinyModel::from_seed(SELFTEST_SEED, ModelConfig::tiny(), Some(6));
     let mut session = SpeculativeSession::new(7, committee, draft, 4, 3);
-    let target_tokens = opts.rounds * 3;
+    let target_tokens = opts.rounds.checked_mul(3).unwrap_or_else(|| {
+        eprintln!("ERROR: --rounds produce overflow");
+        std::process::exit(2);
+    });
     let wall = Instant::now();
     let mut per_token: Vec<f64> = Vec::new();
     let before = session.tokens().len();
-    let stats = session.run_until(target_tokens).expect("sesión");
+    let mut round_samples: Vec<f64> = Vec::new();
+    while session.tokens().len() < target_tokens {
+        let rt0 = Instant::now();
+        let rb = session.tokens().len();
+        session.run_round().expect("ronda");
+        let rem = session.tokens().len().saturating_sub(rb).max(1);
+        #[allow(clippy::cast_precision_loss)]
+        round_samples.push(rt0.elapsed().as_secs_f64() * 1000.0 / rem as f64);
+    }
+    let stats = session.stats();
     let emitted = session.tokens().len() - before;
     let wall_ms = wall.elapsed().as_secs_f64() * 1000.0;
-    // Ley Spec v1.0 §10.1: `((K-1) * RTT) / b` ms de red por token (por ronda,
-    // no un RTT completo por token).
+    // Ley Spec v1.0 §10.1: `((K-1) * RTT) / b` ms de red por token.
     let hops = k.saturating_sub(1);
     #[allow(
         clippy::cast_precision_loss,
@@ -276,11 +314,11 @@ fn bench(opts: &Opts) {
         clippy::cast_sign_loss
     )]
     let net_ms_per_tok = (hops as f64 * opts.rtt_ms as f64) / f64::from(stats.beta.max(1.0));
-    #[allow(clippy::cast_precision_loss)]
-    for _ in 0..emitted {
-        per_token.push(wall_ms / emitted.max(1) as f64 + net_ms_per_tok);
+    for s in round_samples {
+        per_token.push(s + net_ms_per_tok);
     }
-    per_token.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let _ = emitted;
+    per_token.sort_by(f64::total_cmp);
     let p50 = per_token.get(per_token.len() / 2).copied().unwrap_or(0.0);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let p95_idx = ((f64::from(u32::try_from(per_token.len()).unwrap_or(u32::MAX)) * 0.95) as usize)

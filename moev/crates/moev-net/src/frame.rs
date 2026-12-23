@@ -6,18 +6,28 @@
 use prost::Message;
 use std::io::{BufRead, Write};
 
-/// Serializa y escribe un mensaje con framing por longitud varint.
+/// Serializa y escribe un mensaje con framing por longitud varint acotado a
+/// [`MAX_FRAME_BYTES`].
 ///
 /// # Errors
-/// `io::Error` de la escritura subyacente o de la codificación.
+/// `io::Error` de la escritura subyacente, tamaño excesivo o codificación.
 pub fn send_msg<T: Message>(w: &mut impl Write, m: &T) -> std::io::Result<()> {
-    let mut buf = Vec::with_capacity(64);
+    let encoded_len = m.encoded_len();
+    if encoded_len > MAX_FRAME_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("frame saliente de {encoded_len} B excede MAX_FRAME_BYTES"),
+        ));
+    }
+    let mut buf = Vec::with_capacity(encoded_len.saturating_add(10));
     m.encode_length_delimited(&mut buf)?;
     w.write_all(&buf)
 }
 
 /// Tope duro por defecto de un frame TCP (16 MiB) contra `DoS` OOM (`FC-09`).
 pub const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+/// Tamaño de lectura incremental por bloque en `read_msg_limited` (anti-OOM).
+const READ_CHUNK_BYTES: usize = 64 * 1024;
 
 /// Lee un frame (varint de longitud + cuerpo) con tope [`MAX_FRAME_BYTES`].
 ///
@@ -65,8 +75,17 @@ pub fn read_msg_limited<T: Message + Default>(
                     format!("frame de {n} B excede max_len={max_len}"),
                 ));
             }
-            let mut body = vec![0_u8; n];
-            r.read_exact(&mut body)?;
+            // iter-64 (anti-OOM): lectura incremental en bloques de 64 KiB en vez
+            // de `vec![0_u8; n]` inmediato ante un varint de 3 bytes no autenticado.
+            let mut body = Vec::with_capacity(n.min(READ_CHUNK_BYTES));
+            let mut remaining = n;
+            let mut tmp = vec![0_u8; remaining.min(READ_CHUNK_BYTES)];
+            while remaining > 0 {
+                let take = remaining.min(READ_CHUNK_BYTES);
+                r.read_exact(&mut tmp[..take])?;
+                body.extend_from_slice(&tmp[..take]);
+                remaining -= take;
+            }
             return T::decode(&body[..])
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e));
         }

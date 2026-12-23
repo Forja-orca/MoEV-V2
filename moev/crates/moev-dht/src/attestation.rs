@@ -472,13 +472,22 @@ impl HardwareQuoteVerifier for Ed25519SoftwareQuoteVerifier {
     }
 }
 
-/// Parsea una respuesta de `whois.cymru.com:43` (`AS | IP | AS Name`).
+/// Parsea una respuesta de `whois.cymru.com:43` (`AS | IP | AS Name`)
+/// comprobando opcionalmente que la columna 2 coincide con `expected_ip` (`iter-64`).
 #[must_use]
-pub fn parse_cymru_whois_response(resp: &str) -> Option<u32> {
+pub fn parse_cymru_whois_response_for_ip(resp: &str, expected_ip: Option<[u8; 4]>) -> Option<u32> {
+    let exp_str = expected_ip.map(|ip| format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]));
     for line in resp.lines().skip(1) {
-        let first = line.split('|').next()?.trim();
+        let mut cols = line.split('|');
+        let first = cols.next()?.trim();
+        let ip_col = cols.next().map(str::trim);
         if first.eq_ignore_ascii_case("NA") || first.is_empty() {
             continue;
+        }
+        if let Some(ref exp) = exp_str {
+            if ip_col != Some(exp.as_str()) {
+                continue;
+            }
         }
         if let Ok(asn) = first.parse::<u32>() {
             if asn > 0 {
@@ -487,6 +496,12 @@ pub fn parse_cymru_whois_response(resp: &str) -> Option<u32> {
         }
     }
     None
+}
+
+/// Parsea una respuesta de `whois.cymru.com:43` (`AS | IP | AS Name`).
+#[must_use]
+pub fn parse_cymru_whois_response(resp: &str) -> Option<u32> {
+    parse_cymru_whois_response_for_ip(resp, None)
 }
 
 /// Límite máximo de lectura de `whois.cymru.com:43` (64 KiB, defensa OOM).
@@ -549,7 +564,10 @@ impl AsnLookupCache {
                 .entries
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            map.retain(|_, &mut (_, ts)| now_ms >= ts && now_ms.saturating_sub(ts) <= self.ttl_ms);
+            // iter-64: no borrar todo el caché si el reloj retrocede; solo podar entradas caducadas.
+            map.retain(|_, &mut (_, ts)| {
+                ts > now_ms || now_ms.saturating_sub(ts) <= self.ttl_ms
+            });
             if !map.contains_key(&ip) && map.len() >= self.max_entries {
                 if let Some(oldest_ip) = map.iter().min_by_key(|(_, (_, ts))| *ts).map(|(k, _)| *k)
                 {
@@ -596,7 +614,7 @@ pub fn cymru_whois_lookup(ip: [u8; 4]) -> Option<u32> {
         .take(MAX_WHOIS_RESPONSE_BYTES)
         .read_to_string(&mut buf)
         .ok()?;
-    parse_cymru_whois_response(&buf)
+    parse_cymru_whois_response_for_ip(&buf, Some(ip))
 }
 
 #[cfg(test)]
