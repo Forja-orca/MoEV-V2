@@ -41,11 +41,12 @@ impl TryFrom<WireBlock> for Block {
     }
 }
 
-/// Voto en el cable.
+/// Voto en el cable (`MOEV-VOTE-2`: liga `view` desde `iter-73`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireVote {
     pub block: Vec<u8>,
     pub height: u64,
+    pub view: u64,
     pub voter: u64,
     pub sig: Vec<u8>,
 }
@@ -55,6 +56,7 @@ impl From<&Vote> for WireVote {
         Self {
             block: v.block.to_vec(),
             height: v.height,
+            view: v.view,
             voter: v.voter.0,
             sig: v.sig.to_vec(),
         }
@@ -68,6 +70,7 @@ impl TryFrom<WireVote> for Vote {
         Ok(Self {
             block: fixed(&w.block)?,
             height: w.height,
+            view: w.view,
             voter: crate::NodeId(w.voter),
             sig: sig64(&w.sig)?,
         })
