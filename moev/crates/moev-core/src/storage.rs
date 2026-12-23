@@ -24,11 +24,13 @@ pub const KIND_QUOTA_APORTE: u8 = 1;
 pub const KIND_QUOTA_CONSUMO: u8 = 2;
 /// Tipo de registro: liquidación de crédito de clúster (`ADR-023`, `iter-56c`).
 pub const KIND_CLUSTER_CREDIT: u8 = 3;
+/// Tipo de registro: evento/veredicto de auditoría (`AUDV1`, `iter-60`, `S-18`/`S-31`).
+pub const KIND_AUDIT_EVENT: u8 = 4;
 
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogRecord {
-    /// Tipo de registro (`0` = receipt, `1` = aporte/tokens, `2` = consumo/stats, `3` = `cluster_credit`).
+    /// Tipo de registro (`0` = receipt, `1` = aporte/tokens, `2` = consumo/stats, `3` = `cluster_credit`, `4` = `audit_event`).
     pub kind: u8,
     /// Payload del registro.
     pub payload: Vec<u8>,

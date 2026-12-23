@@ -158,7 +158,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-59b-hardened");
+    assert_eq!(v["version"], "iter-60-audit");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -886,6 +886,176 @@ fn receipt_signer_reserve_slot_bloquea_toctou_fe01() {
     assert!(rcpt.verify());
     assert!(signer.is_log_capped());
     assert!(signer.reserve_slot().is_err());
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn audit_endpoints_challenge_verdict_kind4_y_negativos() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{
+        AuditChallenge, AuditEventRecord, AuditVerdict, VerdictKind, T_FRAUDE_SECS,
+    };
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-audit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("session.moevlog");
+    let quota = Arc::new(SessionLogQuota::open(&log_path, 1_000_000).expect("quota"));
+    let cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        ..GatewayConfig::default()
+    };
+    let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap());
+    let key = auth.generate_and_store().unwrap();
+    let st = AppState {
+        auth,
+        config: Arc::new(cfg),
+        quota: Arc::clone(&quota) as Arc<dyn moev_gateway::QuotaReader>,
+        backend: Arc::new(FakeBackend { tokens: 5 }),
+        limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x60; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+    };
+    let router = app(st);
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let aud_key = SigningKey::from_bytes(&[0x44; 32]);
+    let pk_hex = encode_hex(aud_key.verifying_key().as_bytes());
+
+    // Status inicial.
+    let sres = router
+        .clone()
+        .oneshot(req_get("/v1/audit/status", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(sres.status(), StatusCode::OK);
+    let sv = body_json(sres).await;
+    assert_eq!(sv["p0_mille"], 20);
+    assert_eq!(sv["t_fraude_secs"], T_FRAUDE_SECS);
+    assert_eq!(sv["audit_events_persisted"], 0);
+
+    // Challenge válido dentro de 24 h.
+    let ch = AuditChallenge::sign([0xAB; 32], 1, 2, now - 10, now, &aud_key).unwrap();
+    let ch_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+        "accused_node_id": ch.accused_node_id,
+        "challenger_node_id": ch.challenger_node_id,
+        "receipt_ts_secs": ch.receipt_ts_secs,
+        "created_ts_secs": ch.created_ts_secs,
+        "pubkey_hex": pk_hex,
+        "sig_hex": encode_hex(&ch.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    // Challenge expirado (> 24 h) rechazado.
+    let old = now - T_FRAUDE_SECS - 10;
+    let ch_old = AuditChallenge::sign([0xAB; 32], 1, 2, old, old + 1, &aud_key).unwrap();
+    let old_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch_old.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch_old.receipt_hash),
+        "accused_node_id": ch_old.accused_node_id,
+        "challenger_node_id": ch_old.challenger_node_id,
+        "receipt_ts_secs": ch_old.receipt_ts_secs,
+        "created_ts_secs": ch_old.created_ts_secs,
+        "pubkey_hex": pk_hex,
+        "sig_hex": encode_hex(&ch_old.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &old_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Verdict válido → persistido como KIND_AUDIT_EVENT=4 (AUDV1).
+    let verd = AuditVerdict::sign(
+        ch.challenge_id,
+        1,
+        2,
+        VerdictKind::FraudAttributed,
+        12,
+        now,
+        &aud_key,
+    )
+    .unwrap();
+    let v_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&verd.challenge_id),
+        "accused_node_id": verd.accused_node_id,
+        "auditor_node_id": verd.auditor_node_id,
+        "kind": verd.kind as u8,
+        "max_delta": verd.max_delta,
+        "ts_secs": verd.ts_secs,
+        "pubkey_hex": pk_hex,
+        "sig_hex": encode_hex(&verd.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/verdict", &key, &v_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let recs = quota.audit_event_records();
+    assert_eq!(recs.len(), 1);
+    let decoded = AuditEventRecord::decode_strict(&recs[0]).expect("AUDV1 válido");
+    assert_eq!(decoded.auditor_node_id, 2);
+
+    // Verdict con firma alterada o auto-auditor rechazados.
+    let mut bad_sig = v_body;
+    bad_sig["sig_hex"] = serde_json::json!(encode_hex(&[0xFF; 64]));
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/verdict", &key, &bad_sig))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mut self_aud = serde_json::json!({
+        "challenge_id_hex": encode_hex(&verd.challenge_id),
+        "accused_node_id": 1,
+        "auditor_node_id": 1,
+        "kind": 0,
+        "max_delta": 0,
+        "ts_secs": now,
+        "pubkey_hex": pk_hex,
+        "sig_hex": encode_hex(&verd.sig),
+    });
+    self_aud["accused_node_id"] = serde_json::json!(1);
+    assert_eq!(
+        router
+            .oneshot(req_post("/v1/audit/verdict", &key, &self_aud))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

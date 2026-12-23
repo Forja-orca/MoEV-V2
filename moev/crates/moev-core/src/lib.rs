@@ -10,6 +10,8 @@
 
 /// Comité local de verificación.
 pub mod anchor;
+/// Auditoría adaptativa por muestreo, disjunción y slashing (`S-15`, `S-18`, `S-28`, `S-29`, `S-31`).
+pub mod audit;
 /// Clúster como unidad económica (`ADR-023`, `iter-56c`: `ClusterReceipt`, Merkle, `kind=3`).
 pub mod cluster;
 pub mod committee;

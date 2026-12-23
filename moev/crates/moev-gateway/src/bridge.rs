@@ -118,6 +118,18 @@ pub trait QuotaReader: Send + Sync {
     fn cluster_credit_records(&self) -> Vec<Vec<u8>> {
         Vec::new()
     }
+
+    /// Persiste un evento/veredicto de auditoría (`kind = 4`, `KIND_AUDIT_EVENT`,
+    /// formato binario canónico `AUDV1` de `moev_core::audit`).
+    fn record_audit_event(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 4` (`audit_event`) persistidos en el ledger.
+    fn audit_event_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
 }
 
 /// Escritura de registros de cuota (B8): el lado escribano del ledger
@@ -518,6 +530,29 @@ impl QuotaReader for SessionLogQuota {
             .records()
             .iter()
             .filter(|r| r.kind == moev_core::storage::KIND_CLUSTER_CREDIT)
+            .map(|r| r.payload.clone())
+            .collect()
+    }
+
+    fn record_audit_event(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_AUDIT_EVENT, payload)?;
+        Ok(())
+    }
+
+    fn audit_event_records(&self) -> Vec<Vec<u8>> {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .records()
+            .iter()
+            .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_EVENT)
             .map(|r| r.payload.clone())
             .collect()
     }
