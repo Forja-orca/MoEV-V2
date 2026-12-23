@@ -565,7 +565,15 @@ impl Iterator for LlamaStreamIter {
                     });
             }
             if let Some(text) = visible {
+                self.non_data_lines = 0;
                 return Some(Ok(StreamChunk::Delta(text)));
+            }
+            self.non_data_lines = self.non_data_lines.saturating_add(1);
+            if self.non_data_lines > MAX_CONSECUTIVE_NON_DATA_LINES {
+                self.done = true;
+                return Some(Err(GatewayError::Backend(
+                    "demasiadas líneas SSE consecutivas sin contenido ni stop".into(),
+                )));
             }
         }
     }

@@ -283,6 +283,181 @@ impl SignedTreeHead {
         let sig = Signature::from_bytes(&self.sig);
         vk.verify_strict(&self.canonical_bytes(), &sig).is_ok()
     }
+
+    /// Serializa un `SignedTreeHead` en registro binario `CTSH1` (149 B exactos,
+    /// `KIND_TRANSPARENCY_STH = 6`, `R-28`).
+    #[must_use]
+    pub fn encode(&self) -> [u8; CT_STH_RECORD_LEN] {
+        let mut out = [0_u8; CT_STH_RECORD_LEN];
+        out[0..5].copy_from_slice(CT_STH_MAGIC);
+        out[5..13].copy_from_slice(&self.tree_size.to_le_bytes());
+        out[13..45].copy_from_slice(&self.root_hash);
+        out[45..53].copy_from_slice(&self.ts_secs.to_le_bytes());
+        out[53..85].copy_from_slice(&self.pubkey);
+        out[85..149].copy_from_slice(&self.sig);
+        out
+    }
+
+    /// Decodifica estrictamente un registro `CTSH1` (longitud exacta 149 B).
+    ///
+    /// # Errors
+    /// Devuelve un mensaje de error si el magic o la longitud no coinciden.
+    pub fn decode_strict(bytes: &[u8]) -> Result<Self, &'static str> {
+        if bytes.len() != CT_STH_RECORD_LEN {
+            return Err("longitud CTSH1 inválida (se esperan 149 B)");
+        }
+        if &bytes[0..5] != CT_STH_MAGIC {
+            return Err("magic CTSH1 inválido");
+        }
+        let tree_size = u64::from_le_bytes(
+            bytes[5..13]
+                .try_into()
+                .map_err(|_| "longitud CTSH1 inválida (tree_size)")?,
+        );
+        let mut root_hash = [0_u8; 32];
+        root_hash.copy_from_slice(&bytes[13..45]);
+        let ts_secs = u64::from_le_bytes(
+            bytes[45..53]
+                .try_into()
+                .map_err(|_| "longitud CTSH1 inválida (ts_secs)")?,
+        );
+        let mut pubkey = [0_u8; 32];
+        pubkey.copy_from_slice(&bytes[53..85]);
+        let mut sig = [0_u8; 64];
+        sig.copy_from_slice(&bytes[85..149]);
+        Ok(Self {
+            tree_size,
+            root_hash,
+            ts_secs,
+            pubkey,
+            sig,
+        })
+    }
+
+    /// Verifica que `self` es una extensión monotónica válida de `prev` sobre
+    /// `log` y firmada por `expected_pk` (anti-fork / anti-rollback).
+    #[must_use]
+    pub fn verify_extension(
+        &self,
+        prev: &Self,
+        expected_pk: &[u8; 32],
+        log: &TransparencyLog,
+    ) -> bool {
+        if !self.verify_with_key(expected_pk) {
+            return false;
+        }
+        if self.tree_size < prev.tree_size
+            || self.ts_secs < prev.ts_secs
+            || self.tree_size > log.len()
+        {
+            return false;
+        }
+        let Ok(root_now) = log.root_at(self.tree_size) else {
+            return false;
+        };
+        if root_now != self.root_hash {
+            return false;
+        }
+        if self.tree_size == prev.tree_size {
+            return self.root_hash == prev.root_hash;
+        }
+        if prev.tree_size == 0 {
+            return true;
+        }
+        log.consistency_proof(prev.tree_size, self.tree_size)
+            .is_ok_and(|cp| cp.verify(&prev.root_hash, &self.root_hash).is_ok())
+    }
+}
+
+/// Magia del registro persistente de hoja `RFC-6962-BLAKE3` (`KIND_TRANSPARENCY_LEAF = 5`).
+pub const CT_LEAF_MAGIC: &[u8; 5] = b"CTLF1";
+/// Longitud fija de `CTLF1`: `5 + 8 + 32 = 45` B.
+pub const CT_LEAF_RECORD_LEN: usize = 45;
+/// Magia del registro persistente `SignedTreeHead` (`KIND_TRANSPARENCY_STH = 6`).
+pub const CT_STH_MAGIC: &[u8; 5] = b"CTSH1";
+/// Longitud fija de `CTSH1`: `5 + 8 + 32 + 8 + 32 + 64 = 149` B.
+pub const CT_STH_RECORD_LEN: usize = 149;
+
+/// Codifica una hoja del log de transparencia para `SessionLog kind = 5`.
+#[must_use]
+pub fn encode_leaf_record(leaf_index: u64, leaf_hash: &[u8; 32]) -> [u8; CT_LEAF_RECORD_LEN] {
+    let mut out = [0_u8; CT_LEAF_RECORD_LEN];
+    out[0..5].copy_from_slice(CT_LEAF_MAGIC);
+    out[5..13].copy_from_slice(&leaf_index.to_le_bytes());
+    out[13..45].copy_from_slice(leaf_hash);
+    out
+}
+
+/// Decodifica estrictamente un registro `CTLF1` (`45` B exactos).
+///
+/// # Errors
+/// Devuelve un error estático si la longitud o el magic no coinciden.
+pub fn decode_leaf_record_strict(bytes: &[u8]) -> Result<(u64, [u8; 32]), &'static str> {
+    if bytes.len() != CT_LEAF_RECORD_LEN {
+        return Err("longitud CTLF1 inválida (se esperan 45 B)");
+    }
+    if &bytes[0..5] != CT_LEAF_MAGIC {
+        return Err("magic CTLF1 inválido");
+    }
+    let idx = u64::from_le_bytes(
+        bytes[5..13]
+            .try_into()
+            .map_err(|_| "longitud CTLF1 inválida (leaf_index)")?,
+    );
+    let mut hash = [0_u8; 32];
+    hash.copy_from_slice(&bytes[13..45]);
+    Ok((idx, hash))
+}
+
+/// Escribe de forma atómica el fichero `<log>.hwm` (marca alta monotónica
+/// anti-rollback externa al `.moevlog`, `R-28`): escribe temporal, `sync_all`,
+/// `rename` y `sync_all` del directorio padre (en Unix).
+///
+/// # Errors
+/// Devuelve un mensaje de error en fallo de I/O.
+pub fn write_hwm_atomic(path: &std::path::Path, sth: &SignedTreeHead) -> Result<(), String> {
+    use std::io::Write as _;
+    let encoded = sth.encode();
+    let tmp = std::path::PathBuf::from(format!("{}.tmp.{}", path.display(), std::process::id()));
+    let mut f = std::fs::File::create(&tmp).map_err(|e| format!("crear hwm tmp: {e}"))?;
+    f.write_all(&encoded)
+        .and_then(|()| f.sync_all())
+        .map_err(|e| format!("escribir hwm tmp: {e}"))?;
+    drop(f);
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("renombrar hwm: {e}")
+    })?;
+    #[cfg(unix)]
+    {
+        if let Some(parent) = path.parent() {
+            let dir = if parent.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                parent
+            };
+            if let Ok(d) = std::fs::File::open(dir) {
+                let _ = d.sync_all();
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Lee y verifica estrictamente un fichero `<log>.hwm` contra `expected_pk`.
+///
+/// # Errors
+/// Devuelve error si el fichero está corrupto, no mide 149 B o la firma no valida.
+pub fn read_hwm_strict(
+    path: &std::path::Path,
+    expected_pk: &[u8; 32],
+) -> Result<SignedTreeHead, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("leer hwm {}: {e}", path.display()))?;
+    let sth = SignedTreeHead::decode_strict(&bytes).map_err(str::to_string)?;
+    if !sth.verify_with_key(expected_pk) {
+        return Err("firma o pubkey del fichero hwm inválida (anti-rollback)".to_string());
+    }
+    Ok(sth)
 }
 
 /// Log de transparencia append-only en memoria (almacena hashes de hoja de

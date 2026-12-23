@@ -1,0 +1,109 @@
+# Release reproducible con firma keyless Sigstore OIDC (Fulcio + Rekor) y
+# atestación SLSA de procedencia de GitHub (Paso 3, iter-66).
+#
+# Sustituye el par ad-hoc de scripts/release.sh por identidad verificable
+# ligada al repositorio y tag `v*` sin almacenar claves privadas ni secretos.
+name: release
+
+permissions:
+  contents: read
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Compilar, generar SBOM y firmar bundles sin publicar Release"
+        type: boolean
+        default: true
+
+jobs:
+  build-linux-x86_64:
+    name: release linux-x86_64 (moev, moev-gateway, moev-desktop, libmoev_ffi)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: moev
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: moev
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        with:
+          tool: cargo-cyclonedx
+      - name: build release multi-binario + SBOM CycloneDX
+        env:
+          SOURCE_DATE_EPOCH: "1735689600"
+        run: |
+          mkdir -p ../dist
+          cargo build --locked --release -p moev-node -p moev-gateway -p moev-desktop -p moev-ffi
+          cp target/release/moev ../dist/moev-linux-x86_64
+          cp target/release/moev-gateway ../dist/moev-gateway-linux-x86_64
+          cp target/release/moev-desktop ../dist/moev-desktop-linux-x86_64
+          if [ -f target/release/libmoev_ffi.so ]; then
+            cp target/release/libmoev_ffi.so ../dist/libmoev_ffi-linux-x86_64.so
+          fi
+          cargo cyclonedx --format json --all-features --output-prefix sbom
+          cp sbom.cdx.json ../dist/moev-linux-x86_64.cdx.json 2>/dev/null || \
+            cp crates/moev-node/sbom.cdx.json ../dist/moev-linux-x86_64.cdx.json
+          (cd ../dist && sha256sum * > SHA256SUMS.linux-x86_64)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-linux-x86_64
+          path: dist/
+
+  sign-and-publish:
+    name: firma Sigstore OIDC keyless + atestación SLSA
+    needs: [build-linux-x86_64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist-linux-x86_64
+          path: dist/
+      - uses: sigstore/cosign-installer@3454372f43399081ed03b604cb2d021dabca52bb # v3.8.2
+      - name: firmar artefactos keyless (Fulcio + Rekor) y verificar online
+        run: |
+          cd dist
+          for f in *; do
+            case "$f" in
+              *.sigstore.json) continue ;;
+            esac
+            cosign sign-blob --yes --bundle "${f}.sigstore.json" "$f"
+          done
+          OIDC_ISSUER="https://token.actions.githubusercontent.com"
+          CERT_ID_RE="^https://github\\.com/${GITHUB_REPOSITORY}/\\.github/workflows/release\\.yml@"
+          for f in *; do
+            case "$f" in
+              *.sigstore.json) continue ;;
+            esac
+            cosign verify-blob \
+              --bundle "${f}.sigstore.json" \
+              --certificate-oidc-issuer "$OIDC_ISSUER" \
+              --certificate-identity-regexp "$CERT_ID_RE" \
+              "$f"
+          done
+      - name: generar atestación SLSA (GitHub Artifact Attestations)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: "dist/*"
+      - name: publicar GitHub Release (solo en tags v*)
+        if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: dist/*
+          generate_release_notes: true

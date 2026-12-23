@@ -235,12 +235,21 @@ impl LocalCommittee {
         self.stages.iter().map(|s| s.key.verifying_key()).collect()
     }
 
-    /// Asigna slabs de capas a las etapas (reparto equilibrado).
+    /// Asigna slabs de capas a las etapas (reparto equilibrado sin etapas
+    /// vacías cuando `stages.len() <= total_layers`).
     pub fn assign_slabs(&mut self, total_layers: usize) {
-        let per = total_layers.div_ceil(self.stages.len());
+        let k = self.stages.len();
+        if k == 0 {
+            return;
+        }
+        let base = total_layers / k;
+        let rem = total_layers % k;
+        let mut cur = 0usize;
         for (i, stage) in self.stages.iter_mut().enumerate() {
-            stage.from_layer = i * per;
-            stage.to_layer = ((i + 1) * per).min(total_layers);
+            let take = base + usize::from(i < rem);
+            stage.from_layer = cur;
+            cur = cur.saturating_add(take).min(total_layers);
+            stage.to_layer = cur;
         }
     }
 

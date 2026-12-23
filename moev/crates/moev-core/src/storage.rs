@@ -26,6 +26,12 @@ pub const KIND_QUOTA_CONSUMO: u8 = 2;
 pub const KIND_CLUSTER_CREDIT: u8 = 3;
 /// Tipo de registro: evento/veredicto de auditoría (`AUDV1`, `iter-60`, `S-18`/`S-31`).
 pub const KIND_AUDIT_EVENT: u8 = 4;
+/// Tipo de registro: hoja del log de transparencia (`CTLF1`, `RFC-6962-BLAKE3`, `R-28`).
+pub const KIND_TRANSPARENCY_LEAF: u8 = 5;
+/// Tipo de registro: checkpoint firmado `SignedTreeHead` (`CTSH1`, `R-28`).
+pub const KIND_TRANSPARENCY_STH: u8 = 6;
+/// Tipo de registro: ronda verificada de beacon `drand` (`DRND1`, Paso 3).
+pub const KIND_DRAND_BEACON: u8 = 7;
 
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +49,43 @@ pub struct SessionLog {
     path: PathBuf,
     /// Registros en memoria (índice de verificación).
     records: Vec<LogRecord>,
+    /// Lock asesor exclusivo opcional (`<path>.lock`, `open_recover_exclusive`).
+    lock_file: Option<std::fs::File>,
+}
+
+#[cfg(unix)]
+fn sync_parent_dir(path: &Path) {
+    if let Some(parent) = path.parent() {
+        let dir = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+}
+
+#[cfg(not(unix))]
+const fn sync_parent_dir(_path: &Path) {}
+
+fn acquire_exclusive_lock(path: &Path) -> Result<std::fs::File, CoreError> {
+    let lock_path = PathBuf::from(format!("{}.lock", path.display()));
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| CoreError::Storage(format!("lock ledger {}: {e}", lock_path.display())))?;
+    f.try_lock().map_err(|e| {
+        CoreError::Storage(format!(
+            "ledger {} bloqueado por otro proceso: {e}",
+            path.display()
+        ))
+    })?;
+    Ok(f)
 }
 
 impl SessionLog {
@@ -56,10 +99,23 @@ impl SessionLog {
             .map_err(|e| CoreError::Storage(e.to_string()))?;
         f.sync_all()
             .map_err(|e| CoreError::Storage(e.to_string()))?;
+        sync_parent_dir(path);
         Ok(Self {
             path: path.to_path_buf(),
             records: Vec::new(),
+            lock_file: None,
         })
+    }
+
+    /// Crea un ledger adquiriendo antes `<path>.lock` exclusivo (para daemons y gateway).
+    ///
+    /// # Errors
+    /// Devuelve [`CoreError::Storage`] si otro proceso ya retiene el lock o en fallo de I/O.
+    pub fn create_exclusive(path: &Path) -> Result<Self, CoreError> {
+        let lock = acquire_exclusive_lock(path)?;
+        let mut log = Self::create(path)?;
+        log.lock_file = Some(lock);
+        Ok(log)
     }
 
     /// Abre y verifica un ledger existente (fail-closed estricto).
@@ -72,6 +128,7 @@ impl SessionLog {
         Ok(Self {
             path: path.to_path_buf(),
             records,
+            lock_file: None,
         })
     }
 
@@ -92,6 +149,7 @@ impl SessionLog {
                 Self {
                     path: path.to_path_buf(),
                     records,
+                    lock_file: None,
                 },
                 0,
             )),
@@ -111,11 +169,24 @@ impl SessionLog {
                     Self {
                         path: path.to_path_buf(),
                         records: fail.records,
+                        lock_file: None,
                     },
                     buf.len() - fail.valid_end,
                 ))
             }
         }
+    }
+
+    /// Como [`Self::open_recover`], pero retiene `<path>.lock` exclusivo
+    /// durante toda la vida del `SessionLog` (impide escritores concurrentes).
+    ///
+    /// # Errors
+    /// Igual que [`Self::open_recover`] o si otro proceso retiene el lock.
+    pub fn open_recover_exclusive(path: &Path) -> Result<(Self, usize), CoreError> {
+        let lock = acquire_exclusive_lock(path)?;
+        let (mut log, removed) = Self::open_recover(path)?;
+        log.lock_file = Some(lock);
+        Ok((log, removed))
     }
 
     /// Añade un registro y lo persiste de forma atómica (`iter-54a`): arma el

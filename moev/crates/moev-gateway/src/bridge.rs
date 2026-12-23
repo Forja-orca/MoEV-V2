@@ -135,6 +135,42 @@ pub trait QuotaReader: Send + Sync {
     fn audit_event_count(&self) -> usize {
         self.audit_event_records().len()
     }
+
+    /// `true` si el log de transparencia `RFC-6962-BLAKE3` (`R-28`) persiste
+    /// en disco con marca alta monotónica anti-rollback (`.hwm`).
+    fn is_transparency_persisted(&self) -> bool {
+        false
+    }
+
+    /// Reconstruye y verifica estrictamente (`CTLF1`, `CTSH1` y `<log>.hwm`) el
+    /// estado persistido del log de transparencia para `expected_pk`.
+    fn persisted_transparency_state(
+        &self,
+        expected_pk: &[u8; 32],
+    ) -> Result<Option<PersistedTransparencyState>, GatewayError> {
+        let _ = expected_pk;
+        Ok(None)
+    }
+
+    /// Persiste de forma durable una hoja `CTLF1` (`kind = 5`), su `CTSH1`
+    /// (`kind = 6`) y, tras `sync_all`, actualiza `<log>.hwm` (anti-rollback).
+    fn record_transparency_entry(
+        &self,
+        leaf_index: u64,
+        leaf_hash: &[u8; 32],
+        sth: &moev_core::transparency::SignedTreeHead,
+    ) -> Result<(), GatewayError> {
+        let _ = (leaf_index, leaf_hash, sth);
+        Ok(())
+    }
+}
+
+/// Estado reconstruido y verificado del log de transparencia (`R-28`).
+#[derive(Debug, Clone, Default)]
+pub struct PersistedTransparencyState {
+    pub leaves: Vec<[u8; 32]>,
+    pub index_by_id: std::collections::BTreeMap<String, u64>,
+    pub latest_sth: Option<moev_core::transparency::SignedTreeHead>,
 }
 
 /// Escritura de registros de cuota (B8): el lado escribano del ledger
@@ -329,11 +365,20 @@ impl SessionLogQuota {
     /// cadena de CRC falla (`"crc inválido"`, registro truncado, cabecera
     /// inválida) o un payload de cuota es ilegible.
     pub fn open(path: &Path, initial_milli: u64) -> Result<Self, GatewayError> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    GatewayError::Storage(format!(
+                        "crear directorio ledger {}: {e}",
+                        parent.display()
+                    ))
+                })?;
+            }
+        }
         // Tolerancia SOLO a una cola de escritura parcial (corte de energía a
-        // mitad de `append`): el resto del ledger ya es durable. Un CRC
-        // inválido o cabecera mala siguen rechazando el arranque (fail-closed).
+        // mitad de `append`) bajo lock asesor exclusivo (`<path>.lock`, `iter-66`).
         let mut log = if path.exists() {
-            let (log, removed) = SessionLog::open_recover(path)?;
+            let (log, removed) = SessionLog::open_recover_exclusive(path)?;
             if removed > 0 {
                 eprintln!(
                     "AVISO ledger de sesión: cola parcial truncada ({removed} bytes); registros íntegros: {}",
@@ -342,7 +387,7 @@ impl SessionLogQuota {
             }
             log
         } else {
-            SessionLog::create(path)?
+            SessionLog::create_exclusive(path)?
         };
         let mut aporte_milli = 0u64;
         let mut consumo_milli = 0u64;
@@ -573,6 +618,129 @@ impl QuotaReader for SessionLogQuota {
             .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_EVENT)
             .count()
     }
+
+    fn is_transparency_persisted(&self) -> bool {
+        true
+    }
+
+    fn persisted_transparency_state(
+        &self,
+        expected_pk: &[u8; 32],
+    ) -> Result<Option<PersistedTransparencyState>, GatewayError> {
+        use moev_core::storage::{KIND_TRANSPARENCY_LEAF, KIND_TRANSPARENCY_STH};
+        use moev_core::transparency::{
+            decode_leaf_record_strict, leaf_hash, read_hwm_strict, SignedTreeHead, TransparencyLog,
+        };
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut id_by_leaf: HashMap<[u8; 32], String> = HashMap::new();
+        for (id, raw) in &e.receipts {
+            if let Ok(sr) = serde_json::from_slice::<crate::receipts::SignedReceipt>(raw) {
+                id_by_leaf.insert(leaf_hash(&sr.canonical_bytes()), id.clone());
+            }
+        }
+        let mut log = TransparencyLog::new();
+        let mut leaves: Vec<[u8; 32]> = Vec::new();
+        let mut index_by_id: std::collections::BTreeMap<String, u64> =
+            std::collections::BTreeMap::new();
+        let mut latest_sth: Option<SignedTreeHead> = None;
+        for rec in e.log.records() {
+            match rec.kind {
+                KIND_TRANSPARENCY_LEAF => {
+                    let (idx, lh) = decode_leaf_record_strict(&rec.payload)
+                        .map_err(|err| GatewayError::Storage(err.to_string()))?;
+                    if idx != log.len() {
+                        return Err(GatewayError::Storage(format!(
+                            "índice CTLF1 discontinuo: {idx} != {}",
+                            log.len()
+                        )));
+                    }
+                    log.append_leaf_hash(lh);
+                    if let Some(id) = id_by_leaf.get(&lh) {
+                        index_by_id.insert(id.clone(), idx);
+                    }
+                    leaves.push(lh);
+                }
+                KIND_TRANSPARENCY_STH => {
+                    let sth = SignedTreeHead::decode_strict(&rec.payload)
+                        .map_err(|err| GatewayError::Storage(err.to_string()))?;
+                    if let Some(prev) = &latest_sth {
+                        if !sth.verify_extension(prev, expected_pk, &log) {
+                            return Err(GatewayError::Storage(
+                                "CTSH1 no es extensión monotónica válida (posible fork/rollback)"
+                                    .into(),
+                            ));
+                        }
+                    } else if !sth.verify_with_key(expected_pk)
+                        || sth.tree_size > log.len()
+                        || (sth.tree_size > 0
+                            && log.root_at(sth.tree_size).ok() != Some(sth.root_hash))
+                    {
+                        return Err(GatewayError::Storage(
+                            "CTSH1 inicial inválido o truncado post-checkpoint".into(),
+                        ));
+                    }
+                    latest_sth = Some(sth);
+                }
+                _ => {}
+            }
+        }
+        let hwm_path = hwm_path_for(e.log.path());
+        if hwm_path.exists() {
+            let hwm = read_hwm_strict(&hwm_path, expected_pk).map_err(GatewayError::Storage)?;
+            if log.len() < hwm.tree_size {
+                return Err(GatewayError::Storage(format!(
+                    "rollback detectado: log.len()={} < hwm.tree_size={}",
+                    log.len(),
+                    hwm.tree_size
+                )));
+            }
+            if hwm.tree_size > 0 && log.root_at(hwm.tree_size).ok() != Some(hwm.root_hash) {
+                return Err(GatewayError::Storage(
+                    "fork detectado: raíz del log difiere de hwm".into(),
+                ));
+            }
+            if latest_sth
+                .as_ref()
+                .is_none_or(|s| hwm.tree_size > s.tree_size)
+            {
+                latest_sth = Some(hwm);
+            }
+        }
+        Ok(Some(PersistedTransparencyState {
+            leaves,
+            index_by_id,
+            latest_sth,
+        }))
+    }
+
+    fn record_transparency_entry(
+        &self,
+        leaf_index: u64,
+        leaf_hash: &[u8; 32],
+        sth: &moev_core::transparency::SignedTreeHead,
+    ) -> Result<(), GatewayError> {
+        use moev_core::storage::{KIND_TRANSPARENCY_LEAF, KIND_TRANSPARENCY_STH};
+        use moev_core::transparency::{encode_leaf_record, write_hwm_atomic};
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let leaf_rec = encode_leaf_record(leaf_index, leaf_hash);
+        let sth_rec = sth.encode();
+        // Orden estricto anti-rollback: CTLF1 -> CTSH1 -> .hwm externo.
+        e.log.append(KIND_TRANSPARENCY_LEAF, &leaf_rec)?;
+        e.log.append(KIND_TRANSPARENCY_STH, &sth_rec)?;
+        let hwm_path = hwm_path_for(e.log.path());
+        write_hwm_atomic(&hwm_path, sth).map_err(GatewayError::Storage)?;
+        Ok(())
+    }
+}
+
+fn hwm_path_for(log_path: &Path) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("{}.hwm", log_path.display()))
 }
 
 impl QuotaWriter for SessionLogQuota {
