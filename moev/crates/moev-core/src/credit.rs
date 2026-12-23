@@ -1015,6 +1015,385 @@ pub fn recompensa_auditoria_milli(
     }
 }
 
+/// Retención de auditoría de una liquidación de clúster (`mCU`):
+/// `floor(gross_milli × FEE_AUDIT_MILLE / 1_000)`.
+#[must_use]
+pub fn fee_auditoria_milli(gross_milli: u64) -> u64 {
+    u64::try_from(u128::from(gross_milli) * u128::from(FEE_AUDIT_MILLE) / 1_000).unwrap_or(u64::MAX)
+}
+
+/// Resultado de liquidar un certificado `AUDC1` sobre el fondo de auditoría.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuditSettlement {
+    /// Pago calculado (`0` si el fondo está vacío o el certificado ya se pagó).
+    pub payout: AuditPayout,
+    /// `true` si esta llamada aplicó el pago y marcó el certificado/receipt.
+    pub applied: bool,
+    /// `true` si el `certificate_id` ya estaba liquidado (replay).
+    pub duplicate: bool,
+    /// `true` si el receipt ya tenía recompensa (otro certificado del mismo receipt).
+    pub already_paid_receipt: bool,
+}
+
+/// Libro de doble entrada del fondo de auditoría (`ADR-027` addendum `iter-77`).
+///
+/// Invariantes (ver [`Self::conserves`]):
+///
+/// - `gross_settled = net_pool_settled + mirror_fee_milli + audit_fund_retained`
+/// - `audit_fund_retained = audit_fund_remaining + paid_total`
+/// - `paid_total = Σ auditor_balances_milli`
+///
+/// El fondo no es emisión nueva: es la parte `FEE_AUDIT_MILLE` (`3 %`) ya
+/// retenida de cada liquidación de clúster. El pago se trunca al disponible:
+/// el exceso no crea deuda exigible ni garantía.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AuditFundLedger {
+    /// Σ bruto liquidado en clúster (`mCU`).
+    pub gross_settled_milli: u64,
+    /// Σ pool neto repartido a los nodos del clúster (`mCU`).
+    pub net_pool_settled_milli: u64,
+    /// Σ fee espejo/arranque (`FEE_MIRROR_MILLE`, `mCU`).
+    pub mirror_fee_milli: u64,
+    /// Fondo de auditoría constituido (`FEE_AUDIT_MILLE` del bruto, `mCU`).
+    pub audit_fund_retained_milli: u64,
+    /// Fondo de auditoría disponible tras pagos (`mCU`).
+    pub audit_fund_remaining_milli: u64,
+    /// Total pagado a auditores (`mCU`).
+    pub paid_total_milli: u64,
+    /// Saldo acumulado por `auditor_node_id` (`mCU`).
+    pub auditor_balances_milli: std::collections::BTreeMap<u64, u64>,
+    settled_certificates: std::collections::BTreeSet<[u8; 32]>,
+    paid_receipts: std::collections::BTreeSet<[u8; 32]>,
+}
+
+impl AuditFundLedger {
+    /// Acredita una liquidación de clúster ya verificada (`CLCR1`): separa la
+    /// parte de auditoría (`fee_auditoria_milli(gross)`) del resto del fee
+    /// (`mirror_fee_milli`). Devuelve lo abonado al fondo de auditoría.
+    ///
+    /// # Errors
+    /// Si `gross_milli != fee_milli + net_pool_milli`.
+    pub fn credit_settlement(
+        &mut self,
+        gross_milli: u64,
+        fee_milli: u64,
+        net_pool_milli: u64,
+    ) -> Result<u64, &'static str> {
+        if gross_milli != fee_milli.saturating_add(net_pool_milli) {
+            return Err("liquidación de clúster incoherente: gross != fee + net_pool");
+        }
+        let audit_part = fee_auditoria_milli(gross_milli).min(fee_milli);
+        let mirror_part = fee_milli - audit_part;
+        self.gross_settled_milli = self.gross_settled_milli.saturating_add(gross_milli);
+        self.net_pool_settled_milli = self.net_pool_settled_milli.saturating_add(net_pool_milli);
+        self.mirror_fee_milli = self.mirror_fee_milli.saturating_add(mirror_part);
+        self.audit_fund_retained_milli = self.audit_fund_retained_milli.saturating_add(audit_part);
+        self.audit_fund_remaining_milli =
+            self.audit_fund_remaining_milli.saturating_add(audit_part);
+        Ok(audit_part)
+    }
+
+    /// Liquida la recompensa de un `AUDC1` una sola vez por `certificate_id` y
+    /// una sola vez por `receipt_hash`. El pago se trunca al fondo disponible
+    /// (`payout.capped == true`): el exceso queda como 0 y no crea deuda.
+    pub fn settle_certificate(
+        &mut self,
+        certificate_id: [u8; 32],
+        receipt_hash: [u8; 32],
+        cu_auditado_milli: u64,
+        auditor_ids: &[u64],
+    ) -> AuditSettlement {
+        let zero = AuditPayout {
+            total_milli: 0,
+            per_auditor_milli: 0,
+            capped: false,
+        };
+        let empty = AuditSettlement {
+            payout: zero,
+            applied: false,
+            duplicate: false,
+            already_paid_receipt: false,
+        };
+        if auditor_ids.is_empty() || auditor_ids.len() > MAX_PAYOUT_AUDITORS {
+            return empty;
+        }
+        let Ok(auditores) = u64::try_from(auditor_ids.len()) else {
+            return empty;
+        };
+        let mut sorted = auditor_ids.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        if sorted.len() != auditor_ids.len() {
+            return empty;
+        }
+        if self.settled_certificates.contains(&certificate_id) {
+            return AuditSettlement {
+                payout: zero,
+                applied: false,
+                duplicate: true,
+                already_paid_receipt: false,
+            };
+        }
+        if self.paid_receipts.contains(&receipt_hash) {
+            return AuditSettlement {
+                payout: zero,
+                applied: false,
+                duplicate: false,
+                already_paid_receipt: true,
+            };
+        }
+        let payout = recompensa_auditoria_milli(
+            cu_auditado_milli,
+            auditores,
+            self.audit_fund_remaining_milli,
+        );
+        self.settled_certificates.insert(certificate_id);
+        self.paid_receipts.insert(receipt_hash);
+        self.audit_fund_remaining_milli = self
+            .audit_fund_remaining_milli
+            .saturating_sub(payout.total_milli);
+        self.paid_total_milli = self.paid_total_milli.saturating_add(payout.total_milli);
+        for &nid in &sorted {
+            let bal = self.auditor_balances_milli.entry(nid).or_insert(0);
+            *bal = bal.saturating_add(payout.per_auditor_milli);
+        }
+        AuditSettlement {
+            payout,
+            applied: true,
+            duplicate: false,
+            already_paid_receipt: false,
+        }
+    }
+
+    /// Saldo acumulado de un auditor (`mCU`).
+    #[must_use]
+    pub fn auditor_balance(&self, node_id: u64) -> u64 {
+        self.auditor_balances_milli
+            .get(&node_id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Comprueba los tres cuadres de doble entrada del libro.
+    #[must_use]
+    pub fn conserves(&self) -> bool {
+        let emitido = self
+            .net_pool_settled_milli
+            .saturating_add(self.mirror_fee_milli)
+            .saturating_add(self.audit_fund_retained_milli);
+        let fondo = self
+            .audit_fund_remaining_milli
+            .saturating_add(self.paid_total_milli);
+        let saldos = self
+            .auditor_balances_milli
+            .values()
+            .copied()
+            .fold(0_u64, u64::saturating_add);
+        self.gross_settled_milli == emitido
+            && self.audit_fund_retained_milli == fondo
+            && self.paid_total_milli == saldos
+    }
+}
+
+/// Cabecera mágica de los registros de liquidación de auditoría (`AUPA1`).
+pub const AUDIT_PAYOUT_MAGIC: &[u8; 5] = b"AUPA1";
+/// Tamaño de cabecera fija `AUPA1` (sin entradas): `5 + 32 + 32 + 8×3 + 1 + 2`.
+const AUDIT_PAYOUT_HEADER_BYTES: usize = 96;
+/// Tope de entradas de auditor por registro `AUPA1` (defensa de decodificación).
+pub const MAX_PAYOUT_AUDITORS: usize = 64;
+
+/// Registro canónico `AUPA1` (`SessionLog kind = 9`, `KIND_AUDIT_PAYOUT`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditPayoutRecord {
+    /// `certificate_id` del `AUDC1` liquidado.
+    pub certificate_id: [u8; 32],
+    /// `receipt_hash` auditado (una recompensa por receipt).
+    pub receipt_hash: [u8; 32],
+    /// CU auditado del receipt (`mCU`).
+    pub cu_auditado_milli: u64,
+    /// Parte por auditor (`mCU`).
+    pub per_auditor_milli: u64,
+    /// Total pagado (`mCU`) = `per_auditor_milli × entradas`.
+    pub total_milli: u64,
+    /// `true` si la recompensa deseada superaba el fondo y se truncó.
+    pub capped: bool,
+    /// `(auditor_node_id, mCU)` pagados, ordenados por `node_id`.
+    pub entries: Vec<(u64, u64)>,
+}
+
+fn le_u64(bytes: &[u8]) -> Result<u64, &'static str> {
+    let arr: [u8; 8] = bytes.try_into().map_err(|_| "AUPA1 truncado")?;
+    Ok(u64::from_le_bytes(arr))
+}
+
+impl AuditPayoutRecord {
+    /// Construye el registro a partir del resultado de
+    /// [`AuditFundLedger::settle_certificate`].
+    #[must_use]
+    pub fn from_settlement(
+        certificate_id: [u8; 32],
+        receipt_hash: [u8; 32],
+        cu_auditado_milli: u64,
+        payout: AuditPayout,
+        auditor_ids: &[u64],
+    ) -> Self {
+        let mut sorted = auditor_ids.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        let entries = sorted
+            .into_iter()
+            .map(|id| (id, payout.per_auditor_milli))
+            .collect();
+        Self {
+            certificate_id,
+            receipt_hash,
+            cu_auditado_milli,
+            per_auditor_milli: payout.per_auditor_milli,
+            total_milli: payout.total_milli,
+            capped: payout.capped,
+            entries,
+        }
+    }
+
+    /// Serializa `AUPA1` en binario canónico little-endian.
+    ///
+    /// # Errors
+    /// Si el número de entradas está fuera de `1..=MAX_PAYOUT_AUDITORS`.
+    pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
+        if self.entries.is_empty() || self.entries.len() > MAX_PAYOUT_AUDITORS {
+            return Err("número de auditores fuera de rango");
+        }
+        let count =
+            u16::try_from(self.entries.len()).map_err(|_| "número de auditores fuera de rango")?;
+        let mut out = Vec::with_capacity(AUDIT_PAYOUT_HEADER_BYTES + self.entries.len() * 16);
+        out.extend_from_slice(AUDIT_PAYOUT_MAGIC);
+        out.extend_from_slice(&self.certificate_id);
+        out.extend_from_slice(&self.receipt_hash);
+        out.extend_from_slice(&self.cu_auditado_milli.to_le_bytes());
+        out.extend_from_slice(&self.per_auditor_milli.to_le_bytes());
+        out.extend_from_slice(&self.total_milli.to_le_bytes());
+        out.push(u8::from(self.capped));
+        out.extend_from_slice(&count.to_le_bytes());
+        for (nid, amount) in &self.entries {
+            out.extend_from_slice(&nid.to_le_bytes());
+            out.extend_from_slice(&amount.to_le_bytes());
+        }
+        Ok(out)
+    }
+
+    /// Decodifica `AUPA1` de forma estricta: magia, longitud exacta, tope de
+    /// auditores, orden estricto, importes y coherencia con la recompensa.
+    ///
+    /// # Errors
+    /// Cualquier violación de formato o de cuadre.
+    pub fn decode_strict(buf: &[u8]) -> Result<Self, &'static str> {
+        if buf.len() < AUDIT_PAYOUT_HEADER_BYTES {
+            return Err("AUPA1 truncado");
+        }
+        if &buf[..5] != AUDIT_PAYOUT_MAGIC {
+            return Err("magia AUPA1 inválida");
+        }
+        let certificate_id: [u8; 32] = buf[5..37].try_into().map_err(|_| "AUPA1 truncado")?;
+        let receipt_hash: [u8; 32] = buf[37..69].try_into().map_err(|_| "AUPA1 truncado")?;
+        let cu_auditado_milli = le_u64(&buf[69..77])?;
+        let per_auditor_milli = le_u64(&buf[77..85])?;
+        let total_milli = le_u64(&buf[85..93])?;
+        let capped = match buf[93] {
+            0 => false,
+            1 => true,
+            _ => return Err("capped AUPA1 inválido"),
+        };
+        let count_bytes: [u8; 2] = buf[94..96].try_into().map_err(|_| "AUPA1 truncado")?;
+        let count = usize::from(u16::from_le_bytes(count_bytes));
+        if count == 0 || count > MAX_PAYOUT_AUDITORS {
+            return Err("número de auditores fuera de rango");
+        }
+        if buf.len() != AUDIT_PAYOUT_HEADER_BYTES + count * 16 {
+            return Err("longitud AUPA1 inválida");
+        }
+        let mut entries = Vec::with_capacity(count);
+        let mut prev: Option<u64> = None;
+        for chunk in buf[AUDIT_PAYOUT_HEADER_BYTES..].as_chunks::<16>().0 {
+            let nid = le_u64(&chunk[..8])?;
+            let amount = le_u64(&chunk[8..16])?;
+            if prev.is_some_and(|p| nid <= p) {
+                return Err("auditores AUPA1 no ordenados o duplicados");
+            }
+            if amount != per_auditor_milli {
+                return Err("importe AUPA1 != per_auditor_milli");
+            }
+            prev = Some(nid);
+            entries.push((nid, amount));
+        }
+        let rec = Self {
+            certificate_id,
+            receipt_hash,
+            cu_auditado_milli,
+            per_auditor_milli,
+            total_milli,
+            capped,
+            entries,
+        };
+        rec.validate()?;
+        Ok(rec)
+    }
+
+    fn validate(&self) -> Result<(), &'static str> {
+        let n =
+            u64::try_from(self.entries.len()).map_err(|_| "número de auditores fuera de rango")?;
+        if self.entries.is_empty() || self.entries.len() > MAX_PAYOUT_AUDITORS {
+            return Err("número de auditores fuera de rango");
+        }
+        if self.total_milli != self.per_auditor_milli.saturating_mul(n) {
+            return Err("total AUPA1 != per_auditor * auditores");
+        }
+        let sum = self
+            .entries
+            .iter()
+            .try_fold(0_u64, |acc, (_, amount)| acc.checked_add(*amount))
+            .ok_or("suma AUPA1 desbordada")?;
+        if sum != self.total_milli {
+            return Err("suma de entradas AUPA1 != total");
+        }
+        let deseado = cu_auditoria_milli(self.cu_auditado_milli).saturating_mul(n);
+        if self.total_milli > deseado {
+            return Err("pago AUPA1 > recompensa deseada");
+        }
+        if self.capped != (self.total_milli < deseado) {
+            return Err("capped AUPA1 incoherente");
+        }
+        Ok(())
+    }
+
+    /// Reaplica el registro sobre un libro reconstruido en orden de ledger.
+    /// Valida doble pago y que el fondo disponible cubra el total registrado.
+    ///
+    /// # Errors
+    /// Si el registro es incoherente, repite certificado/receipt o el fondo no
+    /// alcanza.
+    pub fn apply_to(&self, ledger: &mut AuditFundLedger) -> Result<(), &'static str> {
+        self.validate()?;
+        if ledger.settled_certificates.contains(&self.certificate_id) {
+            return Err("certificado AUPA1 duplicado");
+        }
+        if ledger.paid_receipts.contains(&self.receipt_hash) {
+            return Err("receipt ya pagado en AUPA1");
+        }
+        if ledger.audit_fund_remaining_milli < self.total_milli {
+            return Err("fondo de auditoría insuficiente en replay AUPA1");
+        }
+        ledger.settled_certificates.insert(self.certificate_id);
+        ledger.paid_receipts.insert(self.receipt_hash);
+        ledger.audit_fund_remaining_milli -= self.total_milli;
+        ledger.paid_total_milli = ledger.paid_total_milli.saturating_add(self.total_milli);
+        for (nid, amount) in &self.entries {
+            let bal = ledger.auditor_balances_milli.entry(*nid).or_insert(0);
+            *bal = bal.saturating_add(*amount);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1670,5 +2049,148 @@ mod tests {
         assert_eq!(dust.total_milli, 288);
         assert!(dust.total_milli <= 290);
         assert!(dust.capped);
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn liquidacion_auditoria_doble_entrada_tope_sin_deuda_y_replay_aupa1() {
+        let mut l = AuditFundLedger::default();
+        assert!(l.conserves());
+
+        // Clúster bruto 800.000 mCU (fee 5 % = 40.000; neto 760.000).
+        // Fondo de auditoría: floor(800.000 × 30‰) = 24.000; espejo: 16.000.
+        let audit = l
+            .credit_settlement(800_000, 40_000, 760_000)
+            .expect("CLCR1 coherente");
+        assert_eq!(audit, 24_000);
+        assert_eq!(l.audit_fund_retained_milli, 24_000);
+        assert_eq!(l.audit_fund_remaining_milli, 24_000);
+        assert_eq!(l.mirror_fee_milli, 16_000);
+        assert_eq!(l.net_pool_settled_milli, 760_000);
+        assert_eq!(l.gross_settled_milli, 800_000);
+        assert!(l.conserves());
+        assert!(l.credit_settlement(100, 5, 90).is_err());
+
+        // AUDC1 con receipt de 40.000 mCU y 2 auditores: 4.000 c/u = 8.000 total.
+        let s1 = l.settle_certificate([0xA1; 32], [0xB1; 32], 40_000, &[2, 3]);
+        assert!(s1.applied && !s1.duplicate && !s1.already_paid_receipt);
+        assert!(!s1.payout.capped);
+        assert_eq!(s1.payout.per_auditor_milli, 4_000);
+        assert_eq!(s1.payout.total_milli, 8_000);
+        assert_eq!(l.audit_fund_remaining_milli, 16_000);
+        assert_eq!(l.auditor_balance(2), 4_000);
+        assert_eq!(l.auditor_balance(3), 4_000);
+        assert_eq!(l.auditor_balance(99), 0);
+        assert_eq!(l.paid_total_milli, 8_000);
+        assert!(l.conserves());
+
+        // Replay del mismo certificado: no-op.
+        let dup = l.settle_certificate([0xA1; 32], [0xB1; 32], 40_000, &[2, 3]);
+        assert!(dup.duplicate && !dup.applied);
+        assert_eq!(dup.payout.total_milli, 0);
+        assert_eq!(l.auditor_balance(2), 4_000);
+
+        // Otro certificado del mismo receipt: no paga dos veces.
+        let again = l.settle_certificate([0xA2; 32], [0xB1; 32], 40_000, &[2, 3, 4]);
+        assert!(again.already_paid_receipt && !again.applied);
+        assert_eq!(l.auditor_balance(4), 0);
+        assert_eq!(l.paid_total_milli, 8_000);
+
+        // Crisis: 500.000 mCU auditados, 2 auditores → deseo 100.000 > fondo
+        // 16.000: tope duro 16.000 (8.000 c/u); el exceso NO crea deuda.
+        let s2 = l.settle_certificate([0xA3; 32], [0xB3; 32], 500_000, &[2, 3]);
+        assert!(s2.applied && s2.payout.capped);
+        assert_eq!(s2.payout.per_auditor_milli, 8_000);
+        assert_eq!(s2.payout.total_milli, 16_000);
+        assert_eq!(l.audit_fund_remaining_milli, 0);
+        assert_eq!(l.auditor_balance(2), 12_000);
+        assert_eq!(l.auditor_balance(3), 12_000);
+        assert!(l.conserves());
+
+        // Fondo vacío: pago 0 marcado capped, sin saldo negativo ni deuda.
+        let s3 = l.settle_certificate([0xA4; 32], [0xB4; 32], 100_000, &[5, 6]);
+        assert!(s3.applied && s3.payout.capped);
+        assert_eq!(s3.payout.total_milli, 0);
+        assert_eq!(l.audit_fund_remaining_milli, 0);
+        assert_eq!(l.auditor_balance(5), 0);
+        assert!(l.conserves());
+
+        // Replay desde registros AUPA1: el libro reconstruido da los mismos saldos.
+        let r1 =
+            AuditPayoutRecord::from_settlement([0xA1; 32], [0xB1; 32], 40_000, s1.payout, &[3, 2]);
+        let r2 =
+            AuditPayoutRecord::from_settlement([0xA3; 32], [0xB3; 32], 500_000, s2.payout, &[2, 3]);
+        let r3 =
+            AuditPayoutRecord::from_settlement([0xA4; 32], [0xB4; 32], 100_000, s3.payout, &[5, 6]);
+        let mut replay = AuditFundLedger::default();
+        replay
+            .credit_settlement(800_000, 40_000, 760_000)
+            .expect("fondo");
+        for rec in [&r1, &r2, &r3] {
+            let bytes = rec.encode().expect("encode AUPA1");
+            let dec = AuditPayoutRecord::decode_strict(&bytes).expect("decode AUPA1");
+            assert_eq!(&dec, rec);
+            dec.apply_to(&mut replay).expect("replay AUPA1");
+        }
+        assert_eq!(replay, l);
+        assert!(replay.conserves());
+
+        // Un AUPA1 calculado con fondo 0 sigue siendo válido y replay-safe
+        // aunque después llegue otra liquidación de clúster (orden del ledger).
+        let zero = AuditPayoutRecord::from_settlement(
+            [0xA5; 32],
+            [0xB5; 32],
+            100_000,
+            recompensa_auditoria_milli(100_000, 2, 0),
+            &[7, 8],
+        );
+        let zbytes = zero.encode().expect("encode AUPA1 cero");
+        let zdec = AuditPayoutRecord::decode_strict(&zbytes).expect("decode AUPA1 cero");
+        assert!(zdec.capped);
+        assert_eq!(zdec.total_milli, 0);
+        let mut late = AuditFundLedger::default();
+        late.credit_settlement(800_000, 40_000, 760_000)
+            .expect("fondo");
+        zdec.apply_to(&mut late)
+            .expect("replay cero con fondo posterior");
+        assert!(late.conserves());
+
+        // Decodificación estricta: magia, longitud, capped, orden y count.
+        let bytes = r1.encode().expect("encode");
+        let mut bad_magic = bytes.clone();
+        bad_magic[0] = b'X';
+        assert!(AuditPayoutRecord::decode_strict(&bad_magic).is_err());
+        assert!(AuditPayoutRecord::decode_strict(&bytes[..bytes.len() - 1]).is_err());
+        let mut bad_capped = bytes.clone();
+        bad_capped[93] = 2;
+        assert!(AuditPayoutRecord::decode_strict(&bad_capped).is_err());
+        let swapped = AuditPayoutRecord {
+            entries: vec![(3, 4_000), (2, 4_000)],
+            certificate_id: r1.certificate_id,
+            receipt_hash: r1.receipt_hash,
+            cu_auditado_milli: r1.cu_auditado_milli,
+            per_auditor_milli: r1.per_auditor_milli,
+            total_milli: r1.total_milli,
+            capped: r1.capped,
+        };
+        let sbytes = swapped.encode().expect("encode desordenado");
+        assert!(AuditPayoutRecord::decode_strict(&sbytes).is_err());
+        let mut count0 = bytes.clone();
+        count0[94] = 0;
+        count0[95] = 0;
+        assert!(AuditPayoutRecord::decode_strict(&count0).is_err());
+        let mut bad_amount = bytes;
+        bad_amount[AUDIT_PAYOUT_HEADER_BYTES + 8] ^= 1;
+        assert!(AuditPayoutRecord::decode_strict(&bad_amount).is_err());
+        let empty = AuditPayoutRecord {
+            entries: Vec::new(),
+            certificate_id: r1.certificate_id,
+            receipt_hash: r1.receipt_hash,
+            cu_auditado_milli: r1.cu_auditado_milli,
+            per_auditor_milli: r1.per_auditor_milli,
+            total_milli: r1.total_milli,
+            capped: r1.capped,
+        };
+        assert!(empty.encode().is_err());
     }
 }

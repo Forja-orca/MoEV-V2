@@ -285,6 +285,9 @@ struct AuditReplayGuard {
     /// para `GET /v1/audit/certificate/{receipt_hash}` y para excluir receipts
     /// ya certificados de `/v1/audit/work`, `iter-77`).
     certificates_by_receipt: Mutex<std::collections::HashMap<[u8; 32], Vec<u8>>>,
+    /// Serializa la liquidación `AUPA1` (`kind = 9`) para que dos
+    /// certificados concurrentes no lean el mismo fondo (`iter-77b`).
+    settlement_lock: Mutex<()>,
 }
 
 impl AuditReplayGuard {
@@ -332,6 +335,7 @@ impl AuditReplayGuard {
             seen_certificates: Mutex::new(seen_certificates),
             valid_verdicts: Mutex::new(valid_verdicts),
             certificates_by_receipt: Mutex::new(certificates_by_receipt),
+            settlement_lock: Mutex::new(()),
         }
     }
 }
@@ -344,7 +348,9 @@ async fn security_headers_mw(req: Request, next: Next) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     resp
 }
 
@@ -373,6 +379,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/audit/verdict", post(post_audit_verdict))
         .route("/v1/audit/work", get(get_audit_work))
         .route("/v1/audit/certificate", post(post_audit_certificate))
+        .route(
+            "/v1/audit/certificate/{receipt_hash}",
+            get(get_audit_certificate),
+        )
         .route("/v1/cluster/receipt", post(post_cluster_receipt))
         .route("/v1/receipts/{id}", get(get_receipt))
         .route("/v1/receipts/{id}/proof", get(get_receipt_proof))
@@ -786,6 +796,7 @@ async fn get_transparency_consistency(
 async fn get_audit_status(State(st): State<Arc<AppState>>) -> Json<Value> {
     let pol = moev_core::audit::SamplingPolicy::default();
     let count = st.quota.audit_event_count();
+    let fund = audit_fund_ledger_from_quota(st.quota.as_ref());
     Json(json!({
         "spec": "S-15/S-18/S-28/S-29/S-31",
         "p0_mille": pol.p0_mille,
@@ -805,6 +816,17 @@ async fn get_audit_status(State(st): State<Arc<AppState>>) -> Json<Value> {
         "audit_auditor_pubkeys_configured": !st.config.audit_auditor_pubkeys.is_empty(),
         "audit_reward_per_mille": moev_core::credit::AUDIT_REWARD_MILLE,
         "fee_audit_mille": moev_core::credit::FEE_AUDIT_MILLE,
+        "audit_gross_settled_milli": fund.gross_settled_milli,
+        "audit_net_pool_settled_milli": fund.net_pool_settled_milli,
+        "audit_pool_mirror_fee_milli": fund.mirror_fee_milli,
+        "audit_pool_retained_milli": fund.audit_fund_retained_milli,
+        "audit_pool_remaining_milli": fund.audit_fund_remaining_milli,
+        "audit_paid_total_milli": fund.paid_total_milli,
+        "auditor_balances_milli": fund.auditor_balances_milli,
+        "audit_payouts_persisted": st.quota.audit_payout_count(),
+        "audit_payout_kind": moev_core::storage::KIND_AUDIT_PAYOUT,
+        "audit_pool_conserves": fund.conserves(),
+        "audit_pool_no_debt": true,
         "beacon_scope": st.beacon.snapshot().0,
     }))
 }
@@ -1030,20 +1052,23 @@ async fn post_audit_verdict(
     }
     let mut certificate_persisted = false;
     let mut certificate_id_hex: Option<String> = None;
+    let mut audit_paid_total_milli = 0_u64;
     if kind == moev_core::audit::VerdictKind::Valid {
         if let Some(cert) = maybe_build_certificate(&st, &guard, &verdict) {
             let cert_id = cert.certificate_id();
             match persist_certificate_if_new(&st, &guard, &cert).await {
-                Ok(true) => {
+                Ok(Some(persisted)) => {
                     certificate_persisted = true;
                     certificate_id_hex = Some(crate::receipts::encode_hex(&cert_id));
+                    audit_paid_total_milli =
+                        persisted.settlement.map_or(0, |s| s.payout.total_milli);
                     guard
                         .valid_verdicts
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .remove(&challenge_id);
                 }
-                Ok(false) => {
+                Ok(None) => {
                     certificate_id_hex = Some(crate::receipts::encode_hex(&cert_id));
                 }
                 Err(err) => return Err(err),
@@ -1059,6 +1084,7 @@ async fn post_audit_verdict(
         "kind": req.kind,
         "certificate_persisted": certificate_persisted,
         "certificate_id_hex": certificate_id_hex,
+        "audit_paid_total_milli": audit_paid_total_milli,
     })))
 }
 
@@ -1087,13 +1113,88 @@ fn configured_auditor_keys(
     Ok(keys)
 }
 
-/// Persiste un `AUDC1` ya verificado si su `certificate_id` es nuevo.
-/// Devuelve `Ok(true)` si se persistió y `Ok(false)` si ya existía (replay).
+/// Resultado de persistir un `AUDC1` nuevo y liquidar su recompensa.
+struct PersistedCertificate {
+    cu_auditado_milli: u64,
+    settlement: Option<moev_core::credit::AuditSettlement>,
+}
+
+/// Reconstruye el libro de doble entrada del fondo desde el ledger:
+/// `CLCR1` (`kind = 3`) acredita y `AUPA1` (`kind = 9`) liquida en orden.
+fn audit_fund_ledger_from_quota(quota: &dyn QuotaReader) -> moev_core::credit::AuditFundLedger {
+    let mut ledger = moev_core::credit::AuditFundLedger::default();
+    for raw in quota.cluster_credit_records() {
+        if let Ok(rec) = moev_core::cluster::ClusterCreditRecord::decode_strict(&raw) {
+            let _ = ledger.credit_settlement(rec.gross_milli, rec.fee_milli, rec.net_pool_milli);
+        }
+    }
+    for raw in quota.audit_payout_records() {
+        if let Ok(rec) = moev_core::credit::AuditPayoutRecord::decode_strict(&raw) {
+            let _ = rec.apply_to(&mut ledger);
+        }
+    }
+    ledger
+}
+
+/// Liquida la recompensa de un `AUDC1` ya persistido (doble entrada en
+/// `AuditFundLedger`, `AUPA1` `kind = 9`). Devuelve `Ok(None)` si el receipt no
+/// está retenido en memoria (sin `cu_used_milli` conocido: pago 0 sin deuda).
+async fn settle_after_certificate(
+    st: &Arc<AppState>,
+    guard: &Arc<AuditReplayGuard>,
+    cert: &moev_core::audit::AuditCertificate,
+) -> Result<Option<(u64, moev_core::credit::AuditSettlement)>, GatewayError> {
+    let Some(receipt) = st.receipts.find_by_receipt_hash(&cert.receipt_hash) else {
+        return Ok(None);
+    };
+    let cu_auditado_milli = receipt.cu_used_milli;
+    let certificate_id = cert.certificate_id();
+    let receipt_hash = cert.receipt_hash;
+    let auditor_ids: Vec<u64> = cert.verdicts.iter().map(|v| v.auditor_node_id).collect();
+    let quota_bg = Arc::clone(&st.quota);
+    let guard_bg = Arc::clone(guard);
+    let outcome = tokio::task::spawn_blocking(
+        move || -> Result<moev_core::credit::AuditSettlement, GatewayError> {
+            let _lock = guard_bg
+                .settlement_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut ledger = audit_fund_ledger_from_quota(quota_bg.as_ref());
+            let outcome = ledger.settle_certificate(
+                certificate_id,
+                receipt_hash,
+                cu_auditado_milli,
+                &auditor_ids,
+            );
+            if outcome.applied {
+                let rec = moev_core::credit::AuditPayoutRecord::from_settlement(
+                    certificate_id,
+                    receipt_hash,
+                    cu_auditado_milli,
+                    outcome.payout,
+                    &auditor_ids,
+                );
+                let encoded = rec
+                    .encode()
+                    .map_err(|e| GatewayError::Storage(format!("AUPA1 inválido: {e}")))?;
+                quota_bg.record_audit_payout(&encoded)?;
+            }
+            Ok(outcome)
+        },
+    )
+    .await
+    .map_err(|e| GatewayError::Storage(format!("worker de liquidación abortó: {e}")))??;
+    Ok(Some((cu_auditado_milli, outcome)))
+}
+
+/// Persiste un `AUDC1` ya verificado si su `certificate_id` es nuevo, guarda
+/// la caché por `receipt_hash` y liquida su recompensa (`AUPA1`, `kind = 9`).
+/// Devuelve `Ok(None)` si el certificado ya existía (replay).
 async fn persist_certificate_if_new(
     st: &Arc<AppState>,
-    guard: &AuditReplayGuard,
+    guard: &Arc<AuditReplayGuard>,
     cert: &moev_core::audit::AuditCertificate,
-) -> Result<bool, GatewayError> {
+) -> Result<Option<PersistedCertificate>, GatewayError> {
     let cert_id = cert.certificate_id();
     let canonical = cert.encode();
     {
@@ -1102,7 +1203,7 @@ async fn persist_certificate_if_new(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if seen.contains(&cert_id) {
-            return Ok(false);
+            return Ok(None);
         }
         if seen.len() >= MAX_AUDIT_EVENTS || st.quota.audit_certificate_count() >= MAX_AUDIT_EVENTS
         {
@@ -1129,7 +1230,79 @@ async fn persist_certificate_if_new(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(cert.receipt_hash, canonical);
-    Ok(true)
+    let settlement = settle_after_certificate(st, guard, cert).await?;
+    let cu_auditado_milli = settlement.map_or(0, |(cu, _)| cu);
+    let settlement = settlement.map(|(_, s)| s);
+    Ok(Some(PersistedCertificate {
+        cu_auditado_milli,
+        settlement,
+    }))
+}
+
+/// `GET /v1/audit/certificate/{receipt_hash}` — devuelve el `AUDC1` canónico
+/// persistido para ese receipt (auth Bearer), con `ETag` y caché inmutable
+/// (`Cache-Control: public, max-age=31536000, immutable`, `iter-77b`).
+async fn get_audit_certificate(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    Path(receipt_hash_hex): Path<String>,
+) -> Result<Response, GatewayError> {
+    let Some(receipt_hash) = crate::receipts::decode_hex::<32>(&receipt_hash_hex) else {
+        return Err(GatewayError::NotFound(format!(
+            "certificado para {receipt_hash_hex}"
+        )));
+    };
+    let Some(raw) = guard
+        .certificates_by_receipt
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&receipt_hash)
+        .cloned()
+    else {
+        return Err(GatewayError::NotFound(format!(
+            "certificado para {receipt_hash_hex}"
+        )));
+    };
+    let cert = moev_core::audit::AuditCertificate::decode_strict(&raw)
+        .map_err(|e| GatewayError::Storage(format!("AUDC1 persistido ilegible: {e}")))?;
+    let cert_id_hex = crate::receipts::encode_hex(&cert.certificate_id());
+    let verdicts: Vec<Value> = cert
+        .verdicts
+        .iter()
+        .map(|v| {
+            json!({
+                "auditor_node_id": v.auditor_node_id,
+                "kind": v.kind as u8,
+                "max_delta": v.max_delta,
+                "ts_secs": v.ts_secs,
+                "sig_hex": crate::receipts::encode_hex(&v.sig),
+            })
+        })
+        .collect();
+    let body = json!({
+        "spec": "AUDC1",
+        "receipt_hash_hex": crate::receipts::encode_hex(&receipt_hash),
+        "challenge_id_hex": crate::receipts::encode_hex(&cert.challenge_id()),
+        "certificate_id_hex": cert_id_hex,
+        "accused_node_id": cert.accused_node_id,
+        "challenger_node_id": cert.challenger_node_id,
+        "created_ts_secs": cert.created_ts_secs,
+        "auditors": cert.verdicts.len(),
+        "threshold": st.config.audit_certificate_threshold,
+        "verdicts": verdicts,
+        "certificate_hex": crate::receipts::encode_hex(&raw),
+        "persisted_kind": moev_core::storage::KIND_AUDIT_CERTIFICATE,
+    });
+    let mut resp = Json(body).into_response();
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    if let Ok(etag) = HeaderValue::from_str(&format!("\"{cert_id_hex}\"")) {
+        headers.insert(header::ETAG, etag);
+    }
+    Ok(resp)
 }
 
 /// Construye el `AUDC1` en cuanto hay `threshold` veredictos `Valid` de
@@ -1317,11 +1490,12 @@ async fn post_audit_certificate(
         .verify(&keys, threshold)
         .map_err(|e| GatewayError::InvalidRequest(format!("certificado rechazado: {e}")))?;
     let cert_id = cert.certificate_id();
-    if !persist_certificate_if_new(&st, &guard, &cert).await? {
+    let Some(persisted) = persist_certificate_if_new(&st, &guard, &cert).await? else {
         return Err(GatewayError::InvalidRequest(
             "certificado de auditoría duplicado".into(),
         ));
-    }
+    };
+    let payout = persisted.settlement.map(|s| s.payout);
     Ok(Json(json!({
         "accepted": true,
         "certificate_id_hex": crate::receipts::encode_hex(&cert_id),
@@ -1329,6 +1503,12 @@ async fn post_audit_certificate(
         "auditors": auditors,
         "threshold": threshold,
         "persisted_kind": moev_core::storage::KIND_AUDIT_CERTIFICATE,
+        "cu_auditado_milli": persisted.cu_auditado_milli,
+        "audit_paid_total_milli": payout.map_or(0, |p| p.total_milli),
+        "audit_paid_per_auditor_milli": payout.map_or(0, |p| p.per_auditor_milli),
+        "audit_pool_capped": payout.is_some_and(|p| p.capped),
+        "audit_settlement_applied": persisted.settlement.is_some_and(|s| s.applied),
+        "audit_payout_kind": moev_core::storage::KIND_AUDIT_PAYOUT,
     })))
 }
 

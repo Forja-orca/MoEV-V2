@@ -1,0 +1,61 @@
+== iter-77b gates (UTC 2026-12-23T22:02:40Z) ==
+== cargo fmt --all --check
+FMT_EXIT=0
+== cargo check --locked -p moev-core --no-default-features
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.03s
+CORE_NODEFAULT_EXIT=0
+== cargo check --locked -p moev-node --no-default-features
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.91s
+NODE_NODEFAULT_EXIT=0
+== cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.98s
+CLIPPY_WORKSPACE_EXIT=0
+== cargo test --locked -p moev-core -p moev-gateway -p moev-node --profile ci-debug
+TESTS_EXIT=0
+test result: ok. 92 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.06s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.65s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 75 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.38s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+SUITES=23 PASSED=240 FAILED=0
+test credit::tests::liquidacion_auditoria_doble_entrada_tope_sin_deuda_y_replay_aupa1 ... ok
+test auditor::tests::validate_rich_url_loopback_https_y_rechazos ... ok
+test auditor::tests::evaluate_job_valido_tamper_y_auto_auditoria ... ok
+test iter77_loop_auditor_2_auditores_auto_certifica_y_work_vacio ... ok
+test iter77b_liquidacion_doble_entrada_get_certificado_y_etag ... ok
+== python scripts
+VERIFY_PHYSICS_EXIT=0
+VERIFY_PHYSICS_PASS
+CALC_ONPATH_EXIT=0
+CALC_ONPATH_PASS
+SIM_RPC_EXIT=0
+RPC_NET_SIM_ASSERT_PASS
+SIM_EXIT=0
+=== 15. Liquidación del fondo de auditoría: doble entrada, tope y sin deuda (iter-77) ===
+fondo: bruto=800,000 fee=40,000 neto=760,000 auditoría=24,000 espejo=16,000
+AUDC1 base (cu=40.000, 2 auditores): 4,000 mCU/auditor (8,000 total); fondo=16,000, pagado=8,000
+AUDC1 crisis (cu=500.000, deseo=100.000): tope=True, pagado=16,000 (8,000/auditor); fondo=0
+AUDC1 con fondo 0 (cu=100.000): pagado=0, capped=True, deuda=0 (el exceso no es exigible)
+doble entrada: retenido=24,000 = disponible(0) + pagado(24,000); saldos={2: 12000, 3: 12000} (suma=24,000)
+
+SIMULATE_UNTRUSTED_WORLD_PASS
+SIM_O_EXIT=0
+SIMULATE_UNTRUSTED_WORLD_PASS

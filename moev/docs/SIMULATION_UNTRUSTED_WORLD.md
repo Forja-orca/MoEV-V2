@@ -164,3 +164,22 @@ Modelo declarado en el script (no es una medición): `1.000` receipts de
   `pago ≤ fee_audit`.
 - Verificación de receipt ≈ `150 µs` CPU (hash + firma Ed25519 + Merkle, sin
   FLOPs de modelo); el pago es lineal sobre la muestra auditada.
+
+## 15. Liquidación del fondo de auditoría: doble entrada, tope y sin deuda (`iter-77`)
+
+Modelo declarado (no es una medición), mismos números que el test Rust
+`liquidacion_auditoria_doble_entrada_tope_sin_deuda_y_replay_aupa1`. Clúster
+bruto `800.000 mCU`: `fee` `5 %` = `40.000` (auditoría `3 %` = `24.000`,
+espejo `2 %` = `16.000`), neto `760.000 mCU`.
+
+- **AUDC1 base** (`cu_auditado = 40.000 mCU`, 2 auditores): `4.000 mCU` por
+  auditor (`8.000` total, sin tope); fondo disponible `16.000`, pagado `8.000`.
+- **Crisis** (`cu_auditado = 500.000 mCU`): deseo `100.000` > fondo `16.000`
+  → **tope duro** `True`, pagado `16.000` (`8.000` por auditor), fondo `0`.
+- **Fondo vacío** (`cu_auditado = 100.000 mCU`): pagado `0`, `capped = True`,
+  saldo negativo `0`: el exceso **no es deuda exigible ni garantía**.
+- **Doble entrada**: `retenido (24.000) = disponible (0) + pagado (24.000)` y
+  `pagado = Σ saldos` (`2: 12.000`, `3: 12.000`, `5: 0`, `6: 0`);
+  `bruto (800.000) = neto (760.000) + espejo (16.000) + auditoría (24.000)`.
+- El registro `AUPA1` (`kind = 9`) permite reconstruir el libro desde el
+  ledger (`CLCR1` + `AUPA1`) con los mismos saldos.
