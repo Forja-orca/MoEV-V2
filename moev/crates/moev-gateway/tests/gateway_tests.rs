@@ -889,6 +889,7 @@ fn receipt_signer_reserve_slot_bloquea_toctou_fe01() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn audit_endpoints_challenge_verdict_kind4_y_negativos() {
     use ed25519_dalek::SigningKey;
     use moev_core::audit::{
