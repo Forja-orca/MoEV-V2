@@ -130,9 +130,11 @@ pub trait QuotaWriter: Send + Sync {
     fn record_aporte(&self, tokens: u64, milli: u64) -> Result<QuotaSnapshot, GatewayError>;
 }
 
-/// Cuota volátil en memoria (F1): `aporte` inicial configurado, `consumo`
-/// acumulado por petición servida. El reinicio del gateway restaura el
-/// `aporte` configurado — explícito en la UI (F2), no es persistencia.
+/// Cuota volátil en memoria (F1).
+///
+/// Mantiene `aporte` inicial configurado y `consumo` acumulado por petición
+/// servida. El reinicio del gateway restaura el `aporte` configurado —
+/// explícito en la UI (F2), no es persistencia.
 pub struct VolatileQuota {
     inner: Mutex<Estado>,
 }
@@ -392,7 +394,21 @@ impl QuotaReader for SessionLogQuota {
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        e.consumo_milli = e.consumo_milli.saturating_add(milli);
+        // Persistir `kind=2` en disco para no perder el descuento al reiniciar;
+        // si el disco falla, no mutar memoria (consistencia fail-closed).
+        match encode_record(0, milli) {
+            Ok(payload) => match e.log.append(2, &payload) {
+                Ok(()) => {
+                    e.consumo_milli = e.consumo_milli.saturating_add(milli);
+                }
+                Err(err) => {
+                    eprintln!("AVISO SessionLogQuota::consume no persistido: {err}");
+                }
+            },
+            Err(err) => {
+                eprintln!("AVISO SessionLogQuota::consume payload inválido: {err}");
+            }
+        }
         snapshot_of(e.aporte_milli, e.consumo_milli, e.holds_milli)
     }
 

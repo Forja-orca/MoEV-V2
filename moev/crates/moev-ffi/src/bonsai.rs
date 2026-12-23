@@ -147,9 +147,10 @@ impl moev_core::model::Model for BonsaiModel {
     /// verifique alguna vez contra un estado de Qwen (modelos distintos,
     /// dominios distintos — misma regla de §8.1 de versionado de dominios).
     fn canonical_state(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(20 + self.inner.canonical_state().len());
+        let inner = self.inner.canonical_state();
+        let mut out = Vec::with_capacity(20 + inner.len());
         out.extend_from_slice(b"moev-bonsai-state-v1");
-        out.extend_from_slice(&self.inner.canonical_state());
+        out.extend_from_slice(&inner);
         out
     }
 }

@@ -94,15 +94,21 @@ impl ActivationWindow {
                 }
             }
         }
-        for e in experts {
-            self.counts[*e] += 1;
+        let mut uniq: Vec<u32> = Vec::with_capacity(experts.len());
+        for &e in experts {
+            if e >= self.counts.len() {
+                continue;
+            }
+            // R-16: índices de experto < num_experts (acotado arriba).
+            #[allow(clippy::cast_possible_truncation)]
+            let e_u32 = e as u32;
+            if !uniq.contains(&e_u32) {
+                uniq.push(e_u32);
+                self.counts[e] += 1;
+            }
         }
-        self.total += experts.len() as u64;
-        // R-16: índices de experto < num_experts (acotado en new) — el cast
-        // usize→u32 no pierde rango real (justificado, idiom committee.rs).
-        #[allow(clippy::cast_possible_truncation)]
-        self.ring
-            .push_back(experts.iter().map(|e| *e as u32).collect());
+        self.total += uniq.len() as u64;
+        self.ring.push_back(uniq);
     }
 
     /// Participación del experto `e` en la ventana, en tokens.
@@ -270,11 +276,7 @@ impl AdaptiveReplicaRouter {
                     && self.assignments[*e].len() < self.policy.max_nodes_per_expert
             })
             .collect();
-        candidatos.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .expect("participaciones finitas")
-                .then(a.0.cmp(&b.0))
-        });
+        candidatos.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
 
         for (e, _) in candidatos
             .into_iter()
@@ -282,13 +284,14 @@ impl AdaptiveReplicaRouter {
         {
             // Nodo destino: el MENOS CARGADO de los que aún no sirven a `e`.
             let ya_sirven = &self.assignments[e];
-            let (destino, _) = (0..self.nodes)
+            if let Some((destino, _)) = (0..self.nodes)
                 .filter(|n| !ya_sirven.contains(n))
                 .map(|n| (n, self.queue[n]))
                 .min_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)))
-                .expect("hay nodos fuera del conjunto del experto");
-            self.assignments[e].push(destino);
-            self.assignments[e].sort_unstable();
+            {
+                self.assignments[e].push(destino);
+                self.assignments[e].sort_unstable();
+            }
         }
 
         // Retiro con histéresis: participación <= umbral/2 → solo owner.

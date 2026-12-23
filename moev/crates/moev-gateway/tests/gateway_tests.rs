@@ -97,6 +97,10 @@ fn state(initial_milli: u64, per_min: u32, backend: Arc<dyn InferenceBackend>) -
         backend,
         limiter: Arc::new(RateLimiter::new(per_min)),
         receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x11; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
     }
 }
 
@@ -154,7 +158,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-56e-hardened");
+    assert_eq!(v["version"], "iter-59b-hardened");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -229,6 +233,10 @@ async fn cluster_header_x_cluster_id_y_kind3_en_gateway() {
         backend: Arc::new(FakeBackend { tokens: 100 }),
         limiter: Arc::new(moev_gateway::ratelimit::RateLimiter::new(60)),
         receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x56; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
     };
     let router = app(st);
 
@@ -513,6 +521,10 @@ async fn gateway_quota_persiste_tras_reinicio() {
         backend: Arc::new(FakeBackend { tokens: 100 }),
         limiter: Arc::new(RateLimiter::new(60)),
         receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x12; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
     };
     let key = generar_key(&st);
     let body = serde_json::json!({
@@ -783,6 +795,95 @@ fn audit_line_sin_secretos() {
     }
     let sin_auth = moev_gateway::audit::audit_line("GET", "/health", 200, 1, None);
     assert!(sin_auth.contains("\"key_id\":\"-\""));
+    // FE-25: key_id debe coincidir con auth::KeyId (SHA-256 de la key cruda sin "Bearer ").
+    let parsed: serde_json::Value = serde_json::from_str(&l).unwrap();
+    let expected_kid =
+        moev_gateway::auth::key_id_of(&moev_gateway::auth::digest("sk-moev-secreta-supersecreta"));
+    assert_eq!(parsed["key_id"].as_str(), Some(expected_kid.as_str()));
+}
+
+#[test]
+fn config_rechaza_imds_y_unspecified_backend_url() {
+    for bad_url in [
+        "http://169.254.169.254/latest/meta-data",
+        "http://169.254.0.1:8080",
+        "http://[::ffff:169.254.169.254]:8080",
+        "http://0.0.0.0:8080",
+        "http://[::]:8080",
+    ] {
+        let raw = format!("backend_url = \"{bad_url}\"\n");
+        assert!(
+            GatewayConfig::load_from_str(&raw).is_err(),
+            "debe bloquear backend_url={bad_url}"
+        );
+    }
+    let ok = GatewayConfig::load_from_str("backend_url = \"http://127.0.0.1:8080\"\n");
+    assert!(ok.is_ok());
+}
+
+#[tokio::test]
+async fn metrics_openmetrics_normaliza_rutas_y_message_rechaza_vacio() {
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 5 }));
+    let key = generar_key(&st);
+    let router = app(st);
+    let _ = router
+        .clone()
+        .oneshot(req_get("/health", None))
+        .await
+        .unwrap();
+    let _ = router
+        .clone()
+        .oneshot(req_get("/ruta-arbitraria-abc-123", Some(&key)))
+        .await
+        .unwrap();
+    let bad_msg = req_post(
+        "/message",
+        &key,
+        &serde_json::json!({"model": "tiny", "prompt": "   "}),
+    );
+    assert_eq!(
+        router.clone().oneshot(bad_msg).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mres = router
+        .oneshot(req_get("/metrics", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(mres.status(), StatusCode::OK);
+    let ctype = mres
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(ctype.contains("application/openmetrics-text"));
+    let body = String::from_utf8(
+        axum::body::to_bytes(mres.into_body(), 1_048_576)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(body.contains("path=\"/health\""));
+    assert!(body.contains("path=\"<unmatched>\""));
+    assert!(!body.contains("abc-123"));
+    assert!(body.ends_with("# EOF\n"));
+}
+
+#[test]
+fn receipt_signer_reserve_slot_bloquea_toctou_fe01() {
+    let signer = Arc::new(moev_gateway::ReceiptSigner::from_seed_with_cap([0x33; 32], 1));
+    let slot = signer.reserve_slot().expect("primer slot");
+    assert!(signer.is_log_capped());
+    assert!(signer.reserve_slot().is_err());
+    drop(slot);
+    assert!(!signer.is_log_capped());
+    let slot2 = signer.reserve_slot().expect("slot liberado tras drop");
+    let rcpt = signer
+        .try_issue_with_slot(slot2, "tiny", "p", &["ok".into()], 1, 1, 1_700_000_000)
+        .expect("emisión con slot");
+    assert!(rcpt.verify());
+    assert!(signer.is_log_capped());
+    assert!(signer.reserve_slot().is_err());
 }
 
 #[test]
@@ -936,6 +1037,10 @@ async fn chat_backend_olmo_envia_prompt_con_plantilla() {
         backend: Arc::new(LlamaServerBackend::new(&url, ChatTemplate::Olmo)),
         limiter: Arc::new(RateLimiter::new(60)),
         receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x13; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
     };
     let key = generar_key(&st);
     let body = serde_json::json!({
@@ -1656,6 +1761,10 @@ async fn receipt_se_consulta_desde_ledger_si_no_esta_en_memoria() {
         backend: Arc::new(FakeBackend { tokens: 10 }),
         limiter: Arc::new(RateLimiter::new(60)),
         receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x55; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
     };
     let key = generar_key(&st);
     let router = app(st);
@@ -1681,6 +1790,10 @@ async fn receipt_se_consulta_desde_ledger_si_no_esta_en_memoria() {
         backend: Arc::new(FakeBackend { tokens: 10 }),
         limiter: Arc::new(RateLimiter::new(60)),
         receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x66; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
     });
     let res = router2
         .oneshot(req_get(&format!("/v1/receipts/{rid}"), Some(&key)))

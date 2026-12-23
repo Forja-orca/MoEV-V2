@@ -5,8 +5,8 @@
 //! `key_id`. REGLAS:
 //! - JAMÁS se registra el cuerpo de la petición ni la respuesta.
 //! - JAMÁS se registra la cabecera `Authorization` en claro ni la key
-//!   cruda: la key presentada se reduce a los primeros 8 hex de su
-//!   SHA-256 (`key_id`), que es un hash y por tanto no es secreto.
+//!   cruda: se extrae el token tras `Bearer ` y se reduce a los primeros
+//!   16 hex (64 bits) de su SHA-256 (`key_id`), alineado con `auth::KeyId`.
 //! - El log es función PURA (`audit_line`) testeable; el middleware solo
 //!   cronometra y escribe.
 
@@ -29,7 +29,16 @@ pub fn audit_line(
     dur_ms: u128,
     auth_header: Option<&str>,
 ) -> String {
-    let key_id = auth_header.map_or_else(|| "-".to_string(), sha_short);
+    let key_id = auth_header.map_or_else(
+        || "-".to_string(),
+        |hv| {
+            // FE-25: retirar el esquema `Bearer ` para que `key_id` coincida
+            // exactamente con `auth::KeyId` (SHA-256 de la key cruda, no de
+            // `"Bearer <key>"`).
+            let raw = crate::auth::strip_bearer(hv).unwrap_or(hv);
+            sha_short(raw)
+        },
+    );
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());

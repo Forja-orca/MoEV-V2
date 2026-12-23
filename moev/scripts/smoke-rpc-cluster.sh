@@ -101,7 +101,7 @@ if [ "$READY" != "1" ] || [ "$RPC_W1_BUF" -lt 1 ] || [ "$RPC_W2_BUF" -lt 1 ]; th
 fi
 
 sec "ARRANQUE moev-gateway (127.0.0.1:$GW_PORT)"
-( cd "$WORK_DIR" && exec "$MOEV_GATEWAY" --config "$GATEWAY_CFG" --new-key > "$WORK_DIR/gw.out" 2> "$WORK_DIR/gw.err" ) &
+( umask 077; cd "$WORK_DIR" && exec "$MOEV_GATEWAY" --config "$GATEWAY_CFG" --new-key > "$WORK_DIR/gw.out" 2> "$WORK_DIR/gw.err" ) &
 GPID=$!
 GREADY=0
 for _ in $(seq 1 30); do
@@ -113,6 +113,7 @@ done
 log "moev_gateway_ready=$GREADY"
 log "health: $(curl -s --max-time 5 "http://127.0.0.1:$GW_PORT/health")"
 KEY="$(grep -m1 '^MOEV_GATEWAY_KEY=' "$WORK_DIR/gw.out" | cut -d= -f2- || true)"
+rm -f "$WORK_DIR/gw.out"
 if [ "$GREADY" != "1" ] || [ -z "$KEY" ]; then
   cat "$WORK_DIR/gw.err" | tee -a "$OUT_LOG"
   exit 1
@@ -124,8 +125,8 @@ C401=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json
   "http://127.0.0.1:$GW_PORT/v1/chat/completions")
 log "auth_without_key_http=$C401"
 T0=$(date +%s%N)
-C200=$(curl -s -o "$WORK_DIR/resp1.json" -w '%{http_code}' --max-time 180 \
-  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+C200=$(printf 'header = "Authorization: Bearer %s"\n' "$KEY" | curl -s -o "$WORK_DIR/resp1.json" -w '%{http_code}' --max-time 180 \
+  -K - -H 'Content-Type: application/json' \
   -d '{"model":"olmoe-7b","messages":[{"role":"user","content":"What is a Mixture-of-Experts model? Answer in one short sentence."}],"max_tokens":48,"temperature":0.0}' \
   "http://127.0.0.1:$GW_PORT/v1/chat/completions")
 T1=$(date +%s%N)
@@ -138,8 +139,8 @@ print("usage:", json.dumps(d["usage"]))
 PY
 
 sec "MULTI-TURNO REAL DISTRIBUIDO POR RPC"
-C200_MT=$(curl -s -o "$WORK_DIR/resp_mt.json" -w '%{http_code}' --max-time 180 \
-  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+C200_MT=$(printf 'header = "Authorization: Bearer %s"\n' "$KEY" | curl -s -o "$WORK_DIR/resp_mt.json" -w '%{http_code}' --max-time 180 \
+  -K - -H 'Content-Type: application/json' \
   -d '{"model":"olmoe-7b","messages":[{"role":"system","content":"You are concise."},{"role":"user","content":"My favorite number is 4."},{"role":"assistant","content":"Got it."},{"role":"user","content":"What is my favorite number? Reply with just the digit."}],"max_tokens":16,"temperature":0.0}' \
   "http://127.0.0.1:$GW_PORT/v1/chat/completions")
 log "chat_multiturn_http=$C200_MT"
@@ -151,8 +152,8 @@ print("mt_usage:", json.dumps(d["usage"]))
 PY
 
 sec "STREAMING SSE REAL DISTRIBUIDO POR RPC"
-curl -sN --max-time 180 \
-  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+printf 'header = "Authorization: Bearer %s"\n' "$KEY" | curl -sN --max-time 180 \
+  -K - -H 'Content-Type: application/json' \
   -d '{"model":"olmoe-7b","messages":[{"role":"user","content":"Name the three primary colors in one short line."}],"max_tokens":24,"temperature":0.0,"stream":true}' \
   "http://127.0.0.1:$GW_PORT/v1/chat/completions" > "$WORK_DIR/resp2.sse"
 SSE_OK=$(python - "$WORK_DIR/resp2.sse" <<'PY' | tee -a "$OUT_LOG" | awk '/^sse_has_done:/{print $2}'

@@ -651,8 +651,8 @@ impl Ewma {
     pub fn evento(&mut self, sample: u32, dt_secs: u64, peso_evento: u32) {
         let sample = sample.min(1_000);
         let peso_evento = peso_evento.min(1_000);
-        // El tiempo sin señal degrada hacia abajo (baja rápido).
-        self.decaer(dt_secs, true);
+        // El decay respeta la dirección de la señal (`hl_up` al subir, `hl_down` al bajar).
+        self.decaer(dt_secs, sample < self.valor);
         // Mezcla conservadora hacia arriba (amortiguada).
         if sample >= self.valor {
             let delta = u64::from(sample - self.valor);
@@ -733,9 +733,10 @@ pub fn seleccionar_por_rol(
         Rol::Prefill => umbrales.prefill,
         Rol::Frio => umbrales.frio,
     };
+    let mut seen = std::collections::BTreeSet::new();
     let mut elegibles: Vec<(u64, [u8; 32])> = nodos
         .iter()
-        .filter(|(_, p)| p.score() >= umbral)
+        .filter(|(id, p)| p.score() >= umbral && seen.insert(*id))
         .map(|(id, _)| {
             let mut h = Hasher::new();
             h.update(semilla_cliente);

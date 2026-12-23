@@ -12,6 +12,7 @@ moev-gateway = { path = "../moev-gateway" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 axum = "0.8"
 anyhow = "1"
+zeroize = "1"
 
 [lints.rust]
 unsafe_code = "forbid"

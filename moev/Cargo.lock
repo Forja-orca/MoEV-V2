@@ -2285,6 +2285,7 @@ dependencies = [
  "egui",
  "moev-gateway",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

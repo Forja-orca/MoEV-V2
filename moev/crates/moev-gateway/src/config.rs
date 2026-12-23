@@ -228,6 +228,17 @@ impl GatewayConfig {
                     "backend_url inválida (exige http(s):// sin espacios, userinfo, query ni fragmento): {url}"
                 )));
             }
+            if let Some(host) = extract_url_host(url) {
+                if is_blocked_backend_host(&host) {
+                    return Err(GatewayError::Config(format!(
+                        "backend_url bloqueada por política SSRF/IMDS (fail-closed): {host}"
+                    )));
+                }
+            } else {
+                return Err(GatewayError::Config(format!(
+                    "backend_url sin host válido: {url}"
+                )));
+            }
         }
         if self.port == 0 {
             return Err(GatewayError::Config("port debe ser > 0".into()));
@@ -446,4 +457,54 @@ struct QuotaSection {
     initial_milli: Option<u64>,
     mode: Option<String>,
     path: Option<String>,
+}
+
+/// Extrae el host (sin corchetes IPv6 ni puerto) de una URL `http(s)://...`.
+fn extract_url_host(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))?;
+    let authority = rest.split('/').next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    let host = if let Some(after_open) = authority.strip_prefix('[') {
+        let end = after_open.find(']')?;
+        let inner = &after_open[..end];
+        let trailing = &after_open[end + 1..];
+        if !trailing.is_empty() && !trailing.starts_with(':') {
+            return None;
+        }
+        inner
+    } else {
+        authority.split(':').next()?
+    };
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
+/// Bloquea IMDS cloud (`169.254.0.0/16`, incluido `169.254.169.254` y sus
+/// formas IPv4-mapped IPv6), direcciones no especificadas (`0.0.0.0`, `::`) y
+/// multicast en `backend_url` (fail-closed, `FE-20`).
+fn is_blocked_backend_host(host: &str) -> bool {
+    let Ok(ip) = host.parse::<IpAddr>() else {
+        return false;
+    };
+    let normalized = match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+        v4 @ IpAddr::V4(_) => v4,
+    };
+    if normalized.is_unspecified() || normalized.is_multicast() {
+        return true;
+    }
+    match normalized {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            o[0] == 169 && o[1] == 254
+        }
+        IpAddr::V6(_) => false,
+    }
 }

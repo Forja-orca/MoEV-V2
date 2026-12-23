@@ -132,6 +132,14 @@ impl SpeculativeSession {
         // la siguiente consulta del master (bug F1-3 corregido)
         let mut accepted = 0usize;
         let mut state_master = self.state.clone();
+        if proposals.is_empty() {
+            // Guard: con `k_drafts == 0`, ejecutar un paso greedy del master
+            // para garantizar progreso >= 1 token/ronda y evitar bucle infinito.
+            let logits = self.master.forward_logits(&state_master);
+            let expected = stable_argmax(&logits);
+            state_master = self.master.apply_token(&state_master, expected);
+            self.tokens.push(token_bytes(expected));
+        }
         for idx in &proposals {
             let logits = self.master.forward_logits(&state_master);
             let expected = stable_argmax(&logits);
@@ -255,15 +263,13 @@ impl SpeculativeSession {
         let accepted: usize = self.rounds.iter().map(|r| r.accepted).sum();
         let proposed: usize = self.rounds.iter().map(|r| r.proposed).sum();
         let rounds = u32::try_from(self.rounds.len()).unwrap_or(u32::MAX);
-        // contadores de sesión acotados por el tamaño de la sesión (≤ u16
-        // en el fixture): los casts no pierden rango real (R-16)
-        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+        #[allow(clippy::cast_precision_loss)]
         let alpha = if proposed == 0 {
             1.0
         } else {
-            f32::from(accepted as u16) / f32::from(proposed as u16)
+            accepted as f32 / proposed as f32
         };
-        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+        #[allow(clippy::cast_precision_loss)]
         let beta = if self.rounds.is_empty() {
             0.0
         } else {

@@ -241,7 +241,8 @@ fn canon(values: &[f32], scale: f32, quant_bits: Option<u8>) -> Vec<f32> {
             t.dequantize()
         },
         |bits| {
-            let levels = f32::from((1_u16 << (bits - 1)) - 1).max(1.0);
+            let shift = u32::from(bits.clamp(1, 16) - 1);
+            let levels = f32::from((1_u16 << shift) - 1).max(1.0);
             let s = 1.0 / levels;
             values
                 .iter()

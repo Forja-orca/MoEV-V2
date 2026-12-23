@@ -247,14 +247,16 @@ impl MapeKAgent {
             Verdict::Accept => "golden".to_string(),
             Verdict::Rollback { reason } => format!("{reason:?}"),
         };
-        let _ = self.ledger.try_append(
+        if let Err(err) = self.ledger.try_append(
             now_ms,
             LedgerKind::Verdict {
                 action: report.action.name().to_string(),
                 accepted: verdict == Verdict::Accept,
                 reason,
             },
-        );
+        ) {
+            eprintln!("AVISO moev-agent: veredicto no persistido en ledger: {err:?}");
+        }
         if verdict.is_rollback() {
             self.planner.register_rollback(report.action, now_ms);
         } else {

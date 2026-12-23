@@ -174,12 +174,27 @@ impl KvCompressor {
         let mut scales = Vec::with_capacity(vals.len().div_ceil(KV_BLOCK_ELEMS));
         let mut qs = Vec::with_capacity(vals.len());
         for block in vals.chunks(KV_BLOCK_ELEMS) {
-            let max_abs = block.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
-            // max_abs == 0 → escala 1.0 y todo cuantiza a 0 (evita div/0)
-            let scale = if max_abs > 0.0 { max_abs / qmax } else { 1.0 };
+            let max_abs = block.iter().fold(0.0_f32, |m, v| {
+                if v.is_finite() {
+                    m.max(v.abs())
+                } else {
+                    m
+                }
+            });
+            // max_abs == 0 o no finito/subnormal → escala 1.0 (evita div/0 o flip en SplitZip4)
+            let scale = if max_abs > 0.0 && max_abs.is_finite() {
+                (max_abs / qmax).max(f32::MIN_POSITIVE)
+            } else {
+                1.0
+            };
             scales.push(scale);
+            let qcap: i8 = match self.encoding {
+                KvEncoding::Int8 => 127,
+                KvEncoding::SplitZip4 => 7,
+            };
             for v in block {
-                qs.push(quantize_one(*v, scale));
+                let q = quantize_one(*v, scale).clamp(-qcap, qcap);
+                qs.push(q);
             }
         }
         // empaquetado por ÍNDICE DE ELEMENTO (no por bytes ya escritos):
@@ -193,7 +208,7 @@ impl KvCompressor {
             match self.encoding {
                 KvEncoding::Int8 => data.push(*q as u8),
                 KvEncoding::SplitZip4 => {
-                    let nib = (*q + 8) as u8 & 0x0f;
+                    let nib = ((*q).clamp(-7, 7) + 8) as u8 & 0x0f;
                     if i % 2 == 0 {
                         data.push(nib);
                     } else {

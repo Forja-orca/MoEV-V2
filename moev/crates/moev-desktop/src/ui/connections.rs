@@ -12,6 +12,7 @@ pub fn render(
     vm: &ConnectionsViewModel,
     modal: &mut KeyModal,
     auth: &AuthService,
+    rotation_error: &mut Option<String>,
 ) {
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.heading("Conexiones");
@@ -49,11 +50,15 @@ pub fn render(
                 Ok(nueva) => {
                     // La nueva key vuelve al modal de una sola vez (B11).
                     *modal = KeyModal::new(nueva);
+                    *rotation_error = None;
                 }
                 Err(e) => {
-                    ui.colored_label(egui::Color32::RED, format!("rotación falló: {e}"));
+                    *rotation_error = Some(format!("rotación falló: {e}"));
                 }
             }
+        }
+        if let Some(err) = rotation_error.as_deref() {
+            ui.colored_label(egui::Color32::RED, err);
         }
     });
 }
