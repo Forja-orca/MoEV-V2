@@ -1779,3 +1779,13 @@ Las actas detalladas de `iter-36..iter-53` viven en `docs/historial/`.
 | `iter-56d`: benchmark real single-node vs 2w RPC loopback (`gpt-oss-20b` `PM` `10.120,7→318,1 MB`, `eval 3,71 tok/s`; `qwen3-30b-a3b` `PM` `13.969,0→271,4 MB`, `eval 5,12 tok/s`), `6/6` `CLCR1` verificados, hallazgo PE MSVC `/STACK:16777216`, pin #17 y docs sincronizados | `evidence/iter56d-rpc-cluster-real.log`, `pins/ITER56_CLUSTER_PROOF.sha256`, `docs/{ITER56_CLUSTER_EVIDENCE,AUDIT_ITER56,ROTACION_FRACTAL,LAN_WAN_RPC_GUIDE}.md`, `SECURITY.md`, `README.md`, `moev/README*.md`, `.github/workflows/ci-raiz.yml` | `ITER56D_RPC_CLUSTER_OK`, `sk_moev_occurrences=0`, `gguf_original_unchanged=1`, `SHA-256 271664c2…9f1b` (`17/17` pins) |
 
 - **Acta y detalle**: [`docs/AUDIT_ITER56.md`](docs/AUDIT_ITER56.md) · [`docs/ITER56_CLUSTER_EVIDENCE.md`](docs/ITER56_CLUSTER_EVIDENCE.md) · [`docs/AUDIT_FULL_WORKFLOW_ITER56.md`](docs/AUDIT_FULL_WORKFLOW_ITER56.md) · [`docs/historial/LEDGER-iter56-entrada-20261223.md`](docs/historial/LEDGER-iter56-entrada-20261223.md).
+
+---
+
+## Iteración 57 — 2026-12-23 (calibración GPU `Tesla T4`, `ADR-024`, `moev-ffi -ngl` y enmienda `ADR-014`)
+
+| Cambio | Archivo(s) | Evidencia |
+| --- | --- | --- |
+| `iter-57b/c/d`: benchmark real `Tesla T4` (`pp512 = 4.089,81`, `tg128 = 196,87 tok/s`), `ADR-024`, `HardwareClass::GpuT4` (`8,0 RH/h`, `hw_tag = 4`, paridad `1:1`), `load_with_gpu_layers`, pin #18 | `evidence/iter57b-colab-t4-cuda-bench.log`, `pins/ITER57B_COLAB_T4_PROOF.sha256`, `docs/ADR-024-gpu-hardware-classes.md`, `crates/moev-core/src/{credit,cluster}.rs`, `crates/moev-ffi/{build.rs,src/llama.rs,tests/gpu_en_comite.rs}`, `crates/moev-gateway/src/config.rs` | PR [#19](https://github.com/Forja-orca/MoEV-V2/pull/19) (`53daa67`, CI 5/5 `success`, `18/18` pins) |
+| `iter-57e`: `moev-ffi -ngl 99` real en `Tesla T4` (`17/17` capas, `3.961,35 MiB`, `EXACT_TOKENS=false`, `EXACT_RECEIPT=false` `CPU↔CUDA sm_75`), autodetección `libnccl.so*`, `ADR-024 §5`, pin #19 | `evidence/iter57e-colab-t4-ffi-ngl.log`, `pins/ITER57E_COLAB_T4_FFI_PROOF.sha256`, `crates/moev-ffi/build.rs`, `docs/ADR-024-gpu-hardware-classes.md`, `.github/workflows/ci-raiz.yml` | PR [#20](https://github.com/Forja-orca/MoEV-V2/pull/20) (`575435a`, CI `51239216861` 5/5 `success`, `19/19` pins `OK`) |
+| `iter-57f`: enmienda documental «homogéneo por clase» en `ADR-014`, `SECURITY.md`, `HANDOFF_SECURITY.md`, `README.md`, `moev/README*.md` y badge `iter--57` | `DECISIONES.md`, `SECURITY.md`, `docs/HANDOFF_SECURITY.md`, `README.md`, `moev/README.md`, `moev/README.es.md`, `LEDGER.md` | PR #21 (solo docs) |
