@@ -672,6 +672,11 @@ mod tests {
         assert!(bad_dist.verify(&vk).is_err());
     }
 
+    // Bajo Miri, firmar y verificar 8-24 claves Ed25519 añade ~5 min de
+    // aritmética de curva redundante; las rutas Ed25519/Merkle/CLCR1 siguen
+    // cubiertas por `test_cluster_receipt_verify`, `_tampering` y
+    // `test_single_node_cluster_still_works`.
+    #[cfg(not(miri))]
     #[test]
     fn test_cluster_cu_distribution_8_nodes() {
         let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
@@ -685,6 +690,7 @@ mod tests {
         assert_eq!(rcpt.dust_milli, 8);
     }
 
+    #[cfg(not(miri))]
     #[test]
     fn test_cluster_cu_distribution_16_nodes_scaled_bonus() {
         let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
@@ -708,10 +714,13 @@ mod tests {
         assert_eq!(scaled_coord_bonus_mille(4), 106);
         assert_eq!(scaled_coord_bonus_mille(24), COORD_BONUS_CAP_MILLE);
         assert_eq!(scaled_coord_bonus_mille(100), COORD_BONUS_CAP_MILLE);
-        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
-        let (rcpt, coord_key) = build_cluster_receipt(24, w8, 532_800);
-        rcpt.verify(&coord_key.verifying_key()).expect("valid 24");
-        assert!(rcpt.coord_bonus_milli <= rcpt.net_pool_milli * 250 / 1_000);
+        #[cfg(not(miri))]
+        {
+            let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+            let (rcpt, coord_key) = build_cluster_receipt(24, w8, 532_800);
+            rcpt.verify(&coord_key.verifying_key()).expect("valid 24");
+            assert!(rcpt.coord_bonus_milli <= rcpt.net_pool_milli * 250 / 1_000);
+        }
     }
 
     #[test]
