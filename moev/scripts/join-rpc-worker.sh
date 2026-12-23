@@ -49,22 +49,29 @@ if not (1 <= port <= 65535):
 threads = int(threads_s)
 if threads < 1:
     raise SystemExit(f"Threads inválido: {threads}")
-if host not in ("localhost", "127.0.0.1", "::1") and not allow:
-    ip = ipaddress.ip_address(host.strip("[]"))
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+host_clean = host.strip("[]")
+if host_clean not in ("localhost", "127.0.0.1", "::1") and not allow:
+    ip = ipaddress.ip_address(host_clean)
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip == ipaddress.ip_address("fd00:ec2::254") or ip in ipaddress.ip_network("fe80::/10"):
+            raise SystemExit(f"RECHAZADO (fail-closed): {host} es IMDS/link-local IPv6.")
+        elif ip.packed[:12] == b"\x00" * 12 and not ip.is_unspecified and not ip.is_loopback:
+            ip = ipaddress.IPv4Address(ip.packed[12:])
     # NO confiar en ip.is_private (incluye 0.0.0.0, :: y RFC 5737).
-    # Bloquear también link-local 169.254.0.0/16 (IMDS cloud 169.254.169.254, FE-20).
+    # Bloquear IMDS cloud (169.254.0.0/16, 100.100.100.200, fd00:ec2::254, FE-20).
     imds_net = ipaddress.ip_network("169.254.0.0/16")
-    if ip.is_unspecified or ip.is_multicast or ip.is_reserved or (isinstance(ip, ipaddress.IPv4Address) and ip in imds_net):
-        raise SystemExit(f"RECHAZADO (fail-closed): {host} es unspecified/multicast/reservada/link-local.")
+    alibaba_imds = ipaddress.ip_address("100.100.100.200")
+    if ip.is_unspecified or ip.is_multicast or ip.is_reserved or (isinstance(ip, ipaddress.IPv4Address) and (ip in imds_net or ip == alibaba_imds)):
+        raise SystemExit(f"RECHAZADO (fail-closed): {host} es unspecified/multicast/reservada/IMDS.")
     v4_nets = (
         ipaddress.ip_network("10.0.0.0/8"),
         ipaddress.ip_network("172.16.0.0/12"),
         ipaddress.ip_network("192.168.0.0/16"),
         ipaddress.ip_network("100.64.0.0/10"),
     )
-    v6_nets = (ipaddress.ip_network("fc00::/7"), ipaddress.ip_network("fe80::/10"))
+    v6_nets = (ipaddress.ip_network("fc00::/7"),)
     safe = ip.is_loopback or (
         any(ip in n for n in v4_nets) if isinstance(ip, ipaddress.IPv4Address) else any(ip in n for n in v6_nets)
     )
@@ -72,7 +79,9 @@ if host not in ("localhost", "127.0.0.1", "::1") and not allow:
         raise SystemExit(f"RECHAZADO (fail-closed): {host} no es IP privada/loopback/VPN y ggml-rpc no autentica.")
 PY
 
-ARGS=(-H "$HOST" -p "$PORT" -t "$THREADS")
+BIND_ADDR="${HOST#[}"
+BIND_ADDR="${BIND_ADDR%]}"
+ARGS=(-H "$BIND_ADDR" -p "$PORT" -t "$THREADS")
 if [ -n "$CACHE_DIR" ]; then
   mkdir -p "$CACHE_DIR"
   export LLAMA_CACHE="$CACHE_DIR"

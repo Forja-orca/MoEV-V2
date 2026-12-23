@@ -44,10 +44,10 @@ cmake --build "$B5/llama-a64-det" -j2 --target llama > "$B5/build-a64-det.log" 2
 echo "aarch64 determinista OK: $(du -h "$B5/llama-a64-det/src/libllama.a" | cut -f1)"
 df -h / | awk 'NR==2{print "disco: "$4" libres"}'
 
-cd "$MOEV"
+cd "$MOEV" || exit 1
 echo "== [3] test FFI x86_64 (libllama determinista) =="
 export MOEV_LLAMA_BUILD="$B5/llama-x86-det"
-/home/z/.cargo/bin/cargo test -p moev-ffi --release --features llama \
+/home/z/.cargo/bin/cargo test --locked -p moev-ffi --release --features llama \
   --test qwen_en_comite -- --nocapture > "$B5/x86-det-run.log" 2>&1 \
   || { tail -10 "$B5/x86-det-run.log"; exit 1; }
 grep -E "CROSS_DIGEST|BIT_A_BIT_PASS" "$B5/x86-det-run.log" | head -3
@@ -56,7 +56,7 @@ echo "== [4] test FFI aarch64 bajo QEMU (libllama determinista) =="
 export MOEV_LLAMA_BUILD="$B5/llama-a64-det"
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$SYS/usr/bin/aarch64-linux-gnu-gcc-14"
 export RUSTFLAGS="-C link-arg=--sysroot=$SYS/usr/aarch64-linux-gnu"
-/home/z/.cargo/bin/cargo test -p moev-ffi --release --target aarch64-unknown-linux-gnu \
+/home/z/.cargo/bin/cargo test --locked -p moev-ffi --release --target aarch64-unknown-linux-gnu \
   --features llama --test qwen_en_comite --no-run > "$B5/cargo-a64-det.log" 2>&1 \
   || { tail -10 "$B5/cargo-a64-det.log"; exit 1; }
 A64_BIN=$(find target/aarch64-unknown-linux-gnu/release -name "qwen_en_comite-*" -type f | head -1)

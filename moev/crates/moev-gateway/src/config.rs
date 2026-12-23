@@ -77,6 +77,8 @@ impl ModelClass {
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "tiny"
+            | "smoke"
+            | "qwen2.5-0.5b-q2_k"
             | "olmoe-7b"
             | "allenai/OLMoE-1B-7B-0924-Instruct"
             | "allenai/OLMoE-1B-7B-0125-Instruct" => Some(Self::Tiny),
@@ -166,6 +168,10 @@ pub struct GatewayConfig {
     pub cluster_active_nodes: usize,
     /// Capacidad agregada en `mRH/h` del clúster; `None` = solo este nodo.
     pub cluster_rh_per_hour_mille: Option<u64>,
+    /// Lista opcional de claves públicas Ed25519 (64 hex minúsculas) permitidas
+    /// para `/v1/audit/{challenge,verdict}`. Vacía = modo demo (se marca
+    /// `auditor_pubkey_registered: false` en las respuestas).
+    pub audit_allowed_pubkeys: Vec<String>,
 }
 
 impl Default for GatewayConfig {
@@ -194,6 +200,7 @@ impl Default for GatewayConfig {
             cluster_id: None,
             cluster_active_nodes: 1,
             cluster_rh_per_hour_mille: None,
+            audit_allowed_pubkeys: Vec::new(),
         }
     }
 }
@@ -272,6 +279,18 @@ impl GatewayConfig {
             if rh == 0 {
                 return Err(GatewayError::Config(
                     "cluster_rh_per_hour_mille debe ser > 0".into(),
+                ));
+            }
+        }
+        for pk_hex in &self.audit_allowed_pubkeys {
+            let Some(bytes) = crate::receipts::decode_hex::<32>(pk_hex) else {
+                return Err(GatewayError::Config(
+                    "audit_allowed_pubkeys exige 64 caracteres hex minúsculos".into(),
+                ));
+            };
+            if ed25519_dalek::VerifyingKey::from_bytes(&bytes).is_err() {
+                return Err(GatewayError::Config(
+                    "audit_allowed_pubkeys contiene una clave Ed25519 inválida".into(),
                 ));
             }
         }
@@ -392,6 +411,9 @@ impl GatewayConfig {
         if let Some(rh) = f.cluster_rh_per_hour_mille {
             c.cluster_rh_per_hour_mille = Some(rh);
         }
+        if let Some(pks) = f.audit_allowed_pubkeys {
+            c.audit_allowed_pubkeys = pks;
+        }
         c.validate()?;
         Ok(c)
     }
@@ -449,6 +471,7 @@ struct ConfigFile {
     cluster_id: Option<String>,
     cluster_active_nodes: Option<usize>,
     cluster_rh_per_hour_mille: Option<u64>,
+    audit_allowed_pubkeys: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -486,15 +509,71 @@ fn extract_url_host(url: &str) -> Option<String> {
     }
 }
 
-/// Bloquea IMDS cloud (`169.254.0.0/16`, incluido `169.254.169.254` y sus
-/// formas IPv4-mapped IPv6), direcciones no especificadas (`0.0.0.0`, `::`) y
-/// multicast en `backend_url` (fail-closed, `FE-20`).
+/// Detecta codificaciones IPv4 no canónicas (decimal, octal, hex o abreviada,
+/// p. ej. `2852039166`, `0xa9fea9fe`, `0251.0376.0251.0376`, `169.254.43518`).
+fn is_numeric_noncanonical_ipv4(host: &str) -> bool {
+    let trimmed = host.trim_end_matches('.');
+    if trimmed.is_empty() {
+        return true;
+    }
+    let labels: Vec<&str> = trimmed.split('.').collect();
+    let all_numeric = labels.iter().all(|lbl| {
+        if lbl.is_empty() {
+            return false;
+        }
+        lbl.strip_prefix("0x")
+            .or_else(|| lbl.strip_prefix("0X"))
+            .map_or_else(
+                || lbl.bytes().all(|b| b.is_ascii_digit()),
+                |hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+            )
+    });
+    if !all_numeric {
+        return false;
+    }
+    // Si todo es numérico, solo se acepta forma canónica `a.b.c.d` sin ceros a
+    // la izquierda ni trailing dot.
+    !(trimmed == host
+        && host.parse::<std::net::Ipv4Addr>().is_ok()
+        && labels.len() == 4
+        && labels.iter().all(|l| l.len() == 1 || !l.starts_with('0')))
+}
+
+/// Bloquea IMDS cloud (`169.254.0.0/16`, `100.100.100.200`, `fd00:ec2::254`,
+/// formas IPv4-mapped e IPv4-compatible `::169.254.169.254`), link-local IPv6
+/// (`fe80::/10`), formas IPv4 numéricas no canónicas, direcciones no
+/// especificadas (`0.0.0.0`, `::`) y multicast en `backend_url` (`FE-20`).
 fn is_blocked_backend_host(host: &str) -> bool {
+    if is_numeric_noncanonical_ipv4(host) {
+        return true;
+    }
     let Ok(ip) = host.parse::<IpAddr>() else {
         return false;
     };
     let normalized = match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+        IpAddr::V6(v6) => {
+            let segs = v6.segments();
+            // AWS EC2 IPv6 IMDS (`fd00:ec2::254`)
+            if segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254] {
+                return true;
+            }
+            // link-local IPv6 (`fe80::/10`)
+            if (segs[0] & 0xffc0) == 0xfe80 {
+                return true;
+            }
+            v6.to_ipv4_mapped().map_or_else(
+                || {
+                    if segs[..6] == [0, 0, 0, 0, 0, 0] && !v6.is_unspecified() && !v6.is_loopback()
+                    {
+                        let oct = v6.octets();
+                        IpAddr::V4(std::net::Ipv4Addr::new(oct[12], oct[13], oct[14], oct[15]))
+                    } else {
+                        IpAddr::V6(v6)
+                    }
+                },
+                IpAddr::V4,
+            )
+        }
         v4 @ IpAddr::V4(_) => v4,
     };
     if normalized.is_unspecified() || normalized.is_multicast() {
@@ -503,7 +582,7 @@ fn is_blocked_backend_host(host: &str) -> bool {
     match normalized {
         IpAddr::V4(v4) => {
             let o = v4.octets();
-            o[0] == 169 && o[1] == 254
+            (o[0] == 169 && o[1] == 254) || o == [100, 100, 100, 200]
         }
         IpAddr::V6(_) => false,
     }

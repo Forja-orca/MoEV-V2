@@ -65,7 +65,10 @@ SAFE_V6_NETS = (
     ipaddress.ip_network("fe80::/10"),  # link-local IPv6
 )
 HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
-IMDS_IP = ipaddress.ip_address("169.254.169.254")
+IMDS_V4 = ipaddress.ip_address("100.100.100.200")
+IMDS_V6 = ipaddress.ip_address("fd00:ec2::254")
+LINK_LOCAL_V4 = ipaddress.ip_network("169.254.0.0/16")
+LINK_LOCAL_V6 = ipaddress.ip_network("fe80::/10")
 
 
 def ps_quote(val: str) -> str:
@@ -79,15 +82,22 @@ def is_safe_private_host(host: str) -> bool:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return False
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip == IMDS_V6 or ip in LINK_LOCAL_V6:
+            return False
+        elif ip.packed[:12] == b"\x00" * 12 and not ip.is_unspecified and not ip.is_loopback:
+            ip = ipaddress.IPv4Address(ip.packed[12:])
     # NO depender de ip.is_private (Python devuelve True para 0.0.0.0, :: y RFC 5737).
-    # Rechazar también IMDS cloud (169.254.169.254, FE-20).
-    if ip.is_unspecified or ip.is_multicast or ip.is_reserved or ip == IMDS_IP:
+    # Bloquear IMDS cloud (169.254.0.0/16, 100.100.100.200, fd00:ec2::254) y fe80::/10.
+    if ip.is_unspecified or ip.is_multicast or ip.is_reserved:
         return False
     if ip.is_loopback:
         return True
     if isinstance(ip, ipaddress.IPv4Address):
+        if ip in LINK_LOCAL_V4 or ip == IMDS_V4:
+            return False
         return any(ip in net for net in SAFE_V4_NETS)
     return any(ip in net for net in SAFE_V6_NETS)
 
@@ -210,7 +220,7 @@ def build_plan(args: argparse.Namespace) -> str:
             "",
             "# 1b. Alternativa sin VPN (túnel SSH cifrado desde el coordinador):",
             *[
-                f"ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L {shlex.quote(f'{15000 + i}:' + (f'[{h}]' if ':' in h else h) + f':{p}')} {shlex.quote('usuario@' + h)} &"
+                f"ssh -N -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L {shlex.quote(f'{15000 + i}:' + (f'[{h}]' if ':' in h else h) + f':{p}')} {shlex.quote('usuario@' + h)} &"
                 for i, (h, p) in enumerate(workers, 1)
             ],
             f"#    Paso 2 apunta ya al túnel local: --rpc {coord_rpc_arg}",

@@ -69,7 +69,7 @@ pub use receipts::{
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-61-privacy-planner";
+pub const GATEWAY_VERSION: &str = "iter-65-hardened";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///
@@ -110,6 +110,27 @@ pub async fn run_with_state(
     Ok(())
 }
 
+#[cfg(unix)]
+async fn shutdown_signal() {
+    use tokio::signal::unix::{signal, SignalKind};
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    let mut term = signal(SignalKind::terminate()).ok();
+    let terminate = async {
+        if let Some(ref mut sig) = term {
+            let _ = sig.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+}
+
+#[cfg(not(unix))]
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }

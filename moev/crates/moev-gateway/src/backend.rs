@@ -231,9 +231,7 @@ impl LlamaServerBackend {
             .timeout(std::time::Duration::from_secs(30))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server /apply-template: {e}")))?;
-        let v: serde_json::Value = resp
-            .into_json()
-            .map_err(|e| GatewayError::Backend(format!("apply-template no-JSON: {e}")))?;
+        let v = read_bounded_json(resp, "apply-template")?;
         v.get("prompt")
             .and_then(serde_json::Value::as_str)
             .map(String::from)
@@ -255,7 +253,7 @@ impl InferenceBackend for LlamaServerBackend {
             "prompt": self.render_prompt(&req.messages)?,
             "n_predict": n_predict,
             "temperature": req.temperature.unwrap_or(0.7),
-            "cache_prompt": true,
+            "cache_prompt": false,
             "stream": false,
         });
         if let Some(stop) = &req.stop {
@@ -274,9 +272,7 @@ impl InferenceBackend for LlamaServerBackend {
             .timeout(std::time::Duration::from_secs(self.timeout_secs))
             .send_json(body)
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
-        let v: serde_json::Value = resp
-            .into_json()
-            .map_err(|e| GatewayError::Backend(format!("respuesta no-JSON: {e}")))?;
+        let v = read_bounded_json(resp, "respuesta")?;
         if let Some(err) = v.get("error") {
             let msg = err
                 .get("message")
@@ -314,7 +310,7 @@ impl InferenceBackend for LlamaServerBackend {
             "prompt": self.render_prompt(&req.messages)?,
             "n_predict": n_predict,
             "temperature": req.temperature.unwrap_or(0.7),
-            "cache_prompt": true,
+            "cache_prompt": false,
             "stream": true,
         });
         if let Some(stop) = &req.stop {
@@ -340,12 +336,32 @@ impl InferenceBackend for LlamaServerBackend {
             reported_prompt_tokens: None,
             pending_usage: None,
             raw_bytes: 0,
+            non_data_lines: 0,
         }))
     }
 }
 
+/// Tope de cuerpo JSON devuelto por el backend (`2 MiB`, evita OOM upstream).
+const MAX_BACKEND_JSON_BYTES: usize = 2 * 1024 * 1024;
+
+/// Tope de líneas SSE consecutivas sin prefijo `data:` (evita bucle keepalive).
+const MAX_CONSECUTIVE_NON_DATA_LINES: usize = 1_000;
+
 /// Tope de longitud de una línea SSE upstream (`1 MiB`, `FE-14`).
 const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
+
+/// Lee y deserializa un cuerpo JSON del backend acotado a `MAX_BACKEND_JSON_BYTES`.
+fn read_bounded_json(resp: ureq::Response, label: &str) -> Result<serde_json::Value, GatewayError> {
+    let mut buf = Vec::new();
+    resp.into_reader()
+        .take((MAX_BACKEND_JSON_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| GatewayError::Backend(format!("{label} lectura falló: {e}")))?;
+    if buf.len() > MAX_BACKEND_JSON_BYTES {
+        return Err(GatewayError::Backend(format!("{label} excede 2 MiB")));
+    }
+    serde_json::from_slice(&buf).map_err(|e| GatewayError::Backend(format!("{label} no-JSON: {e}")))
+}
 
 /// Iterador de deltas sobre el SSE de llama-server (`/completion` con
 /// `stream: true`): cada línea `data: {...}` con campo `content` es un
@@ -361,6 +377,7 @@ struct LlamaStreamIter {
     reported_prompt_tokens: Option<u64>,
     pending_usage: Option<(u64, Option<u64>)>,
     raw_bytes: usize,
+    non_data_lines: usize,
 }
 
 /// Extrae el conteo real de tokens generados de un evento JSON de llama-server.
@@ -446,6 +463,7 @@ impl LlamaStreamIter {
 impl Iterator for LlamaStreamIter {
     type Item = Result<StreamChunk, GatewayError>;
 
+    #[allow(clippy::too_many_lines)]
     fn next(&mut self) -> Option<Self::Item> {
         if self.done {
             return self
@@ -469,8 +487,16 @@ impl Iterator for LlamaStreamIter {
             };
             let data = line.trim();
             let Some(rest) = data.strip_prefix("data:") else {
+                self.non_data_lines = self.non_data_lines.saturating_add(1);
+                if self.non_data_lines > MAX_CONSECUTIVE_NON_DATA_LINES {
+                    self.done = true;
+                    return Some(Err(GatewayError::Backend(
+                        "demasiadas líneas SSE keepalive consecutivas sin data:".into(),
+                    )));
+                }
                 continue;
             };
+            self.non_data_lines = 0;
             let data = rest.trim_start();
             if data == "[DONE]" {
                 return self.finish_stream();
@@ -584,6 +610,7 @@ mod tests {
             reported_prompt_tokens: None,
             pending_usage: None,
             raw_bytes: 0,
+            non_data_lines: 0,
         }
     }
 

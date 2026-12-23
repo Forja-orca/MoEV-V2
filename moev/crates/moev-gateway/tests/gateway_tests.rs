@@ -158,7 +158,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-61-privacy-planner");
+    assert_eq!(v["version"], "iter-65-hardened");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -1117,6 +1117,204 @@ async fn privacy_tier_y_hardware_class_headers_fail_closed() {
         .is_some_and(|s| s.contains("2507.16372")));
 }
 
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+async fn iter65_hardening_tee_message_headers_imds_y_auditoria() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{AuditChallenge, AuditVerdict, VerdictKind};
+    use moev_gateway::receipts::encode_hex;
+
+    // 1. `tee_tier_a = true` en TOML NUNCA falsifica `/health.tee_attested` ni
+    //    permite `TierA` en `/v1/chat/completions` ni en `/message`.
+    let mut cfg = GatewayConfig {
+        volatile_keys: true,
+        tee_tier_a: true,
+        ..GatewayConfig::default()
+    };
+    let aud_key = SigningKey::from_bytes(&[0x51; 32]);
+    let pk_hex = encode_hex(aud_key.verifying_key().as_bytes());
+    cfg.audit_allowed_pubkeys = vec![pk_hex.clone()];
+    let st = AppState {
+        auth: Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap()),
+        config: Arc::new(cfg),
+        quota: Arc::new(VolatileQuota::new(100_000)),
+        backend: Arc::new(FakeBackend { tokens: 4 }),
+        limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x65; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+    };
+    let key = generar_key(&st);
+    let router = app(st);
+
+    let hres = router
+        .clone()
+        .oneshot(req_get("/health", None))
+        .await
+        .unwrap();
+    assert_eq!(hres.status(), StatusCode::OK);
+    assert_eq!(
+        hres.headers()
+            .get("x-content-type-options")
+            .and_then(|v| v.to_str().ok()),
+        Some("nosniff")
+    );
+    assert_eq!(
+        hres.headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    let hv = body_json(hres).await;
+    assert_eq!(hv["tee_attested"], false);
+    assert_eq!(hv["audit_pubkey_allowlist_configured"], true);
+
+    let msg_a = Request::builder()
+        .method("POST")
+        .uri("/message")
+        .header("authorization", format!("Bearer {key}"))
+        .header("content-type", "application/json")
+        .header("x-privacy-tier", "tier-a")
+        .body(Body::from(
+            r#"{"model":"tiny","prompt":"hola","max_tokens":4}"#,
+        ))
+        .unwrap();
+    assert_eq!(
+        router.clone().oneshot(msg_a).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    let msg_b = Request::builder()
+        .method("POST")
+        .uri("/message")
+        .header("authorization", format!("Bearer {key}"))
+        .header("content-type", "application/json")
+        .header("x-privacy-tier", "tier-b")
+        .body(Body::from(
+            r#"{"model":"tiny","prompt":"hola","max_tokens":4}"#,
+        ))
+        .unwrap();
+    let msg_res = router.clone().oneshot(msg_b).await.unwrap();
+    assert_eq!(msg_res.status(), StatusCode::OK);
+    let mv = body_json(msg_res).await;
+    assert_eq!(mv["privacy_tier"], "tier-b");
+    assert!(mv["privacy_disclosure"].as_str().is_some());
+
+    // 2. Allowlist de auditores rechaza clave ajena; desafío duplicado rechazado.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let rogue = SigningKey::from_bytes(&[0x99; 32]);
+    let ch_rogue = AuditChallenge::sign([0xCD; 32], 1, 2, now - 5, now, &rogue).unwrap();
+    let ch_rogue_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch_rogue.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch_rogue.receipt_hash),
+        "accused_node_id": 1,
+        "challenger_node_id": 2,
+        "receipt_ts_secs": now - 5,
+        "created_ts_secs": now,
+        "pubkey_hex": encode_hex(rogue.verifying_key().as_bytes()),
+        "sig_hex": encode_hex(&ch_rogue.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_rogue_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let ch_ok = AuditChallenge::sign([0xEF; 32], 1, 2, now - 5, now, &aud_key).unwrap();
+    let ch_ok_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch_ok.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch_ok.receipt_hash),
+        "accused_node_id": 1,
+        "challenger_node_id": 2,
+        "receipt_ts_secs": now - 5,
+        "created_ts_secs": now,
+        "pubkey_hex": pk_hex,
+        "sig_hex": encode_hex(&ch_ok.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_ok_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_ok_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let verd = AuditVerdict::sign(
+        ch_ok.challenge_id,
+        1,
+        2,
+        VerdictKind::Valid,
+        0,
+        now,
+        &aud_key,
+    )
+    .unwrap();
+    let v_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&verd.challenge_id),
+        "accused_node_id": 1,
+        "auditor_node_id": 2,
+        "kind": 0,
+        "max_delta": 0,
+        "ts_secs": now,
+        "pubkey_hex": pk_hex,
+        "sig_hex": encode_hex(&verd.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/verdict", &key, &v_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    // Replay del mismo veredicto rechazado (400).
+    assert_eq!(
+        router
+            .oneshot(req_post("/v1/audit/verdict", &key, &v_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // 3. IMDS extendido / IPv4 no canónico rechazados y alias `smoke` aceptado.
+    assert!(moev_gateway::config::ModelClass::from_name("smoke").is_some());
+    assert!(moev_gateway::config::ModelClass::from_name("qwen2.5-0.5b-q2_k").is_some());
+    for bad_url in [
+        "http://100.100.100.200/latest",
+        "http://[fd00:ec2::254]/latest",
+        "http://[fe80::1]:8080",
+        "http://[::169.254.169.254]:8080",
+        "http://2852039166/latest",
+        "http://0xa9fea9fe/latest",
+        "http://0251.0376.0251.0376/latest",
+    ] {
+        assert!(
+            GatewayConfig::load_from_str(&format!("backend_url = \"{bad_url}\"")).is_err(),
+            "debió bloquear {bad_url}"
+        );
+    }
+}
+
 #[test]
 fn rate_limit_map_acotado() {
     // P4 (revisión): el map de subjects tiene tope duro (fail-closed al
@@ -1706,7 +1904,7 @@ async fn chat_backend_envia_stop_seed_y_usa_tokens_evaluated() {
         let bodies = captured.lock().unwrap();
         serde_json::from_str(&bodies[1]).expect("cuerpo /completion JSON")
     };
-    assert_eq!(comp["cache_prompt"], true);
+    assert_eq!(comp["cache_prompt"], false);
     assert_eq!(comp["stop"], serde_json::json!(["END"]));
     assert_eq!(comp["seed"], 42);
 }

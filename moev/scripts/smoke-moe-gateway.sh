@@ -10,6 +10,7 @@
 # Variables opcionales: MOEV_GGUF, LLAMA_SERVER, MOEV_GATEWAY, GATEWAY_CFG,
 # WORK_DIR, OUT_LOG, LLAMA_PORT, GW_PORT.
 set -u
+umask 077
 
 PROFILE="${1:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -185,13 +186,15 @@ curl -s --max-time 5 -w '\nHTTP_STATUS=%{http_code}\n' "http://127.0.0.1:$GW_POR
 sec "GET /v1/models SIN auth (esperado 401)"
 curl -s --max-time 5 -w '\nHTTP_STATUS=%{http_code}\n' "http://127.0.0.1:$GW_PORT/v1/models" | tee -a "$OUT_LOG"
 
+auth_cfg() { printf 'header = "Authorization: Bearer %s"\n' "$KEY"; }
+
 sec "GET /v1/models CON auth (esperado 200)"
-curl -s --max-time 5 -w '\nHTTP_STATUS=%{http_code}\n' -H "Authorization: Bearer $KEY" "http://127.0.0.1:$GW_PORT/v1/models" | tee -a "$OUT_LOG"
+auth_cfg | curl -s --max-time 5 -w '\nHTTP_STATUS=%{http_code}\n' -K - "http://127.0.0.1:$GW_PORT/v1/models" | tee -a "$OUT_LOG"
 
 sec "POST /v1/chat/completions NO-stream INSTRUCT (model=$MODEL_ID, 1 turno)"
 T0=$(date +%s%N)
-curl -s --max-time 300 -o "$WORK_DIR/resp1.json" -w 'HTTP_STATUS=%{http_code} time_total_s=%{time_total}\n' \
-  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+auth_cfg | curl -s --max-time 300 -o "$WORK_DIR/resp1.json" -w 'HTTP_STATUS=%{http_code} time_total_s=%{time_total}\n' \
+  -K - -H "Content-Type: application/json" \
   -d "{\"model\":\"$MODEL_ID\",\"messages\":[{\"role\":\"user\",\"content\":\"What is 2+2? Answer with one word.\"}],\"max_tokens\":$MAXTOK,\"temperature\":0.2}" \
   "http://127.0.0.1:$GW_PORT/v1/chat/completions" | tee -a "$OUT_LOG"
 T1=$(date +%s%N)
@@ -229,7 +232,7 @@ print("instruct_check_all=" + str(int(all(checks.values()))))
 PY
 
 sec "POST /v1/chat/completions STREAM SSE (model=$MODEL_ID)"
-curl -sN --max-time 300 -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+auth_cfg | curl -sN --max-time 300 -K - -H "Content-Type: application/json" \
   -d "{\"model\":\"$MODEL_ID\",\"messages\":[{\"role\":\"user\",\"content\":\"Name the three primary colors. Answer briefly.\"}],\"max_tokens\":$STREAM_MAXTOK,\"temperature\":0.2,\"stream\":true}" \
   "http://127.0.0.1:$GW_PORT/v1/chat/completions" > "$WORK_DIR/resp2.sse"
 log "sse_bytes=$(stat -c '%s' "$WORK_DIR/resp2.sse")"
@@ -263,8 +266,8 @@ print("sse_check_all=" + str(int(all(checks.values()))))
 PY
 
 sec "POST /v1/chat/completions NO-stream MULTI-TURNO (system + user + assistant + user)"
-curl -s --max-time 300 -o "$WORK_DIR/resp3.json" -w 'HTTP_STATUS=%{http_code} time_total_s=%{time_total}\n' \
-  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+auth_cfg | curl -s --max-time 300 -o "$WORK_DIR/resp3.json" -w 'HTTP_STATUS=%{http_code} time_total_s=%{time_total}\n' \
+  -K - -H "Content-Type: application/json" \
   -d "{\"model\":\"$MODEL_ID\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a concise assistant.\"},{\"role\":\"user\",\"content\":\"Hi\"},{\"role\":\"assistant\",\"content\":\"Hello!\"},{\"role\":\"user\",\"content\":\"What is 2+2? Answer with one word.\"}],\"max_tokens\":$MAXTOK,\"temperature\":0.2}" \
   "http://127.0.0.1:$GW_PORT/v1/chat/completions" | tee -a "$OUT_LOG"
 log "--- response body (multi-turno) ---"
@@ -292,4 +295,8 @@ sec "CIERRE"
 log "date_utc_end: $(date -u +%FT%TZ)"
 LEAKS=$(grep -c "sk-moev-" "$OUT_LOG" || true)
 log "key_leak_check_sk_moev_occurrences=$LEAKS"
+if [ "$LEAKS" -gt 0 ]; then
+  echo "ERROR: fuga de sk-moev- detectada en $OUT_LOG" >&2
+  exit 1
+fi
 log "SMOKE_MOE_GATEWAY_OK profile=$PROFILE model=$MODEL_ID"

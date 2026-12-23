@@ -12,7 +12,7 @@ Formato: Riesgo → Probabilidad → Impacto → Mitigación → Detección.
 | R-6 | Churn alto (abandonos) degrada la fiabilidad prometida | Alta | Medio: cola y sesiones reparadas | r_s ≥ 2 en producción, réplicas precalentadas, histéresis de scores, admisión ralentizada bajo vendaval | p95 de reparaciones por sesión y tabla de fiabilidad medida vs §9.6 |
 | R-7 | Granjas Sybil con IPs rotadas y benchmarks legítimos | Media | Medio: presión sobre pools y sobre cuotas de guardianes | Fianza 10 CU por identidad, diversidad AS, límites de admisión por época, honestidad económica (un Sybil honesto es un nodo) | Clústeres de perfiles correlacionados en la DHT |
 | R-8 | Adopción insuficiente (red < 100 nodos efectivos) | Media | Alto para la clase alta; bajo para 8B | Modo degradado RD4 (nunca termina en fallo); arranque federado de guardianes; crédito de onboarding | Conteo de nodos vivos y comités viables por región |
-| R-9 | Dependencia de CI externa para Windows/Android nativos | Cierta hasta que existan runs verdes | Bloqueante solo para la DECLARACIÓN de fase terminada, no para el código | El código compila (cargo check) para windows-msvc, android-aarch64 y armv7 en este entorno; la CI externa (.github/workflows/ci.yml) ejecuta build/test/clippy/fmt/miri/fuzz nativos; ci-local.sh reproduce la matriz localmente | Runs verdes del workflow en GitHub Actions |
+| R-9 | Dependencia de CI externa para Windows/Android nativos | Cierta hasta que existan runs verdes | Bloqueante solo para la DECLARACIÓN de fase terminada, no para el código | El código compila (cargo check) para windows-msvc, android-aarch64 y armv7 en este entorno; la CI activa de raíz (`.github/workflows/ci-raiz.yml`, el legacy `ci.yml` quedó archivado en `docs/historial/`) ejecuta `consensus`, `gates`, `linux-aarch64`, `windows-msvc`, `miri` y `cargo-audit` | Runs verdes del workflow en GitHub Actions |
 | R-10 | Deriva entre especificación y código | Media | Alto: cifras prometidas no sostenidas por el motor | Los benchmarks de F5/F6 fijan seeds, versiones y hashes; cada PR que toca la ruta crítica cita la tabla de presupuesto que verifica | CI de benchmarks con regresión > 5 % bloqueante |
 | R-11 | Regulación de incentivos/tokens en jurisdicciones concretas | Baja–Media | Medio para el despliegue comercial | CU es crédito de uso interno (no moneda); el despliegue por jurisdicción es decisión operativa fuera del alcance del protocolo | Asesoría legal en F6 (fuera del repo) |
 | R-12 | El almacenamiento frío se convierte en punto de cuello para migraciones | Baja | Medio: reconstrucciones lentas | Réplicas r_e = 2 de expertos calientes; migración off-path; precalentamiento | p95 de tiempo de migración (F5) |
@@ -29,11 +29,11 @@ Formato: Riesgo → Probabilidad → Impacto → Mitigación → Detección.
   prop_config, S-49). Mitigación: suite release completa en background con
   `--test-threads=2` y log persistente (evidence/prop-release-full.log).
 
-- R-17 (v1.3-diseño): el Agente Reactivo NO puede auto-promoverse de stage
+- R-17b (v1.3-diseño): el Agente Reactivo NO puede auto-promoverse de stage
   (operational_stage vive en config versionada del operador). Mitigación
   activa: stage 1 observe-only compilado como default y el executor deniega
   ejecutar en stage 1 (ExecError::ObserveOnly, test stage1_nunca_ejecuta).
-- R-18 (v1.3-diseño): sensores mentirosos (NaN, fuera de rango, campos
+- R-18b (v1.3-diseño): sensores mentirosos (NaN, fuera de rango, campos
   extra) envenenarían el árbol de fallos. Mitigación: MetricSnapshot con
   serde deny_unknown_fields + validate() (finito/rango) + la violación se
   registra en el ledger (SchemaViolation) y la iteración no clasifica.
@@ -66,7 +66,7 @@ Formato: Riesgo → Probabilidad → Impacto → Mitigación → Detección.
   de sesión debe residir fuera del almacén de receipts.
 
 
-## R-24 (iter-11): release como perfil de batería — riesgo de drift debug↔release
+## R-24b (iter-11): release como perfil de batería — riesgo de drift debug↔release
 
 Las propiedades de consenso (1000 casos con ed25519 por caso) solo caben en el
 presupuesto del sandbox en RELEASE (~40 s); en debug exceden 60 s por propiedad y
@@ -103,13 +103,20 @@ su presupuesto en ambos perfiles antes de sumarse a la batería.
 
 El sandbox se recicla entre iteraciones y los procesos lanzados NO
 sobreviven al cierre del turno: R1 (24 h continuas) no puede completarse
-aquí ni dejarse «corriendo entre iteraciones». Mitigación: driver
-reanudable (`scripts/r1_driver.sh`) que acumula sesiones y elapsed_s en
-`/home/z/my-project/r1/r1-continuous.log`; se ejecuta el máximo de horas
-reales posibles por turno y se declara el cualificador. Desbloqueo real:
+aquí ni dejarse «corriendo entre iteraciones». Mitigación: harness real
+reanudable `scripts/soak_cluster.py` (el driver heredado `scripts/r1_driver.sh`
+no está presente en `v2-stage/moev/scripts/`; `soak_cluster.py` ejecuta la
+verificación real Ed25519 fail-closed con checkpoints JSONL). Desbloqueo real:
 VM dedicada con uptime ≥24 h (coste: ~1 vCPU/2-4 GB por 24 h; responsable:
 operador). Riesgo residual: el claim de continuous operation 24 h permanece
 NO VERIFICADO hasta entonces.
+
+## R-28 — Persistencia del log de transparencia (`RFC-6962-BLAKE3`)
+
+El log de transparencia en memoria (`MAX_TRANSPARENCY_LEAVES = 65.536`) opera
+en modo **fail-closed** (`503` al llenar el tope), pero sigue siendo volátil
+(`log_persisted: false`): un reinicio reinicia `tree_size = 0`. Pendiente de
+persistencia append-only en `.moevlog` con marca alta monotónica.
 
 ## R-29 — curve25519-dalek 4.1.3 (RUSTSEC-2026-0620) bloqueada upstream
 

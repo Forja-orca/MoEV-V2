@@ -14,7 +14,7 @@ LLAMA_SRC=${LLAMA_SRC:-/tmp/kv/moev-cache/llama.cpp}   # pin 7de1119… (P3)
 DEBS="$B5/debs"; SYS="$B5/sysroot"; QROOT="$B5/qemu-root"
 mkdir -p "$DEBS" "$SYS" "$QROOT/lib"
 
-cd "$DEBS"
+cd "$DEBS" || exit 1
 apt-get download qemu-user gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
   cpp-aarch64-linux-gnu gcc-14-aarch64-linux-gnu g++-14-aarch64-linux-gnu \
   cpp-14-aarch64-linux-gnu gcc-14-aarch64-linux-gnu-base gcc-14-cross-base \
@@ -50,18 +50,18 @@ cmake -B "$B5/llama-aarch64" -S "$LLAMA_SRC" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$B5/llama-aarch64" -j2 --target llama
 
 # (5) FFI de moev-ffi para aarch64 + run bajo QEMU
-cd /home/z/my-project/download/moev
+cd /home/z/my-project/download/moev || exit 1
 export MOEV_LLAMA_BUILD="$B5/llama-aarch64"
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$SYS/usr/bin/aarch64-linux-gnu-gcc-14"
 export RUSTFLAGS="-C link-arg=--sysroot=$SYS/usr/aarch64-linux-gnu"
-cargo test -p moev-ffi --release --target aarch64-unknown-linux-gnu --features llama \
+cargo test --locked -p moev-ffi --release --target aarch64-unknown-linux-gnu --features llama \
   --test qwen_en_comite --no-run
 A64_BIN=$(find target/aarch64-unknown-linux-gnu/release -name "qwen_en_comite-*" -type f | head -1)
 "$SYS/usr/bin/qemu-aarch64" -L "$QROOT" "$A64_BIN" --test-threads=1 --nocapture \
   | tee "$B5/qemu-run.log"
 
 # (6) referencia x86_64 nativo
-cargo test -p moev-ffi --release --features llama --test qwen_en_comite -- --nocapture \
+cargo test --locked -p moev-ffi --release --features llama --test qwen_en_comite -- --nocapture \
   | tee "$B5/x86-run.log"
 
 # (7) comparación de digests

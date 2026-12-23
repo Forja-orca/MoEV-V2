@@ -3,7 +3,7 @@
 # x86_64 nativo vs aarch64 (musl estático) bajo QEMU user-mode.
 # Uso: bash scripts/run-cross-hardware.sh [RUTA_QEMU_AARCH64]
 set -euo pipefail
-cd "$(dirname "$0")/.."   # raíz moev/
+cd "$(dirname "$0")/.." || exit 1   # raíz moev/
 export PATH="$HOME/.cargo/bin:$PATH"
 # T6 iter-22: el CWD no hereda artefactos — crear .work si no existe ANTES de
 # los redirects (sin esto el script falla con "No such file or directory").
@@ -19,11 +19,11 @@ fi
 echo "qemu-aarch64: $QEMU ($("$QEMU" --version | head -1))"
 
 echo "== build x86_64 nativo =="
-cargo build --release --example cross_hardware
+cargo build --locked --release --example cross_hardware
 BIN_X86="target/release/examples/cross_hardware"
 
 echo "== build aarch64 (musl estático, enlazado con rust-lld) =="
-RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" cargo build --release --example cross_hardware --target aarch64-unknown-linux-musl
+RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" cargo build --locked --release --example cross_hardware --target aarch64-unknown-linux-musl
 BIN_A64="target/aarch64-unknown-linux-musl/release/examples/cross_hardware"
 file "$BIN_A64" | grep -q 'statically linked' || echo "AVISO: binario aarch64 no estático (qemu necesitará -L sysroot)"
 

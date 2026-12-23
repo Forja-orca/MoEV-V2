@@ -37,19 +37,32 @@ la ruta hacia producción real sobre hardware heterogéneo reciclado.
 | **Reed–Solomon Cauchy** | Cauchy MDS sobre GF(2⁸) (polinomio `0x11D`) | Cualquier `k` de `n = k + r` shards reconstruyen para todo `k + r ≤ 255`. | `moev-core/src/rotation/erasure.rs` (fix iter-42: `y = r + j`, habilita `RS(30,10)`) |
 | **Kademlia DHT** | Maymounkov & Mazières (2002) | Enrutamiento XOR `O(log N)` con k-buckets. | `moev-dht` + PoW + cap por ASN |
 
-## 4. Brecha honesta hacia producción mundial
+## 4. Investigación frontera 2025–2026 (`iter-63`–`iter-65`)
 
-Lo que **ya existe y pasa tests reales**: núcleo criptográfico y contable, consenso
-BFT (con fix bizantino iter-42), DHT con admisión, rotación fractal y RS Cauchy
-corregido, gateway OpenAI con cuota `SessionLog` CRC32 y SSE, desktop `egui` con
-ViewModels, `moev-ffi` contra `llama.cpp` real (Qwen2.5-0.5B bit-a-bit en Windows
-y sandbox).
+| Paper / Sistema | Referencia | Aportación verificada | Estado en MoEV |
+|---|---|---|---|
+| **TOPLOC** | `arXiv:2501.16007` (2025) | Compromiso polinómico compacto sobre activaciones (258 B vs 262.144 B, `1.016×`). | Implementado en `moev-core::toploc` (`PR #29`) y simulado en `scripts/simulate_untrusted_world.py`. |
+| **VeriLLM** | `arXiv:2509.24257` (2025) | Muestreo probabilístico en *batch prefill* (ratio carga pesos `0,20 %` en 512 tok). | Integrado en el modelo de auditoría adaptativa `moev-core::audit` (`PR #26/#29`). |
+| **DISCO** | KAIST (oct 2026) | Transmisión índice+escalar para verificación especulativa (32 B vs 1,21 MB en `V=151.936`). | Cuantificado en `scripts/simulate_untrusted_world.py`; transporte especulativo multi-host pendiente. |
+| **Hidden No More / ADMI / ConjFormer** | ICML 2025 (`arXiv:2507.16372`), jun 2026 (`arXiv:2606.16461`) | Inversión de activaciones en inferencia dividida; defensa por transformaciones ortogonales/privacidad honesta. | `ADR-025` (`TierA` fail-closed sin TEE; `TierB` honesto con divulgación explícita). `ConjFormer` pendiente. |
+| **drand / Threshold Beacons** | League of Entropy / HotStuff-2 | Beacon no sesgable por un solo líder para auditoría aleatoria y view-sync. | Hoy `beacon_scope = "single-gateway-blake3-demo"`; beacon multi-parte `drand` pendiente. |
+| **Iroh / libp2p DCUtR** | `quinn` (TLS 1.3), RFC 8445 | Perforación NAT QUIC + fallback relay (`71,7 %` directo / `28,3 %` relay en 2.000 pares simulados). | `rustls 0.23.48` + `quinn 0.11.12` presentes en `Cargo.lock`; transporte P2P completo pendiente (falta `rcgen`). |
+
+## 5. Brecha honesta hacia producción mundial
+
+Lo que **ya existe y pasa tests reales**: núcleo criptográfico y contable
+(`TOPLOC`, `SubMcuAccumulator`, `AltruisticQuotaPolicy`, `ADR-023/024/025`),
+consenso HotStuff-2 endurecido (`ADR-021/022`, fix P0 `v=0 → v=1`), DHT con
+admisión y validación IP en respuesta WHOIS, relay con firma E2E Ed25519
+(`MOEV-RELAY-CHUNK-1`), rotación fractal y RS Cauchy corregido, gateway OpenAI
+endurecido (`iter-65-hardened`: `nosniff`/`no-store`, allowlist auditoría,
+`tee_attested: false` estructural, IMDS extendido, semáforo compartido), desktop
+`egui`, `moev-ffi` contra `llama.cpp` real y LAN física `B-9` en 2 máquinas.
 
 Lo que **sigue pendiente de ingeniería de producción en hardware real**:
-1. Ejecutar y pinear los 3 modelos MoE Apache-2.0 (`olmoe-7b`, `gpt-oss-20b`,
-   `qwen3-30b-a3b`) sobre 2+ máquinas físicas en LAN/WAN real.
-2. Sustituir el simulador `moev-prefill` por un backend de pipeline real
-   (`prima.cpp` PRP o `llama.cpp` RPC sobre WireGuard) con receipts por tramo.
-3. Migrar `moev-consensus` de one-chain (`ADR-020`) a **two-chain HotStuff-2**.
-4. Attestación de identidad/ASN resistente a Sybil (hoy ASN auto-declarado,
-   documentado en `SILENCIO.md`).
+1. `iter-58c`: verificación viva `GPU_T4↔GPU_T4` y calibración real `GpuL4`/`GpuA100`.
+2. Sustituir el simulador `moev-prefill` y `ggml-rpc` sin auth por pipeline
+   cifrado P2P (QUIC TLS 1.3 + `rcgen` / mTLS + `ConjFormer` + receipts por shard).
+3. Cablear en runtime `consensus`/`dht`/`net`/`relay`/`agent` dentro de `moev-node`.
+4. Beacon multi-parte `drand`, hardware TEE real, soak continuo 24 h (`R-27`) y
+   migración `egui 0.29 → 0.38` (`R-30`, PR #7).

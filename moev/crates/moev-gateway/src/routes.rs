@@ -18,7 +18,7 @@ use axum::extract::{
     DefaultBodyLimit, Extension, FromRequest, FromRequestParts, Path, Query, Request, State,
 };
 use axum::http::request::Parts;
-use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
+use axum::http::{header, header::AUTHORIZATION, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -26,8 +26,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Secuencia monotónica para garantizar ids SSE únicos en el mismo segundo.
 fn next_stream_seq() -> u64 {
@@ -208,6 +209,47 @@ impl AppState {
     }
 }
 
+/// Tope de eventos de auditoría `AUDV1` / desafíos rastreados por instancia.
+pub const MAX_AUDIT_EVENTS: usize = 10_000;
+
+/// Ventana máxima de reloj adelantado admitida en desafíos (segundos).
+const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
+
+/// Guardia de repetición y tope DoS para `/v1/audit/{challenge,verdict}`,
+/// aislado por router (`FE-15`, `iter-65`).
+#[derive(Default)]
+struct AuditReplayGuard {
+    seen_challenges: Mutex<HashSet<[u8; 32]>>,
+    seen_verdicts: Mutex<HashSet<([u8; 32], u64)>>,
+}
+
+impl AuditReplayGuard {
+    fn from_quota(quota: &dyn QuotaReader) -> Self {
+        let mut seen_verdicts = HashSet::new();
+        for raw in quota.audit_event_records() {
+            if let Ok(rec) = moev_core::audit::AuditEventRecord::decode_strict(&raw) {
+                seen_verdicts.insert((rec.challenge_id, rec.auditor_node_id));
+            }
+        }
+        Self {
+            seen_challenges: Mutex::new(HashSet::new()),
+            seen_verdicts: Mutex::new(seen_verdicts),
+        }
+    }
+}
+
+/// Cabeceras HTTP de endurecimiento básico para todas las respuestas.
+async fn security_headers_mw(req: Request, next: Next) -> Response {
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    resp
+}
+
 /// Middleware de autenticación aplicado solo a las rutas protegidas
 /// (`iter-54b`): se ejecuta ANTES de `OpenAiJson<T>` para rechazar con `401`
 /// peticiones sin key antes de almacenar o deserializar cuerpos de hasta 2 MiB.
@@ -223,6 +265,7 @@ async fn auth_mw(
 
 /// Router completo (sin bind: `run`/`moev-desktop` deciden el transporte).
 pub fn build_router(state: AppState) -> Router {
+    let audit_guard = Arc::new(AuditReplayGuard::from_quota(state.quota.as_ref()));
     let shared = Arc::new(state);
     let protected = Router::new()
         .route("/v1/models", get(models))
@@ -249,12 +292,14 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .merge(protected)
+        .layer(Extension(audit_guard))
         .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(&shared),
             crate::metrics::metrics_mw,
         ))
         .layer(axum::middleware::from_fn(crate::audit::audit_mw))
+        .layer(axum::middleware::from_fn(security_headers_mw))
         // CORS CERRADO por diseño (revisión P7, 2026-12-17): `CorsLayer::new()`
         // no emite NINGUNA cabecera Access-Control-Allow-Origin → la política
         // de mismo origen de los navegadores bloquea todo acceso cross-origin.
@@ -319,7 +364,12 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "cluster_rh_per_hour_mille": cluster_rh_mille,
         "privacy_default_tier": moev_core::privacy::PrivacyTier::TierB.as_str(),
         "privacy_tier_b_disclosure": moev_core::privacy::TIER_B_HONEST_DISCLOSURE,
-        "tee_attested": st.config.tee_tier_a,
+        // Honestidad estructural (iter-65): ningún verificador de quotes TEE
+        // de hardware existe aún en este gateway, por lo que `tee_tier_a` en
+        // TOML nunca debe reportar `tee_attested = true` ni habilitar Tier A.
+        "tee_attested": false,
+        "audit_pubkey_allowlist_configured": !st.config.audit_allowed_pubkeys.is_empty(),
+        "max_audit_events": MAX_AUDIT_EVENTS,
     }))
 }
 
@@ -434,7 +484,7 @@ async fn get_transparency_consistency(
 /// `GET /v1/audit/status` — política `S-15` y conteo de eventos `AUDV1` (`kind = 4`).
 async fn get_audit_status(State(st): State<Arc<AppState>>) -> Json<Value> {
     let pol = moev_core::audit::SamplingPolicy::default();
-    let count = st.quota.audit_event_records().len();
+    let count = st.quota.audit_event_count();
     Json(json!({
         "spec": "S-15/S-18/S-28/S-29/S-31",
         "p0_mille": pol.p0_mille,
@@ -446,6 +496,8 @@ async fn get_audit_status(State(st): State<Arc<AppState>>) -> Json<Value> {
         "grace_verified_stages": moev_core::audit::GRACE_VERIFIED_STAGES,
         "max_unattributed_strikes": moev_core::audit::MAX_UNATTRIBUTED_STRIKES,
         "audit_events_persisted": count,
+        "max_audit_events": MAX_AUDIT_EVENTS,
+        "audit_pubkey_allowlist_configured": !st.config.audit_allowed_pubkeys.is_empty(),
         "beacon_scope": "single-gateway-blake3-demo",
     }))
 }
@@ -474,9 +526,45 @@ struct AuditVerdictReq {
     sig_hex: String,
 }
 
-/// `POST /v1/audit/challenge` — verifica firma Ed25519 estricta, disjunción y
-/// ventana `T_fraude = 24 h` (`S-18`, `S-28`, `S-29`).
+/// Recomputa el `challenge_id` canónico de `moev_core::audit::AuditChallenge`.
+fn expected_challenge_id(
+    receipt_hash: &[u8; 32],
+    accused_node_id: u64,
+    challenger_node_id: u64,
+    created_ts_secs: u64,
+) -> [u8; 32] {
+    let mut h = blake3::Hasher::new();
+    h.update(b"MOEV-AUDIT-CHAL-1");
+    h.update(receipt_hash);
+    h.update(&accused_node_id.to_le_bytes());
+    h.update(&challenger_node_id.to_le_bytes());
+    h.update(&created_ts_secs.to_le_bytes());
+    *h.finalize().as_bytes()
+}
+
+/// Comprueba la allowlist de claves públicas de auditoría si está configurada.
+fn check_auditor_pubkey_policy(
+    cfg: &GatewayConfig,
+    pubkey_hex: &str,
+) -> Result<bool, GatewayError> {
+    if cfg.audit_allowed_pubkeys.is_empty() {
+        return Ok(false);
+    }
+    if cfg.audit_allowed_pubkeys.iter().any(|k| k == pubkey_hex) {
+        Ok(true)
+    } else {
+        Err(GatewayError::InvalidRequest(
+            "pubkey_hex de auditor no está en audit_allowed_pubkeys".into(),
+        ))
+    }
+}
+
+/// `POST /v1/audit/challenge` — verifica firma Ed25519 estricta, disjunción,
+/// `challenge_id` canónico, deduplicación y ventana `T_fraude = 24 h`
+/// (`S-18`, `S-28`, `S-29`).
 async fn post_audit_challenge(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
     OpenAiJson(req): OpenAiJson<AuditChallengeReq>,
 ) -> Result<Json<Value>, GatewayError> {
     let challenge_id = crate::receipts::decode_hex::<32>(&req.challenge_id_hex)
@@ -487,6 +575,26 @@ async fn post_audit_challenge(
         .ok_or_else(|| GatewayError::InvalidRequest("pubkey_hex inválido".into()))?;
     let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
         .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
+    let registered = check_auditor_pubkey_policy(&st.config, &req.pubkey_hex)?;
+    let expected_id = expected_challenge_id(
+        &receipt_hash,
+        req.accused_node_id,
+        req.challenger_node_id,
+        req.created_ts_secs,
+    );
+    if challenge_id != expected_id {
+        return Err(GatewayError::InvalidRequest(
+            "challenge_id_hex no coincide con el hash canónico del desafío".into(),
+        ));
+    }
+    let now = unix_now();
+    if req.created_ts_secs > now.saturating_add(MAX_CHALLENGE_FUTURE_SKEW_SECS)
+        || !moev_core::audit::FraudWindow::can_challenge(req.receipt_ts_secs, req.created_ts_secs)
+    {
+        return Err(GatewayError::InvalidRequest(
+            "ventana de fraude o marca de tiempo de desafío inválida".into(),
+        ));
+    }
     let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes)
         .map_err(|_| GatewayError::InvalidRequest("pubkey Ed25519 inválida".into()))?;
     let challenge = moev_core::audit::AuditChallenge {
@@ -499,20 +607,38 @@ async fn post_audit_challenge(
         sig,
     };
     challenge
-        .verify(&vk, unix_now())
+        .verify(&vk, now)
         .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    {
+        let mut seen = guard
+            .seen_challenges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if seen.contains(&challenge_id) {
+            return Err(GatewayError::InvalidRequest(
+                "desafío de auditoría duplicado".into(),
+            ));
+        }
+        if seen.len() >= MAX_AUDIT_EVENTS {
+            return Err(GatewayError::Overloaded);
+        }
+        seen.insert(challenge_id);
+    }
     Ok(Json(json!({
         "accepted": true,
+        "auditor_pubkey_registered": registered,
         "challenge_id_hex": req.challenge_id_hex,
         "accused_node_id": req.accused_node_id,
         "challenger_node_id": req.challenger_node_id,
     })))
 }
 
-/// `POST /v1/audit/verdict` — verifica firma Ed25519 estricta + disjunción y
-/// persiste `AUDV1` en `SessionLog kind = 4` (`KIND_AUDIT_EVENT`).
+/// `POST /v1/audit/verdict` — verifica firma Ed25519 estricta, disjunción,
+/// allowlist opcional, deduplicación y tope `MAX_AUDIT_EVENTS`, y persiste
+/// `AUDV1` en `SessionLog kind = 4` (`KIND_AUDIT_EVENT`).
 async fn post_audit_verdict(
     State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
     OpenAiJson(req): OpenAiJson<AuditVerdictReq>,
 ) -> Result<Json<Value>, GatewayError> {
     let challenge_id = crate::receipts::decode_hex::<32>(&req.challenge_id_hex)
@@ -521,6 +647,7 @@ async fn post_audit_verdict(
         .ok_or_else(|| GatewayError::InvalidRequest("pubkey_hex inválido".into()))?;
     let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
         .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
+    let registered = check_auditor_pubkey_policy(&st.config, &req.pubkey_hex)?;
     let kind = moev_core::audit::VerdictKind::from_u8(req.kind)
         .ok_or_else(|| GatewayError::InvalidRequest("kind de veredicto inválido (0..=2)".into()))?;
     let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes)
@@ -537,6 +664,22 @@ async fn post_audit_verdict(
     verdict
         .verify(&vk)
         .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    let key = (challenge_id, req.auditor_node_id);
+    {
+        let mut seen = guard
+            .seen_verdicts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if seen.contains(&key) {
+            return Err(GatewayError::InvalidRequest(
+                "veredicto duplicado para este desafío y auditor".into(),
+            ));
+        }
+        if seen.len() >= MAX_AUDIT_EVENTS || st.quota.audit_event_count() >= MAX_AUDIT_EVENTS {
+            return Err(GatewayError::Overloaded);
+        }
+        seen.insert(key);
+    }
     let rec = moev_core::audit::AuditEventRecord {
         challenge_id,
         accused_node_id: req.accused_node_id,
@@ -548,11 +691,20 @@ async fn post_audit_verdict(
     };
     let encoded = rec.encode();
     let quota_bg = Arc::clone(&st.quota);
-    tokio::task::spawn_blocking(move || quota_bg.record_audit_event(&encoded))
+    let write_res = tokio::task::spawn_blocking(move || quota_bg.record_audit_event(&encoded))
         .await
-        .map_err(|e| GatewayError::Storage(format!("worker de auditoría abortó: {e}")))??;
+        .map_err(|e| GatewayError::Storage(format!("worker de auditoría abortó: {e}")))?;
+    if let Err(err) = write_res {
+        let mut seen = guard
+            .seen_verdicts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        seen.remove(&key);
+        return Err(err);
+    }
     Ok(Json(json!({
         "accepted": true,
+        "auditor_pubkey_registered": registered,
         "persisted_kind": moev_core::storage::KIND_AUDIT_EVENT,
         "challenge_id_hex": req.challenge_id_hex,
         "auditor_node_id": req.auditor_node_id,
@@ -822,7 +974,9 @@ fn parse_chat_headers(
 ) -> Result<ChatHeaders, GatewayError> {
     Ok(ChatHeaders {
         cluster_id: parse_cluster_id_header(headers)?.or_else(|| cfg.cluster_id.clone()),
-        privacy_tier: parse_privacy_tier_header(headers, cfg.tee_tier_a)?,
+        // Honestidad estructural (iter-65): pasar `false` hasta integrar un
+        // verificador real de quotes TEE de hardware (TOML no puede forjarlo).
+        privacy_tier: parse_privacy_tier_header(headers, false)?,
         requested_hw: parse_hardware_class_header(headers)?,
     })
 }
@@ -887,13 +1041,14 @@ async fn chat_completions(
         .map_err(|_| GatewayError::Overloaded)?;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
     let estimado = billable_milli(u64::from(n_solicitado), class);
+    // iter-54b / iter-65: adquirir el permiso de concurrencia ANTES de
+    // reservar cuota en TODAS las rutas de inferencia (streaming, no-stream y
+    // `/message`) para que un 503 Overloaded nunca fugue un hold de cuota.
+    // iter-59b (FE-15): semáforo por instancia `AppState`.
+    let permit = Arc::clone(&st.stream_sem)
+        .try_acquire_owned()
+        .map_err(|_| GatewayError::Overloaded)?;
     if req.stream == Some(true) {
-        // iter-54b: adquirir el permiso de concurrencia ANTES de reservar cuota
-        // para que un 503 Overloaded nunca fugue un hold de cuota.
-        // iter-59b (FE-15): semáforo por instancia `AppState`.
-        let permit = Arc::clone(&st.stream_sem)
-            .try_acquire_owned()
-            .map_err(|_| GatewayError::Overloaded)?;
         st.quota.reserve(estimado)?;
         let hold_guard = HoldGuard {
             quota: Arc::clone(&st.quota),
@@ -901,21 +1056,13 @@ async fn chat_completions(
             active: true,
         };
         return chat_stream_sse(
-            st,
-            &kid,
-            req,
-            class,
-            cap,
-            estimado,
-            permit,
-            hold_guard,
-            slot_guard,
-            hdrs.cluster_id,
+            st, req, class, cap, estimado, permit, hold_guard, slot_guard, hdrs,
         )
         .await;
     }
     // Guard pre-petición ATÓMICO + HoldGuard RAII inmediato (`iter-54b`).
     st.quota.reserve(estimado)?;
+    let _permit = permit;
     let hold_guard = HoldGuard {
         quota: Arc::clone(&st.quota),
         held_milli: estimado,
@@ -995,7 +1142,7 @@ struct StreamFooter {
     include_usage: bool,
     quota: Arc<dyn QuotaReader>,
     config: Arc<GatewayConfig>,
-    cluster_id: Option<String>,
+    hdrs: ChatHeaders,
     receipts: Arc<ReceiptSigner>,
     metrics: Arc<crate::metrics::GatewayMetrics>,
 }
@@ -1031,7 +1178,7 @@ impl StreamFooter {
                 );
             }
         }
-        if let Some(cid) = &self.cluster_id {
+        if let Some(cid) = &self.hdrs.cluster_id {
             record_cluster_settlement(
                 &self.quota,
                 &self.config,
@@ -1041,15 +1188,25 @@ impl StreamFooter {
                 receipt.ts_secs,
             );
         }
-        let fin = json!({
+        let (audit_sampled, audit_prob_mille) = receipt_audit_decision(&receipt);
+        let mut fin = json!({
             "id": self.id,
             "object": "chat.completion.chunk",
             "created": unix_now(),
             "model": self.model,
             "receipt_id": receipt.receipt_id,
             "receipt": receipt,
+            "audit_sampled": audit_sampled,
+            "audit_prob_mille": audit_prob_mille,
+            "privacy_tier": self.hdrs.privacy_tier.as_str(),
+            "privacy_disclosure": self.hdrs.privacy_tier.honest_disclosure(),
+            "requested_hardware_class":
+                self.hdrs.requested_hw.map(moev_core::credit::HardwareClass::as_str),
             "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
         });
+        if let Some(cid) = &self.hdrs.cluster_id {
+            fin["cluster_id"] = json!(cid);
+        }
         let s = serde_json::to_string(&fin).unwrap_or_default();
         let _ = tx.blocking_send(Ok(Event::default().data(s)));
         if self.include_usage {
@@ -1215,7 +1372,6 @@ impl Drop for ActiveStreamGuard {
 #[allow(clippy::too_many_arguments)]
 async fn chat_stream_sse(
     st: Arc<AppState>,
-    kid: &str,
     req: ChatRequest,
     class: ModelClass,
     cap: u32,
@@ -1223,7 +1379,7 @@ async fn chat_stream_sse(
     permit: tokio::sync::OwnedSemaphorePermit,
     hold_guard: HoldGuard,
     slot_guard: crate::receipts::TransparencySlotGuard,
-    cluster_id: Option<String>,
+    hdrs: ChatHeaders,
 ) -> Result<Response, GatewayError> {
     let backend = Arc::clone(&st.backend);
     let req_bg = req.clone();
@@ -1239,14 +1395,15 @@ async fn chat_stream_sse(
         .map(|m| crate::backend::estimacion_tokens(&m.content))
         .sum();
     let footer = StreamFooter {
-        id: format!("chatcmpl-moev-{kid}-{}-{}", unix_now(), next_stream_seq()),
+        // Sin embeber `kid` en el id visible de SSE (iter-65).
+        id: format!("chatcmpl-moev-{}-{}", unix_now(), next_stream_seq()),
         model: req.model,
         prompt_joined: join_prompt_messages(&req.messages),
         class,
         include_usage: req.stream_options.as_ref().is_some_and(|o| o.include_usage),
         quota: Arc::clone(&st.quota),
         config: Arc::clone(&st.config),
-        cluster_id,
+        hdrs,
         receipts: Arc::clone(&st.receipts),
         metrics: Arc::clone(&st.metrics),
     };
@@ -1289,7 +1446,7 @@ async fn message(
     headers: HeaderMap,
     OpenAiJson(req): OpenAiJson<MessageRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let cluster_id = parse_cluster_id_header(&headers)?.or_else(|| st.config.cluster_id.clone());
+    let hdrs = parse_chat_headers(&headers, &st.config)?;
     // Mismos límites de entrada que /v1/chat/completions (iter-51/59b): /message
     // exige prompt no vacío, tope 1 MiB y max_tokens >= 1.
     if req.prompt.trim().is_empty() {
@@ -1312,6 +1469,9 @@ async fn message(
     let slot_guard = st
         .receipts
         .reserve_slot()
+        .map_err(|_| GatewayError::Overloaded)?;
+    let _permit = Arc::clone(&st.stream_sem)
+        .try_acquire_owned()
         .map_err(|_| GatewayError::Overloaded)?;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
     let estimado = billable_milli(u64::from(n_solicitado), class);
@@ -1362,16 +1522,22 @@ async fn message(
         )
         .map_err(|_| GatewayError::Overloaded)?;
     st.metrics.record_receipt(out.tokens_generated);
-    persist_receipt_and_cluster(&st, &receipt, cluster_id.as_deref(), real).await;
+    persist_receipt_and_cluster(&st, &receipt, hdrs.cluster_id.as_deref(), real).await;
+    let (audit_sampled, audit_prob_mille) = receipt_audit_decision(&receipt);
     let mut resp = json!({
         "text": out.text,
         "receipt_id": receipt.receipt_id,
         "receipt": receipt,
+        "audit_sampled": audit_sampled,
+        "audit_prob_mille": audit_prob_mille,
+        "privacy_tier": hdrs.privacy_tier.as_str(),
+        "privacy_disclosure": hdrs.privacy_tier.honest_disclosure(),
+        "requested_hardware_class": hdrs.requested_hw.map(moev_core::credit::HardwareClass::as_str),
         "cu_used_milli": real,
         "saldo_milli": after.saldo_milli,
         "model": req.model,
     });
-    if let Some(cid) = cluster_id {
+    if let Some(cid) = hdrs.cluster_id {
         resp["cluster_id"] = json!(cid);
     }
     Ok(Json(resp))

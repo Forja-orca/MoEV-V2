@@ -71,7 +71,42 @@ def sample_process_stats(filter_substr: str) -> list[dict]:
             return data if isinstance(data, list) else [data]
         except Exception:
             return []
-    return []
+    proc_root = pathlib.Path("/proc")
+    if not proc_root.exists():
+        return []
+    results: list[dict] = []
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            cmdline = (entry / "cmdline").read_text(encoding="utf-8", errors="replace").replace("\x00", " ")
+            if not any(n in cmdline for n in ("ggml-rpc-server", "llama-server", "moev-gateway")):
+                continue
+            if "moev-gateway" not in cmdline and filter_substr not in cmdline:
+                continue
+            status_txt = (entry / "status").read_text(encoding="utf-8", errors="replace")
+            rss_kb = 0
+            hwm_kb = 0
+            name = "proc"
+            for line in status_txt.splitlines():
+                if line.startswith("Name:"):
+                    name = line.split(":", 1)[1].strip()
+                elif line.startswith("VmRSS:"):
+                    rss_kb = int(line.split()[1])
+                elif line.startswith("VmHWM:"):
+                    hwm_kb = int(line.split()[1])
+            results.append(
+                {
+                    "Id": int(entry.name),
+                    "ProcessName": name,
+                    "pm_mb": round(hwm_kb / 1024.0, 1),
+                    "ws_mb": round(rss_kb / 1024.0, 1),
+                    "cpu_s": None,
+                }
+            )
+        except Exception:
+            continue
+    return results
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -83,8 +118,29 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def _check_http_url(url: str) -> None:
-    if not (url.startswith("http://") or url.startswith("https://")):
-        raise ValueError(f"URL rechazada (solo http/https): {url!r}")
+    import ipaddress
+    import urllib.parse
+
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"URL rechazada (solo http/https con host): {url!r}")
+    host = parsed.hostname.strip("[]")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip == ipaddress.ip_address("fd00:ec2::254") or ip in ipaddress.ip_network("fe80::/10"):
+            raise ValueError(f"URL rechazada (IMDS/link-local IPv6): {host!r}")
+        elif ip.packed[:12] == b"\x00" * 12 and not ip.is_unspecified and not ip.is_loopback:
+            ip = ipaddress.IPv4Address(ip.packed[12:])
+    if ip.is_unspecified or ip.is_multicast:
+        raise ValueError(f"URL rechazada (unspecified/multicast): {host!r}")
+    if isinstance(ip, ipaddress.IPv4Address):
+        if ip in ipaddress.ip_network("169.254.0.0/16") or ip == ipaddress.ip_address("100.100.100.200"):
+            raise ValueError(f"URL rechazada (IMDS cloud): {host!r}")
 
 
 def _is_lower_hex(val: object, exact_len: int) -> bool:
@@ -98,13 +154,16 @@ def _is_lower_hex(val: object, exact_len: int) -> bool:
 def verify_receipt_honest(
     rbody: dict, rid: str, expected_pubkey_hex: str | None = None
 ) -> tuple[bool, bool, str]:
-    """Valida estructura del receipt, fija `expected_pubkey_hex` de `/health`
-    (`FE-03`) y verifica firma Ed25519 si `cryptography` está instalada."""
+    """Valida estructura del receipt, exige `expected_pubkey_hex` fijada desde
+    `/health` (`FE-03`, fail-closed) y verifica firma Ed25519 (fail-closed si
+    falta `cryptography` o la firma no valida)."""
+    if not _is_lower_hex(expected_pubkey_hex, 64):
+        return False, False, "missing-expected-pubkey"
     structural = (
         rbody.get("receipt_id") == rid
         and _is_lower_hex(rbody.get("sig_hex"), 128)
         and _is_lower_hex(rbody.get("pubkey_hex"), 64)
-        and (expected_pubkey_hex is None or rbody.get("pubkey_hex") == expected_pubkey_hex)
+        and rbody.get("pubkey_hex") == expected_pubkey_hex
     )
     if not structural:
         return False, False, "invalid"
@@ -112,7 +171,7 @@ def verify_receipt_honest(
         import struct
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     except ImportError:
-        return True, False, "structural-only"
+        return False, False, "missing-cryptography"
     try:
         msg = bytearray(b"MOEV-GW-RECEIPT-1")
         for field in ("receipt_id", "model", "prompt_hash_hex", "completion_merkle_root_hex"):
@@ -125,7 +184,7 @@ def verify_receipt_honest(
         pk.verify(bytes.fromhex(rbody["sig_hex"]), bytes(msg))
         return True, True, "ed25519"
     except Exception:
-        return True, False, "ed25519-failed"
+        return False, False, "ed25519-failed"
 
 
 def post_json(url: str, key: str, payload: dict, timeout: float = 120.0) -> tuple[int, dict, float]:
@@ -188,8 +247,8 @@ def main() -> int:
 
     base = args.gateway_url.rstrip("/")
     hc, health = get_json(f"{base}/health")
-    if hc != 200:
-        print(f"ERROR: /health devolvió {hc}", file=sys.stderr)
+    if hc != 200 or not _is_lower_hex(health.get("receipt_pubkey"), 64):
+        print(f"ERROR: /health devolvió {hc} o carece de receipt_pubkey válida", file=sys.stderr)
         return 1
 
     ckpt = pathlib.Path(args.checkpoint)
@@ -249,7 +308,7 @@ def main() -> int:
             saldo = body.get("usage", {}).get("saldo_milli") if isinstance(body, dict) else None
             if status == 200:
                 ok_count += 1
-                if isinstance(saldo, int):
+                if isinstance(saldo, int) and not isinstance(saldo, bool):
                     if prev_saldo is not None and saldo > prev_saldo:
                         saldo_monotonic = False
                     prev_saldo = saldo
@@ -259,10 +318,16 @@ def main() -> int:
                         ok_s, ok_sig, sig_mode = verify_receipt_honest(
                             rbody, rid, expected_pubkey_hex=health.get("receipt_pubkey")
                         )
-                        if ok_s and sig_mode != "ed25519-failed":
+                        if ok_s and ok_sig:
                             rcpt_ok += 1
                             rcpt_verified = True
-                            rcpt_sig_verified = ok_sig
+                            rcpt_sig_verified = True
+                        else:
+                            err_count += 1
+                    else:
+                        err_count += 1
+                else:
+                    err_count += 1
             else:
                 err_count += 1
 
@@ -316,7 +381,7 @@ def main() -> int:
     assert b"sk-moev-" not in raw, "Fuga de API key en checkpoint de soak"
     assert b"\r" not in raw, "CR detectado en checkpoint de soak"
     print(json.dumps(summary, indent=2))
-    return 0 if (err_count == 0 and saldo_monotonic and ok_count > 0) else 1
+    return 0 if (err_count == 0 and saldo_monotonic and ok_count > 0 and rcpt_ok == ok_count) else 1
 
 
 if __name__ == "__main__":

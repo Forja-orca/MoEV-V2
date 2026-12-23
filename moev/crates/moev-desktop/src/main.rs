@@ -58,6 +58,7 @@ fn main() -> anyhow::Result<()> {
     cfg.validate().context("config del gateway inválida")?;
 
     let escuchando = Arc::new(AtomicBool::new(false));
+    let bind_error: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
     // Runtime tokio DEDICADO en segundo plano: eframe se queda el hilo
     // principal (su event loop no es tokio).
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -78,11 +79,18 @@ fn main() -> anyhow::Result<()> {
     let config = Arc::clone(&state.config);
     let quota = Arc::clone(&state.quota);
     let esc_task = Arc::clone(&escuchando);
+    let err_task = Arc::clone(&bind_error);
     let cfg_task = cfg;
     rt.spawn(async move {
         match gateway_task(cfg_task, state, esc_task, shutdown_rx).await {
             Ok(()) => eprintln!("moev-desktop: gateway terminado"),
-            Err(e) => eprintln!("moev-desktop: gateway falló: {e:#}"),
+            Err(e) => {
+                let msg = format!("{e:#}");
+                eprintln!("moev-desktop: gateway falló: {msg}");
+                *err_task
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(msg);
+            }
         }
     });
 
@@ -91,10 +99,13 @@ fn main() -> anyhow::Result<()> {
         config,
         quota,
         escuchando,
+        bind_error,
         pantalla: Pantalla::Dashboard,
         modal,
         guardada_check: false,
         rotation_error: None,
+        confirm_rotate: false,
+        copied_until: None,
         shutdown_tx: Some(shutdown_tx),
     };
     let options = eframe::NativeOptions {
@@ -106,7 +117,15 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "MoEV",
         options,
-        Box::new(move |_cc| Ok(Box::new(app) as Box<dyn eframe::App>)),
+        Box::new(move |cc| {
+            // Tema oscuro configurado UNA vez al iniciar (no en cada frame).
+            let mut visuals = egui::Visuals::dark();
+            visuals.panel_fill = egui::Color32::from_rgb(20, 22, 26);
+            visuals.window_fill = egui::Color32::from_rgb(26, 29, 35);
+            visuals.selection.bg_fill = egui::Color32::from_rgb(33, 118, 174);
+            cc.egui_ctx.set_visuals(visuals);
+            Ok(Box::new(app) as Box<dyn eframe::App>)
+        }),
     )
     .map_err(|e| anyhow::anyhow!("UI egui: {e}"))
 }
@@ -138,12 +157,17 @@ struct MoevApp {
     config: Arc<GatewayConfig>,
     quota: Arc<dyn QuotaReader>,
     escuchando: Arc<AtomicBool>,
+    bind_error: Arc<std::sync::Mutex<Option<String>>>,
     pantalla: Pantalla,
     modal: KeyModal,
     /// Checkbox "He guardado la key" del modal (obligatorio para cerrar).
     guardada_check: bool,
     /// Último error persistente de rotación (visible entre frames).
     rotation_error: Option<String>,
+    /// Confirmación explícita en 2 pasos antes de rotar la key.
+    confirm_rotate: bool,
+    /// Feedback breve "Copiado" tras pulsar Copiar en el modal.
+    copied_until: Option<std::time::Instant>,
     /// Canal de apagado ordenado del servidor HTTP embebido.
     shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -187,6 +211,14 @@ impl MoevApp {
                 ui.horizontal(|ui| {
                     if ui.button("Copiar").clicked() {
                         ctx.copy_text(self.modal.key().to_owned());
+                        self.copied_until =
+                            Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+                    }
+                    if self
+                        .copied_until
+                        .is_some_and(|t| std::time::Instant::now() < t)
+                    {
+                        ui.colored_label(egui::Color32::LIGHT_GREEN, "Copiado");
                     }
                     ui.add_space(12.0);
                     ui.checkbox(&mut self.guardada_check, "He guardado la key");
@@ -234,28 +266,28 @@ impl MoevApp {
 
 impl eframe::App for MoevApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Tema oscuro por defecto (B10): sin emojis, sin animaciones,
-        // contraste legible y espaciado cómodo (revisión visual iter-47).
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = egui::Color32::from_rgb(20, 22, 26);
-        visuals.window_fill = egui::Color32::from_rgb(26, 29, 35);
-        visuals.selection.bg_fill = egui::Color32::from_rgb(33, 118, 174);
-        ctx.set_visuals(visuals);
-
         // ViewModels puros, reconstruidos cada frame desde datos vivos
         // (constructores idempotentes — el estado NO vive en la UI).
+        let bind_error = self
+            .bind_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let estado = GatewayStateView {
             version: GATEWAY_VERSION.to_string(),
             modelos: self.config.models.clone(),
             bind: self.config.bind.to_string(),
             port: self.config.port,
             escuchando: self.escuchando.load(Ordering::Relaxed),
+            backend_configurado: self.config.backend_url.is_some(),
+            bind_error,
         };
         let dashboard_vm = DashboardViewModel::from_gateway_state(&estado);
         let quota_vm =
             QuotaViewModel::from_ledger(self.quota.snapshot(), self.quota.is_persistent());
+        // No clonar la key cruda en el ViewModel cada frame (preserva Zeroize).
         let key_visible = if self.modal.debe_mostrarse() {
-            Some(self.modal.key().to_string())
+            Some("(visible en el modal de una sola vez)".to_string())
         } else {
             None
         };
@@ -312,6 +344,7 @@ impl eframe::App for MoevApp {
                     &mut self.modal,
                     &self.auth,
                     &mut self.rotation_error,
+                    &mut self.confirm_rotate,
                 );
             }
             Pantalla::Seguridad => ui::security::render(ctx, &seguridad_vm),
