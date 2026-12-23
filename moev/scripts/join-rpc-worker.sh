@@ -54,14 +54,15 @@ if host not in ("localhost", "127.0.0.1", "::1") and not allow:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     # NO confiar en ip.is_private (incluye 0.0.0.0, :: y RFC 5737).
-    if ip.is_unspecified or ip.is_multicast or ip.is_reserved:
-        raise SystemExit(f"RECHAZADO (fail-closed): {host} es unspecified/multicast/reservada.")
+    # Bloquear también link-local 169.254.0.0/16 (IMDS cloud 169.254.169.254, FE-20).
+    imds_net = ipaddress.ip_network("169.254.0.0/16")
+    if ip.is_unspecified or ip.is_multicast or ip.is_reserved or (isinstance(ip, ipaddress.IPv4Address) and ip in imds_net):
+        raise SystemExit(f"RECHAZADO (fail-closed): {host} es unspecified/multicast/reservada/link-local.")
     v4_nets = (
         ipaddress.ip_network("10.0.0.0/8"),
         ipaddress.ip_network("172.16.0.0/12"),
         ipaddress.ip_network("192.168.0.0/16"),
         ipaddress.ip_network("100.64.0.0/10"),
-        ipaddress.ip_network("169.254.0.0/16"),
     )
     v6_nets = (ipaddress.ip_network("fc00::/7"), ipaddress.ip_network("fe80::/10"))
     safe = ip.is_loopback or (

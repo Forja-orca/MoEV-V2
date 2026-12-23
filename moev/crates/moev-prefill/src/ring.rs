@@ -87,9 +87,10 @@ pub fn weights_flops(tokens: u64, p_active: f64) -> f64 {
     2.0 * p_active * t
 }
 
-/// FLOPs de atención de `qlen` queries contra un contexto de `ctx_len`
-/// tokens: `2 × (2 × qlen × ctx × d_model)` — el doble 2×2 cubre `QK^T` y
-/// la mezcla de valores (`AV`); fórmula estándar de prefill denso.
+/// FLOPs de atención de `qlen` queries contra `ctx_len` tokens.
+///
+/// Fórmula estándar de prefill denso: `2 × (2 × qlen × ctx × d_model)`, donde
+/// el doble 2×2 cubre `QK^T` y la mezcla de valores (`AV`).
 #[must_use]
 pub fn attention_flops(qlen: u64, ctx_len: u64, d_model: u32) -> f64 {
     let q = qlen as f64;

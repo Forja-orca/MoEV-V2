@@ -72,9 +72,11 @@ pub const BUCKET_SIZE: usize = 20;
 /// Capacidad máxima de la caché de reemplazo por bucket (Kademlia §2.2).
 pub const REPLACEMENT_CACHE_SIZE: usize = 20;
 
-/// Tabla de enrutamiento: por bucket, los contactos ordenados por distancia
-/// al nodo local, más marcas `last_seen_ms` y caché de reemplazo para
-/// evicción LRS con `PING` (Kademlia §2.2 / S/Kademlia, iter-50).
+/// Tabla de enrutamiento Kademlia con marcas `last_seen_ms`.
+///
+/// Por bucket mantiene los contactos ordenados por distancia al nodo local y
+/// una caché de reemplazo para evicción LRS con `PING` (Kademlia §2.2 /
+/// S/Kademlia, iter-50).
 #[derive(Debug, Clone)]
 pub struct RoutingTable {
     /// ID local (el dueño de la tabla).

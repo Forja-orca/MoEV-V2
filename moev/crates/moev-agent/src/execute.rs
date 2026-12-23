@@ -155,6 +155,11 @@ impl Executor {
             }
         }
         let mut rep = effect(action);
+        for w in &rep.writes_done {
+            if !ctx.allowed_writes.contains(w) {
+                return Err(ExecError::WriteDenied(scope_name(*w)));
+            }
+        }
         rep.backend = ctx.backend.name();
         rep.backend_score = ctx.backend.score();
         Ok(rep)

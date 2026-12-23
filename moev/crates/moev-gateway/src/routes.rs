@@ -27,7 +27,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// Secuencia monotónica para garantizar ids SSE únicos en el mismo segundo.
 fn next_stream_seq() -> u64 {
@@ -127,14 +127,10 @@ where
     }
 }
 
-/// Tope de streams SSE concurrentes (hilos OS): al saturar se responde 503
-/// `server_overloaded` en vez de agotar hilos (iter-49).
+/// Tope de streams SSE concurrentes (hilos OS) POR instancia de `AppState`:
+/// al saturar se responde 503 `server_overloaded` en vez de agotar hilos
+/// (iter-49; aislado por router en `iter-59b`, `FE-15`).
 pub const MAX_CONCURRENT_STREAMS: usize = 64;
-
-fn stream_semaphore() -> Arc<tokio::sync::Semaphore> {
-    static SEM: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
-    Arc::clone(SEM.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_STREAMS))))
-}
 
 /// Estado compartido de las rutas (F2 `moev-desktop` lo construye igual).
 pub struct AppState {
@@ -144,6 +140,8 @@ pub struct AppState {
     pub backend: Arc<dyn InferenceBackend>,
     pub limiter: Arc<RateLimiter>,
     pub receipts: Arc<ReceiptSigner>,
+    pub stream_sem: Arc<tokio::sync::Semaphore>,
+    pub metrics: Arc<crate::metrics::GatewayMetrics>,
 }
 
 impl AppState {
@@ -204,6 +202,8 @@ impl AppState {
             backend,
             limiter: Arc::new(RateLimiter::new(cfg.rate_limit_per_min)),
             receipts: Arc::new(receipts),
+            stream_sem: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_STREAMS)),
+            metrics: Arc::new(crate::metrics::GatewayMetrics::default()),
         })
     }
 }
@@ -226,6 +226,7 @@ pub fn build_router(state: AppState) -> Router {
     let shared = Arc::new(state);
     let protected = Router::new()
         .route("/v1/models", get(models))
+        .route("/metrics", get(get_metrics))
         .route("/v1/receipts/{id}", get(get_receipt))
         .route("/v1/receipts/{id}/proof", get(get_receipt_proof))
         .route(
@@ -246,6 +247,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/health", get(health))
         .merge(protected)
         .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&shared),
+            crate::metrics::metrics_mw,
+        ))
         .layer(axum::middleware::from_fn(crate::audit::audit_mw))
         // CORS CERRADO por diseño (revisión P7, 2026-12-17): `CorsLayer::new()`
         // no emite NINGUNA cabecera Access-Control-Allow-Origin → la política
@@ -299,6 +304,8 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "transparency_log_persisted": false,
         "transparency_tree_size": st.receipts.tree_size(),
         "economics_spec": "ADR-023",
+        "billing_formula": "legacy-8.1-min-1mcu",
+        "cluster_settlement_spec": "ADR-023",
         "resource_unit": moev_core::credit::ResourceUnit::ResourceHour.as_str(),
         "base_mcu_per_rh": moev_core::credit::BASE_MCU_PER_RH,
         "fee_total_mille": moev_core::credit::TOTAL_FEE_MILLE,
@@ -416,6 +423,23 @@ async fn get_transparency_consistency(
             .map_err(|e| GatewayError::Backend(format!("worker de consistencia abortó: {e}")))?
             .map_err(GatewayError::InvalidRequest)?;
     Ok(Json(serde_json::to_value(bundle).unwrap_or(Value::Null)))
+}
+
+/// `GET /metrics` — OpenMetrics `0.0.4` / Prometheus (`MatchedPath` sin alta
+/// cardinalidad, protegido por `auth_mw`).
+async fn get_metrics(State(st): State<Arc<AppState>>) -> Response {
+    let body = st
+        .metrics
+        .render_openmetrics(st.receipts.tree_size(), st.receipts.is_log_capped());
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/openmetrics-text; version=1.0.0; charset=utf-8",
+        )],
+        body,
+    )
+        .into_response()
 }
 
 /// `GET /v1/models` — auth + rate limit (vía `auth_mw`).
@@ -612,15 +636,17 @@ async fn chat_completions(
     let class = ModelClass::from_name(&req.model)
         .filter(|_| st.config.models.contains(&req.model))
         .ok_or_else(|| GatewayError::ModelNotFound(req.model.clone()))?;
-    if st.receipts.is_log_capped() {
-        return Err(GatewayError::Overloaded);
-    }
+    let slot_guard = st
+        .receipts
+        .reserve_slot()
+        .map_err(|_| GatewayError::Overloaded)?;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
     let estimado = billable_milli(u64::from(n_solicitado), class);
     if req.stream == Some(true) {
         // iter-54b: adquirir el permiso de concurrencia ANTES de reservar cuota
         // para que un 503 Overloaded nunca fugue un hold de cuota.
-        let permit = stream_semaphore()
+        // iter-59b (FE-15): semáforo por instancia `AppState`.
+        let permit = Arc::clone(&st.stream_sem)
             .try_acquire_owned()
             .map_err(|_| GatewayError::Overloaded)?;
         st.quota.reserve(estimado)?;
@@ -630,7 +656,7 @@ async fn chat_completions(
             active: true,
         };
         return chat_stream_sse(
-            st, &kid, req, class, cap, estimado, permit, hold_guard, cluster_id,
+            st, &kid, req, class, cap, estimado, permit, hold_guard, slot_guard, cluster_id,
         )
         .await;
     }
@@ -647,15 +673,17 @@ async fn chat_completions(
         .await
         .map_err(|e| GatewayError::Backend(format!("worker de inferencia abortó: {e}")))??;
     // Cargo con los tokens REALES del backend (mínimo 1 mCU si generó >= 1).
-    // iter-55a: mover `hold_guard` DENTRO del cierre `spawn_blocking` para que
-    // un pánico previo a ejecutar `settle` libere automáticamente el hold.
+    // iter-55a/59b: mover `hold_guard` dentro de `spawn_blocking` y desarmarlo
+    // tras `settle` (si `append` paniquea antes de restar `holds`, Drop libera;
+    // si devuelve `Ok`/`Err`, `settle` ya liberó el hold).
     let real = billable_milli(out.tokens_generated, class);
     let quota_bg = Arc::clone(&st.quota);
     let tokens_gen = out.tokens_generated;
     let after = tokio::task::spawn_blocking(move || {
         let mut guard = hold_guard;
+        let res = quota_bg.settle(estimado, tokens_gen, real);
         guard.disarm();
-        quota_bg.settle(estimado, tokens_gen, real)
+        res
     })
     .await
     .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
@@ -668,7 +696,8 @@ async fn chat_completions(
     let prompt_joined = join_prompt_messages(&req.messages);
     let receipt = st
         .receipts
-        .try_issue(
+        .try_issue_with_slot(
+            slot_guard,
             &req.model,
             &prompt_joined,
             std::slice::from_ref(&out.text),
@@ -677,6 +706,7 @@ async fn chat_completions(
             unix_now(),
         )
         .map_err(|_| GatewayError::Overloaded)?;
+    st.metrics.record_receipt(out.tokens_generated);
     persist_receipt_and_cluster(&st, &receipt, cluster_id.as_deref(), real).await;
     let _ = kid;
     let mut resp = json!({
@@ -720,18 +750,21 @@ struct StreamFooter {
     config: Arc<GatewayConfig>,
     cluster_id: Option<String>,
     receipts: Arc<ReceiptSigner>,
+    metrics: Arc<crate::metrics::GatewayMetrics>,
 }
 
 impl StreamFooter {
     fn emit(
         &self,
+        slot_guard: crate::receipts::TransparencySlotGuard,
         tx: &tokio::sync::mpsc::Sender<Result<Event, GatewayError>>,
         emitted_chunks: &[String],
         billed_tokens: u64,
         prompt_tokens: u64,
     ) {
         let billed_milli = billable_milli(billed_tokens, self.class);
-        let Ok(receipt) = self.receipts.try_issue(
+        let Ok(receipt) = self.receipts.try_issue_with_slot(
+            slot_guard,
             &self.model,
             &self.prompt_joined,
             emitted_chunks,
@@ -742,6 +775,7 @@ impl StreamFooter {
             let _ = tx.blocking_send(Err(GatewayError::Overloaded));
             return;
         };
+        self.metrics.record_receipt(billed_tokens);
         if let Ok(bytes) = serde_json::to_vec(&receipt) {
             if let Err(e) = self.quota.record_receipt_json(&bytes) {
                 eprintln!(
@@ -810,9 +844,11 @@ fn liquidar_stream(
     }
     let milli = billable_milli(tokens, class);
     // Ambas implementaciones reales (`VolatileQuota`, `SessionLogQuota`)
-    // liberan `held_milli` incluso si `append` falla en disco.
+    // liberan `held_milli` incluso si `append` falla en disco; desarmar tras
+    // `settle` evita fuga ante pánico sin doble-liberación en `Err` (`FE-02`).
+    let res = quota.settle(held_milli, tokens, milli);
     hold_guard.disarm();
-    quota.settle(held_milli, tokens, milli)?;
+    res?;
     *settled = true;
     Ok(())
 }
@@ -834,6 +870,7 @@ fn pump_stream_events(
     estimado: u64,
     est_prompt_tokens: u64,
     mut hold_guard: HoldGuard,
+    slot_guard: crate::receipts::TransparencySlotGuard,
 ) {
     let mut visible_bytes = 0usize;
     let mut est_tokens = 0u64;
@@ -904,7 +941,28 @@ fn pump_stream_events(
         return;
     }
     let prompt_tokens = actual_prompt_tokens.unwrap_or(est_prompt_tokens);
-    footer.emit(tx, &emitted_chunks, billed_tokens, prompt_tokens);
+    footer.emit(
+        slot_guard,
+        tx,
+        &emitted_chunks,
+        billed_tokens,
+        prompt_tokens,
+    );
+}
+
+struct ActiveStreamGuard(Arc<crate::metrics::GatewayMetrics>);
+
+impl ActiveStreamGuard {
+    fn new(metrics: Arc<crate::metrics::GatewayMetrics>) -> Self {
+        metrics.inc_active_streams();
+        Self(metrics)
+    }
+}
+
+impl Drop for ActiveStreamGuard {
+    fn drop(&mut self) {
+        self.0.dec_active_streams();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -917,6 +975,7 @@ async fn chat_stream_sse(
     estimado: u64,
     permit: tokio::sync::OwnedSemaphorePermit,
     hold_guard: HoldGuard,
+    slot_guard: crate::receipts::TransparencySlotGuard,
     cluster_id: Option<String>,
 ) -> Result<Response, GatewayError> {
     let backend = Arc::clone(&st.backend);
@@ -942,11 +1001,14 @@ async fn chat_stream_sse(
         config: Arc::clone(&st.config),
         cluster_id,
         receipts: Arc::clone(&st.receipts),
+        metrics: Arc::clone(&st.metrics),
     };
+    let active_guard = ActiveStreamGuard::new(Arc::clone(&st.metrics));
     std::thread::Builder::new()
         .name("moev-sse".into())
         .spawn(move || {
             let _permit = permit;
+            let _active = active_guard;
             pump_stream_events(
                 deltas,
                 &tx,
@@ -954,6 +1016,7 @@ async fn chat_stream_sse(
                 estimado,
                 est_prompt_tokens,
                 hold_guard,
+                slot_guard,
             );
         })
         .map_err(|_| GatewayError::Overloaded)?;
@@ -980,8 +1043,13 @@ async fn message(
     OpenAiJson(req): OpenAiJson<MessageRequest>,
 ) -> Result<Json<Value>, GatewayError> {
     let cluster_id = parse_cluster_id_header(&headers)?.or_else(|| st.config.cluster_id.clone());
-    // Mismos límites de entrada que /v1/chat/completions (iter-51): /message
-    // no tenía tope de prompt ni rechazaba max_tokens = 0.
+    // Mismos límites de entrada que /v1/chat/completions (iter-51/59b): /message
+    // exige prompt no vacío, tope 1 MiB y max_tokens >= 1.
+    if req.prompt.trim().is_empty() {
+        return Err(GatewayError::InvalidRequest(
+            "prompt no puede estar vacío".into(),
+        ));
+    }
     if req.prompt.len() > 1_048_576 {
         return Err(GatewayError::InvalidRequest("prompt excede 1 MiB".into()));
     }
@@ -994,11 +1062,12 @@ async fn message(
         .filter(|_| st.config.models.contains(&req.model))
         .ok_or_else(|| GatewayError::ModelNotFound(req.model.clone()))?;
     let cap = st.config.max_tokens_cap;
+    let slot_guard = st
+        .receipts
+        .reserve_slot()
+        .map_err(|_| GatewayError::Overloaded)?;
     let n_solicitado = req.max_tokens.unwrap_or(256).min(cap);
     let estimado = billable_milli(u64::from(n_solicitado), class);
-    if st.receipts.is_log_capped() {
-        return Err(GatewayError::Overloaded);
-    }
     st.quota.reserve(estimado)?;
     let hold_guard = HoldGuard {
         quota: Arc::clone(&st.quota),
@@ -1027,14 +1096,16 @@ async fn message(
     let tokens_gen = out.tokens_generated;
     let after = tokio::task::spawn_blocking(move || {
         let mut guard = hold_guard;
+        let res = quota_bg.settle(estimado, tokens_gen, real);
         guard.disarm();
-        quota_bg.settle(estimado, tokens_gen, real)
+        res
     })
     .await
     .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
     let receipt = st
         .receipts
-        .try_issue(
+        .try_issue_with_slot(
+            slot_guard,
             &req.model,
             &req.prompt,
             std::slice::from_ref(&out.text),
@@ -1043,6 +1114,7 @@ async fn message(
             unix_now(),
         )
         .map_err(|_| GatewayError::Overloaded)?;
+    st.metrics.record_receipt(out.tokens_generated);
     persist_receipt_and_cluster(&st, &receipt, cluster_id.as_deref(), real).await;
     let mut resp = json!({
         "text": out.text,
@@ -1086,8 +1158,9 @@ mod tests {
 
     #[tokio::test]
     async fn stream_overloaded_503_no_fuga_hold_de_cuota() {
+        let stream_sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_STREAMS));
         let mut permits = Vec::new();
-        while let Ok(p) = stream_semaphore().try_acquire_owned() {
+        while let Ok(p) = Arc::clone(&stream_sem).try_acquire_owned() {
             permits.push(p);
         }
         let quota = Arc::new(VolatileQuota::new(1_000));
@@ -1105,6 +1178,8 @@ mod tests {
             backend: Arc::new(DisabledBackend),
             limiter: Arc::new(RateLimiter::new(60)),
             receipts: Arc::new(ReceiptSigner::from_seed([0x77; 32])),
+            stream_sem,
+            metrics: Arc::new(crate::metrics::GatewayMetrics::default()),
         };
         let req = Request::builder()
             .method("POST")

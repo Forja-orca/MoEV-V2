@@ -27,7 +27,6 @@ if ($BindHost -notin @("localhost", "127.0.0.1", "::1") -and -not $AllowPublicIn
         $b[0] -eq 10 -or
         ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or
         ($b[0] -eq 192 -and $b[1] -eq 168) -or
-        ($b[0] -eq 169 -and $b[1] -eq 254) -or
         ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127)
     ))
     if (-not $isPrivate) {

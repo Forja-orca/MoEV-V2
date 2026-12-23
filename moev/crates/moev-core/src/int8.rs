@@ -64,10 +64,10 @@ impl Tensor {
             .collect()
     }
 
-    /// Total de elementos.
+    /// Total de elementos presentes en el buffer cuantizado.
     #[must_use]
     pub const fn len(&self) -> usize {
-        self.dim0 * self.dim1 * self.dim2
+        self.data.len()
     }
 
     /// Vacío.
@@ -81,8 +81,21 @@ impl Tensor {
 /// `f32::round` redondea half-away-from-zero: determinista por plataforma.
 #[must_use]
 pub fn quantize_one(v: f32, scale: f32) -> i8 {
+    if !v.is_finite() || !scale.is_finite() || scale <= 0.0 {
+        return if v.is_infinite() {
+            if v.is_sign_negative() {
+                -127
+            } else {
+                127
+            }
+        } else {
+            0
+        };
+    }
     let q = (v / scale).round();
-    if q >= 127.0 {
+    if q.is_nan() {
+        0
+    } else if q >= 127.0 {
         127
     } else if q <= -127.0 {
         -127

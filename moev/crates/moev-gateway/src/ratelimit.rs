@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const WINDOW: Duration = Duration::from_secs(60);
-const EVICT_AFTER: Duration = Duration::from_secs(120);
+const WINDOW: Duration = Duration::from_mins(1);
+const EVICT_AFTER: Duration = Duration::from_mins(2);
 
 #[derive(Debug, Clone, Copy)]
 struct Window {

@@ -51,6 +51,7 @@ pub mod chat_template;
 pub mod config;
 pub mod error;
 pub mod harmony;
+pub mod metrics;
 pub mod ratelimit;
 pub mod receipts;
 pub mod routes;
@@ -68,7 +69,7 @@ pub use receipts::{
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-56e-hardened";
+pub const GATEWAY_VERSION: &str = "iter-59b-hardened";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///
@@ -80,9 +81,10 @@ pub async fn run(config: GatewayConfig) -> Result<(), GatewayError> {
     run_with_state(config, state).await
 }
 
-/// Igual que [`run`] pero con un [`routes::AppState`] ya construido: el
-/// binario standalone genera/muestra la key inicial ANTES de servir y luego
-/// delega aquí (misma validación, mismo aviso de bind no-loopback).
+/// Arranca el servicio HTTP con un [`routes::AppState`] ya construido.
+///
+/// El binario standalone genera o muestra la key inicial antes de servir y
+/// luego delega aquí (misma validación y aviso de bind no-loopback).
 pub async fn run_with_state(
     config: GatewayConfig,
     state: routes::AppState,

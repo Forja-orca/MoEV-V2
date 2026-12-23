@@ -204,8 +204,16 @@ impl HarmonyStream {
     pub fn finish(&mut self) -> String {
         let mut out = String::new();
         if self.state == State::InFinal {
-            let cut = self.buf.find("<|").unwrap_or(self.buf.len());
-            out.push_str(&self.buf[..cut]);
+            if let Some(idx) = self.buf.find("<|") {
+                let tail = &self.buf[idx..];
+                if is_harmony_marker_prefix(tail) {
+                    out.push_str(&self.buf[..idx]);
+                } else {
+                    out.push_str(&self.buf);
+                }
+            } else {
+                out.push_str(&self.buf);
+            }
         }
         self.buf.clear();
         self.state = State::SeekChannel;
@@ -215,6 +223,13 @@ impl HarmonyStream {
 }
 
 const END_MARKERS: [&str; 4] = ["<|end|>", "<|start|>", "<|return|>", "<|call|>"];
+
+fn is_harmony_marker_prefix(s: &str) -> bool {
+    END_MARKERS
+        .iter()
+        .chain([CHANNEL_OPEN, MESSAGE_OPEN].iter())
+        .any(|m| m.starts_with(s) || s.starts_with(m))
+}
 
 /// Marcadores que cierran el canal actual en el formato Harmony.
 fn ends_channel(marker: &str) -> bool {

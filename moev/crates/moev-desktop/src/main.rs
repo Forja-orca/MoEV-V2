@@ -73,13 +73,14 @@ fn main() -> anyhow::Result<()> {
     } else {
         KeyModal::empty_saved()
     };
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let auth = Arc::clone(&state.auth);
     let config = Arc::clone(&state.config);
     let quota = Arc::clone(&state.quota);
     let esc_task = Arc::clone(&escuchando);
     let cfg_task = cfg;
     rt.spawn(async move {
-        match gateway_task(cfg_task, state, esc_task).await {
+        match gateway_task(cfg_task, state, esc_task, shutdown_rx).await {
             Ok(()) => eprintln!("moev-desktop: gateway terminado"),
             Err(e) => eprintln!("moev-desktop: gateway falló: {e:#}"),
         }
@@ -93,6 +94,8 @@ fn main() -> anyhow::Result<()> {
         pantalla: Pantalla::Dashboard,
         modal,
         guardada_check: false,
+        rotation_error: None,
+        shutdown_tx: Some(shutdown_tx),
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -108,11 +111,12 @@ fn main() -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("UI egui: {e}"))
 }
 
-/// Sirve el gateway embebido hasta que el proceso muera.
+/// Sirve el gateway embebido hasta recibir señal de cierre desde la UI.
 async fn gateway_task(
     cfg: GatewayConfig,
     state: AppState,
     escuchando: Arc<AtomicBool>,
+    shutdown_rx: tokio::sync::oneshot::Receiver<()>,
 ) -> anyhow::Result<()> {
     let addr = std::net::SocketAddr::new(cfg.bind, cfg.port);
     let listener = tokio::net::TcpListener::bind(addr)
@@ -120,7 +124,11 @@ async fn gateway_task(
         .with_context(|| format!("bind del gateway en {addr}"))?;
     escuchando.store(true, Ordering::Relaxed);
     eprintln!("moev-desktop: gateway embebido en {addr} ({GATEWAY_VERSION})");
-    axum::serve(listener, build_router(state)).await?;
+    axum::serve(listener, build_router(state))
+        .with_graceful_shutdown(async move {
+            let _ = shutdown_rx.await;
+        })
+        .await?;
     Ok(())
 }
 
@@ -134,6 +142,10 @@ struct MoevApp {
     modal: KeyModal,
     /// Checkbox "He guardado la key" del modal (obligatorio para cerrar).
     guardada_check: bool,
+    /// Último error persistente de rotación (visible entre frames).
+    rotation_error: Option<String>,
+    /// Canal de apagado ordenado del servidor HTTP embebido.
+    shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl MoevApp {
@@ -204,17 +216,18 @@ impl MoevApp {
                         match self.modal.cerrar(&self.auth) {
                             Ok(true) => {
                                 self.guardada_check = false;
+                                self.rotation_error = None;
                             }
                             Ok(false) => {}
                             Err(e) => {
-                                ui.colored_label(
-                                    egui::Color32::RED,
-                                    format!("rotación falló: {e}"),
-                                );
+                                self.rotation_error = Some(format!("rotación falló: {e}"));
                             }
                         }
                     }
                 });
+                if let Some(err) = &self.rotation_error {
+                    ui.colored_label(egui::Color32::RED, err);
+                }
             });
     }
 }
@@ -293,7 +306,13 @@ impl eframe::App for MoevApp {
             Pantalla::Dashboard => ui::dashboard::render(ctx, &dashboard_vm),
             Pantalla::Cuota => ui::quota::render(ctx, &quota_vm),
             Pantalla::Conexiones => {
-                ui::connections::render(ctx, &conexiones_vm, &mut self.modal, &self.auth);
+                ui::connections::render(
+                    ctx,
+                    &conexiones_vm,
+                    &mut self.modal,
+                    &self.auth,
+                    &mut self.rotation_error,
+                );
             }
             Pantalla::Seguridad => ui::security::render(ctx, &seguridad_vm),
         }
@@ -303,9 +322,11 @@ impl eframe::App for MoevApp {
         }
     }
 
-    /// Hook de cierre (B8): descargar el ledger antes de morir. El append
-    /// ya hace `sync_all` por registro — esto es la barandilla final.
+    /// Hook de cierre (B8): apagar el gateway ordenadamente y descargar el ledger.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(());
+        }
         if let Err(e) = self.quota.flush_ledger() {
             eprintln!("moev-desktop: flush del ledger al cerrar falló: {e}");
         }

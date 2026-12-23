@@ -480,10 +480,13 @@ impl PrimaSchedulePlan {
         if sum == 0 {
             return None;
         }
+        let last_nonzero = usable_ram_mib.iter().rposition(|&r| r > 0)?;
         let mut layers = Vec::with_capacity(usable_ram_mib.len());
         let mut assigned = 0_u32;
         for (i, &ram) in usable_ram_mib.iter().enumerate() {
-            let share = if i + 1 == usable_ram_mib.len() {
+            let share = if ram == 0 {
+                0
+            } else if i == last_nonzero {
                 total_layers.saturating_sub(assigned)
             } else {
                 let raw =
@@ -492,10 +495,9 @@ impl PrimaSchedulePlan {
                 let capped = u32::try_from(raw)
                     .unwrap_or(total_layers)
                     .min(total_layers.saturating_sub(assigned));
-                let rem_nodes = u32::try_from(usable_ram_mib.len() - i - 1).unwrap_or(u32::MAX);
-                capped.max(u32::from(
-                    ram > 0 && assigned.saturating_add(rem_nodes) <= total_layers,
-                ))
+                let rem_nonzero = usable_ram_mib[i + 1..].iter().filter(|&&r| r > 0).count();
+                let rem_nodes = u32::try_from(rem_nonzero).unwrap_or(u32::MAX);
+                capped.max(u32::from(assigned.saturating_add(rem_nodes) < total_layers))
             };
             layers.push(share);
             assigned = assigned.saturating_add(share);
@@ -517,17 +519,27 @@ fn write_frame(stream: &mut TcpStream, payload: &[u8]) -> io::Result<()> {
 }
 
 fn read_frame(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
+    const MAX_KV_FRAME_BYTES: usize = 16 * 1024 * 1024;
+    const CHUNK_BYTES: usize = 64 * 1024;
     let mut len_buf = [0_u8; 4];
     stream.read_exact(&mut len_buf)?;
     let len = u32::from_le_bytes(len_buf) as usize;
-    if len > 256 * 1024 * 1024 {
+    if len > MAX_KV_FRAME_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "frame KV excede límite 256 MiB",
+            "frame KV excede límite 16 MiB",
         ));
     }
-    let mut buf = vec![0_u8; len];
-    stream.read_exact(&mut buf)?;
+    // Lectura incremental acotada: evita pre-reservar 16 MiB si el peer corta.
+    let mut buf = Vec::with_capacity(len.min(CHUNK_BYTES));
+    let mut remaining = len;
+    let mut chunk = vec![0_u8; CHUNK_BYTES];
+    while remaining > 0 {
+        let take = remaining.min(CHUNK_BYTES);
+        stream.read_exact(&mut chunk[..take])?;
+        buf.extend_from_slice(&chunk[..take]);
+        remaining -= take;
+    }
     Ok(buf)
 }
 

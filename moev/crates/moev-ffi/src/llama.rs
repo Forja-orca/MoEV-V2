@@ -263,7 +263,7 @@ impl QwenModel {
         // la llamada.
         let mut mparams = unsafe { llama_model_default_params() };
         mparams.n_gpu_layers = n_gpu_layers;
-        mparams.check_tensors = false;
+        mparams.check_tensors = true;
         let mut cparams = unsafe { llama_context_default_params() };
         cparams.n_ctx = n_ctx;
         cparams.n_batch = n_ctx;
@@ -284,7 +284,27 @@ impl QwenModel {
             )));
         }
         let vocab = unsafe { llama_model_get_vocab(model) };
+        if vocab.is_null() {
+            unsafe {
+                llama_free(ctx);
+                llama_model_free(model);
+            }
+            return Err(LlamaError::Load(format!(
+                "{} (vocabulario NULL)",
+                path.display()
+            )));
+        }
         let n_vocab = unsafe { llama_vocab_n_tokens(vocab) };
+        if n_vocab <= 0 {
+            unsafe {
+                llama_free(ctx);
+                llama_model_free(model);
+            }
+            return Err(LlamaError::Load(format!(
+                "{} (n_vocab inválido: {n_vocab})",
+                path.display()
+            )));
+        }
         let batch = unsafe { llama_batch_ext_init(ctx) };
         if batch.is_null() {
             unsafe {
@@ -315,7 +335,8 @@ impl QwenModel {
     pub fn tokenize(&self, text: &str) -> Result<Vec<LlamaToken>, LlamaError> {
         let ctext =
             CString::new(text).map_err(|_| LlamaError::Tokenize("texto con NUL interno".into()))?;
-        let len = i32::try_from(ctext.as_bytes().len()).unwrap_or(i32::MAX);
+        let len = i32::try_from(ctext.as_bytes().len())
+            .map_err(|_| LlamaError::Tokenize("texto excede i32::MAX bytes".into()))?;
         // Fase 1: sonda de tamaño (el header devuelve el negativo necesario).
         let needed = unsafe {
             llama_tokenize(
@@ -328,13 +349,22 @@ impl QwenModel {
                 false,
             )
         };
-        let n = usize::try_from(-needed).unwrap_or(0);
+        let n = if needed < 0 {
+            let pos = needed
+                .checked_neg()
+                .ok_or_else(|| LlamaError::Tokenize("sonda devolvió i32::MIN (overflow)".into()))?;
+            usize::try_from(pos).map_err(|_| LlamaError::Tokenize("tamaño inválido".into()))?
+        } else {
+            usize::try_from(needed).unwrap_or(0)
+        };
         if needed <= 0 && n == 0 {
             return Err(LlamaError::Tokenize(format!(
                 "sonda devolvió {needed} (texto vacío o vocabulario inválido)"
             )));
         }
         let mut out = vec![0_i32; n.max(1)];
+        let max_toks = i32::try_from(out.len())
+            .map_err(|_| LlamaError::Tokenize("demasiados tokens (> i32::MAX)".into()))?;
         // Fase 2: tokenización real al buffer dimensionado.
         let written = unsafe {
             llama_tokenize(
@@ -342,7 +372,7 @@ impl QwenModel {
                 ctext.as_ptr(),
                 len,
                 out.as_mut_ptr(),
-                i32::try_from(out.len()).unwrap_or(i32::MAX),
+                max_toks,
                 true,
                 false,
             )

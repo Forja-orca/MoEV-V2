@@ -212,6 +212,37 @@ struct ReceiptStore {
     index_by_id: BTreeMap<String, u64>,
     order: VecDeque<String>,
     transparency: TransparencyLog,
+    /// Slots reservados en vuelo (cierra la carrera TOCTOU `FE-01` entre
+    /// comprobación de tope y emisión real al finalizar la inferencia).
+    reserved_slots: usize,
+}
+
+/// Reserva RAII de un hueco en el log de transparencia (`FE-01`).
+///
+/// Si la petición falla o se cancela antes de llamar a
+/// [`ReceiptSigner::try_issue_with_slot`], `Drop` libera el hueco.
+pub struct TransparencySlotGuard {
+    signer: std::sync::Arc<ReceiptSigner>,
+    active: bool,
+}
+
+impl TransparencySlotGuard {
+    const fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for TransparencySlotGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let mut guard = self
+                .signer
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.reserved_slots = guard.reserved_slots.saturating_sub(1);
+        }
+    }
 }
 
 impl ReceiptSigner {
@@ -292,23 +323,76 @@ impl ReceiptSigner {
         }
     }
 
-    /// `true` cuando el log de transparencia alcanzó su capacidad máxima
-    /// (nuevos receipts se rechazan en modo fail-closed).
+    /// `true` cuando el log de transparencia (incluyendo slots reservados en
+    /// vuelo) alcanzó su capacidad máxima (fail-closed).
     #[must_use]
     pub fn is_log_capped(&self) -> bool {
-        let len = self
+        let guard = self
             .store
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .transparency
-            .len();
-        usize::try_from(len).unwrap_or(usize::MAX) >= self.max_transparency_leaves
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        usize::try_from(guard.transparency.len())
+            .unwrap_or(usize::MAX)
+            .saturating_add(guard.reserved_slots)
+            >= self.max_transparency_leaves
+    }
+
+    /// Reserva atómicamente un hueco en el log de transparencia (`FE-01`)
+    /// antes de despachar la inferencia o reservar cuota.
+    ///
+    /// # Errors
+    /// Devuelve un error si `transparency.len() + reserved_slots >= max_transparency_leaves`.
+    pub fn reserve_slot(self: &std::sync::Arc<Self>) -> Result<TransparencySlotGuard, String> {
+        let mut guard = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let used = usize::try_from(guard.transparency.len())
+            .unwrap_or(usize::MAX)
+            .saturating_add(guard.reserved_slots);
+        if used >= self.max_transparency_leaves {
+            return Err("log de transparencia lleno (fail-closed)".to_string());
+        }
+        guard.reserved_slots = guard.reserved_slots.saturating_add(1);
+        Ok(TransparencySlotGuard {
+            signer: std::sync::Arc::clone(self),
+            active: true,
+        })
     }
 
     /// Clave pública hexadecimal (32 B -> 64 hex) expuesta en `/health`.
     #[must_use]
     pub fn pubkey_hex(&self) -> &str {
         &self.pubkey_hex
+    }
+
+    /// Firma un receipt consumiendo un [`TransparencySlotGuard`] ya reservado
+    /// (garantiza que la inserción nunca falle por tope concurrente, `FE-01`).
+    ///
+    /// # Errors
+    /// Devuelve un error si el log ya superó `max_transparency_leaves`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_issue_with_slot(
+        &self,
+        mut slot: TransparencySlotGuard,
+        model: &str,
+        prompt_text: &str,
+        token_chunks: &[String],
+        token_count: u64,
+        cu_used_milli: u64,
+        ts_secs: u64,
+    ) -> Result<SignedReceipt, String> {
+        let res = self.try_issue_inner(
+            model,
+            prompt_text,
+            token_chunks,
+            token_count,
+            cu_used_milli,
+            ts_secs,
+            true,
+        );
+        slot.disarm();
+        res
     }
 
     /// Firma un receipt e indexa en el log de transparencia (**fail-closed**:
@@ -324,6 +408,28 @@ impl ReceiptSigner {
         token_count: u64,
         cu_used_milli: u64,
         ts_secs: u64,
+    ) -> Result<SignedReceipt, String> {
+        self.try_issue_inner(
+            model,
+            prompt_text,
+            token_chunks,
+            token_count,
+            cu_used_milli,
+            ts_secs,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn try_issue_inner(
+        &self,
+        model: &str,
+        prompt_text: &str,
+        token_chunks: &[String],
+        token_count: u64,
+        cu_used_milli: u64,
+        ts_secs: u64,
+        consumes_reservation: bool,
     ) -> Result<SignedReceipt, String> {
         let prompt_hash = *blake3::hash(prompt_text.as_bytes()).as_bytes();
         let merkle_root = merkle_root_for_tokens(token_chunks);
@@ -359,9 +465,13 @@ impl ReceiptSigner {
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Si hubiera colisión de 64 bits (improbable), derivar un ID nuevo en
-        // vez de sobrescribir un receipt ya indexado en transparencia.
-        while guard.by_id.contains_key(&receipt_id) {
+        if consumes_reservation {
+            guard.reserved_slots = guard.reserved_slots.saturating_sub(1);
+        }
+        // Si hubiera colisión de 64 bits (improbable), comprobar tanto `by_id`
+        // (4096) como `index_by_id` (65536 hojas de transparencia) para no
+        // sobrescribir un índice RFC 6962 ya emitido.
+        while guard.by_id.contains_key(&receipt_id) || guard.index_by_id.contains_key(&receipt_id) {
             let extra_seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
             let mut h = blake3::Hasher::new();
             h.update(b"MOEV-GW-RID-1");
@@ -376,8 +486,12 @@ impl ReceiptSigner {
             let new_sig = self.signing_key.sign(&receipt.canonical_bytes());
             receipt.sig_hex = encode_hex(&new_sig.to_bytes());
         }
-        if usize::try_from(guard.transparency.len()).unwrap_or(usize::MAX)
-            >= self.max_transparency_leaves
+        let used = usize::try_from(guard.transparency.len())
+            .unwrap_or(usize::MAX)
+            .saturating_add(guard.reserved_slots);
+        if (!consumes_reservation && used >= self.max_transparency_leaves)
+            || usize::try_from(guard.transparency.len()).unwrap_or(usize::MAX)
+                >= self.max_transparency_leaves
         {
             return Err("log de transparencia lleno (fail-closed)".to_string());
         }

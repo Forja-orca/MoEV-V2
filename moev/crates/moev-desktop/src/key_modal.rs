@@ -10,6 +10,7 @@
 //!   queda invalidada en el almacén y la nueva se vuelve a mostrar.
 
 use moev_gateway::{AuthService, GatewayError};
+use zeroize::Zeroize;
 
 /// Estado del modal: la key en claro vive SOLO en memoria del proceso.
 pub struct KeyModal {
@@ -60,10 +61,10 @@ impl KeyModal {
         self.aperturas_sin_guardar
     }
 
-    /// El operador marcó "He guardado la key": el modal se cierra, se borra
-    /// la key en claro de memoria y el contador se resetea.
+    /// El operador marcó "He guardado la key": el modal se cierra, se pone
+    /// a cero la memoria de la key en claro (`zeroize`) y el contador se resetea.
     pub fn marcar_guardada(&mut self) {
-        self.key_unica.clear();
+        self.key_unica.zeroize();
         self.guardada = true;
         self.aperturas_sin_guardar = 0;
     }
@@ -82,10 +83,17 @@ impl KeyModal {
             return Ok(false);
         }
         let nueva = auth.rotate()?;
+        self.key_unica.zeroize();
         self.key_unica = nueva;
         self.guardada = false;
         self.aperturas_sin_guardar = 0;
         Ok(true)
+    }
+}
+
+impl Drop for KeyModal {
+    fn drop(&mut self) {
+        self.key_unica.zeroize();
     }
 }
 
