@@ -38,9 +38,9 @@ impl NodeClass {
     #[must_use]
     pub const fn bandwidth_bps(self) -> f64 {
         match self {
-            Self::GpuHigh => 1.25e9,  // 10 Gbps
-            Self::GpuMid => 125.0e6,  // 1 Gbps
-            Self::Cpu => 12.5e6,      // 100 Mbps
+            Self::GpuHigh => 1.25e9, // 10 Gbps
+            Self::GpuMid => 125.0e6, // 1 Gbps
+            Self::Cpu => 12.5e6,     // 100 Mbps
         }
     }
 
@@ -98,7 +98,12 @@ pub fn assign_het(chunk_flops: &[f64], nodes: &[NodeSpec]) -> Vec<Option<u32>> {
                 let ta = (*la + cf) / nodes[*ia].class.flops().max(1.0);
                 let tb = (*lb + cf) / nodes[*ib].class.flops().max(1.0);
                 ta.total_cmp(&tb)
-                    .then(nodes[*ib].class.flops().total_cmp(&nodes[*ia].class.flops()))
+                    .then(
+                        nodes[*ib]
+                            .class
+                            .flops()
+                            .total_cmp(&nodes[*ia].class.flops()),
+                    )
                     .then(ia.cmp(ib))
             })
             .map_or(0, |(i, _)| i);

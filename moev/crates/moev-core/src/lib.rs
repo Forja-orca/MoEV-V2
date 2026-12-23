@@ -33,8 +33,6 @@ pub mod model;
 pub mod planner;
 /// Niveles de privacidad y modelo de amenaza honesto (`ADR-025`, `S-26`).
 pub mod privacy;
-/// Huellas compactas top-k de activaciones (`TOPLOC`, `arXiv:2501.16007`, `iter-63`).
-pub mod toploc;
 /// Receipts firmados y cadenas de verificación.
 pub mod receipt;
 /// Réplica ADAPTIVA de expertos calientes (ISS-7, iter-22 T1).
@@ -48,6 +46,8 @@ pub mod replica;
 /// del handoff MBB y erasure RS(n,k) Cauchy sobre GF(256). Criterios de
 /// cierre ISS-8 en `tests/rotation_cierre_iss8.rs`.
 pub mod rotation;
+/// Huellas compactas top-k de activaciones (`TOPLOC`, `arXiv:2501.16007`, `iter-63`).
+pub mod toploc;
 /// Reloj simulado (§8.1): tiempo LÓGICO determinista.
 ///
 /// ADR-014: el `ts` firmado de los receipts es lógico, nunca de pared.

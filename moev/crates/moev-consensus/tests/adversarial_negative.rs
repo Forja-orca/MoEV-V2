@@ -580,7 +580,10 @@ fn no_doble_propuesta_conflictiva_entre_vistas_sin_qc() {
         payload_hash: [0x22; HASH_LEN],
         proposer: NodeId(1),
     };
-    assert_eq!(c.state.on_proposal(&b1_fork), Err(ConsensusError::BadHeight));
+    assert_eq!(
+        c.state.on_proposal(&b1_fork),
+        Err(ConsensusError::BadHeight)
+    );
     // Re-proponer el MISMO B1 sigue siendo idempotente (liveness).
     assert!(c.state.on_proposal(&b1).is_ok());
 }

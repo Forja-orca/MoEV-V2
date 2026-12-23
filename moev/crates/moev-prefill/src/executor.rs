@@ -407,9 +407,8 @@ pub fn run_tcp_ring_prefill(
                                 let sender = s2.spawn(|| write_frame(&mut tx, &frame));
                                 let receiver = s2.spawn(|| read_frame(&mut rx));
                                 let acc_res = st.try_accumulate(&q, &cur_kv, causal);
-                                let tx_res = sender
-                                    .join()
-                                    .map_err(|_| io::Error::other("join sender"))?;
+                                let tx_res =
+                                    sender.join().map_err(|_| io::Error::other("join sender"))?;
                                 let rx_res = receiver
                                     .join()
                                     .map_err(|_| io::Error::other("join receiver"))?;

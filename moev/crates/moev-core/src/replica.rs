@@ -292,11 +292,7 @@ impl AdaptiveReplicaRouter {
 
         // iter-63 (P1 fix): respetar el presupuesto TOTAL de expertos replicados
         // (antes no restaba los ya replicados y acababa replicando todo el modelo).
-        let already_replicated = self
-            .assignments
-            .iter()
-            .filter(|a| a.len() > 1)
-            .count();
+        let already_replicated = self.assignments.iter().filter(|a| a.len() > 1).count();
         let budget = self
             .policy
             .max_replicated_experts

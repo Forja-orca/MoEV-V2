@@ -653,8 +653,7 @@ impl HotStuffState {
     /// no verifica y [`ConsensusError::NoQuorum`] sin quórum o con votos
     /// mezclados de bloques o alturas distintas.
     pub fn on_qc(&mut self, qc: &QC) -> Result<(), ConsensusError> {
-        if qc.height == 0
-            || qc.height > self.committed_height.saturating_add(FUTURE_HEIGHT_WINDOW)
+        if qc.height == 0 || qc.height > self.committed_height.saturating_add(FUTURE_HEIGHT_WINDOW)
         {
             return Err(ConsensusError::BadHeight);
         }

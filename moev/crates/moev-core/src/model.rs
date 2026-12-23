@@ -248,8 +248,8 @@ fn canon(values: &[f32], scale: f32, quant_bits: Option<u8>) -> Vec<f32> {
                 .iter()
                 .map(|v| {
                     let q = crate::int8::quantize_one(*v, s);
-                    let lim = i8::try_from((1_u16 << shift).saturating_sub(1).min(127))
-                        .unwrap_or(127);
+                    let lim =
+                        i8::try_from((1_u16 << shift).saturating_sub(1).min(127)).unwrap_or(127);
                     f32::from(q.clamp(-lim, lim)) * s
                 })
                 .collect()
