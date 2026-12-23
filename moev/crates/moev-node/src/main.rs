@@ -7,9 +7,11 @@ use moev_core::credit::HardwareClass;
 use moev_core::model::{ModelConfig, TinyModel};
 use moev_core::platform::sim::SimClock;
 use moev_core::storage::{
-    SessionLog, KIND_CLUSTER_CREDIT, KIND_QUOTA_APORTE, KIND_QUOTA_CONSUMO, KIND_RECEIPT,
+    SessionLog, KIND_AUDIT_EVENT, KIND_CLUSTER_CREDIT, KIND_DRAND_BEACON, KIND_QUOTA_APORTE,
+    KIND_QUOTA_CONSUMO, KIND_RECEIPT, KIND_TRANSPARENCY_LEAF, KIND_TRANSPARENCY_STH,
 };
 use moev_core::verify::{reference_greedy_tokens, SpeculativeSession};
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -19,7 +21,7 @@ fn main() {
     match cmd {
         "selftest" => selftest(&parse_opts(&args)),
         "bench" => bench(&parse_opts(&args)),
-        "profile" => profile(&parse_opts(&args), &args),
+        "profile" => profile(&args),
         "saldo" => saldo(&parse_opts(&args)),
         _ => {
             eprintln!(
@@ -76,49 +78,94 @@ fn saldo(opts: &Opts) {
         .iter()
         .filter(|r| r.kind == KIND_CLUSTER_CREDIT)
         .count();
+    let audit_events = records
+        .iter()
+        .filter(|r| r.kind == KIND_AUDIT_EVENT)
+        .count();
+    let ct_leaves = records
+        .iter()
+        .filter(|r| r.kind == KIND_TRANSPARENCY_LEAF)
+        .count();
+    let ct_sths = records
+        .iter()
+        .filter(|r| r.kind == KIND_TRANSPARENCY_STH)
+        .count();
+    let drand_beacons = records
+        .iter()
+        .filter(|r| r.kind == KIND_DRAND_BEACON)
+        .count();
     println!(
-        "saldo local ({}): receipts(kind=0)={receipts} · aportes(kind=1)={aportes} · consumos(kind=2)={consumos} · cluster_credit(kind=3)={cluster_credits}",
+        "saldo local ({}): receipts(kind=0)={receipts} · aportes(kind=1)={aportes} · consumos(kind=2)={consumos} · cluster_credit(kind=3)={cluster_credits} · audit(kind=4)={audit_events} · ct_leaf(kind=5)={ct_leaves} · ct_sth(kind=6)={ct_sths} · drand(kind=7)={drand_beacons}",
         path.display()
     );
 }
 
-/// Perfil de donación del operador: `moev profile [set prefill|decode|both]`.
-///
-/// El rol por defecto es `prefill` (el prefill es compute-bound y paralelizable:
-/// aprovecha mejor el hardware heterogéneo); `decode` queda como servicio de
-/// continuación opcional. El rol se persiste en `<data-dir>/profile` para que
-/// arranques sucesivos lo reutilicen.
-fn profile(opts: &Opts, args: &[String]) {
-    let sub = args.get(2).map(String::as_str);
-    let path = opts.data_dir.join("profile");
+/// Perfil de donación del operador: `moev profile [set prefill|decode|both] [--data-dir RUTA]`.
+fn profile(args: &[String]) {
+    let mut data_dir = PathBuf::from("/tmp/moev-data");
+    let mut positional: Vec<&str> = Vec::new();
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "--data-dir" {
+            i += 1;
+            let Some(v) = args.get(i) else {
+                eprintln!("ERROR: falta valor para --data-dir");
+                std::process::exit(2);
+            };
+            data_dir = PathBuf::from(v);
+        } else {
+            positional.push(args[i].as_str());
+        }
+        i += 1;
+    }
+    let path = data_dir.join("profile");
     let current = std::fs::read_to_string(&path)
         .map(|s| s.trim().to_string())
         .ok()
         .filter(|s| ROLES.contains(&s.as_str()))
         .unwrap_or_else(|| "prefill".to_string());
-    match sub {
-        // `moev profile set ROLE`: persiste el rol para los arranques siguientes
-        Some("set") => match args.get(3).map(String::as_str) {
-            Some(role) if ROLES.contains(&role) => {
-                std::fs::create_dir_all(&opts.data_dir).expect("data dir");
-                let tmp = opts.data_dir.join("profile.tmp");
-                std::fs::write(&tmp, role).expect("escribir perfil temporal");
-                std::fs::rename(&tmp, &path).expect("persistir perfil de forma atómica");
-                println!("perfil fijado: {role} (persistido en {})", path.display());
+    match positional.as_slice() {
+        ["set", role] if ROLES.contains(role) => {
+            if let Err(e) = write_profile_atomic(&data_dir, &path, role) {
+                eprintln!("ERROR persistir perfil: {e}");
+                std::process::exit(1);
             }
-            Some(other) => {
-                eprintln!("rol inválido: {other} (roles: prefill|decode|both)");
-                std::process::exit(2);
-            }
-            None => {
-                eprintln!("uso: moev profile set prefill|decode|both");
-                std::process::exit(2);
-            }
-        },
-        _ => {
+            println!("perfil fijado: {role} (persistido en {})", path.display());
+        }
+        ["set", other] => {
+            eprintln!("rol inválido: {other} (roles: prefill|decode|both)");
+            std::process::exit(2);
+        }
+        ["set"] => {
+            eprintln!("uso: moev profile set prefill|decode|both [--data-dir RUTA]");
+            std::process::exit(2);
+        }
+        [] => {
             println!("perfil actual: {current} (roles: prefill|decode|both — por defecto prefill)");
         }
+        _ => {
+            eprintln!("uso: moev profile [set prefill|decode|both] [--data-dir RUTA]");
+            std::process::exit(2);
+        }
     }
+}
+
+fn write_profile_atomic(
+    data_dir: &std::path::Path,
+    path: &std::path::Path,
+    role: &str,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(data_dir)?;
+    let tmp = data_dir.join(format!("profile.tmp.{}", std::process::id()));
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(role.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 struct Opts {
@@ -152,10 +199,15 @@ fn parse_opts(args: &[String]) -> Opts {
                     eprintln!("ERROR: falta valor para --k");
                     std::process::exit(2);
                 };
-                o.k = v.parse().unwrap_or_else(|_| {
+                let parsed: usize = v.parse().unwrap_or_else(|_| {
                     eprintln!("ERROR: --k inválido: {v}");
                     std::process::exit(2);
                 });
+                if parsed == 0 {
+                    eprintln!("ERROR: --k debe ser >= 1");
+                    std::process::exit(2);
+                }
+                o.k = parsed;
             }
             "--rounds" => {
                 i += 1;
@@ -163,10 +215,15 @@ fn parse_opts(args: &[String]) -> Opts {
                     eprintln!("ERROR: falta valor para --rounds");
                     std::process::exit(2);
                 };
-                o.rounds = v.parse().unwrap_or_else(|_| {
+                let parsed: usize = v.parse().unwrap_or_else(|_| {
                     eprintln!("ERROR: --rounds inválido: {v}");
                     std::process::exit(2);
                 });
+                if parsed == 0 {
+                    eprintln!("ERROR: --rounds debe ser >= 1");
+                    std::process::exit(2);
+                }
+                o.rounds = parsed;
             }
             "--rtt-ms" => {
                 i += 1;

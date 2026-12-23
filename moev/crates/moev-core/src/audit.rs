@@ -545,8 +545,12 @@ impl EscrowLedger {
         receipt_ts_secs: u64,
         slash_fraction_mille: u32,
     ) -> Result<SlashOutcome, AuditError> {
-        // iter-63 (P0): si existe registro de auditores, exigir coincidencia de clave.
-        if let Some(expected_vk) = self.auditor_keys.get(&verdict.auditor_node_id) {
+        // iter-63 / iter-66 (P0): si el ledger tiene auditores registrados,
+        // exigir registro explícito y coincidencia exacta de clave (fail-closed).
+        if !self.auditor_keys.is_empty() {
+            let Some(expected_vk) = self.auditor_keys.get(&verdict.auditor_node_id) else {
+                return Err(AuditError::BadSignature);
+            };
             if expected_vk.as_bytes() != auditor_vk.as_bytes() {
                 return Err(AuditError::BadSignature);
             }
@@ -554,6 +558,11 @@ impl EscrowLedger {
         verdict.verify(auditor_vk)?;
         if !FraudWindow::can_challenge(receipt_ts_secs, verdict.ts_secs) {
             return Err(AuditError::WindowExpired);
+        }
+        // iter-66: comprobar existencia del acusado ANTES de insertar en
+        // `seen_verdicts` para evitar envenenamiento de deduplicación.
+        if !self.accounts.contains_key(&verdict.accused_node_id) {
+            return Ok(SlashOutcome::NoAction);
         }
         // iter-63 (P0 anti-replay / double-slash): un mismo auditor solo puede
         // puntuar una vez por `challenge_id`.

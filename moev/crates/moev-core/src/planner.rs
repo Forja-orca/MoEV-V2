@@ -122,10 +122,12 @@ pub fn t_comp_round_tenths_ms(active_params_m: u64, k_drafts: u32, eff_gflops: u
     u64::try_from(num.div_ceil(den)).unwrap_or(u64::MAX)
 }
 
-/// Tiempo esperado por token en **décimas de ms** (`0.1 ms`):
-/// `[(K - 1) * RTT + T_comp_round + T_proto] / b`.
+/// Tiempo esperado por token en décimas de ms (`0.1 ms`, Leviathan exacto).
+///
+/// Usa `b = (1 - α^{k+1}) / (1 - α)`, evitando el sesgo optimista ~37 % de la
+/// aproximación lineal `1 + k·α` (ver `SIMULATION_UNTRUSTED_WORLD.md`).
 #[must_use]
-pub fn token_latency_tenths_ms(
+pub fn token_latency_leviathan_tenths_ms(
     k_stages: u64,
     rtt_ms: u64,
     active_params_m: u64,
@@ -133,8 +135,19 @@ pub fn token_latency_tenths_ms(
     alpha_mille: u32,
     eff_gflops: u64,
 ) -> u64 {
-    let b = speculative_block_mille(k_drafts, alpha_mille);
-    if b == 0 || eff_gflops == 0 {
+    let b = leviathan_block_mille(k_drafts, alpha_mille);
+    token_latency_with_b_tenths_ms(k_stages, rtt_ms, active_params_m, k_drafts, b, eff_gflops)
+}
+
+fn token_latency_with_b_tenths_ms(
+    k_stages: u64,
+    rtt_ms: u64,
+    active_params_m: u64,
+    k_drafts: u32,
+    b_mille: u32,
+    eff_gflops: u64,
+) -> u64 {
+    if b_mille == 0 || eff_gflops == 0 {
         return u64::MAX;
     }
     let g = u128::from(eff_gflops);
@@ -151,8 +164,26 @@ pub fn token_latency_tenths_ms(
         .saturating_add(comp_num)
         .saturating_add(proto_num)
         .saturating_mul(1_000);
-    let den = g.saturating_mul(u128::from(b));
+    let den = g.saturating_mul(u128::from(b_mille));
     u64::try_from((total_num + den / 2) / den).unwrap_or(u64::MAX)
+}
+
+/// Tiempo esperado por token en **décimas de ms** (`0.1 ms`) usando la
+/// aproximación lineal histórica de Spec v1.0 (`b = 1 + k·α`):
+/// `[(K - 1) * RTT + T_comp_round + T_proto] / b`.
+///
+/// Para admisión conservadora en producción usar [`token_latency_leviathan_tenths_ms`].
+#[must_use]
+pub fn token_latency_tenths_ms(
+    k_stages: u64,
+    rtt_ms: u64,
+    active_params_m: u64,
+    k_drafts: u32,
+    alpha_mille: u32,
+    eff_gflops: u64,
+) -> u64 {
+    let b = speculative_block_mille(k_drafts, alpha_mille);
+    token_latency_with_b_tenths_ms(k_stages, rtt_ms, active_params_m, k_drafts, b, eff_gflops)
 }
 
 /// Estados de la FSM de modo degradado (`RD4`, `Tabla 14`).
@@ -168,6 +199,71 @@ pub enum DegradedMode {
     SingleNodeDense1_5B { est_ms: u64 },
 }
 
+/// Selector `RD4` conservador basado en `leviathan_block_mille` exacto
+/// (evita sobreestimar el throughput ~37 % frente a Spec v1.0 lineal).
+#[must_use]
+pub fn choose_degraded_mode_leviathan(
+    model: ModelFootprint,
+    usable_vram_mb: u64,
+    rtt_ms: u64,
+    alpha_mille: u32,
+    eff_gflops: u64,
+    available_nodes: usize,
+) -> DegradedMode {
+    if available_nodes == 0 {
+        return DegradedMode::SingleNodeDense1_5B { est_ms: 429 };
+    }
+    let k_min = k_min_memory(model.weights_mb, usable_vram_mb);
+    if available_nodes as u64 >= k_min {
+        let lat_k4 = token_latency_leviathan_tenths_ms(
+            k_min,
+            rtt_ms,
+            model.active_params_m,
+            4,
+            alpha_mille,
+            eff_gflops,
+        );
+        if lat_k4 <= BUDGET_MS * 10 {
+            return DegradedMode::Normal {
+                k_stages: k_min,
+                k_drafts: 4,
+            };
+        }
+        let lat_k6 = token_latency_leviathan_tenths_ms(
+            k_min,
+            rtt_ms,
+            model.active_params_m,
+            6,
+            alpha_mille,
+            eff_gflops,
+        );
+        if lat_k6 <= BUDGET_MS * 10 {
+            return DegradedMode::ExtendedSpeculative {
+                k_stages: k_min,
+                k_drafts: 6,
+            };
+        }
+    }
+    let k8 = k_min_memory(ModelFootprint::MOE_8B.weights_mb, usable_vram_mb);
+    if available_nodes >= 4 && k8 <= 4 {
+        let est = token_latency_leviathan_tenths_ms(
+            4,
+            rtt_ms,
+            ModelFootprint::MOE_8B.active_params_m,
+            4,
+            alpha_mille,
+            eff_gflops,
+        );
+        if est <= BUDGET_MS * 10 {
+            return DegradedMode::SmallCommittee {
+                k_stages: 4,
+                est_tenths_ms: est,
+            };
+        }
+    }
+    DegradedMode::SingleNodeDense1_5B { est_ms: 429 }
+}
+
 /// Selecciona un modo viable (la cadena `RD4` **nunca** termina en error).
 #[must_use]
 pub fn choose_degraded_mode(
@@ -178,6 +274,9 @@ pub fn choose_degraded_mode(
     eff_gflops: u64,
     available_nodes: usize,
 ) -> DegradedMode {
+    if available_nodes == 0 {
+        return DegradedMode::SingleNodeDense1_5B { est_ms: 429 };
+    }
     let k_min = k_min_memory(model.weights_mb, usable_vram_mb);
     if available_nodes as u64 >= k_min {
         let lat_k4 = token_latency_tenths_ms(
@@ -387,6 +486,16 @@ mod tests {
         assert_eq!(
             token_latency_tenths_ms(4, 100, 1_000, 4, 700, GFLOPS_CPU1_REF),
             4_559
+        );
+        // Leviathan exacto (b = 2.7731 vs lineal 3.8000): 70.4 ms vs 51.3 ms
+        // (coincide exacto con `scripts/simulate_untrusted_world.py`).
+        assert_eq!(
+            token_latency_leviathan_tenths_ms(10, 20, 3_000, 4, 700, GFLOPS_GPU_REF),
+            704
+        );
+        assert!(
+            token_latency_leviathan_tenths_ms(10, 20, 3_000, 4, 700, GFLOPS_GPU_REF)
+                > token_latency_tenths_ms(10, 20, 3_000, 4, 700, GFLOPS_GPU_REF)
         );
     }
 

@@ -128,6 +128,15 @@ impl SpeculativeSession {
             proposals.push(idx);
             state_draft = self.draft.apply_token(&state_draft, idx);
         }
+        // iter-66: validar `stages <= layers` ANTES de mutar `self.tokens`
+        // (evita estado parcial ante `Err(BadStage)`).
+        let stages = self.committee.stages.len();
+        if stages > self.master.config.layers {
+            return Err(crate::error::CoreError::BadStage(
+                stages,
+                self.master.config.layers,
+            ));
+        }
         // verificación optimista: el token aceptado entra al estado ANTES de
         // la siguiente consulta del master (bug F1-3 corregido)
         let mut accepted = 0usize;
@@ -162,13 +171,6 @@ impl SpeculativeSession {
         // recomputo del master por etapa: receipts con raíces de activaciones
         // iter-63 (P0 fix): encadenar `h` REAL entre etapas (antes cada etapa
         // partía de `state_master.clone()` y falseaba `in_root`).
-        let stages = self.committee.stages.len();
-        if stages > self.master.config.layers {
-            return Err(crate::error::CoreError::BadStage(
-                stages,
-                self.master.config.layers,
-            ));
-        }
         let mut prev_hash = self.chain.last().map_or([0_u8; 32], |r| {
             blake3::hash(&r.encode()).as_bytes().to_owned()
         });

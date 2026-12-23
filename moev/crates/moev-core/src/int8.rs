@@ -109,18 +109,25 @@ pub fn quantize_one(v: f32, scale: f32) -> i8 {
     }
 }
 
-/// Argmax ESTABLE: primer índice del máximo (empates → menor índice).
+/// Argmax ESTABLE fallable: devuelve `None` si el slice está vacío o todos
+/// los valores son `NaN`/`-Inf` (evita emitir el token `0` tras fallo FFI).
 #[must_use]
-pub fn stable_argmax(values: &[f32]) -> usize {
-    let mut best = 0usize;
+pub fn try_stable_argmax(values: &[f32]) -> Option<usize> {
+    let mut best: Option<usize> = None;
     let mut best_val = f32::NEG_INFINITY;
     for (i, v) in values.iter().enumerate() {
         if *v > best_val {
             best_val = *v;
-            best = i;
+            best = Some(i);
         }
     }
     best
+}
+
+/// Argmax ESTABLE: primer índice del máximo (empates → menor índice).
+#[must_use]
+pub fn stable_argmax(values: &[f32]) -> usize {
+    try_stable_argmax(values).unwrap_or(0)
 }
 
 #[cfg(test)]

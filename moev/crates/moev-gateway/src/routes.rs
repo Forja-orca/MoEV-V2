@@ -192,10 +192,20 @@ impl AppState {
         };
         // Clave de receipts: persistente si hay ruta configurada (los receipts
         // siguen verificando tras reiniciar); si no, efímera (dev/tests).
-        let receipts = match &cfg.receipt_key_path {
+        let mut receipts = match &cfg.receipt_key_path {
             Some(path) => ReceiptSigner::load_or_create_file(path).map_err(GatewayError::Config)?,
             None => ReceiptSigner::generate(),
         };
+        // R-28 (`iter-66`): si hay clave persistente + `SessionLog`, hidratar y
+        // verificar estrictamente `CTLF1` + `CTSH1` + `<log>.hwm` anti-rollback.
+        if cfg.receipt_key_path.is_some() && quota.is_transparency_persisted() {
+            let pk = receipts.signing_pubkey_bytes();
+            if let Some(state) = quota.persisted_transparency_state(&pk)? {
+                receipts
+                    .hydrate_persisted(state)
+                    .map_err(GatewayError::Storage)?;
+            }
+        }
         Ok(Self {
             auth,
             config: Arc::new(cfg.clone()),
@@ -219,7 +229,7 @@ const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
 /// aislado por router (`FE-15`, `iter-65`).
 #[derive(Default)]
 struct AuditReplayGuard {
-    seen_challenges: Mutex<HashSet<[u8; 32]>>,
+    seen_challenges: Mutex<std::collections::HashMap<[u8; 32], String>>,
     seen_verdicts: Mutex<HashSet<([u8; 32], u64)>>,
 }
 
@@ -232,7 +242,7 @@ impl AuditReplayGuard {
             }
         }
         Self {
-            seen_challenges: Mutex::new(HashSet::new()),
+            seen_challenges: Mutex::new(std::collections::HashMap::new()),
             seen_verdicts: Mutex::new(seen_verdicts),
         }
     }
@@ -328,7 +338,9 @@ fn authorize(state: &AppState, headers: &HeaderMap) -> Result<KeyId, GatewayErro
 
 /// `GET /health` — SIN auth (transparencia del nodo; sin secretos).
 async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
-    let hw = moev_core::credit::NodeHardware::new(st.config.hardware_class, st.config.tee_tier_a);
+    // Honestidad estructural (iter-65/66): `tee_tier_a` en TOML no infla +20 %
+    // RH/h ni reporta atestación mientras no exista verificador real de quotes TEE.
+    let hw = moev_core::credit::NodeHardware::new(st.config.hardware_class, false);
     let cluster_rh_mille = st
         .config
         .cluster_rh_per_hour_mille
@@ -349,7 +361,7 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "receipt_key_persistent": st.config.receipt_key_path.is_some(),
         "max_concurrent_streams": MAX_CONCURRENT_STREAMS,
         "transparency_spec": crate::receipts::TRANSPARENCY_SPEC,
-        "transparency_log_persisted": false,
+        "transparency_log_persisted": st.receipts.is_log_persisted(),
         "transparency_tree_size": st.receipts.tree_size(),
         "economics_spec": "ADR-023",
         "billing_formula": "legacy-8.1-min-1mcu",
@@ -614,7 +626,7 @@ async fn post_audit_challenge(
             .seen_challenges
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if seen.contains(&challenge_id) {
+        if seen.contains_key(&challenge_id) {
             return Err(GatewayError::InvalidRequest(
                 "desafío de auditoría duplicado".into(),
             ));
@@ -622,7 +634,7 @@ async fn post_audit_challenge(
         if seen.len() >= MAX_AUDIT_EVENTS {
             return Err(GatewayError::Overloaded);
         }
-        seen.insert(challenge_id);
+        seen.insert(challenge_id, req.pubkey_hex.clone());
     }
     Ok(Json(json!({
         "accepted": true,
@@ -661,6 +673,14 @@ async fn post_audit_verdict(
         ts_secs: req.ts_secs,
         sig,
     };
+    let now = unix_now();
+    if req.ts_secs > now.saturating_add(MAX_CHALLENGE_FUTURE_SKEW_SECS)
+        || now.saturating_sub(req.ts_secs) > moev_core::audit::T_FRAUDE_SECS
+    {
+        return Err(GatewayError::InvalidRequest(
+            "timestamp de veredicto fuera de la ventana de fraude (24 h)".into(),
+        ));
+    }
     verdict
         .verify(&vk)
         .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
@@ -880,7 +900,7 @@ fn record_cluster_settlement(
     let members: Vec<moev_core::credit::ClusterMember> = if n_nodes == 1 {
         vec![moev_core::credit::ClusterMember {
             node_id: 0,
-            hw: moev_core::credit::NodeHardware::new(cfg.hardware_class, cfg.tee_tier_a),
+            hw: moev_core::credit::NodeHardware::new(cfg.hardware_class, false),
             rol: moev_core::credit::Rol::Decode,
         }]
     } else {
@@ -893,7 +913,7 @@ fn record_cluster_settlement(
             ),
             rol: moev_core::credit::Rol::Coordinator,
         });
-        let worker_hw = moev_core::credit::NodeHardware::new(cfg.hardware_class, cfg.tee_tier_a);
+        let worker_hw = moev_core::credit::NodeHardware::new(cfg.hardware_class, false);
         for idx in 1..n_nodes {
             list.push(moev_core::credit::ClusterMember {
                 node_id: u64::try_from(idx).unwrap_or(u64::MAX),
@@ -936,19 +956,26 @@ fn record_cluster_settlement(
 async fn persist_receipt_and_cluster(
     st: &AppState,
     receipt: &crate::receipts::SignedReceipt,
+    leaf_index: u64,
+    leaf_hash: [u8; 32],
+    sth: &moev_core::transparency::SignedTreeHead,
     cluster_id: Option<&str>,
     real: u64,
-) {
-    if let Ok(bytes) = serde_json::to_vec(receipt) {
-        let quota_rec = Arc::clone(&st.quota);
-        let rid = receipt.receipt_id.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Err(e) = quota_rec.record_receipt_json(&bytes) {
-                eprintln!("AVISO receipt {rid} no persistido en el ledger: {e}");
-            }
-        })
-        .await;
-    }
+) -> Result<(), GatewayError> {
+    let bytes = serde_json::to_vec(receipt)
+        .map_err(|e| GatewayError::Storage(format!("serializar receipt: {e}")))?;
+    let quota_rec = Arc::clone(&st.quota);
+    let persist_ct = st.receipts.is_log_persisted();
+    let sth_owned = sth.clone();
+    tokio::task::spawn_blocking(move || {
+        quota_rec.record_receipt_json(&bytes)?;
+        if persist_ct {
+            quota_rec.record_transparency_entry(leaf_index, &leaf_hash, &sth_owned)?;
+        }
+        Ok::<(), GatewayError>(())
+    })
+    .await
+    .map_err(|e| GatewayError::Storage(format!("worker de persistencia abortó: {e}")))??;
     if let Some(cid) = cluster_id {
         let quota_cc = Arc::clone(&st.quota);
         let cfg_cc = Arc::clone(&st.config);
@@ -960,6 +987,7 @@ async fn persist_receipt_and_cluster(
         })
         .await;
     }
+    Ok(())
 }
 
 struct ChatHeaders {
@@ -1095,9 +1123,9 @@ async fn chat_completions(
             .sum()
     });
     let prompt_joined = join_prompt_messages(&req.messages);
-    let receipt = st
+    let (receipt, leaf_index, leaf_hash, sth) = st
         .receipts
-        .try_issue_with_slot(
+        .try_issue_with_slot_bundle(
             slot_guard,
             &req.model,
             &prompt_joined,
@@ -1108,7 +1136,16 @@ async fn chat_completions(
         )
         .map_err(|_| GatewayError::Overloaded)?;
     st.metrics.record_receipt(out.tokens_generated);
-    persist_receipt_and_cluster(&st, &receipt, hdrs.cluster_id.as_deref(), real).await;
+    persist_receipt_and_cluster(
+        &st,
+        &receipt,
+        leaf_index,
+        leaf_hash,
+        &sth,
+        hdrs.cluster_id.as_deref(),
+        real,
+    )
+    .await?;
     let _ = kid;
     let resp = build_chat_completion_json(
         &req.model,
@@ -1157,7 +1194,7 @@ impl StreamFooter {
         prompt_tokens: u64,
     ) {
         let billed_milli = billable_milli(billed_tokens, self.class);
-        let Ok(receipt) = self.receipts.try_issue_with_slot(
+        let Ok((receipt, leaf_index, leaf_hash, sth)) = self.receipts.try_issue_with_slot_bundle(
             slot_guard,
             &self.model,
             &self.prompt_joined,
@@ -1172,10 +1209,17 @@ impl StreamFooter {
         self.metrics.record_receipt(billed_tokens);
         if let Ok(bytes) = serde_json::to_vec(&receipt) {
             if let Err(e) = self.quota.record_receipt_json(&bytes) {
-                eprintln!(
-                    "AVISO receipt {} no persistido en el ledger: {e}",
-                    receipt.receipt_id
-                );
+                let _ = tx.blocking_send(Err(e));
+                return;
+            }
+        }
+        if self.receipts.is_log_persisted() {
+            if let Err(e) = self
+                .quota
+                .record_transparency_entry(leaf_index, &leaf_hash, &sth)
+            {
+                let _ = tx.blocking_send(Err(e));
+                return;
             }
         }
         if let Some(cid) = &self.hdrs.cluster_id {
@@ -1441,6 +1485,7 @@ struct MessageRequest {
     max_tokens: Option<u32>,
 }
 
+#[allow(clippy::too_many_lines)]
 async fn message(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1509,9 +1554,9 @@ async fn message(
     })
     .await
     .map_err(|e| GatewayError::Storage(format!("worker de cuota abortó: {e}")))??;
-    let receipt = st
+    let (receipt, leaf_index, leaf_hash, sth) = st
         .receipts
-        .try_issue_with_slot(
+        .try_issue_with_slot_bundle(
             slot_guard,
             &req.model,
             &req.prompt,
@@ -1522,7 +1567,16 @@ async fn message(
         )
         .map_err(|_| GatewayError::Overloaded)?;
     st.metrics.record_receipt(out.tokens_generated);
-    persist_receipt_and_cluster(&st, &receipt, hdrs.cluster_id.as_deref(), real).await;
+    persist_receipt_and_cluster(
+        &st,
+        &receipt,
+        leaf_index,
+        leaf_hash,
+        &sth,
+        hdrs.cluster_id.as_deref(),
+        real,
+    )
+    .await?;
     let (audit_sampled, audit_prob_mille) = receipt_audit_decision(&receipt);
     let mut resp = json!({
         "text": out.text,

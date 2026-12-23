@@ -55,7 +55,7 @@ pub struct SignedCheckpoint {
 }
 
 impl SignedCheckpoint {
-    fn from_sth(sth: &SignedTreeHead, log_capped: bool) -> Self {
+    fn from_sth(sth: &SignedTreeHead, log_persisted: bool, log_capped: bool) -> Self {
         Self {
             spec: TRANSPARENCY_SPEC.to_string(),
             tree_size: sth.tree_size,
@@ -63,7 +63,7 @@ impl SignedCheckpoint {
             ts_secs: sth.ts_secs,
             pubkey_hex: encode_hex(&sth.pubkey),
             sig_hex: encode_hex(&sth.sig),
-            log_persisted: false,
+            log_persisted,
             log_capped,
         }
     }
@@ -203,6 +203,7 @@ pub struct ReceiptSigner {
     pubkey_hex: String,
     next_seq: AtomicU64,
     max_transparency_leaves: usize,
+    log_persisted: bool,
     store: Mutex<ReceiptStore>,
 }
 
@@ -296,10 +297,48 @@ impl ReceiptSigner {
         let mut f = opts
             .open(path)
             .map_err(|e| format!("crear clave de receipts: {e}"))?;
-        f.write_all(&seed)
-            .and_then(|()| f.sync_all())
-            .map_err(|e| format!("escribir clave de receipts: {e}"))?;
+        if let Err(e) = f.write_all(&seed).and_then(|()| f.sync_all()) {
+            drop(f);
+            let _ = std::fs::remove_file(path);
+            return Err(format!("escribir clave de receipts: {e}"));
+        }
         Ok(Self::from_seed(seed))
+    }
+
+    /// Clave pública cruda de 32 bytes (para verificar `CTSH1` / `.hwm`).
+    #[must_use]
+    pub fn signing_pubkey_bytes(&self) -> [u8; 32] {
+        self.signing_key.verifying_key().to_bytes()
+    }
+
+    /// `true` cuando el log de transparencia está respaldado por `.moevlog` + `.hwm`.
+    #[must_use]
+    pub const fn is_log_persisted(&self) -> bool {
+        self.log_persisted
+    }
+
+    /// Hidrata el log de transparencia desde un estado verificado en disco (`R-28`).
+    ///
+    /// # Errors
+    /// Falla si el número de hojas supera `max_transparency_leaves`.
+    pub fn hydrate_persisted(
+        &mut self,
+        state: crate::bridge::PersistedTransparencyState,
+    ) -> Result<(), String> {
+        if state.leaves.len() > self.max_transparency_leaves {
+            return Err("log persistido excede max_transparency_leaves".to_string());
+        }
+        let mut guard = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.transparency = TransparencyLog::new();
+        for lh in state.leaves {
+            guard.transparency.append_leaf_hash(lh);
+        }
+        guard.index_by_id = state.index_by_id;
+        self.log_persisted = true;
+        Ok(())
     }
 
     /// Constructor determinista (tests y tope por defecto).
@@ -319,6 +358,7 @@ impl ReceiptSigner {
             pubkey_hex,
             next_seq: AtomicU64::new(0),
             max_transparency_leaves,
+            log_persisted: false,
             store: Mutex::new(ReceiptStore::default()),
         }
     }
@@ -366,13 +406,14 @@ impl ReceiptSigner {
         &self.pubkey_hex
     }
 
-    /// Firma un receipt consumiendo un [`TransparencySlotGuard`] ya reservado
-    /// (garantiza que la inserción nunca falle por tope concurrente, `FE-01`).
+    /// Firma un receipt consumiendo un [`TransparencySlotGuard`] y devuelve el
+    /// registro `(receipt, leaf_index, leaf_hash, sth)` para persistir `CTLF1`,
+    /// `CTSH1` y `<log>.hwm` (`R-28`).
     ///
     /// # Errors
     /// Devuelve un error si el log ya superó `max_transparency_leaves`.
     #[allow(clippy::too_many_arguments)]
-    pub fn try_issue_with_slot(
+    pub fn try_issue_with_slot_bundle(
         &self,
         mut slot: TransparencySlotGuard,
         model: &str,
@@ -381,8 +422,8 @@ impl ReceiptSigner {
         token_count: u64,
         cu_used_milli: u64,
         ts_secs: u64,
-    ) -> Result<SignedReceipt, String> {
-        let res = self.try_issue_inner(
+    ) -> Result<(SignedReceipt, u64, [u8; 32], SignedTreeHead), String> {
+        let res = self.try_issue_inner_bundle(
             model,
             prompt_text,
             token_chunks,
@@ -393,6 +434,34 @@ impl ReceiptSigner {
         );
         slot.disarm();
         res
+    }
+
+    /// Firma un receipt consumiendo un [`TransparencySlotGuard`] ya reservado
+    /// (garantiza que la inserción nunca falle por tope concurrente, `FE-01`).
+    ///
+    /// # Errors
+    /// Devuelve un error si el log ya superó `max_transparency_leaves`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_issue_with_slot(
+        &self,
+        slot: TransparencySlotGuard,
+        model: &str,
+        prompt_text: &str,
+        token_chunks: &[String],
+        token_count: u64,
+        cu_used_milli: u64,
+        ts_secs: u64,
+    ) -> Result<SignedReceipt, String> {
+        self.try_issue_with_slot_bundle(
+            slot,
+            model,
+            prompt_text,
+            token_chunks,
+            token_count,
+            cu_used_milli,
+            ts_secs,
+        )
+        .map(|(r, _, _, _)| r)
     }
 
     /// Firma un receipt e indexa en el log de transparencia (**fail-closed**:
@@ -409,7 +478,7 @@ impl ReceiptSigner {
         cu_used_milli: u64,
         ts_secs: u64,
     ) -> Result<SignedReceipt, String> {
-        self.try_issue_inner(
+        self.try_issue_inner_bundle(
             model,
             prompt_text,
             token_chunks,
@@ -418,10 +487,11 @@ impl ReceiptSigner {
             ts_secs,
             false,
         )
+        .map(|(r, _, _, _)| r)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn try_issue_inner(
+    fn try_issue_inner_bundle(
         &self,
         model: &str,
         prompt_text: &str,
@@ -430,7 +500,7 @@ impl ReceiptSigner {
         cu_used_milli: u64,
         ts_secs: u64,
         consumes_reservation: bool,
-    ) -> Result<SignedReceipt, String> {
+    ) -> Result<(SignedReceipt, u64, [u8; 32], SignedTreeHead), String> {
         let prompt_hash = *blake3::hash(prompt_text.as_bytes()).as_bytes();
         let merkle_root = merkle_root_for_tokens(token_chunks);
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
@@ -495,7 +565,9 @@ impl ReceiptSigner {
         {
             return Err("log de transparencia lleno (fail-closed)".to_string());
         }
-        let leaf_index = guard.transparency.append(&receipt.canonical_bytes()).0;
+        let (leaf_index, leaf_hash) = guard.transparency.append(&receipt.canonical_bytes());
+        let tree_size = guard.transparency.len();
+        let root_hash = guard.transparency.root();
         guard.index_by_id.insert(receipt_id.clone(), leaf_index);
         guard.order.push_back(receipt_id.clone());
         while guard.order.len() > MAX_RECEIPTS_IN_MEMORY {
@@ -506,7 +578,9 @@ impl ReceiptSigner {
             }
         }
         guard.by_id.insert(receipt_id, receipt.clone());
-        Ok(receipt)
+        drop(guard);
+        let sth = SignedTreeHead::sign(&self.signing_key, tree_size, root_hash, ts_secs);
+        Ok((receipt, leaf_index, leaf_hash, sth))
     }
 
     /// Conveniencia para tests: llama a [`Self::try_issue`] esperando capacidad.
@@ -569,7 +643,7 @@ impl ReceiptSigner {
             (len, guard.transparency.root(), capped)
         };
         let sth = SignedTreeHead::sign(&self.signing_key, tree_size, root_hash, ts_secs);
-        SignedCheckpoint::from_sth(&sth, capped)
+        SignedCheckpoint::from_sth(&sth, self.log_persisted, capped)
     }
 
     /// Devuelve la prueba de inclusión RFC 6962 §2.1.1 para `id` (si sigue
@@ -626,7 +700,7 @@ impl ReceiptSigner {
             tree_size: req_size,
             root_hash_hex: encode_hex(&req_root),
             audit_path: proof.audit_path.iter().map(|h| encode_hex(h)).collect(),
-            checkpoint: SignedCheckpoint::from_sth(&sth, capped),
+            checkpoint: SignedCheckpoint::from_sth(&sth, self.log_persisted, capped),
         }))
     }
 
@@ -687,7 +761,7 @@ impl ReceiptSigner {
             first_root_hex: encode_hex(&first_root),
             second_root_hex: encode_hex(&second_root),
             proof: cp.proof.iter().map(|h| encode_hex(h)).collect(),
-            checkpoint: SignedCheckpoint::from_sth(&sth, capped),
+            checkpoint: SignedCheckpoint::from_sth(&sth, self.log_persisted, capped),
         })
     }
 }

@@ -424,7 +424,17 @@ fn rechazar_secretos(value: &toml::Value) -> Result<(), GatewayError> {
     match value {
         toml::Value::Table(t) => {
             for (k, v) in t {
-                if CLAVES_PROHIBIDAS.contains(&k.to_ascii_lowercase().as_str()) {
+                let low = k.to_ascii_lowercase();
+                let is_forbidden = CLAVES_PROHIBIDAS.contains(&low.as_str())
+                    || low.contains("api_key")
+                    || low.contains("apikey")
+                    || low.contains("secret")
+                    || low.contains("password")
+                    || low.contains("passwd")
+                    || low.contains("credential")
+                    || low.contains("bearer")
+                    || low.ends_with("_token");
+                if is_forbidden {
                     return Err(GatewayError::Config(format!(
                         "la config contiene una clave de secreto ({k:?}) — las API keys nunca \
                          viajan por configuración: se generan en memoria y su digest va al \
@@ -544,6 +554,17 @@ fn is_numeric_noncanonical_ipv4(host: &str) -> bool {
 /// (`fe80::/10`), formas IPv4 numéricas no canónicas, direcciones no
 /// especificadas (`0.0.0.0`, `::`) y multicast en `backend_url` (`FE-20`).
 fn is_blocked_backend_host(host: &str) -> bool {
+    let low = host.trim_end_matches('.').to_ascii_lowercase();
+    if matches!(
+        low.as_str(),
+        "metadata.google.internal"
+            | "metadata.goog"
+            | "instance-data"
+            | "metadata.azure.com"
+            | "metadata.tencentyun.com"
+    ) {
+        return true;
+    }
     if is_numeric_noncanonical_ipv4(host) {
         return true;
     }

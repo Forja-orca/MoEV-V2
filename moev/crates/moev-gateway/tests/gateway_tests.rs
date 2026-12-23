@@ -2754,3 +2754,145 @@ async fn log_capped_rechaza_fail_closed_503() {
     assert_eq!(ckpt["log_capped"], true);
     assert!(saldo_after_1 < 1_000_000);
 }
+
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+async fn r28_transparencia_persistente_y_hwm_anti_rollback() {
+    let dir = std::env::temp_dir().join(format!(
+        "moev-r28-test-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let log_path = dir.join("session.moevlog");
+    let key_path = dir.join("receipt-key.bin");
+    let cfg = GatewayConfig {
+        volatile_keys: true,
+        tee_tier_a: true,
+        quota_mode: moev_gateway::QuotaMode::SessionLog,
+        quota_log_path: log_path.clone(),
+        receipt_key_path: Some(key_path.clone()),
+        ..GatewayConfig::default()
+    };
+
+    let rid = {
+        let st = AppState::from_config(&cfg).expect("arranque 1");
+        let key = generar_key(&st);
+        let router = app(st);
+        // Verificar que `tee_tier_a = true` NO infla +20 % `cluster_rh_per_hour_mille`.
+        let h = body_json(
+            router
+                .clone()
+                .oneshot(req_get("/health", None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(h["transparency_log_persisted"], true);
+        assert_eq!(h["tee_attested"], false);
+        assert_eq!(h["cluster_rh_per_hour_mille"], 1_500);
+        // Mientras `router` sigue vivo reteniendo `<log>.lock`, un segundo
+        // handle exclusivo DEBE fallar.
+        let st2_res = AppState::from_config(&cfg);
+        assert!(
+            st2_res.is_err(),
+            "segundo proceso simultáneo debe fallar por .lock"
+        );
+        let _ = (key, router);
+        String::new()
+    };
+    let _ = rid;
+
+    // Ahora con backend mock real sobre SessionLog persistente.
+    let rcpt_id = {
+        let quota = Arc::new(SessionLogQuota::open(&log_path, 1_000_000).unwrap());
+        let mut receipts = moev_gateway::ReceiptSigner::load_or_create_file(&key_path).unwrap();
+        let pk = receipts.signing_pubkey_bytes();
+        let state_ct = quota.persisted_transparency_state(&pk).unwrap().unwrap();
+        receipts.hydrate_persisted(state_ct).unwrap();
+        let st = AppState {
+            auth: Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap()),
+            config: Arc::new(cfg.clone()),
+            quota,
+            backend: Arc::new(FakeBackend { tokens: 5 }),
+            limiter: Arc::new(RateLimiter::new(60)),
+            receipts: Arc::new(receipts),
+            stream_sem: Arc::new(tokio::sync::Semaphore::new(
+                moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+            )),
+            metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        };
+        let key = generar_key(&st);
+        let router = app(st);
+        let res = router
+            .oneshot(req_post(
+                "/v1/chat/completions",
+                &key,
+                &serde_json::json!({
+                    "model": "tiny",
+                    "messages": [{"role": "user", "content": "hola r28"}],
+                    "max_tokens": 8
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_json(res).await;
+        body["receipt_id"].as_str().unwrap().to_string()
+    };
+
+    // Reinicio: `tree_size == 1`, `log_persisted == true` y `/proof` sirve la hoja tras reiniciar.
+    {
+        let st = AppState::from_config(&cfg).expect("reinicio con CTLF1/CTSH1/.hwm válidos");
+        let key = generar_key(&st);
+        let router = app(st);
+        let h = body_json(
+            router
+                .clone()
+                .oneshot(req_get("/health", None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(h["transparency_log_persisted"], true);
+        assert_eq!(h["transparency_tree_size"], 1);
+        let pres = router
+            .oneshot(req_get(
+                &format!("/v1/receipts/{rcpt_id}/proof"),
+                Some(&key),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(pres.status(), StatusCode::OK);
+        let pv = body_json(pres).await;
+        assert_eq!(pv["checkpoint"]["log_persisted"], true);
+        assert_eq!(pv["checkpoint"]["tree_size"], 1);
+    }
+
+    // Rollback: recrear `.moevlog` vacío manteniendo `.hwm` (tree_size=1) → fail-closed.
+    {
+        let mut fresh = moev_core::storage::SessionLog::create(&log_path).unwrap();
+        fresh.append(1, br#"{"tokens":0,"milli":1000000}"#).unwrap();
+        drop(fresh);
+        let err = AppState::from_config(&cfg)
+            .err()
+            .expect("rollback debe abortar arranque");
+        assert!(
+            err.to_string().contains("rollback"),
+            "error inesperado: {err}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn config_rechaza_claves_compuestas_y_metadata_dns() {
+    assert!(GatewayConfig::load_from_str(r#"openai_api_key = "x""#).is_err());
+    assert!(GatewayConfig::load_from_str(r#"my_secret = "x""#).is_err());
+    assert!(GatewayConfig::load_from_str(r#"auth_token = "x""#).is_err());
+    assert!(
+        GatewayConfig::load_from_str(r#"backend_url = "http://metadata.google.internal""#).is_err()
+    );
+}
