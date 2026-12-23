@@ -273,8 +273,12 @@ impl RoutingTable {
         hw_verifier
             .verify_hw(hw_att, vk, expected_nonce, now_ms)
             .map_err(|e| e.to_string())?;
-        self.insert_admitted(profile, nonce, policy)
+        let inserted = self
+            .insert_admitted(profile, nonce, policy)
             .map_err(|e| e.to_string())?;
+        if !inserted {
+            return Err("bucket lleno: nodo no admitido en la tabla de enrutamiento".into());
+        }
         Ok(tier)
     }
 

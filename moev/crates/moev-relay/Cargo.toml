@@ -7,6 +7,10 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 blake3.workspace = true
+ed25519-dalek.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
 
 [lints.clippy]
 
@@ -15,4 +19,3 @@ serde_json.workspace = true
 moev-core = { path = "../moev-core" }
 moev-agent = { path = "../moev-agent" }
 moev-dht = { path = "../moev-dht" }
-ed25519-dalek.workspace = true

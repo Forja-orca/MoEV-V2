@@ -38,10 +38,12 @@ pub enum Msg {
     Ack { seq: u32 },
 }
 
-/// Attestation del tramo: hash `blake3` de (`seq` || `total` || `data` || `relay_id`).
+/// Attestation **legada sin clave** (`blake3(seq || total || data || relay_id)`).
 ///
-/// El nodo destino la recalcula y compara — si no coincide, el tramo se
-/// descarta (integridad end-to-end sin confiar en el relay).
+/// **AVISO (`iter-64`, P0)**: no aporta autenticidad frente a un relay o MITM
+/// malicioso porque no usa clave ni firma. Se mantiene solo por compatibilidad
+/// con el vector histórico ESP-NOW v1; para mundo no confiable usa
+/// [`sign_chunk_e2e`] y [`verify_chunk_e2e`] (`Ed25519` con dominio y sesión).
 #[must_use]
 // D-19: clippy::missing_const_for_fn (nursery) — blake3::Hasher::new/update
 // no ofrecen garantía const estable entre versiones; se mantiene no-const.
@@ -53,6 +55,57 @@ pub fn attestation(relay_id: &[u8; 8], seq: u32, total: u32, data: &[u8]) -> [u8
     h.update(data);
     h.update(relay_id);
     *h.finalize().as_bytes()
+}
+
+/// Bytes canónicos autenticables de un chunk E2E (`iter-64`, `MOEV-RELAY-CHUNK-1`).
+#[must_use]
+pub fn chunk_e2e_digest(
+    session_id: u128,
+    sender_id: &[u8; 8],
+    seq: u64,
+    total: u64,
+    data: &[u8],
+) -> [u8; 32] {
+    let mut h = Hasher::new();
+    h.update(b"MOEV-RELAY-CHUNK-1");
+    h.update(&session_id.to_le_bytes());
+    h.update(sender_id);
+    h.update(&seq.to_le_bytes());
+    h.update(&total.to_le_bytes());
+    h.update(&(u64::try_from(data.len()).unwrap_or(u64::MAX)).to_le_bytes());
+    h.update(data);
+    *h.finalize().as_bytes()
+}
+
+/// Firma Ed25519 de extremo a extremo sobre un chunk (el relay no puede forjar).
+#[must_use]
+pub fn sign_chunk_e2e(
+    signing_key: &ed25519_dalek::SigningKey,
+    session_id: u128,
+    sender_id: &[u8; 8],
+    seq: u64,
+    total: u64,
+    data: &[u8],
+) -> [u8; 64] {
+    use ed25519_dalek::Signer as _;
+    let digest = chunk_e2e_digest(session_id, sender_id, seq, total, data);
+    signing_key.sign(&digest).to_bytes()
+}
+
+/// Verifica estrictamente (`verify_strict`) la firma Ed25519 E2E de un chunk.
+#[must_use]
+pub fn verify_chunk_e2e(
+    verifying_key: &ed25519_dalek::VerifyingKey,
+    session_id: u128,
+    sender_id: &[u8; 8],
+    seq: u64,
+    total: u64,
+    data: &[u8],
+    sig: &[u8; 64],
+) -> bool {
+    let digest = chunk_e2e_digest(session_id, sender_id, seq, total, data);
+    let signature = ed25519_dalek::Signature::from_bytes(sig);
+    verifying_key.verify_strict(&digest, &signature).is_ok()
 }
 
 /// Guard de replay (B4, iter-10): los chunks de un mismo emisor llegan con

@@ -363,8 +363,12 @@ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
         .iter()
         .find(|p| p.cluster_id != me.cluster_id)
         .ok_or("falta el peer A en el fichero")?;
-    let pub_a = VerifyingKey::from_bytes(peer_a.pubkey.as_slice().try_into().expect("32"))
-        .map_err(|e| format!("pubkey A: {e}"))?;
+    let pub_a_bytes: [u8; 32] = peer_a
+        .pubkey
+        .as_slice()
+        .try_into()
+        .map_err(|_| "pubkey A longitud inválida".to_string())?;
+    let pub_a = VerifyingKey::from_bytes(&pub_a_bytes).map_err(|e| format!("pubkey A: {e}"))?;
     let _ = &pub_a; // la firma de A se verifica en cada read (pub_a usado abajo)
     let _pub_b = key_b.verifying_key(); // contexto: la clave verificante de B
 
@@ -376,7 +380,8 @@ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
     );
     let (stream, _) = listener.accept().map_err(|e| e.to_string())?;
     stream.set_read_timeout(Some(TIMEOUT)).ok();
-    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+    stream.set_write_timeout(Some(TIMEOUT)).ok();
+    let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
     let mut writer = BufWriter::new(stream);
 
     // [1-2] CapacityQuery de A → B responde CapacityOffer (TCP real)
@@ -567,7 +572,12 @@ fn role_gateway(
         .entry
         .filter(|_| ans.ok)
         .ok_or("directorio: sin cluster para el pin")?;
-    let pub_b = VerifyingKey::from_bytes(entry.pubkey.as_slice().try_into().expect("32"))
+    let pub_b_bytes: [u8; 32] = entry
+        .pubkey
+        .as_slice()
+        .try_into()
+        .map_err(|_| "pubkey B del directorio: longitud inválida".to_string())?;
+    let pub_b = VerifyingKey::from_bytes(&pub_b_bytes)
         .map_err(|e| format!("pubkey B del directorio: {e}"))?;
     println!(
         "  [1/7] CapacityQuery al directorio {} → cluster {} ({})",
@@ -578,7 +588,8 @@ fn role_gateway(
     let b_stream = TcpStream::connect(&entry.endpoint)
         .map_err(|e| format!("connect {}: {e}", entry.endpoint))?;
     b_stream.set_read_timeout(Some(TIMEOUT)).ok();
-    let mut br = BufReader::new(b_stream.try_clone().expect("clone"));
+    b_stream.set_write_timeout(Some(TIMEOUT)).ok();
+    let mut br = BufReader::new(b_stream.try_clone().map_err(|e| e.to_string())?);
     let mut bw = BufWriter::new(b_stream);
     let mut qbody = Vec::new();
     put_u64(9_001, &mut qbody);

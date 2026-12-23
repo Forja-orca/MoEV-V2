@@ -19,6 +19,9 @@ toml.workspace = true
 blake3.workspace = true
 ed25519-dalek.workspace = true
 
+[lints.rust]
+unsafe_code = "forbid"
+
 [lints.clippy]
 # El resto del workspace exige pedantic+nursery en CI; el agente aplica las
 # mismas reglas (verificado con el comando de verif-completa.sh).
