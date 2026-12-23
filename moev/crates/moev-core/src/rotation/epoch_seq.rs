@@ -13,15 +13,15 @@
 //! (`seq > last`); los huecos los cubre el re-sync por ancla
 //! (`HANDOFF_CONTRACT.md` §3/§5), no este plano.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
-/// Guard de dedup `(epoch, seq)`.
+/// Guard de dedup `(epoch, seq)` en memoria `O(epochs)` (sin `HashSet` redundante, `FC-21`).
 #[derive(Debug, Clone, Default)]
 pub struct EpochSeqGuard {
     /// Última secuencia aceptada por epoch.
     last: BTreeMap<u32, u64>,
-    /// Pares aceptados (índice exacto de dedup).
-    seen: HashSet<(u32, u64)>,
+    /// Total de pares aceptados (O(1)).
+    accepted: usize,
 }
 
 impl EpochSeqGuard {
@@ -37,23 +37,20 @@ impl EpochSeqGuard {
         if seq == 0 {
             return false;
         }
-        if !self.seen.insert((epoch, seq)) {
-            return false;
-        }
         let last = self.last.entry(epoch).or_insert(0);
         if seq > *last {
             *last = seq;
+            self.accepted = self.accepted.saturating_add(1);
             true
         } else {
-            self.seen.remove(&(epoch, seq));
             false
         }
     }
 
-    /// ¿Ya se aceptó ese par?
+    /// ¿Ya fue superada o aceptada esa secuencia en este epoch?
     #[must_use]
     pub fn is_duplicate(&self, epoch: u32, seq: u64) -> bool {
-        self.seen.contains(&(epoch, seq))
+        seq >= 1 && self.last.get(&epoch).is_some_and(|&l| seq <= l)
     }
 
     /// Última secuencia aceptada del epoch (None si ninguno).
@@ -64,8 +61,8 @@ impl EpochSeqGuard {
 
     /// Pares aceptados en total.
     #[must_use]
-    pub fn seen_count(&self) -> usize {
-        self.seen.len()
+    pub const fn seen_count(&self) -> usize {
+        self.accepted
     }
 }
 

@@ -64,7 +64,8 @@ SAFE_V6_NETS = (
     ipaddress.ip_network("fc00::/7"),  # IPv6 ULA
     ipaddress.ip_network("fe80::/10"),  # link-local IPv6
 )
-HOST_RE = re.compile(r"^[A-Za-z0-9._:-]+$")
+HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+IMDS_IP = ipaddress.ip_address("169.254.169.254")
 
 
 def ps_quote(val: str) -> str:
@@ -81,7 +82,8 @@ def is_safe_private_host(host: str) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     # NO depender de ip.is_private (Python devuelve True para 0.0.0.0, :: y RFC 5737).
-    if ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+    # Rechazar también IMDS cloud (169.254.169.254, FE-20).
+    if ip.is_unspecified or ip.is_multicast or ip.is_reserved or ip == IMDS_IP:
         return False
     if ip.is_loopback:
         return True
@@ -148,6 +150,10 @@ def build_plan(args: argparse.Namespace) -> str:
             f"RECHAZADO (fail-closed): --bind {args.bind} es público; deja 127.0.0.1 "
             "o usa IP privada/túnel (moev-gateway se encarga de la auth Bearer)."
         )
+    if not (1 <= args.port <= 65535):
+        raise ValueError(f"--port inválido: {args.port}")
+    if args.ctx <= 0 or args.worker_threads <= 0 or args.coord_threads <= 0 or args.ngl < 0:
+        raise ValueError("--ctx y threads deben ser > 0; --ngl debe ser >= 0.")
     ts_arg = validate_tensor_split(args.tensor_split, len(workers))
     prof = PROFILE_DEFAULTS[args.profile]
     rpc_arg = ",".join(f"[{h}]:{p}" if ":" in h else f"{h}:{p}" for h, p in workers)
@@ -204,7 +210,7 @@ def build_plan(args: argparse.Namespace) -> str:
             "",
             "# 1b. Alternativa sin VPN (túnel SSH cifrado desde el coordinador):",
             *[
-                f"ssh -N -L {shlex.quote(f'{15000 + i}:' + (f'[{h}]' if ':' in h else h) + f':{p}')} {shlex.quote('usuario@' + h)} &"
+                f"ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L {shlex.quote(f'{15000 + i}:' + (f'[{h}]' if ':' in h else h) + f':{p}')} {shlex.quote('usuario@' + h)} &"
                 for i, (h, p) in enumerate(workers, 1)
             ],
             f"#    Paso 2 apunta ya al túnel local: --rpc {coord_rpc_arg}",
@@ -219,8 +225,14 @@ def build_plan(args: argparse.Namespace) -> str:
         f"--host {shlex.quote(args.bind)} --port {args.port} -lv 4",
         "",
         "# 3. Firewall recomendado en cada worker (permitir SOLO IP del coordinador):",
-        f"#    Linux ufw:   sudo ufw allow in on {prof['iface']} from <COORD_IP> to any port {workers[0][1]} proto tcp",
-        f"#    Windows PS:  New-NetFirewallRule -DisplayName 'MoEV-RPC' -Direction Inbound -Protocol TCP -LocalPort {workers[0][1]} -RemoteAddress <COORD_IP> -Action Allow",
+        *[
+            f"#    Linux ufw (puerto {p}):   sudo ufw allow in on {prof['iface']} from <COORD_IP> to any port {p} proto tcp"
+            for p in sorted({p for _, p in workers})
+        ],
+        *[
+            f"#    Windows PS (puerto {p}):  New-NetFirewallRule -DisplayName 'MoEV-RPC-{p}' -Direction Inbound -Protocol TCP -LocalPort {p} -RemoteAddress <COORD_IP> -Action Allow"
+            for p in sorted({p for _, p in workers})
+        ],
         "",
         "# 4. Conectar moev-gateway (gateway.toml, sin secretos):",
         f'backend_url = "http://{bind_url_host}:{args.port}"',

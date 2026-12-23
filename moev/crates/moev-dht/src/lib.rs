@@ -58,7 +58,8 @@ impl NodeId {
         }
         for (byte_i, b) in d.iter().enumerate() {
             if *b != 0 {
-                return Some(255 - (byte_i * 8 + (7 - b.leading_zeros() as usize)));
+                // FC-16: MSB del byte → 255 - (byte_i * 8 + leading_zeros).
+                return Some(255 - (byte_i * 8 + b.leading_zeros() as usize));
             }
         }
         None
@@ -169,10 +170,11 @@ impl RoutingTable {
                 });
             }
         }
-        let asn_count = self
-            .buckets
-            .get(&bucket)
-            .map_or(0, |m| m.values().filter(|p| p.asn == profile.asn).count());
+        let asn_count = self.buckets.get(&bucket).map_or(0, |m| {
+            m.values()
+                .filter(|p| p.asn == profile.asn && p.node_id != profile.node_id)
+                .count()
+        });
         if asn_count >= usize::from(policy.max_per_asn_per_bucket) {
             return Err(admission::AdmissionError::AsnCapExceeded {
                 asn: profile.asn,
@@ -215,6 +217,45 @@ impl RoutingTable {
         }
         if asn_att.asn != profile.asn {
             return Err("ASN del perfil no coincide con el ASN firmado".into());
+        }
+        // FC-07: verificar PoW, coherencia y tope ASN locales ANTES de llamar a
+        // fuentes externas (WHOIS/HTTPS) para bloquear amplificación DoS.
+        if !admission::pow_satisfies(&profile.node_id, nonce, policy.pow_bits) {
+            return Err(admission::AdmissionError::NoPow.to_string());
+        }
+        let id_bytes: [u8; 32] = profile
+            .node_id
+            .as_slice()
+            .try_into()
+            .map_err(|_| "node_id longitud inválida".to_string())?;
+        let Some(bucket) = self.local.bucket_of(&NodeId(id_bytes)) else {
+            return Err("el propio nodo no puede admitirse en su tabla".into());
+        };
+        if let Some((_, prev)) = self
+            .buckets
+            .values()
+            .flatten()
+            .find(|(_, p)| p.node_id == profile.node_id)
+        {
+            if prev.asn != profile.asn {
+                return Err(admission::AdmissionError::AsnMismatch {
+                    seen: prev.asn,
+                    claimed: profile.asn,
+                }
+                .to_string());
+            }
+        }
+        let asn_count = self.buckets.get(&bucket).map_or(0, |m| {
+            m.values()
+                .filter(|p| p.asn == profile.asn && p.node_id != profile.node_id)
+                .count()
+        });
+        if asn_count >= usize::from(policy.max_per_asn_per_bucket) {
+            return Err(admission::AdmissionError::AsnCapExceeded {
+                asn: profile.asn,
+                cap: policy.max_per_asn_per_bucket,
+            }
+            .to_string());
         }
         let tier = if let Some(lb) = lookup_b {
             asn_att
@@ -439,11 +480,24 @@ impl RoutingTable {
                 });
             }
         }
-        let asn_count = self
-            .buckets
-            .get(&bucket)
-            .map_or(0, |m| m.values().filter(|p| p.asn == profile.asn).count());
+        let asn_count = self.buckets.get(&bucket).map_or(0, |m| {
+            m.values()
+                .filter(|p| p.asn == profile.asn && p.node_id != profile.node_id)
+                .count()
+        });
         if asn_count >= usize::from(policy.max_per_asn_per_bucket) {
+            return Err(admission::AdmissionError::AsnCapExceeded {
+                asn: profile.asn,
+                cap: policy.max_per_asn_per_bucket,
+            });
+        }
+        // FC-08: aplicar tope ASN también en la caché de reemplazo (evita eclipse).
+        let repl_asn_count = self.replacements.get(&bucket).map_or(0, |r| {
+            r.iter()
+                .filter(|(_, p)| p.asn == profile.asn && p.node_id != profile.node_id)
+                .count()
+        });
+        if repl_asn_count >= usize::from(policy.max_per_asn_per_bucket) {
             return Err(admission::AdmissionError::AsnCapExceeded {
                 asn: profile.asn,
                 cap: policy.max_per_asn_per_bucket,
@@ -453,20 +507,39 @@ impl RoutingTable {
     }
 
     /// Evicta un contacto muerto y promueve el candidato más reciente de la
-    /// caché de reemplazo de su bucket (Kademlia §2.2, iter-52 / F-51-07).
-    /// Devuelve el perfil promovido si había reemplazo disponible.
+    /// caché de reemplazo de su bucket respetando coherencia y diversidad ASN
+    /// (Kademlia §2.2, `FC-08`).
     pub fn evict_and_promote(&mut self, id: &NodeId) -> Option<NodeProfile> {
+        self.evict_and_promote_with_cap(id, usize::MAX)
+    }
+
+    /// Variante de [`Self::evict_and_promote`] con tope explícito por ASN.
+    pub fn evict_and_promote_with_cap(
+        &mut self,
+        id: &NodeId,
+        max_per_asn: usize,
+    ) -> Option<NodeProfile> {
         let bucket = self.local.bucket_of(id)?;
         let dist = self.local.xor_distance(id);
         let bucket_map = self.buckets.get_mut(&bucket)?;
         bucket_map.remove(&dist)?;
         self.last_seen.remove(&(bucket, dist));
-        let (ts_ms, candidate) = self.replacements.get_mut(&bucket)?.pop()?;
-        let cand_bytes: [u8; 32] = candidate.node_id.as_slice().try_into().ok()?;
-        let cand_dist = self.local.xor_distance(&NodeId(cand_bytes));
-        bucket_map.insert(cand_dist, candidate.clone());
-        self.last_seen.insert((bucket, cand_dist), ts_ms);
-        Some(candidate)
+        let cache = self.replacements.get_mut(&bucket)?;
+        while let Some((ts_ms, candidate)) = cache.pop() {
+            let asn_count = bucket_map
+                .values()
+                .filter(|p| p.asn == candidate.asn)
+                .count();
+            if asn_count >= max_per_asn {
+                continue;
+            }
+            let cand_bytes: [u8; 32] = candidate.node_id.as_slice().try_into().ok()?;
+            let cand_dist = self.local.xor_distance(&NodeId(cand_bytes));
+            bucket_map.insert(cand_dist, candidate.clone());
+            self.last_seen.insert((bucket, cand_dist), ts_ms);
+            return Some(candidate);
+        }
+        None
     }
 
     /// Contactos en la caché de reemplazo de un bucket.
@@ -488,7 +561,7 @@ mod lru_tests {
 
     fn peer(seed: u8) -> (NodeId, NodeProfile) {
         let mut id = [0_u8; 32];
-        id[0] = 0x80; // todos en bucket 248 respecto a local = zero
+        id[0] = 0x80; // todos en bucket 255 respecto a local = zero (FC-16)
         id[31] = seed;
         let p = NodeProfile {
             node_id: id.to_vec(),

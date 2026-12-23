@@ -204,15 +204,17 @@ impl KeyStore for OsKeychainStore {
     }
 
     fn remove(&self, id: &KeyId) -> Result<(), GatewayError> {
-        let entry = self.entry(&format!("moev-gateway-key-{id}"))?;
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(GatewayError::KeyStore(format!("keychain: {e}"))),
-        }
+        // FE-13: actualizar el índice ANTES de borrar la credencial para evitar
+        // estados partidos si el índice falla durante `rotate()`.
         let ids: Vec<KeyId> = self.list_ids()?.into_iter().filter(|i| i != id).collect();
         self.index_entry()?
             .set_password(&ids.join("\n"))
-            .map_err(|e| GatewayError::KeyStore(format!("keychain: {e}")))
+            .map_err(|e| GatewayError::KeyStore(format!("keychain: {e}")))?;
+        let entry = self.entry(&format!("moev-gateway-key-{id}"))?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(GatewayError::KeyStore(format!("keychain: {e}"))),
+        }
     }
 
     fn list_ids(&self) -> Result<Vec<KeyId>, GatewayError> {
@@ -389,14 +391,18 @@ impl AuthService {
     }
 }
 
-/// Extrae la key cruda de una cabecera `Authorization: Bearer <key>`.
+/// Extrae la key cruda de una cabecera `Authorization: Bearer <key>`
+/// (esquema case-insensitive según RFC 9110 §11.1, `FE-27`).
 ///
 /// # Errors
 /// [`GatewayError::Auth`] si el esquema no es `Bearer` o la key está vacía.
 pub fn strip_bearer(auth_header: &str) -> Result<&str, GatewayError> {
-    let Some(rest) = auth_header.strip_prefix("Bearer ") else {
+    let Some((scheme, rest)) = auth_header.split_once(' ') else {
         return Err(GatewayError::Auth);
     };
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return Err(GatewayError::Auth);
+    }
     let rest = rest.trim();
     if rest.is_empty() {
         return Err(GatewayError::Auth);

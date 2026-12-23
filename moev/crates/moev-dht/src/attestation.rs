@@ -12,7 +12,7 @@
 //! el MISMO `node_id` → [`AttestationError::AsnSpoof`]; la coherencia alimenta
 //! la reputación (S-54).
 
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 
 /// Frescura máxima de una attestación (1 hora; el operador puede emitir
 /// attestaciones periódicas).
@@ -161,7 +161,7 @@ impl AsnAttestation {
         now_ms: u64,
         lookup: impl Fn([u8; 4]) -> Option<u32>,
     ) -> Result<(), AttestationError> {
-        vk.verify(&self.to_be_signed(), &Signature::from_bytes(&self.sig))
+        vk.verify_strict(&self.to_be_signed(), &Signature::from_bytes(&self.sig))
             .map_err(|_| AttestationError::BadSignature)?;
         let id: [u8; 32] = blake3::hash(vk.as_bytes()).into();
         if self.node_id != id {
@@ -193,7 +193,7 @@ impl AsnAttestation {
         lookup_a: impl Fn([u8; 4]) -> Option<u32>,
         lookup_b: impl Fn([u8; 4]) -> Option<u32>,
     ) -> Result<(), AttestationError> {
-        vk.verify(&self.to_be_signed(), &Signature::from_bytes(&self.sig))
+        vk.verify_strict(&self.to_be_signed(), &Signature::from_bytes(&self.sig))
             .map_err(|_| AttestationError::BadSignature)?;
         let id: [u8; 32] = blake3::hash(vk.as_bytes()).into();
         if self.node_id != id {
@@ -461,7 +461,7 @@ impl HardwareQuoteVerifier for Ed25519SoftwareQuoteVerifier {
         if att.challenge_nonce != expected_nonce {
             return Err(AttestationError::BadSignature);
         }
-        vk.verify(&att.to_be_signed(), &Signature::from_bytes(&att.sig))
+        vk.verify_strict(&att.to_be_signed(), &Signature::from_bytes(&att.sig))
             .map_err(|_| AttestationError::BadSignature)?;
         let id: [u8; 32] = blake3::hash(vk.as_bytes()).into();
         if att.node_id != id {

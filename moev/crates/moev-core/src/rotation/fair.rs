@@ -43,6 +43,11 @@ impl Wdrr {
                 "quantum 0: la cota 2q exige q ≥ 1".into(),
             ));
         }
+        if weights.contains(&0) {
+            return Err(CoreError::Rotation(
+                "weight 0 prohibido: provoca inanición y rompe S_i/w_i".into(),
+            ));
+        }
         Ok(Self {
             deficits: vec![0; weights.len()],
             weights,
@@ -52,10 +57,13 @@ impl Wdrr {
 
     /// Inicia una ronda: añade `Q_i = q·w_i` de déficit con cap `2·Q_i`.
     pub fn begin_round(&mut self) {
-        let q = u64::from(self.quantum);
+        let q = u128::from(self.quantum);
         for (i, w) in self.weights.iter().enumerate() {
-            let grant = q * u64::from(*w);
-            self.deficits[i] = (self.deficits[i] + grant).min(2 * grant);
+            let grant = q.saturating_mul(u128::from(*w));
+            let next = u128::from(self.deficits[i])
+                .saturating_add(grant)
+                .min(grant.saturating_mul(2));
+            self.deficits[i] = u64::try_from(next).unwrap_or(u64::MAX);
         }
     }
 
@@ -200,5 +208,11 @@ mod tests {
     fn rechaza_pesos_vacios_y_quantum_cero() {
         assert!(Wdrr::new(Vec::new(), 50).is_err());
         assert!(Wdrr::new(vec![1000], 0).is_err());
+        assert!(Wdrr::new(vec![1000, 0], 50).is_err());
+        let mut big = Wdrr::new(vec![u32::MAX], u32::MAX).expect("big");
+        big.begin_round();
+        assert_eq!(big.grant(0), u64::from(u32::MAX) * u64::from(u32::MAX));
+        big.begin_round();
+        assert_eq!(big.grant(0), u64::MAX);
     }
 }

@@ -15,7 +15,7 @@
 use crate::error::CoreError;
 use crate::receipt::{verify_chain, Receipt};
 use blake3::Hasher;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 
 /// Dominio de derivación de la clave de sesión y del bytes-a-firmar.
 pub const ANCHOR_DOMAIN: &[u8] = b"moev-chain-anchor-v1";
@@ -141,7 +141,7 @@ impl ChainAnchor {
             return Err(AnchorError::IssuerMismatch);
         }
         let sig = Signature::from_bytes(&self.sig);
-        vk.verify(&self.to_be_signed(), &sig)
+        vk.verify_strict(&self.to_be_signed(), &sig)
             .map_err(|_| AnchorError::BadSignature)?;
         verify_chain(chain).map_err(AnchorError::Structure)?;
         let found = u32::try_from(chain.len()).unwrap_or(u32::MAX);
