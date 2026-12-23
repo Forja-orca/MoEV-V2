@@ -7,7 +7,7 @@ description = "App de escritorio MoEV (F2): gateway embebido en el mismo proceso
 
 [dependencies]
 eframe = "0.29"
-egui = "0.29"
+egui = "0.38"
 moev-gateway = { path = "../moev-gateway" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 axum = "0.8"
