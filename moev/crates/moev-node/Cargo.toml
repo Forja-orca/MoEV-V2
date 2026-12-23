@@ -5,22 +5,42 @@ edition.workspace = true
 license.workspace = true
 description = "Nodo MoEV: selftest y bench"
 
+[features]
+default = ["daemon"]
+# Demonio P2P completo (QUIC mTLS Ed25519 via ring/rustls + HotStuff-2 + DHT + relay + agent).
+# Los builds mínimos `aarch64-unknown-linux-musl` sin cross-compilador C usan `--no-default-features`.
+daemon = [
+    "dep:moev-consensus",
+    "dep:moev-dht",
+    "dep:moev-net",
+    "dep:moev-relay",
+    "dep:moev-agent",
+    "dep:blake3",
+    "dep:ed25519-dalek",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:toml",
+    "dep:prost",
+    "dep:getrandom",
+    "dep:tokio",
+]
+
 [dependencies]
 moev-core = { path = "../moev-core" }
 moev-ffi = { path = "../moev-ffi" }
-moev-consensus = { path = "../moev-consensus" }
-moev-dht = { path = "../moev-dht" }
-moev-net = { path = "../moev-net", features = ["quic"] }
-moev-relay = { path = "../moev-relay" }
-moev-agent = { path = "../moev-agent" }
-blake3.workspace = true
-ed25519-dalek.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-toml.workspace = true
-prost = "0.13"
-getrandom = "0.4"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "net"] }
+moev-consensus = { path = "../moev-consensus", optional = true }
+moev-dht = { path = "../moev-dht", optional = true }
+moev-net = { path = "../moev-net", features = ["quic"], optional = true }
+moev-relay = { path = "../moev-relay", optional = true }
+moev-agent = { path = "../moev-agent", optional = true }
+blake3 = { workspace = true, optional = true }
+ed25519-dalek = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
+prost = { version = "0.13", optional = true }
+getrandom = { version = "0.4", optional = true }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "signal", "sync", "time", "net"] }
 
 [lib]
 name = "moev_node"

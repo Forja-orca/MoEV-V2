@@ -23,7 +23,13 @@ fn main() {
         "bench" => bench(&parse_opts(&args)),
         "profile" => profile(&args),
         "saldo" => saldo(&parse_opts(&args)),
+        #[cfg(feature = "daemon")]
         "daemon" => moev_node::daemon::run_cli(&args),
+        #[cfg(not(feature = "daemon"))]
+        "daemon" => {
+            eprintln!("ERROR: este binario se compiló sin la feature `daemon`");
+            std::process::exit(2);
+        }
         _ => {
             eprintln!(
                 "uso: moev <selftest|bench|profile|saldo|daemon> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N] [--config RUTA.toml]"

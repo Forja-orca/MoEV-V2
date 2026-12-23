@@ -8,6 +8,8 @@
 //! 4. Consenso `HotStuff-2` (`TwoChain`) compromete `>= 2` alturas en los 4 nodos.
 //! 5. Persistencia atómica y verificación criptográfica de `agent-ledger.json`.
 
+#![cfg(feature = "daemon")]
+
 use ed25519_dalek::SigningKey;
 use moev_agent::ledger::{Ledger, LedgerKind};
 use moev_dht::admission::AdmissionPolicy;

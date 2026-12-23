@@ -3,4 +3,5 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "daemon")]
 pub mod daemon;

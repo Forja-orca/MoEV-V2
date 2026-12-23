@@ -108,7 +108,7 @@ jobs:
       - name: selftest aarch64 (binario estático musl bajo qemu)
         run: |
           RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld" \
-            cargo build --release --locked --target aarch64-unknown-linux-musl -p moev-node
+            cargo build --release --locked --target aarch64-unknown-linux-musl -p moev-node --no-default-features
           qemu-aarch64-static target/aarch64-unknown-linux-musl/release/moev \
             selftest --data-dir /tmp/moev-arm64 --k 4 | tee selftest-aarch64-qemu.txt
           grep -q "SELFTEST OK" selftest-aarch64-qemu.txt
