@@ -11,7 +11,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 ## Qué incluir en el reporte
 
 - Componente afectado (crate, binario o script) y versión/iteración
-  (versión soportada actualmente: **iter-57** / `iter-56e-hardened` gateway + `ADR-024` GPU T4).
+  (versión soportada actualmente: **iter-62** / `iter-61-privacy-planner` gateway + `ADR-022..025`).
 - Reproducción paso a paso: comando, entrada, salida observada.
 - Plataforma: SO, arquitectura (x86_64/aarch64/otra), y si hubo modelo real
   o mock.
@@ -24,7 +24,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 
 | Versión | Soportada |
 | --- | --- |
-| iter-57 (actual) | Sí |
+| iter-62 (actual) | Sí |
 | Iteraciones anteriores | No |
 
 Los arreglos de seguridad entran en la iteración actual; no hay ramas de
@@ -51,8 +51,25 @@ del trabajo:
   sm_75` coincidieron en `5/8` tokens pero divergieron (`EXACT_TOKENS=false`,
   `EXACT_STATE_ROOT=false`, `EXACT_RECEIPT=false`) por orden de reducción
   FP16/MMQ. **No mezcles nodos CPU y GPU en un comité de verificación bit a
-  bit** (ver `ADR-024 §5`); el *enforcement* automático en el scheduler queda
-  para `iter-58`.
+  bit** (ver `ADR-024 §5`); desde `iter-58a` (`PR #22`) el scheduler
+  `LocalCommittee::for_class` / `new_for_class` exige homogeneidad por
+  `HardwareClass` (cableado en `moev-node`, `moev-core::planner` y
+  `gpu_en_comite.rs`).
+- **Consenso HotStuff-2 endurecido (`ADR-022`, `iter-59a`)**: `SafeNode`,
+  quórum `2f+1` de view-change (TC), enlace criptográfico de `high_qc`,
+  `FUTURE_HEIGHT_WINDOW` y caos bizantino 30 % (`n=13, f=4`).
+- **Auditoría adaptativa (`iter-60`)**: `moev-core::audit` (`S-15/18/28/29/31`),
+  `SessionLog kind = 4` (`AUDV1`) y endpoints `/v1/audit/{status,challenge,verdict}`
+  con verificación `verify_strict`.
+- **Privacidad honesta (`ADR-025`, `iter-61`)**: `PrivacyTier::TierA` es
+  **fail-closed** sin quote TEE real de hardware (no se simula atestación);
+  `TierB` es el default honesto con rotación `S-26` cada 50 rondas y
+  divulgación explícita de `arXiv:2507.16372` / `arXiv:2606.16461`.
+- **Hardening de red e IMDS (`iter-59b`)**: `moev-gateway` y
+  `scripts/join-rpc-worker.{sh,ps1}` bloquean `169.254.0.0/16` (incluido
+  `::ffff:169.254.169.254`), `0.0.0.0`, `::` y multicast; `/metrics`
+  (OpenMetrics `0.0.4`, protegido por `auth_mw`) usa `MatchedPath` de baja
+  cardinalidad.
 
 Una vulnerabilidad en cualquiera de estos cuatro puntos es crítica por
 defecto.

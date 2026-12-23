@@ -919,3 +919,14 @@ verde, 38 tests). [E] (admisión λ_admit) queda en el oráculo Python:
 portarla exige medir prefill con la FFI de llama.cpp (pendiente de
 toolchain completo). La ventana MBB W=2 s del handoff queda abierta como
 ISS-8b (no se edita HANDOFF_CONTRACT §8 en iter-30).
+
+---
+
+## Índice de ADRs posteriores (`ADR-020` – `ADR-025`)
+
+- [`ADR-020`](docs/ADR-020-commit-rule.md) — Regla de commit `OneChain` (solo opt-in explícito vía `HotStuffState::new_one_chain`; no es BFT completo bajo partición).
+- [`ADR-021`](docs/ADR-021-hotstuff2-two-chain.md) — HotStuff-2 `TwoChain` (default desde `iter-53`).
+- [`ADR-022`](docs/ADR-022-hotstuff-safenode-tc.md) — `SafeNode`, quórum `2f+1` de view-change (TC) y enlace criptográfico de `high_qc` (`iter-59a`, PR #24).
+- [`ADR-023`](docs/ADR-023-fair-cluster-economics.md) — Economía justa de clústeres basada en `resource-hour` (`Prefill = Decode = 1.0`, cero inflación, `CLCR1` `kind=3`, `iter-56`).
+- [`ADR-024`](docs/ADR-024-gpu-hardware-classes.md) — Clases de hardware GPU (`GpuT4 = 8,0 RH/h` calibrada en silicio real; divergencia `CPU↔CUDA sm_75`, `iter-57`, enmienda `ADR-014`).
+- [`ADR-025`](docs/ADR-025-privacy-tiers-honest-threat-model.md) — Niveles de privacidad y modelo de amenaza honesto (`TierA` fail-closed sin TEE real, `TierB` default con rotación `S-26` cada 50 rondas y divulgación `arXiv:2507.16372` / `2606.16461`, `iter-61`, PR #27).

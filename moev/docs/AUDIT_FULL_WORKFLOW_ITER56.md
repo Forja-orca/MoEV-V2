@@ -71,3 +71,11 @@
 1. **`iter-56c` (Fase D, PR #14)**: `SessionLog kind = 3` (`CLCR1`), `ShardReceipt` + `ClusterReceipt` Merkle RFC 6962, Opción A entera `scaled_coord_bonus_mille(N)`, cabecera `X-Cluster-Id`, aclaración `15.552` vs `15.732` en `ADR-023`, 7+ tests adversariales.
 2. **`iter-56e` (endurecimiento post-auditoría, PR #15)**: mutaciones P0/P1/P2 listadas arriba + tests negativos dedicados + `fmt`/`clippy`/`ci-debug`/`release`/`miri`/`aarch64`/`windows-msvc` 5/5 verde.
 3. **`iter-56d` (Fases E + F, PR #16)**: prueba real `2 workers ggml-rpc-server + llama-server --rpc --split-mode layer + moev-gateway` con `X-Cluster-Id` y `SessionLog kind = 3` (**declarando honestamente loopback TCP en un único host físico**), tabla single-node vs 2-worker cluster, `docs/ITER56_CLUSTER_EVIDENCE.md`, pin **`pins/ITER56_CLUSTER_PROOF.sha256` (#17 en `ci-raiz.yml`)**, actualización de `ROTACION_FRACTAL.md`, `LEDGER.md`, `AUDIT_ITER56.md`, `SECURITY.md` y READMEs, batería completa y entrega final.
+
+## 4. Cierre de seguimiento (`iter-59`–`iter-62`)
+
+- **PR #24 (`iter-59a`, `b82dcf4`)**: cerró `FC-01..FC-05` (`ADR-022`: `SafeNode`, quórum `2f+1` TC, enlace de `high_qc`, `FUTURE_HEIGHT_WINDOW`, caos 30 % bizantino `n=13, f=4`), `cluster.rs` `checked_add` + claves pineadas, `moev-handoff` `verify_strict` (`FC-06`), `moev-node` alineación `KIND_*` + `for_class`.
+- **PR #25 (`iter-59b`, `3d22f8d`)**: cerró `FE-01`, `FE-02`, `FE-04`, `FE-15`, `FE-25`, `FE-30`, `/metrics` OpenMetrics `0.0.4`, bloqueo IMDS `169.254.0.0/16` en `config.rs` y `join-rpc-worker.{sh,ps1}`, endurecimiento `moev-core`/`moev-prefill`/`moev-ffi`/`moev-agent`/`moev-desktop` (`zeroize`, `oneshot`).
+- **PR #26 (`iter-60`, `1cde376`)**: auditoría adaptativa `moev-core::audit` (`S-15/18/28/29/31`), `SessionLog kind = 4` (`AUDV1`) y endpoints `/v1/audit/{status,challenge,verdict}`.
+- **PR #27 (`iter-61`, `8021f16`)**: `ADR-025` (`privacy.rs`, `TierA` fail-closed), planificador on-path + `RD4` (`planner.rs`), beta corregida de prefill multi-llamada (`MULTI_CALL_PREFILL.md`), `MATH_ONPATH.md` y `scripts/calc_onpath.py`.
+- **PR #28 (`iter-62`)**: `INFORME-B9.md`, `calc_onpath.py` + `shellcheck` + `cargo audit` en CI, `gpu_en_comite.rs` con `new_for_class`, smoke local `OLMoE-1B` (pin #20) y sincronización documental.

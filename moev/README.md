@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--57-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--62-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -414,6 +414,14 @@ docs/                contracts and design: HANDOFF_CONTRACT,
   [docs/HANDOFF_SECURITY.md](docs/HANDOFF_SECURITY.md) — handoff contract and
   its security analysis.
 - [docs/ITER33_INFORME.md](docs/ITER33_INFORME.md) — iter-33 report.
+- [docs/INFORME-B9.md](docs/INFORME-B9.md) — physical 2-host LAN proof (`192.168.1.128` ↔ `192.168.1.50`).
+- [docs/ADR-022-hotstuff-safenode-tc.md](docs/ADR-022-hotstuff-safenode-tc.md),
+  [docs/ADR-023-fair-cluster-economics.md](docs/ADR-023-fair-cluster-economics.md),
+  [docs/ADR-024-gpu-hardware-classes.md](docs/ADR-024-gpu-hardware-classes.md),
+  [docs/ADR-025-privacy-tiers-honest-threat-model.md](docs/ADR-025-privacy-tiers-honest-threat-model.md) — latest ADRs.
+- [docs/MATH_ONPATH.md](docs/MATH_ONPATH.md),
+  [docs/ONPATH_VS_OFFPATH.md](docs/ONPATH_VS_OFFPATH.md),
+  [docs/MULTI_CALL_PREFILL.md](docs/MULTI_CALL_PREFILL.md) — on-path laws, `RD4`, and corrected multi-call prefill beta.
 - [RIESGOS.md](RIESGOS.md), [SUPUESTOS.md](SUPUESTOS.md),
   [ISSUES.md](ISSUES.md),
   [BLOQUEOS_EXTERNOS.md](BLOQUEOS_EXTERNOS.md) — honest state of risks,
