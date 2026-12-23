@@ -246,7 +246,12 @@ fn canon(values: &[f32], scale: f32, quant_bits: Option<u8>) -> Vec<f32> {
             let s = 1.0 / levels;
             values
                 .iter()
-                .map(|v| f32::from(crate::int8::quantize_one(*v, s)) * s)
+                .map(|v| {
+                    let q = crate::int8::quantize_one(*v, s);
+                    let lim = i8::try_from((1_u16 << shift).saturating_sub(1).min(127))
+                        .unwrap_or(127);
+                    f32::from(q.clamp(-lim, lim)) * s
+                })
                 .collect()
         },
     )
@@ -294,11 +299,11 @@ impl ByteStream {
                 .expect("ventana de 4 B"),
         );
         self.pos += 4;
-        // word >> 8 ocupa 24 bits: EXACTO en la mantisa de f32 (23+1) —
-        // la pérdida pedántica no existe en este rango (R-16: justificado)
+        // iter-63 (P1 fix): word >> 8 es un entero de 24 bits [0, 2^24 - 1],
+        // NO de 16 bits. Dividir por u16::MAX saturaba ~99,3 % de pesos a +1,27.
         #[allow(clippy::cast_precision_loss)]
         {
-            (word >> 8) as f32 / f32::from(u16::MAX) - 0.5_f32
+            (word >> 8) as f32 / 16_777_215.0_f32 - 0.5_f32
         }
     }
 }

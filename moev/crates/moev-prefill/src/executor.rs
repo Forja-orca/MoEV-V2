@@ -387,6 +387,9 @@ pub fn run_tcp_ring_prefill(
                         .map_err(|_| io::Error::other("join connect"))??;
                     let _ = rx.set_nodelay(true);
                     let _ = tx.set_nodelay(true);
+                    let io_timeout = Some(std::time::Duration::from_secs(30));
+                    let _ = rx.set_read_timeout(io_timeout);
+                    let _ = tx.set_write_timeout(io_timeout);
 
                     let mut st = OnlineSoftmaxState::new(q.seq_len, q.d_head);
                     let mut cur_kv = own_kv;
@@ -396,15 +399,24 @@ pub fn run_tcp_ring_prefill(
                         if step < g - 1 {
                             let frame = cur_kv.encode(compression);
                             bytes_sent = bytes_sent.saturating_add(frame.len() as u64 + 4);
-                            let send_res = thread::scope(|s2| {
+                            // iter-63 (P0 deadlock fix): enviar y recibir EN
+                            // PARALELO con el cómputo local; unir `sender` antes
+                            // de `read_frame` bloqueaba el anillo si el frame
+                            // superaba `SO_SNDBUF` (~64 KiB en Windows).
+                            let recv_buf = thread::scope(|s2| {
                                 let sender = s2.spawn(|| write_frame(&mut tx, &frame));
+                                let receiver = s2.spawn(|| read_frame(&mut rx));
                                 let acc_res = st.try_accumulate(&q, &cur_kv, causal);
-                                let tx_res =
-                                    sender.join().map_err(|_| io::Error::other("join sender"))?;
-                                acc_res.and(tx_res)
-                            });
-                            send_res?;
-                            let recv_buf = read_frame(&mut rx)?;
+                                let tx_res = sender
+                                    .join()
+                                    .map_err(|_| io::Error::other("join sender"))?;
+                                let rx_res = receiver
+                                    .join()
+                                    .map_err(|_| io::Error::other("join receiver"))?;
+                                acc_res?;
+                                tx_res?;
+                                rx_res
+                            })?;
                             cur_kv = KvChunk::decode(&recv_buf)?;
                         } else {
                             st.try_accumulate(&q, &cur_kv, causal)?;

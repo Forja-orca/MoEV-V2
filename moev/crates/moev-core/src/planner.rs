@@ -57,7 +57,24 @@ impl ModelFootprint {
     };
 }
 
-/// Bloque especulativo `b = 1 + k * alpha` en per-mille (`b_mille = 1000 + k * alpha_mille`).
+/// Bloque especulativo **exacto de Leviathan et al. (2023)** en per-mille.
+///
+/// Calcula `E[b] = sum_{j=0..k} alpha^j = (1 - alpha^(k+1)) / (1 - alpha)`.
+/// Para `k = 4, alpha = 700` devuelve `2_773` (`2,773` tokens/ronda), corrigiendo
+/// la sobreestimación de ~37 % de `1 + k * alpha` (`3_800`).
+#[must_use]
+pub fn leviathan_block_mille(k_drafts: u32, alpha_mille: u32) -> u32 {
+    let a = u128::from(alpha_mille.min(1_000));
+    let mut sum: u128 = 1_000;
+    let mut term: u128 = 1_000;
+    for _ in 0..k_drafts {
+        term = (term * a + 500) / 1_000;
+        sum = sum.saturating_add(term);
+    }
+    u32::try_from(sum).unwrap_or(u32::MAX)
+}
+
+/// Bloque especulativo lineal legado `b = 1 + k * alpha` (`Spec v1.0 Tabla 2/12/14`).
 #[must_use]
 pub const fn speculative_block_mille(k_drafts: u32, alpha_mille: u32) -> u32 {
     1_000_u32.saturating_add(k_drafts.saturating_mul(alpha_mille))
@@ -192,8 +209,9 @@ pub fn choose_degraded_mode(
             };
         }
     }
-    // Fallback RD4: MoE-8B con K=4 si hay >= 4 nodos y cabe en 500 ms.
-    if available_nodes >= 4 {
+    // Fallback RD4: MoE-8B con K=4 solo si cabe en memoria y presupuesto 500 ms.
+    let k8 = k_min_memory(ModelFootprint::MOE_8B.weights_mb, usable_vram_mb);
+    if available_nodes >= 4 && k8 <= 4 {
         let est = token_latency_tenths_ms(
             4,
             rtt_ms,
@@ -300,14 +318,20 @@ pub fn plan_committee(
         risk_extra_auditors,
     )
     .map_err(PlanError::Audit)?;
-    let est_tenths_ms = token_latency_tenths_ms(
-        k_stages as u64,
-        rtt_ms,
-        model.active_params_m,
-        k_drafts,
-        alpha_mille,
-        eff_gflops,
-    );
+    let est_tenths_ms = match mode {
+        DegradedMode::SmallCommittee { est_tenths_ms, .. } => est_tenths_ms,
+        DegradedMode::SingleNodeDense1_5B { est_ms } => est_ms.saturating_mul(10),
+        DegradedMode::Normal { .. } | DegradedMode::ExtendedSpeculative { .. } => {
+            token_latency_tenths_ms(
+                k_stages as u64,
+                rtt_ms,
+                model.active_params_m,
+                k_drafts,
+                alpha_mille,
+                eff_gflops,
+            )
+        }
+    };
     Ok(CommitteePlan {
         committee,
         auditors,

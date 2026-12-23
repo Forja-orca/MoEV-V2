@@ -547,3 +547,40 @@ fn on_qc_rechaza_voto_de_otra_altura() {
     assert_eq!(c.state.on_qc(&qc), Err(ConsensusError::NoQuorum));
     assert!(c.state.high_qc.is_none());
 }
+
+/// iter-63 (P0): una réplica honesta que ya firmó B1(h=1) en v=0 NO puede
+/// firmar un bloque conflictivo B1'(h=1) en v=1 si no existe un `high_qc >= 1`.
+#[test]
+fn no_doble_propuesta_conflictiva_entre_vistas_sin_qc() {
+    let mut c = comite(NodeId(1));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let b1 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x11; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    assert!(c.state.on_proposal(&b1).is_ok());
+
+    // Cambio de vista a v=1 con high_qc=None (simula ataque v=0 -> v=1).
+    let vcs: Vec<moev_consensus::ViewChange> = (0..3)
+        .map(|i| {
+            let mut st = comite(NodeId(i as u64)).state;
+            st.install_genesis([0; HASH_LEN]);
+            st.sign_new_view(1, NodeId(1), &c.keys[i])
+        })
+        .collect();
+    for vc in &vcs {
+        c.state.apply_view_change(vc).expect("VC válido");
+    }
+    assert_eq!(c.state.view, 1);
+    let b1_fork = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x22; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    assert_eq!(c.state.on_proposal(&b1_fork), Err(ConsensusError::BadHeight));
+    // Re-proponer el MISMO B1 sigue siendo idempotente (liveness).
+    assert!(c.state.on_proposal(&b1).is_ok());
+}

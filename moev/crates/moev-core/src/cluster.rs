@@ -583,6 +583,11 @@ impl ClusterCreditRecord {
     /// # Panics
     /// No hace panic en ejecución normal: cada ventana se valida con `HEADER`
     /// y `expected_len` antes de leer.
+    /// Decodifica y verifica estrictamente un registro `CLCR1`.
+    ///
+    /// # Errors
+    /// Error si el magic/versión/longitud o cualquier invariante ADR-023 falla.
+    #[allow(clippy::too_many_lines)]
     pub fn decode_strict(buf: &[u8]) -> Result<Self, String> {
         const HEADER: usize = 5 + 16 + 32 + 8 * 7 + 32 + 4;
         if buf.len() < HEADER || &buf[..5] != RECORD_MAGIC {
@@ -652,18 +657,29 @@ impl ClusterCreditRecord {
         if net_pool_milli != expected_net {
             return Err("net_pool != Σ shares + dust".into());
         }
-        // Tasa de seguridad ADR-023 <= 5% (+1 mCU margen truncamiento) y bonus <= 25%.
-        let max_fee = gross_milli
-            .saturating_mul(u64::from(crate::credit::TOTAL_FEE_MILLE))
-            .div_ceil(1_000);
-        if fee_milli > max_fee {
-            return Err("fee_milli excede cota ADR-023".into());
+        // Tasa de seguridad ADR-023 <= 5% (u128 anti-overflow) y bonus <= 25%.
+        let max_fee = u64::try_from(
+            u128::from(gross_milli) * u128::from(crate::credit::TOTAL_FEE_MILLE) / 1_000,
+        )
+        .unwrap_or(u64::MAX);
+        if fee_milli != max_fee {
+            return Err("fee_milli no coincide con tasa exacta ADR-023 (5%)".into());
         }
-        let max_bonus = net_pool_milli
-            .saturating_mul(u64::from(crate::credit::COORD_BONUS_CAP_MILLE))
-            .div_ceil(1_000);
+        let max_bonus = u64::try_from(
+            u128::from(net_pool_milli) * u128::from(crate::credit::COORD_BONUS_CAP_MILLE) / 1_000,
+        )
+        .unwrap_or(u64::MAX);
         if coord_bonus_milli > max_bonus {
             return Err("coord_bonus_milli excede cap 25% ADR-023".into());
+        }
+        if participants.len() < 3 && coord_bonus_milli > 0 {
+            return Err(
+                "coord_bonus_milli exige >= 3 participantes (1 coord + >= 2 workers)".into(),
+            );
+        }
+        let max_dust = u64::try_from(participants.len()).unwrap_or(u64::MAX);
+        if dust_milli > max_dust {
+            return Err("dust_milli excede cota N mCU".into());
         }
         Ok(Self {
             session_id,

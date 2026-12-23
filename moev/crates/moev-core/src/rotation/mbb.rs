@@ -153,7 +153,16 @@ impl MbbPlan {
     /// [`MbbError::CapacidadInsuficiente`], [`MbbError::SostenimientoInsuficiente`]
     /// o [`MbbError::VentanaInsuficiente`].
     pub fn validate(&self) -> Result<(), MbbError> {
-        if !self.viable() {
+        if !self.viable()
+            || self.rtt_inter < 0.0
+            || self.t_verif < 0.0
+            || self.lambda <= 0.0
+            || !self.rtt_inter.is_finite()
+            || !self.t_verif.is_finite()
+            || !self.lambda.is_finite()
+            || !self.mu_a.is_finite()
+            || !self.mu_b.is_finite()
+        {
             return Err(MbbError::CapacidadInsuficiente {
                 lambda: self.lambda,
                 mu_a: self.mu_a,

@@ -43,17 +43,11 @@ impl MoevBuffer {
         if src.len() > self.data.len() {
             return Err(CoreError::BadLength(self.data.len(), src.len()));
         }
-        // SAFETY: src.len() ≤ self.data.len() (verificado arriba); los rangos
-        // de memoria origen/destino son disjuntos por contrato.
-        unsafe {
-            std::ptr::copy_nonoverlapping(src.as_ptr(), self.data.as_mut_ptr(), src.len());
-        }
+        self.data[..src.len()].copy_from_slice(src);
         Ok(())
     }
 
     /// Lee la ventana `[offset, offset+len)` como `Vec<u8>` nueva.
-    /// INVARIANTE 2: ventana validada con `checked_add`; `with_capacity(len)`
-    /// antes de `set_len(len)`; el rango completo se escribe antes.
     ///
     /// # Errors
     /// Devuelve [`CoreError::BadLength`] si la ventana sale del buffer.
@@ -64,14 +58,7 @@ impl MoevBuffer {
         if end > self.data.len() {
             return Err(CoreError::BadLength(self.data.len(), end));
         }
-        let mut v = Vec::with_capacity(len);
-        // SAFETY: ventana dentro de los límites (arriba); el destino tiene
-        // capacidad exacta len y se escribe TODO antes de set_len.
-        unsafe {
-            std::ptr::copy_nonoverlapping(self.data.as_ptr().add(offset), v.as_mut_ptr(), len);
-            v.set_len(len);
-        }
-        Ok(v)
+        Ok(self.data[offset..end].to_vec())
     }
 
     /// Contenido completo del buffer.

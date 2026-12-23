@@ -149,14 +149,24 @@ fn chaos_view_change_lider_caido() {
 
     // El líder 0 cae DURANTE prepare → view-change en TODAS las réplicas.
     let t0 = Instant::now();
+    let target_view = states[0].view + 1;
     let vcs: Vec<moev_consensus::ViewChange> = states
-        .iter_mut()
-        .map(|st| st.on_timeout(NodeId(2), &keys[0]))
+        .iter()
+        .enumerate()
+        .map(|(i, st)| st.sign_new_view(target_view, NodeId(2), &keys[i]))
         .collect();
     for st in &mut states {
         for vc in &vcs {
-            let _ = st.apply_view_change(vc);
+            if st.view < target_view {
+                st.apply_view_change(vc).expect("VC válido");
+            } else {
+                assert_eq!(
+                    st.apply_view_change(vc),
+                    Err(moev_consensus::ConsensusError::StaleView)
+                );
+            }
         }
+        assert_eq!(st.view, target_view);
     }
     let elapsed = t0.elapsed();
 

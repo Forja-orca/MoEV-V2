@@ -138,16 +138,19 @@ proptest! {
         let mut committed_before_vc = 0u64;
         for r in 0..rounds {
             if r == vc_at {
-                // el líder cae: view-change en todas las réplicas
-                let leader_sig = &keys[0];
+                // el líder cae: view-change real firmado por cada réplica
+                let target_view = states[0].view + 1;
                 let mut vcs = Vec::new();
-                for st in &mut states {
-                    vcs.push(st.on_timeout(NodeId(1), leader_sig));
+                for (i, st) in states.iter().enumerate() {
+                    vcs.push(st.sign_new_view(target_view, NodeId(1), &keys[i]));
                 }
                 for st in &mut states {
                     for vc in &vcs {
-                        let _ = st.apply_view_change(vc);
+                        if st.view < target_view {
+                            st.apply_view_change(vc).expect("VC válido");
+                        }
                     }
+                    prop_assert_eq!(st.view, target_view);
                 }
                 committed_before_vc = states[0].committed_height;
             }

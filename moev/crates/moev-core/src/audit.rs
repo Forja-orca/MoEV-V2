@@ -484,11 +484,33 @@ pub enum SlashOutcome {
 #[derive(Debug, Default)]
 pub struct EscrowLedger {
     accounts: BTreeMap<u64, BondAccount>,
+    /// Veredictos ya aplicados `(challenge_id, auditor_node_id)` (`iter-63`, anti-replay).
+    seen_verdicts: std::collections::BTreeSet<([u8; 32], u64)>,
+    /// Registro opcional de claves públicas de auditores autorizados (`iter-63`).
+    auditor_keys: BTreeMap<u64, VerifyingKey>,
     /// Total quemado / retenido en el fondo de seguridad.
     pub burned_total_milli: u64,
 }
 
 impl EscrowLedger {
+    /// Registra la clave pública verificada de un auditor autorizado (`iter-63`).
+    pub fn register_auditor(&mut self, node_id: u64, vk: VerifyingKey) {
+        self.auditor_keys.insert(node_id, vk);
+    }
+
+    /// Exonera/descongela una cuenta tras revisión del comité (`iter-63`).
+    pub fn unfreeze_by_committee(&mut self, node_id: u64) -> bool {
+        let Some(acct) = self.accounts.get_mut(&node_id) else {
+            return false;
+        };
+        if !acct.frozen {
+            return false;
+        }
+        acct.frozen = false;
+        acct.unattributed_strikes = 0;
+        true
+    }
+
     /// Deposita fianza para `node_id`.
     pub fn deposit(&mut self, node_id: u64, amount_milli: u64, ts_secs: u64) {
         let acct = self.accounts.entry(node_id).or_default();
@@ -523,11 +545,27 @@ impl EscrowLedger {
         receipt_ts_secs: u64,
         slash_fraction_mille: u32,
     ) -> Result<SlashOutcome, AuditError> {
+        // iter-63 (P0): si existe registro de auditores, exigir coincidencia de clave.
+        if let Some(expected_vk) = self.auditor_keys.get(&verdict.auditor_node_id) {
+            if expected_vk.as_bytes() != auditor_vk.as_bytes() {
+                return Err(AuditError::BadSignature);
+            }
+        }
         verdict.verify(auditor_vk)?;
         if !FraudWindow::can_challenge(receipt_ts_secs, verdict.ts_secs) {
             return Err(AuditError::WindowExpired);
         }
-        let acct = self.accounts.entry(verdict.accused_node_id).or_default();
+        // iter-63 (P0 anti-replay / double-slash): un mismo auditor solo puede
+        // puntuar una vez por `challenge_id`.
+        if !self
+            .seen_verdicts
+            .insert((verdict.challenge_id, verdict.auditor_node_id))
+        {
+            return Err(AuditError::BadSignature);
+        }
+        let Some(acct) = self.accounts.get_mut(&verdict.accused_node_id) else {
+            return Ok(SlashOutcome::NoAction);
+        };
         acct.last_activity_ts_secs = acct.last_activity_ts_secs.max(verdict.ts_secs);
         match verdict.kind {
             VerdictKind::Valid => {
@@ -587,7 +625,12 @@ impl EscrowLedger {
         amount_milli: u64,
         now_ts_secs: u64,
     ) -> Result<u64, AuditError> {
-        let acct = self.accounts.entry(node_id).or_default();
+        let Some(acct) = self.accounts.get_mut(&node_id) else {
+            return Err(AuditError::InsufficientBond {
+                have_milli: 0,
+                needed_milli: amount_milli,
+            });
+        };
         if acct.frozen || !FraudWindow::can_release_bond(acct.last_activity_ts_secs, now_ts_secs) {
             return Err(AuditError::BondLocked);
         }

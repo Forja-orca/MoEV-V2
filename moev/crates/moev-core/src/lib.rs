@@ -33,6 +33,8 @@ pub mod model;
 pub mod planner;
 /// Niveles de privacidad y modelo de amenaza honesto (`ADR-025`, `S-26`).
 pub mod privacy;
+/// Huellas compactas top-k de activaciones (`TOPLOC`, `arXiv:2501.16007`, `iter-63`).
+pub mod toploc;
 /// Receipts firmados y cadenas de verificación.
 pub mod receipt;
 /// Réplica ADAPTIVA de expertos calientes (ISS-7, iter-22 T1).

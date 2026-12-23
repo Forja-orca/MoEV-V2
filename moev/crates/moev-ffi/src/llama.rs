@@ -133,6 +133,7 @@ type LlamaAbortCallback = Option<unsafe extern "C" fn(*mut std::os::raw::c_void)
 const LLAMA_PROCESS_TYPE_DECODE: i32 = 1;
 
 extern "C" {
+    fn llama_backend_init();
     fn llama_model_default_params() -> LlamaModelParams;
     fn llama_context_default_params() -> LlamaContextParams;
     fn llama_model_load_from_file(
@@ -255,6 +256,9 @@ impl QwenModel {
                 "n_gpu_layers inválido ({n_gpu_layers}); debe ser >= 0"
             )));
         }
+        // iter-63: inicialización única del backend C (evita carrera en carga concurrente).
+        static INIT: std::sync::Once = std::sync::Once::new();
+        INIT.call_once(|| unsafe { llama_backend_init() });
         let cpath = CString::new(path.as_os_str().to_string_lossy().as_bytes())
             .map_err(|_| LlamaError::Load(format!("ruta con NUL interno: {}", path.display())))?;
         // SAFETY: llamadas FFI con structs transcritos del header del pin;
@@ -265,9 +269,11 @@ impl QwenModel {
         mparams.n_gpu_layers = n_gpu_layers;
         mparams.check_tensors = true;
         let mut cparams = unsafe { llama_context_default_params() };
-        cparams.n_ctx = n_ctx;
-        cparams.n_batch = n_ctx;
-        cparams.n_ubatch = n_ctx;
+        let eff_ctx = n_ctx.clamp(1, 131_072);
+        let eff_batch = eff_ctx.min(512);
+        cparams.n_ctx = eff_ctx;
+        cparams.n_batch = eff_batch;
+        cparams.n_ubatch = eff_batch;
         cparams.n_seq_max = 1;
         cparams.n_threads = 1; // B2: determinismo — un solo hilo
         cparams.n_threads_batch = 1;
@@ -396,9 +402,13 @@ impl QwenModel {
     /// Vuelca el KV cache (nueva sesión sobre la misma carga). La posición
     /// vuelve a 0; los logits anteriores quedan marcados como no disponibles.
     pub fn reset(&mut self) {
-        // SAFETY: ctx válido; `llama_get_memory` devuelve la memoria propia
-        // del contexto; `data=false` borra metadatos y deja buffers vivos.
-        unsafe { llama_memory_clear(llama_get_memory(self.ctx), false) };
+        // SAFETY: ctx válido; comprobamos puntero no nulo antes de limpiar KV.
+        unsafe {
+            let mem = llama_get_memory(self.ctx);
+            if !mem.is_null() {
+                llama_memory_clear(mem, false);
+            }
+        }
         self.pos = 0;
         self.logits.clear();
     }
@@ -415,6 +425,12 @@ impl QwenModel {
     /// # Errors
     /// [`LlamaError::Decode`] si `llama_process` no devuelve 0.
     pub fn step(&mut self, token: LlamaToken) -> Result<(), LlamaError> {
+        if token < 0 || usize::try_from(token).map_or(true, |t| t >= self.n_vocab) {
+            return Err(LlamaError::Decode(format!(
+                "token fuera de rango: {token} (n_vocab={})",
+                self.n_vocab
+            )));
+        }
         if self.pos >= i32::try_from(self.n_ctx).unwrap_or(i32::MAX) {
             return Err(LlamaError::Decode(format!(
                 "KV lleno: pos {} >= n_ctx {} (llama a reset() o sube n_ctx)",
@@ -470,7 +486,7 @@ impl QwenModel {
     /// secuencia de tokens producen EXACTAMENTE estos bytes (contrato T1).
     #[must_use]
     pub fn canonical_state(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(8 + self.logits.len() * 4);
+        let mut out = Vec::with_capacity(18 + 4 + self.logits.len() * 4);
         out.extend_from_slice(b"moev-qwen-state-v1");
         out.extend_from_slice(&self.pos.to_le_bytes());
         for v in &self.logits {
