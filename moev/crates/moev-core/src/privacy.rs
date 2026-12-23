@@ -202,7 +202,11 @@ mod tests {
         let redacted = redact_prompt_for_log("secreto del usuario 12345");
         assert!(!redacted.contains("secreto"));
         assert!(redacted.starts_with("<redacted len="));
-        assert!(PrivacyTier::TierB.honest_disclosure().contains("2507.16372"));
-        assert!(PrivacyTier::TierB.honest_disclosure().contains("2606.16461"));
+        assert!(PrivacyTier::TierB
+            .honest_disclosure()
+            .contains("2507.16372"));
+        assert!(PrivacyTier::TierB
+            .honest_disclosure()
+            .contains("2606.16461"));
     }
 }

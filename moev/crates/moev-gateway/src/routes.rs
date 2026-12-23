@@ -678,9 +678,9 @@ fn parse_hardware_class_header(
     let Some(hv) = headers.get("x-hardware-class") else {
         return Ok(None);
     };
-    let s = hv.to_str().map_err(|_| {
-        GatewayError::InvalidRequest("X-Hardware-Class no es ASCII válido".into())
-    })?;
+    let s = hv
+        .to_str()
+        .map_err(|_| GatewayError::InvalidRequest("X-Hardware-Class no es ASCII válido".into()))?;
     let cls = moev_core::credit::HardwareClass::parse(s.trim()).ok_or_else(|| {
         GatewayError::InvalidRequest(
             "X-Hardware-Class inválido (valores: coordinator|worker-8gb|worker-8gb-vram4|worker-16gb-vram8|gpu-t4)".into(),

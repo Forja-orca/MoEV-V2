@@ -339,29 +339,58 @@ mod tests {
         assert_eq!(k_min_memory(ModelFootprint::MOE_230B.weights_mb, 7_000), 25);
 
         // Tabla 12 (20B 2GB K=10 → 51.3 ms @ 20 ms, 240.8 ms @ 100 ms).
-        assert_eq!(token_latency_tenths_ms(10, 20, 3_000, 4, 700, GFLOPS_GPU_REF), 513);
-        assert_eq!(token_latency_tenths_ms(10, 100, 3_000, 4, 700, GFLOPS_GPU_REF), 2_408);
+        assert_eq!(
+            token_latency_tenths_ms(10, 20, 3_000, 4, 700, GFLOPS_GPU_REF),
+            513
+        );
+        assert_eq!(
+            token_latency_tenths_ms(10, 100, 3_000, 4, 700, GFLOPS_GPU_REF),
+            2_408
+        );
         // 230B 8GB K=25 RTT=100 ms → k=6 baja de 642.4 ms a <= 500 ms.
         assert!(token_latency_tenths_ms(25, 100, 10_000, 4, 700, GFLOPS_GPU_REF) > 5_000);
         assert!(token_latency_tenths_ms(25, 100, 10_000, 6, 700, GFLOPS_GPU_REF) <= 5_000);
 
         // Tabla 14 (RD4: 5 nodos, MoE-8B, K=4, RTT=100 ms).
-        assert_eq!(token_latency_tenths_ms(4, 100, 1_000, 4, 700, GFLOPS_GPU_REF), 810);
-        assert_eq!(token_latency_tenths_ms(4, 100, 1_000, 4, 700, GFLOPS_CPU8_REF), 1_677);
-        assert_eq!(token_latency_tenths_ms(4, 100, 1_000, 4, 700, GFLOPS_CPU1_REF), 4_559);
+        assert_eq!(
+            token_latency_tenths_ms(4, 100, 1_000, 4, 700, GFLOPS_GPU_REF),
+            810
+        );
+        assert_eq!(
+            token_latency_tenths_ms(4, 100, 1_000, 4, 700, GFLOPS_CPU8_REF),
+            1_677
+        );
+        assert_eq!(
+            token_latency_tenths_ms(4, 100, 1_000, 4, 700, GFLOPS_CPU1_REF),
+            4_559
+        );
     }
 
     #[test]
     fn degraded_mode_nunca_falla_y_plan_es_disjunto() {
         assert_eq!(
-            choose_degraded_mode(ModelFootprint::MOE_230B, 1_800, 100, 700, GFLOPS_CPU1_REF, 5),
+            choose_degraded_mode(
+                ModelFootprint::MOE_230B,
+                1_800,
+                100,
+                700,
+                GFLOPS_CPU1_REF,
+                5
+            ),
             DegradedMode::SmallCommittee {
                 k_stages: 4,
                 est_tenths_ms: 4_559,
             }
         );
         assert_eq!(
-            choose_degraded_mode(ModelFootprint::MOE_230B, 1_800, 200, 700, GFLOPS_CPU1_REF, 2),
+            choose_degraded_mode(
+                ModelFootprint::MOE_230B,
+                1_800,
+                200,
+                700,
+                GFLOPS_CPU1_REF,
+                2
+            ),
             DegradedMode::SingleNodeDense1_5B { est_ms: 429 }
         );
 
