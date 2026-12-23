@@ -199,12 +199,34 @@ pub const FEE_AUDIT_MILLE: u32 = 30;
 pub const FEE_MIRROR_MILLE: u32 = 20;
 /// Tasa total retenida antes de repartir al clúster (`5 %` = `50‰`).
 pub const TOTAL_FEE_MILLE: u32 = FEE_AUDIT_MILLE + FEE_MIRROR_MILLE;
-/// Bonus por defecto para el coordinador en clúster multi-worker (`+15 %`).
+/// Bonus por defecto para el coordinador en clúster multi-worker (`+15 %` en `N = 8`).
 pub const COORD_BONUS_MILLE: u32 = 150;
 /// Doble techo duro del bonus del coordinador (`≤ 25 %` peso y `≤ 25 %` del pool neto).
 pub const COORD_BONUS_CAP_MILLE: u32 = 250;
 /// Multiplicador por hardware `TEE_TierA` (`+20 %`, `SUPUESTOS.md S-10`).
 pub const TEE_TIER_A_MULT_MILLE: u32 = 1_200;
+
+/// Bonus escalado del coordinador (Opción A, 100 % entero, sin floats):
+/// `min(COORD_BONUS_CAP_MILLE, 150 * isqrt(worker_count * 1_000_000 / 8) / 1_000)`.
+///
+/// - `worker_count < 2`: `0` (single-node o par no reciben bonus de orquestación).
+/// - `N = 2` → `75‰`, `N = 4` → `106‰`, `N = 8` → `150‰`, `N = 16` → `212‰`,
+///   `N >= 23` → tope duro `250‰`.
+#[must_use]
+pub fn scaled_coord_bonus_mille(worker_count: usize) -> u32 {
+    if worker_count < 2 {
+        return 0;
+    }
+    let scaled = u128::try_from(worker_count)
+        .unwrap_or(u128::MAX)
+        .saturating_mul(1_000_000)
+        / 8;
+    let root = scaled.isqrt();
+    let raw = u128::from(COORD_BONUS_MILLE).saturating_mul(root) / 1_000;
+    u32::try_from(raw)
+        .unwrap_or(COORD_BONUS_CAP_MILLE)
+        .min(COORD_BONUS_CAP_MILLE)
+}
 
 /// Miembro participante de un clúster para reparto `ADR-023`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

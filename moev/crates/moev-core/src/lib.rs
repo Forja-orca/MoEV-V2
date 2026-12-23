@@ -10,6 +10,8 @@
 
 /// Comité local de verificación.
 pub mod anchor;
+/// Clúster como unidad económica (`ADR-023`, `iter-56c`: `ClusterReceipt`, Merkle, `kind=3`).
+pub mod cluster;
 pub mod committee;
 /// Crédito de inferencia (CU) y asignación por perfil (Entregable 5, §8).
 pub mod credit;
