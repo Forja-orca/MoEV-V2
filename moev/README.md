@@ -304,17 +304,26 @@ This project states explicitly what is verified and what is not.
   `pubkey_hex` outside JSON and verify signature, inclusion, and STH separately.
   CI run [`51180862836`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51180862836)
   **5/5 `success`**, **15/15 pins**.
-- **iter-55a** ([`docs/AUDIT_ITER55A.md`](docs/AUDIT_ITER55A.md), `evidence/iter55a-workspace-gates.log`):
+- **iter-55a** ([`docs/AUDIT_ITER55A.md`](docs/AUDIT_ITER55A.md), PR [#11](https://github.com/Forja-orca/MoEV-V2/pull/11) `295182b`):
   exact `u128` rational `Retry-After`, fail-closed `log_capped` (`503` via
   `try_issue()`), `hold_guard` inside `spawn_blocking(settle)`, fail-closed
   keychain digest & config URL/model validation, fail-closed `moev saldo`
   (`RC=1` on corrupt `.moevlog`), per-action FSM + exponential backoff +
   `try_append` + `is_finite()` in `moev-agent`, `python3`/`python` autodetect in
   `join-rpc-worker.sh`, and PS env-var filter + real Ed25519 verification in
-  `soak_cluster.py`. Local gates: **69 suites, 326 passed** ci-debug; **45
-  suites, 267 passed** release; live 10 s `OLMoE-1B` soak
-  `evidence/iter55a-olmoe-soak-real.jsonl` (`5/5` `ed25519`); **16/16 pins**
-  wired in `ci-raiz.yml` (pending PR CI & review).
+  `soak_cluster.py`. CI run [`51190085816`](https://github.com/Forja-orca/MoEV-V2/actions/runs/51190085816)
+  **5/5 `success`**, **16/16 pins**.
+- **iter-56 (`ADR-023`, `iter-56e`, `iter-56d`)** ([`docs/AUDIT_ITER56.md`](docs/AUDIT_ITER56.md), [`docs/ITER56_CLUSTER_EVIDENCE.md`](docs/ITER56_CLUSTER_EVIDENCE.md)):
+  `iter-56a` (PR [#12](https://github.com/Forja-orca/MoEV-V2/pull/12) `8a0bb95`),
+  `iter-56b` (PR [#13](https://github.com/Forja-orca/MoEV-V2/pull/13) `0ac7454`),
+  `iter-56c` (PR [#14](https://github.com/Forja-orca/MoEV-V2/pull/14) `100397f`, CI `51209155472` **5/5 `success`**),
+  `iter-56e` (`GATEWAY_VERSION = "iter-56e-hardened"`, PR [#15](https://github.com/Forja-orca/MoEV-V2/pull/15) `6487036`, CI `51212643046` **5/5 `success`**, `FC-06..21` & `FE-03..27`),
+  and `iter-56d` real single-node vs **2-worker loopback TCP RPC** proof
+  (`evidence/iter56d-rpc-cluster-real.log`, **17/17 pins**,
+  `pins/ITER56_CLUSTER_PROOF.sha256`): `gpt-oss-20b` coordinator `PM_MB`
+  `10,120.7→318.1 MB` (`−96.9%`, `eval 3.71 tok/s`), `qwen3-30b-a3b`
+  `13,969.0→271.4 MB` (`−98.1%`, `eval 5.12 tok/s`, Windows MSVC `1→16 MiB`
+  stack fix `/STACK:16777216`), `6/6` `CLCR1` (`kind=3`) conservation verified.
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a
@@ -332,7 +341,7 @@ does not trace to a log in `evidence/`.
 real-model tests are skipped with a clear message. Without a model NOTHING is
 claimed.
 
-## Cluster economics (`ADR-023`, `iter-56b`)
+## Cluster economics (`ADR-023`, `iter-56`)
 
 MoEV aligns the economic layer (`crates/moev-core/src/credit.rs`) with the
 distributed inference engine (`ggml-rpc-server --split-mode layer`) under the
@@ -357,11 +366,15 @@ principle *"nobody loads the model alone"*:
   `τ_arranque`). An `8×8 GB + Coord` cluster (`13.0 RH`) serves `M20B`
   (`177.84 CU/h` net); `16×8 GB + Coord` (`25.0 RH`) serves `M230B`
   (`342.00 CU/h` net).
-- **Gateway `/health`**: now exposes `economics_spec`, `resource_unit`,
-  `base_mcu_per_rh`, `fee_total_mille`, `hardware_class`, `tee_tier_a`,
-  `cluster_id`, `active_nodes`, and `cluster_rh_per_hour_mille`. Full
-  `SessionLog kind = 3`, Merkle `ClusterReceipt`, and `X-Cluster-Id` routing
-  follow in `iter-56c`.
+- **Gateway `/health` & settlement (`iter-56c`/`56d`)**: `/health` exposes
+  `economics_spec`, `resource_unit`, `base_mcu_per_rh`, `fee_total_mille`,
+  `hardware_class`, `tee_tier_a`, `cluster_id`, `active_nodes`, and
+  `cluster_rh_per_hour_mille`. Optional `X-Cluster-Id` triggers `SessionLog
+  kind = 3` (`CLCR1`) with Option A integer `scaled_coord_bonus_mille(N)`
+  (`N=2→75‰`, `N=8→150‰`, `N=16→212‰`, cap `250‰`); `shards_merkle_root` stays
+  `[0; 32]` until workers emit signed shards over `ggml-rpc`. Verified on real
+  2-worker loopback TCP (`gpt-oss-20b` & `qwen3-30b-a3b`,
+  [`docs/ITER56_CLUSTER_EVIDENCE.md`](docs/ITER56_CLUSTER_EVIDENCE.md)).
 
 ## Repository layout
 
