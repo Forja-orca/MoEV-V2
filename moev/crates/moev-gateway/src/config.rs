@@ -563,14 +563,10 @@ fn is_blocked_backend_host(host: &str) -> bool {
             }
             v6.to_ipv4_mapped().map_or_else(
                 || {
-                    if segs[..6] == [0, 0, 0, 0, 0, 0]
-                        && !v6.is_unspecified()
-                        && !v6.is_loopback()
+                    if segs[..6] == [0, 0, 0, 0, 0, 0] && !v6.is_unspecified() && !v6.is_loopback()
                     {
                         let oct = v6.octets();
-                        IpAddr::V4(std::net::Ipv4Addr::new(
-                            oct[12], oct[13], oct[14], oct[15],
-                        ))
+                        IpAddr::V4(std::net::Ipv4Addr::new(oct[12], oct[13], oct[14], oct[15]))
                     } else {
                         IpAddr::V6(v6)
                     }

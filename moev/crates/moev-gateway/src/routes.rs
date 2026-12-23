@@ -246,10 +246,7 @@ async fn security_headers_mw(req: Request, next: Next) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store"),
-    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
 }
 
@@ -1059,15 +1056,7 @@ async fn chat_completions(
             active: true,
         };
         return chat_stream_sse(
-            st,
-            req,
-            class,
-            cap,
-            estimado,
-            permit,
-            hold_guard,
-            slot_guard,
-            hdrs,
+            st, req, class, cap, estimado, permit, hold_guard, slot_guard, hdrs,
         )
         .await;
     }

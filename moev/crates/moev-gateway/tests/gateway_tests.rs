@@ -1156,11 +1156,15 @@ async fn iter65_hardening_tee_message_headers_imds_y_auditoria() {
         .unwrap();
     assert_eq!(hres.status(), StatusCode::OK);
     assert_eq!(
-        hres.headers().get("x-content-type-options").and_then(|v| v.to_str().ok()),
+        hres.headers()
+            .get("x-content-type-options")
+            .and_then(|v| v.to_str().ok()),
         Some("nosniff")
     );
     assert_eq!(
-        hres.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+        hres.headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
         Some("no-store")
     );
     let hv = body_json(hres).await;
@@ -1173,7 +1177,9 @@ async fn iter65_hardening_tee_message_headers_imds_y_auditoria() {
         .header("authorization", format!("Bearer {key}"))
         .header("content-type", "application/json")
         .header("x-privacy-tier", "tier-a")
-        .body(Body::from(r#"{"model":"tiny","prompt":"hola","max_tokens":4}"#))
+        .body(Body::from(
+            r#"{"model":"tiny","prompt":"hola","max_tokens":4}"#,
+        ))
         .unwrap();
     assert_eq!(
         router.clone().oneshot(msg_a).await.unwrap().status(),
@@ -1186,7 +1192,9 @@ async fn iter65_hardening_tee_message_headers_imds_y_auditoria() {
         .header("authorization", format!("Bearer {key}"))
         .header("content-type", "application/json")
         .header("x-privacy-tier", "tier-b")
-        .body(Body::from(r#"{"model":"tiny","prompt":"hola","max_tokens":4}"#))
+        .body(Body::from(
+            r#"{"model":"tiny","prompt":"hola","max_tokens":4}"#,
+        ))
         .unwrap();
     let msg_res = router.clone().oneshot(msg_b).await.unwrap();
     assert_eq!(msg_res.status(), StatusCode::OK);
@@ -1249,8 +1257,16 @@ async fn iter65_hardening_tee_message_headers_imds_y_auditoria() {
             .status(),
         StatusCode::BAD_REQUEST
     );
-    let verd = AuditVerdict::sign(ch_ok.challenge_id, 1, 2, VerdictKind::Valid, 0, now, &aud_key)
-        .unwrap();
+    let verd = AuditVerdict::sign(
+        ch_ok.challenge_id,
+        1,
+        2,
+        VerdictKind::Valid,
+        0,
+        now,
+        &aud_key,
+    )
+    .unwrap();
     let v_body = serde_json::json!({
         "challenge_id_hex": encode_hex(&verd.challenge_id),
         "accused_node_id": 1,

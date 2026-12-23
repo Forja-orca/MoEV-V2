@@ -351,10 +351,7 @@ const MAX_CONSECUTIVE_NON_DATA_LINES: usize = 1_000;
 const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
 
 /// Lee y deserializa un cuerpo JSON del backend acotado a `MAX_BACKEND_JSON_BYTES`.
-fn read_bounded_json(
-    resp: ureq::Response,
-    label: &str,
-) -> Result<serde_json::Value, GatewayError> {
+fn read_bounded_json(resp: ureq::Response, label: &str) -> Result<serde_json::Value, GatewayError> {
     let mut buf = Vec::new();
     resp.into_reader()
         .take((MAX_BACKEND_JSON_BYTES + 1) as u64)
@@ -363,8 +360,7 @@ fn read_bounded_json(
     if buf.len() > MAX_BACKEND_JSON_BYTES {
         return Err(GatewayError::Backend(format!("{label} excede 2 MiB")));
     }
-    serde_json::from_slice(&buf)
-        .map_err(|e| GatewayError::Backend(format!("{label} no-JSON: {e}")))
+    serde_json::from_slice(&buf).map_err(|e| GatewayError::Backend(format!("{label} no-JSON: {e}")))
 }
 
 /// Iterador de deltas sobre el SSE de llama-server (`/completion` con
