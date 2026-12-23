@@ -1,0 +1,33 @@
+===== IDENTIDAD Y ENTORNO (2026-12-23T03:34Z) =====
+source: Google Colab Pro runtime GPU (Tesla T4, 15360 MiB, driver 580.82.07, sm_75)
+verified_screenshot: final_step_774.png
+rustc: 1.100.1 (20ddd0171 2026-11-25)
+branch_tested: iter-57-gpu (917a488), scratch clone with crate-type=["rlib"] and -lnccl
+llama_cpp_commit: 7de1119facdc7d8184594929e9182774beaf16c4
+model_file: olmoe-1b-7b-0924-instruct-q4_k_m.gguf (4213512672 B, SHA-256 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f)
+
+===== HALLAZGOS DE ENLAZADO (REQUISITOS REALES LINUX CUDA) =====
+1. cdylib (libmoev_ffi.so): exige -DCMAKE_POSITION_INDEPENDENT_CODE=ON al compilar libllama.a/libggml-cuda.a (sin -fPIC, rust-lld falla con R_X86_64_PC32).
+2. NCCL: si llama.cpp autodetecta NCCL al compilar ggml-cuda, el binario final exige -lnccl (build.rs ahora autodetecta libnccl.so*).
+3. rlib + test binario sin RUSTFLAGS="-C link-arg=-no-pie": enlaza y ejecuta limpiamente.
+
+===== RESULTADO DE TEST REAL (cargo test --locked --release -p moev-ffi --features llama --test gpu_en_comite -- --nocapture) =====
+compile_time: 12.47s
+test_time: 5.54s
+cuda_device: CUDA0 (Tesla T4) (0000:00:04.0) - 14807 MiB free / 14912 MiB total
+cpu_run: offloaded 0/17 layers to GPU; CPU_Mapped model buffer size = 4016.62 MiB; CPU KV buffer size = 64.00 MiB
+gpu_run: offloaded 17/17 layers to GPU; CPU_Mapped model buffer size = 55.27 MiB; CUDA0 model buffer size = 3961.35 MiB; CUDA0 KV buffer size = 64.00 MiB; CUDA0 compute buffer size = 114.77 MiB; CUDA_Host compute buffer size = 16.52 MiB
+MOEV_FFI_GPU_CHECK ngl=99 prompt_len=11 cpu_ms=2217 gpu_ms=1452
+CPU_TOKENS=[7874, 15, 187, 187, 1276, 310, 253, 5347]
+GPU_TOKENS=[1737, 32, 187, 187, 1276, 310, 253, 4495]
+EXACT_TOKENS=false
+EXACT_STATE_ROOT=false
+EXACT_RECEIPT=false
+test gpu_offload_en_comite ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.54s
+TEST57E_REAL_OK=1
+
+===== IMPLICACION EPISTEMICA Y DE CONSENSO =====
+CPU y CUDA sm_75 divergen en logits/tokens por orden de reduccion FP16/MMQ (5/8 tokens identicos: [187, 187, 1276, 310, 253]).
+La verificacion bit a bit de receipts (B2/Q5) aplica a comites homogeneos (CPU<->CPU o GPU_T4<->GPU_T4).
+La verificacion cruzada CPU<->GPU requiere tolerancia de logits / auditoria por clase homogenea (ADR futura).
