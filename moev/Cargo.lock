@@ -2336,11 +2336,14 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
+ "getrandom 0.4.4",
  "moev-core",
  "moev-relay",
  "proptest",
  "prost",
  "quinn",
+ "rustls",
+ "rustls-pki-types",
  "tokio",
 ]
 
@@ -2348,8 +2351,21 @@ dependencies = [
 name = "moev-node"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "moev-agent",
+ "moev-consensus",
  "moev-core",
+ "moev-dht",
  "moev-ffi",
+ "moev-net",
+ "moev-relay",
+ "prost",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -3962,6 +3978,7 @@ version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
 dependencies = [
+ "bytes",
  "libc",
  "mio",
  "pin-project-lite",

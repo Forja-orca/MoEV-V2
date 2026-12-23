@@ -23,9 +23,10 @@ fn main() {
         "bench" => bench(&parse_opts(&args)),
         "profile" => profile(&args),
         "saldo" => saldo(&parse_opts(&args)),
+        "daemon" => moev_node::daemon::run_cli(&args),
         _ => {
             eprintln!(
-                "uso: moev <selftest|bench|profile|saldo> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N]"
+                "uso: moev <selftest|bench|profile|saldo|daemon> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N] [--config RUTA.toml]"
             );
             std::process::exit(2);
         }

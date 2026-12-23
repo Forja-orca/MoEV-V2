@@ -57,7 +57,13 @@ impl ConsensusConfig {
     /// # Errors
     /// Devuelve [`ConsensusError::Config`] si `n ≠ 3f+1` o `n < 4`.
     pub const fn validate(self) -> Result<(), ConsensusError> {
-        if self.n != 3 * self.f + 1 || self.n < 4 {
+        let Some(triple) = self.f.checked_mul(3) else {
+            return Err(ConsensusError::Config);
+        };
+        let Some(expected) = triple.checked_add(1) else {
+            return Err(ConsensusError::Config);
+        };
+        if self.n != expected || self.n < 4 {
             return Err(ConsensusError::Config);
         }
         Ok(())
@@ -223,6 +229,65 @@ pub struct Checkpoint {
     pub state_root: [u8; HASH_LEN],
 }
 
+/// Bytes canónicos firmables de un checkpoint (`MOEV-CKPT-1`).
+#[must_use]
+pub fn checkpoint_bytes(
+    height: u64,
+    state_root: &[u8; HASH_LEN],
+    voter: NodeId,
+) -> [u8; 11 + 16 + HASH_LEN] {
+    let mut out = [0_u8; 11 + 16 + HASH_LEN];
+    out[..11].copy_from_slice(b"MOEV-CKPT-1");
+    out[11..19].copy_from_slice(&height.to_le_bytes());
+    out[19..19 + HASH_LEN].copy_from_slice(state_root);
+    out[19 + HASH_LEN..].copy_from_slice(&voter.0.to_le_bytes());
+    out
+}
+
+/// Checkpoint firmado por una réplica del comité (`PR-J`, `iter-67`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedCheckpoint {
+    pub checkpoint: Checkpoint,
+    pub voter: NodeId,
+    pub sig: [u8; 64],
+}
+
+impl SignedCheckpoint {
+    /// Firma un checkpoint con la clave local de la réplica.
+    #[must_use]
+    pub fn sign(checkpoint: Checkpoint, voter: NodeId, key: &ed25519_dalek::SigningKey) -> Self {
+        let sig = key
+            .sign(&checkpoint_bytes(
+                checkpoint.height,
+                &checkpoint.state_root,
+                voter,
+            ))
+            .to_bytes();
+        Self {
+            checkpoint,
+            voter,
+            sig,
+        }
+    }
+
+    /// Verifica estrictamente la firma del checkpoint.
+    ///
+    /// # Errors
+    /// [`ConsensusError::BadSignature`] si no verifica.
+    pub fn verify(&self, pk: &ed25519_dalek::VerifyingKey) -> Result<(), ConsensusError> {
+        let sig = ed25519_dalek::Signature::from_bytes(&self.sig);
+        pk.verify_strict(
+            &checkpoint_bytes(
+                self.checkpoint.height,
+                &self.checkpoint.state_root,
+                self.voter,
+            ),
+            &sig,
+        )
+        .map_err(|_| ConsensusError::BadSignature)
+    }
+}
+
 /// Errores de la máquina de estados BFT.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -299,6 +364,11 @@ pub struct HotStuffState {
     /// Respaldos de `ViewChange` verificados por `(new_view, next_leader)`
     /// (`ADR-022`, `iter-59a`): `self.view` solo avanza con quórum `2f+1`.
     pending_vc: BTreeMap<(u64, NodeId), BTreeMap<NodeId, [u8; HASH_LEN]>>,
+    /// `high_qc`s arrastrados por `ViewChange` aún sin quórum (`PR-J`, `iter-67`):
+    /// no se aplican ni avanzan `self.high_qc` hasta alcanzar `2f+1`.
+    pending_vc_qcs: BTreeMap<(u64, NodeId), Vec<QC>>,
+    /// Líder acordado mediante quórum de cambio de vista (`PR-J`, `iter-67`).
+    pub current_leader: Option<NodeId>,
     /// Primera propuesta aceptada por `(view, height)` (`ADR-022`): bloquea
     /// equivocación del líder en la misma vista y permite proponer una rama
     /// honesta alternativa tras un view-change (`view + 1`).
@@ -352,6 +422,8 @@ impl HotStuffState {
             pending: BTreeMap::new(),
             voted: BTreeMap::new(),
             pending_vc: BTreeMap::new(),
+            pending_vc_qcs: BTreeMap::new(),
+            current_leader: None,
             proposed_by_view_height: BTreeMap::new(),
             local_voted_height: BTreeMap::new(),
             view: 0,
@@ -412,15 +484,33 @@ impl HotStuffState {
         h
     }
 
+    /// Procesa una propuesta exigiendo explícitamente que `block.proposer`
+    /// coincida con `expected_leader` (`PR-J`, `iter-67`, mitigación de `DoS`
+    /// de líder en `proposed_by_view_height`).
+    ///
+    /// # Errors
+    /// [`ConsensusError::BadVoter`] si `block.proposer != expected_leader` o
+    /// cualquiera de los errores de [`Self::on_proposal`].
+    pub fn on_proposal_from_leader(
+        &mut self,
+        block: &Block,
+        expected_leader: NodeId,
+    ) -> Result<Vote, ConsensusError> {
+        if block.proposer != expected_leader {
+            return Err(ConsensusError::BadVoter);
+        }
+        self.on_proposal(block)
+    }
+
     /// Procesa una propuesta: valida padre/justificación, `SafeNode` (`locked`)
     /// y pertenencia del proponente, la registra y emite el voto firmado local.
     ///
     /// # Errors
     /// Devuelve [`ConsensusError::BadHeight`] si la altura no es `parent.height + 1`,
     /// es `0`, ya está comprometida o excede [`FUTURE_HEIGHT_WINDOW`];
-    /// [`ConsensusError::BadVoter`] si el proponente no pertenece al comité;
-    /// [`ConsensusError::InvalidProposal`] si el padre es desconocido o viola
-    /// `SafeNode` (`locked`) / `high_qc`.
+    /// [`ConsensusError::BadVoter`] si el proponente no pertenece al comité o no
+    /// coincide con el líder acordado; [`ConsensusError::InvalidProposal`] si el
+    /// padre es desconocido o viola `SafeNode` (`locked`) / `high_qc`.
     pub fn on_proposal(&mut self, block: &Block) -> Result<Vote, ConsensusError> {
         if !self.committee.contains_key(&block.proposer) {
             return Err(ConsensusError::BadVoter);
@@ -466,6 +556,12 @@ impl HotStuffState {
             }
         }
         let hash = block.hash();
+        if let Some(leader) = self.current_leader {
+            if block.proposer != leader && self.local_voted_height.get(&block.height) != Some(&hash)
+            {
+                return Err(ConsensusError::BadVoter);
+            }
+        }
         // iter-63 (P0 HotStuff-2 v=0 -> v=1): sin `view` ligado dentro de `Vote`,
         // un honesto no puede firmar dos bloques distintos a la misma altura
         // entre vistas si no ha visto un QC >= esa altura.
@@ -527,6 +623,11 @@ impl HotStuffState {
             .insert(vote.voter)
         {
             return Err(ConsensusError::BadVoter);
+        }
+        // PR-J (iter-67): una vez formado el QC de esta altura, no se emite un
+        // segundo QC con votos tardíos.
+        if self.qcs.values().any(|q| q.height == vote.height) {
+            return Ok(None);
         }
         let key = (vote.height, vote.block);
         let bucket = self.pending.entry(key).or_default();
@@ -723,6 +824,11 @@ impl HotStuffState {
         self.blocks.insert(hash, block.clone());
         // 5. aplicar commit/lock de la justificación y avanzar high_qc (ADR-022).
         self.apply_qc_commit(justify);
+        // PR-J (iter-67): si un QC para este mismo bloque llegó antes fuera de
+        // orden, reintentar ahora la regla de commit con el bloque ya presente.
+        if let Some(existing_qc) = self.qcs.get(&hash).cloned() {
+            self.apply_qc_commit(&existing_qc);
+        }
         match &self.high_qc {
             Some(current) if current.height >= justify.height => {}
             _ => self.high_qc = Some(justify.clone()),
@@ -730,15 +836,16 @@ impl HotStuffState {
         Ok(())
     }
 
-    /// View-change local por timeout: nueva vista con el `high_qc` arrastrado.
+    /// View-change local por timeout: firma una solicitud para `view + 1`
+    /// arrastrando el `high_qc`, **sin** avanzar `self.view` antes de quórum
+    /// `2f+1` (`PR-J`, `iter-67`: evita `StaleView` cruzado entre honestos).
     #[must_use]
     pub fn on_timeout(
         &mut self,
         next_leader: NodeId,
         key: &ed25519_dalek::SigningKey,
     ) -> ViewChange {
-        self.view = self.view.saturating_add(1);
-        let vc_view = self.view;
+        let vc_view = self.view.saturating_add(1);
         let sig = key
             .sign(&view_bytes(
                 vc_view,
@@ -814,6 +921,11 @@ impl HotStuffState {
         }
         if let Some(qc) = &vc.high_qc {
             self.verify_qc(qc)?;
+            if qc.height == 0
+                || qc.height > self.committed_height.saturating_add(FUTURE_HEIGHT_WINDOW)
+            {
+                return Err(ConsensusError::BadHeight);
+            }
         }
         let digest = qc_digest(vc.high_qc.as_ref());
         let bucket = self
@@ -826,18 +938,30 @@ impl HotStuffState {
             }
         } else {
             bucket.insert(vc.voter, digest);
-        }
-        let reached_quorum = bucket.len() >= self.config.quorum();
-        if let Some(qc) = &vc.high_qc {
-            self.apply_qc_commit(qc);
-            match &self.high_qc {
-                Some(current) if current.height >= qc.height => {}
-                _ => self.high_qc = Some(qc.clone()),
+            if let Some(qc) = &vc.high_qc {
+                self.pending_vc_qcs
+                    .entry((vc.new_view, vc.next_leader))
+                    .or_default()
+                    .push(qc.clone());
             }
         }
+        let reached_quorum = bucket.len() >= self.config.quorum();
         if reached_quorum {
+            // PR-J (iter-67): aplicar los high_qc arrastrados y el nuevo líder
+            // ÚNICAMENTE al alcanzar el quórum 2f+1.
+            if let Some(qcs) = self.pending_vc_qcs.remove(&(vc.new_view, vc.next_leader)) {
+                for qc in &qcs {
+                    self.apply_qc_commit(qc);
+                    match &self.high_qc {
+                        Some(current) if current.height >= qc.height => {}
+                        _ => self.high_qc = Some(qc.clone()),
+                    }
+                }
+            }
             self.view = vc.new_view;
+            self.current_leader = Some(vc.next_leader);
             self.pending_vc.retain(|&(v, _), _| v > self.view);
+            self.pending_vc_qcs.retain(|&(v, _), _| v > self.view);
         }
         Ok(())
     }
@@ -845,27 +969,19 @@ impl HotStuffState {
     /// Aplica un certificado de cambio de vista (`TimeoutCertificate` implícito
     /// de `>= 2f+1` `ViewChange`s concordantes).
     ///
+    /// **PR-J (`iter-67`)**: un `ViewChange` bizantino aislado dentro del lote
+    /// se descarta sin abortar al quórum honesto si quedan `>= 2f+1` respaldos
+    /// válidos distintos para `(target_view, target_leader)`.
+    ///
     /// # Errors
     /// Devuelve [`ConsensusError::NoQuorum`] si no se alcanza `2f+1` tras validar
-    /// cada respaldo, o el error del primer mensaje inválido.
+    /// cada respaldo, o el primer error si la vista/líder es inválida.
     pub fn apply_view_change_quorum(&mut self, vcs: &[ViewChange]) -> Result<(), ConsensusError> {
         let Some(first) = vcs.first() else {
             return Err(ConsensusError::NoQuorum);
         };
         let target_view = first.new_view;
         let target_leader = first.next_leader;
-        let mut voters = BTreeSet::new();
-        for vc in vcs {
-            if vc.new_view != target_view || vc.next_leader != target_leader {
-                return Err(ConsensusError::NoQuorum);
-            }
-            if !voters.insert(vc.voter) {
-                return Err(ConsensusError::BadVoter);
-            }
-        }
-        if voters.len() < self.config.quorum() {
-            return Err(ConsensusError::NoQuorum);
-        }
         if target_view <= self.view {
             return Err(ConsensusError::StaleView);
         }
@@ -875,35 +991,60 @@ impl HotStuffState {
         if !self.committee.contains_key(&target_leader) {
             return Err(ConsensusError::UnknownLeader);
         }
-        let mut validated: Vec<(NodeId, [u8; HASH_LEN], Option<QC>)> =
-            Vec::with_capacity(vcs.len());
+        let mut voters = BTreeSet::new();
+        let mut validated: Vec<Option<QC>> = Vec::with_capacity(vcs.len());
+        let mut first_err: Option<ConsensusError> = None;
         for vc in vcs {
-            let pk = self
-                .committee
-                .get(&vc.voter)
-                .ok_or(ConsensusError::BadVoter)?;
-            let sig = ed25519_dalek::Signature::from_bytes(&vc.sig);
-            pk.verify_strict(
-                &view_bytes(vc.new_view, vc.next_leader, vc.voter, vc.high_qc.as_ref()),
-                &sig,
-            )
-            .map_err(|_| ConsensusError::BadSignature)?;
-            if let Some(qc) = &vc.high_qc {
-                self.verify_qc(qc)?;
+            if vc.new_view != target_view || vc.next_leader != target_leader {
+                return Err(ConsensusError::NoQuorum);
             }
-            validated.push((vc.voter, qc_digest(vc.high_qc.as_ref()), vc.high_qc.clone()));
-        }
-        for (_, _, maybe_qc) in &validated {
-            if let Some(qc) = maybe_qc {
-                self.apply_qc_commit(qc);
-                match &self.high_qc {
-                    Some(current) if current.height >= qc.height => {}
-                    _ => self.high_qc = Some(qc.clone()),
+            let Some(pk) = self.committee.get(&vc.voter) else {
+                first_err.get_or_insert(ConsensusError::BadVoter);
+                continue;
+            };
+            let sig = ed25519_dalek::Signature::from_bytes(&vc.sig);
+            if pk
+                .verify_strict(
+                    &view_bytes(vc.new_view, vc.next_leader, vc.voter, vc.high_qc.as_ref()),
+                    &sig,
+                )
+                .is_err()
+            {
+                first_err.get_or_insert(ConsensusError::BadSignature);
+                continue;
+            }
+            if let Some(qc) = &vc.high_qc {
+                if qc.height == 0
+                    || qc.height > self.committed_height.saturating_add(FUTURE_HEIGHT_WINDOW)
+                {
+                    first_err.get_or_insert(ConsensusError::BadHeight);
+                    continue;
                 }
+                if let Err(e) = self.verify_qc(qc) {
+                    first_err.get_or_insert(e);
+                    continue;
+                }
+            }
+            if !voters.insert(vc.voter) {
+                first_err.get_or_insert(ConsensusError::BadVoter);
+                continue;
+            }
+            validated.push(vc.high_qc.clone());
+        }
+        if voters.len() < self.config.quorum() {
+            return Err(first_err.unwrap_or(ConsensusError::NoQuorum));
+        }
+        for qc in validated.iter().flatten() {
+            self.apply_qc_commit(qc);
+            match &self.high_qc {
+                Some(current) if current.height >= qc.height => {}
+                _ => self.high_qc = Some(qc.clone()),
             }
         }
         self.view = target_view;
+        self.current_leader = Some(target_leader);
         self.pending_vc.retain(|&(v, _), _| v > self.view);
+        self.pending_vc_qcs.retain(|&(v, _), _| v > self.view);
         Ok(())
     }
 

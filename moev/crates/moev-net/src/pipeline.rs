@@ -36,6 +36,10 @@ pub struct PipeAttestation {
     pub seq: u32,
     #[prost(bytes = "vec", tag = "3")]
     pub chunk_hash: Vec<u8>,
+    /// Firma Ed25519 opcional extremo a extremo sobre `MOEV-RELAY-CHUNK-1`
+    /// (`PR-J`, `iter-67`; vacía solo en el modo legado T3).
+    #[prost(bytes = "vec", tag = "4")]
+    pub sender_sig: Vec<u8>,
 }
 
 /// Ack de procesamiento (prefill → client vía relay).

@@ -377,8 +377,11 @@ fn replica_loop(
                 // avance monotónico de la vista (StaleView: se ignora)
                 let _ = state.apply_view_change(&vc);
             }
-            Ok((_, WireMsg::Hello(_))) => {
-                // el handshake lo consume el hilo reader; nunca llega aquí
+            Ok((_, WireMsg::Hello(_)))
+            | Ok((_, WireMsg::BlockSyncReq(_)))
+            | Ok((_, WireMsg::BlockSyncResp(_)))
+            | Ok((_, WireMsg::SignedCheckpoint(_))) => {
+                // el handshake lo consume el hilo reader; los mensajes PR-J los ejercita `moev daemon`.
             }
             Err(RecvTimeoutError::Timeout) => {
                 idle_ms += 50;

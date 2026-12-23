@@ -161,6 +161,7 @@ fn relay_main(bind: &str) {
                                 relay_id: u64::from_le_bytes(RELAY_ID),
                                 seq: c.seq,
                                 chunk_hash: att.to_vec(),
+                                sender_sig: Vec::new(),
                             })),
                         );
                         routed += 1;

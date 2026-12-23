@@ -154,7 +154,7 @@ proptest! {
                 }
                 committed_before_vc = states[0].committed_height;
             }
-            let leader = r % cfg.n;
+            let leader = if r >= vc_at { 1 } else { r % cfg.n };
             honest_round(&mut states, leader, r as u64).expect("ronda");
         }
         for st in &states {

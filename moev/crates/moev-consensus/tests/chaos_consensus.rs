@@ -238,7 +238,8 @@ fn ronda_honesta(
 fn vc_todos(states: &mut [HotStuffState], next: usize, keys: &[SigningKey]) -> u64 {
     let vcs: Vec<moev_consensus::ViewChange> = states
         .iter_mut()
-        .map(|st| st.on_timeout(NodeId(next as u64), &keys[next]))
+        .enumerate()
+        .map(|(i, st)| st.on_timeout(NodeId(next as u64), &keys[i]))
         .collect();
     for st in &mut *states {
         for vc in &vcs {

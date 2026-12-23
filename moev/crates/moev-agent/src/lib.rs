@@ -155,20 +155,26 @@ impl MapeKAgent {
             ));
         }
         if let Err(err) = snap.validate() {
-            // iter-64: registrar la violación en el ledger (coherente con docstring).
+            // PR-J (iter-67): usar LedgerKind::SchemaViolation (no Decision).
             let _ = self.ledger.try_append(
                 now_ms,
-                LedgerKind::Decision {
-                    rule_id: "schema-violation".to_string(),
-                    action: format!("{err:?}"),
-                    executed: false,
+                LedgerKind::SchemaViolation {
+                    detail: format!("{err:?}"),
                 },
             );
             return Err(err);
         }
         let decision = rules::classify(snap, &self.rules, cpu_sustained_windows); // C2
-                                                                                  // iter-64: comprobar `is_degraded()` ANTES de mutar el estado del planner.
-        if self.ledger.is_degraded() {
+                                                                                  // PR-J (iter-67): comprobar capacidad ANTES de mutar el estado del planner.
+        if self.ledger.is_degraded() || self.ledger.at_capacity() {
+            let _ = self.ledger.try_append(
+                now_ms,
+                LedgerKind::Decision {
+                    rule_id: "ledger-full".to_string(),
+                    action: "none".to_string(),
+                    executed: false,
+                },
+            );
             let step = PlanStep::GuardFailed {
                 action: crate::actions::AgentAction::OpenDiagnosticTicket,
                 reason: "ledger lleno (disk full): degradación controlada a no-ejecutar"

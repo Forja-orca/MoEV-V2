@@ -8,6 +8,23 @@ description = "Nodo MoEV: selftest y bench"
 [dependencies]
 moev-core = { path = "../moev-core" }
 moev-ffi = { path = "../moev-ffi" }
+moev-consensus = { path = "../moev-consensus" }
+moev-dht = { path = "../moev-dht" }
+moev-net = { path = "../moev-net", features = ["quic"] }
+moev-relay = { path = "../moev-relay" }
+moev-agent = { path = "../moev-agent" }
+blake3.workspace = true
+ed25519-dalek.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+prost = "0.13"
+getrandom = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "net"] }
+
+[lib]
+name = "moev_node"
+path = "src/lib.rs"
 
 [[bin]]
 name = "moev"

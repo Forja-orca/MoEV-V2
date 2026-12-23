@@ -157,6 +157,15 @@ pub fn decode_strict(buf: &[u8]) -> Result<NodeProfile, ProfileError> {
     if p.node_id.is_empty() || p.tiers.is_empty() {
         return Err(ProfileError::Malformed);
     }
+    // Validar discriminantes de HardwareClass y PrivacyTier (PR-J / iter-67)
+    // y exigir la regla física ADR-014 (Android nunca anuncia TierA).
+    let hw = HardwareClass::try_from(p.hardware).map_err(|_| ProfileError::Malformed)?;
+    for &t in &p.tiers {
+        let tier = PrivacyTier::try_from(t).map_err(|_| ProfileError::Malformed)?;
+        if hw == HardwareClass::Android && tier == PrivacyTier::TierA {
+            return Err(ProfileError::OutOfPhysicalBounds);
+        }
+    }
     let re = p.encode_to_vec();
     if re.as_slice() != buf {
         return Err(ProfileError::Malformed);

@@ -21,7 +21,8 @@ pub fn send_msg<T: Message>(w: &mut impl Write, m: &T) -> std::io::Result<()> {
     }
     let mut buf = Vec::with_capacity(encoded_len.saturating_add(10));
     m.encode_length_delimited(&mut buf)?;
-    w.write_all(&buf)
+    w.write_all(&buf)?;
+    w.flush()
 }
 
 /// Tope duro por defecto de un frame TCP (16 MiB) contra `DoS` OOM (`FC-09`).
@@ -83,6 +84,95 @@ pub fn read_msg_limited<T: Message + Default>(
             while remaining > 0 {
                 let take = remaining.min(READ_CHUNK_BYTES);
                 r.read_exact(&mut tmp[..take])?;
+                body.extend_from_slice(&tmp[..take]);
+                remaining -= take;
+            }
+            return T::decode(&body[..])
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e));
+        }
+        shift += 7;
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "varint excede 10 bytes",
+    ))
+}
+
+/// Escribe un frame delimitado por varint LEB128 acotado a `max_len` sobre un
+/// stream QUIC (`quinn::SendStream`).
+///
+/// # Errors
+/// `io::Error` si el mensaje supera `max_len` o falla la escritura QUIC.
+#[cfg(feature = "quic")]
+pub async fn send_msg_quic<T: Message>(
+    send: &mut quinn::SendStream,
+    m: &T,
+    max_len: usize,
+) -> std::io::Result<()> {
+    let encoded_len = m.encoded_len();
+    if encoded_len > max_len {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("frame QUIC saliente de {encoded_len} B excede max_len={max_len}"),
+        ));
+    }
+    let mut buf = Vec::with_capacity(encoded_len.saturating_add(10));
+    m.encode_length_delimited(&mut buf)?;
+    send.write_all(&buf)
+        .await
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::BrokenPipe, e))
+}
+
+/// Lee un frame delimitado por varint LEB128 canónico sobre un stream QUIC
+/// (`quinn::RecvStream`) con lectura incremental anti-OOM acotada a `max_len`.
+///
+/// # Errors
+/// `io::Error` ante varint inválido/no canónico, tamaño > `max_len`, EOF o
+/// error de decodificación protobuf.
+#[cfg(feature = "quic")]
+pub async fn read_msg_quic_limited<T: Message + Default>(
+    recv: &mut quinn::RecvStream,
+    max_len: usize,
+) -> std::io::Result<T> {
+    let mut len: u64 = 0;
+    let mut shift = 0_u32;
+    for i in 0..10_usize {
+        let mut byte = [0_u8; 1];
+        recv.read_exact(&mut byte)
+            .await
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, e))?;
+        let b = byte[0];
+        if i == 9 && b > 0x01 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "varint u64 desbordado",
+            ));
+        }
+        if i > 0 && b == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "varint no canónico (overlong)",
+            ));
+        }
+        len |= u64::from(b & 0x7F) << shift;
+        if b & 0x80 == 0 {
+            let n = usize::try_from(len).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "frame > usize::MAX")
+            })?;
+            if n > max_len {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("frame QUIC de {n} B excede max_len={max_len}"),
+                ));
+            }
+            let mut body = Vec::with_capacity(n.min(READ_CHUNK_BYTES));
+            let mut remaining = n;
+            let mut tmp = vec![0_u8; remaining.min(READ_CHUNK_BYTES)];
+            while remaining > 0 {
+                let take = remaining.min(READ_CHUNK_BYTES);
+                recv.read_exact(&mut tmp[..take])
+                    .await
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, e))?;
                 body.extend_from_slice(&tmp[..take]);
                 remaining -= take;
             }
