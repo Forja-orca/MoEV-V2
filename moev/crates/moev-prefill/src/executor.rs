@@ -495,14 +495,9 @@ impl PrimaSchedulePlan {
                 let capped = u32::try_from(raw)
                     .unwrap_or(total_layers)
                     .min(total_layers.saturating_sub(assigned));
-                let rem_nonzero = usable_ram_mib[i + 1..]
-                    .iter()
-                    .filter(|&&r| r > 0)
-                    .count();
+                let rem_nonzero = usable_ram_mib[i + 1..].iter().filter(|&&r| r > 0).count();
                 let rem_nodes = u32::try_from(rem_nonzero).unwrap_or(u32::MAX);
-                capped.max(u32::from(
-                    assigned.saturating_add(rem_nodes) < total_layers,
-                ))
+                capped.max(u32::from(assigned.saturating_add(rem_nodes) < total_layers))
             };
             layers.push(share);
             assigned = assigned.saturating_add(share);

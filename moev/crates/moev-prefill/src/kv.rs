@@ -174,13 +174,17 @@ impl KvCompressor {
         let mut scales = Vec::with_capacity(vals.len().div_ceil(KV_BLOCK_ELEMS));
         let mut qs = Vec::with_capacity(vals.len());
         for block in vals.chunks(KV_BLOCK_ELEMS) {
-            let max_abs = block.iter().fold(0.0_f32, |m, v| {
-                if v.is_finite() {
-                    m.max(v.abs())
-                } else {
-                    m
-                }
-            });
+            let max_abs =
+                block.iter().fold(
+                    0.0_f32,
+                    |m, v| {
+                        if v.is_finite() {
+                            m.max(v.abs())
+                        } else {
+                            m
+                        }
+                    },
+                );
             // max_abs == 0 o no finito/subnormal → escala 1.0 (evita div/0 o flip en SplitZip4)
             let scale = if max_abs > 0.0 && max_abs.is_finite() {
                 (max_abs / qmax).max(f32::MIN_POSITIVE)

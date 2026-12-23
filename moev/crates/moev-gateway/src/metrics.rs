@@ -57,20 +57,29 @@ impl GatewayMetrics {
         self.streams_active.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Decrementa streams SSE activos (saturante).
+    /// Decrementa streams SSE activos (saturante, compatible Rust 1.97..=1.100+).
     pub fn dec_active_streams(&self) {
-        let _ = self
-            .streams_active
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                Some(v.saturating_sub(1))
-            });
+        let mut cur = self.streams_active.load(Ordering::Relaxed);
+        while cur > 0 {
+            match self.streams_active.compare_exchange_weak(
+                cur,
+                cur - 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(next) => cur = next,
+            }
+        }
     }
 
     /// Renderiza texto OpenMetrics `0.0.4` / Prometheus (`# EOF` al cierre).
     #[must_use]
     pub fn render_openmetrics(&self, tree_size: u64, log_capped: bool) -> String {
         let mut out = String::with_capacity(1024);
-        out.push_str("# HELP moev_gateway_requests_total Total HTTP requests by normalized route.\n");
+        out.push_str(
+            "# HELP moev_gateway_requests_total Total HTTP requests by normalized route.\n",
+        );
         out.push_str("# TYPE moev_gateway_requests_total counter\n");
         {
             let map = self
@@ -119,7 +128,9 @@ impl GatewayMetrics {
         );
         out.push_str("# TYPE moev_gateway_transparency_tree_size gauge\n");
         let _ = writeln!(out, "moev_gateway_transparency_tree_size {tree_size}");
-        out.push_str("# HELP moev_gateway_transparency_log_capped 1 if transparency log is full.\n");
+        out.push_str(
+            "# HELP moev_gateway_transparency_log_capped 1 if transparency log is full.\n",
+        );
         out.push_str("# TYPE moev_gateway_transparency_log_capped gauge\n");
         let _ = writeln!(
             out,

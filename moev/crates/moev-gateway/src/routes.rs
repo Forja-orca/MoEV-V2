@@ -941,7 +941,13 @@ fn pump_stream_events(
         return;
     }
     let prompt_tokens = actual_prompt_tokens.unwrap_or(est_prompt_tokens);
-    footer.emit(slot_guard, tx, &emitted_chunks, billed_tokens, prompt_tokens);
+    footer.emit(
+        slot_guard,
+        tx,
+        &emitted_chunks,
+        billed_tokens,
+        prompt_tokens,
+    );
 }
 
 struct ActiveStreamGuard(Arc<crate::metrics::GatewayMetrics>);

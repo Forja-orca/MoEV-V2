@@ -350,9 +350,9 @@ impl QwenModel {
             )
         };
         let n = if needed < 0 {
-            let pos = needed.checked_neg().ok_or_else(|| {
-                LlamaError::Tokenize("sonda devolvió i32::MIN (overflow)".into())
-            })?;
+            let pos = needed
+                .checked_neg()
+                .ok_or_else(|| LlamaError::Tokenize("sonda devolvió i32::MIN (overflow)".into()))?;
             usize::try_from(pos).map_err(|_| LlamaError::Tokenize("tamaño inválido".into()))?
         } else {
             usize::try_from(needed).unwrap_or(0)

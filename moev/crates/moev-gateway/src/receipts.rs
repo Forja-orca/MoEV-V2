@@ -342,9 +342,7 @@ impl ReceiptSigner {
     ///
     /// # Errors
     /// Devuelve un error si `transparency.len() + reserved_slots >= max_transparency_leaves`.
-    pub fn reserve_slot(
-        self: &std::sync::Arc<Self>,
-    ) -> Result<TransparencySlotGuard, String> {
+    pub fn reserve_slot(self: &std::sync::Arc<Self>) -> Result<TransparencySlotGuard, String> {
         let mut guard = self
             .store
             .lock()

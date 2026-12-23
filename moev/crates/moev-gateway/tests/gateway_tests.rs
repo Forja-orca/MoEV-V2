@@ -871,7 +871,9 @@ async fn metrics_openmetrics_normaliza_rutas_y_message_rechaza_vacio() {
 
 #[test]
 fn receipt_signer_reserve_slot_bloquea_toctou_fe01() {
-    let signer = Arc::new(moev_gateway::ReceiptSigner::from_seed_with_cap([0x33; 32], 1));
+    let signer = Arc::new(moev_gateway::ReceiptSigner::from_seed_with_cap(
+        [0x33; 32], 1,
+    ));
     let slot = signer.reserve_slot().expect("primer slot");
     assert!(signer.is_log_capped());
     assert!(signer.reserve_slot().is_err());
