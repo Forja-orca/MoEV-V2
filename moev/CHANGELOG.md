@@ -1,7 +1,47 @@
 # CHANGELOG.md — MoEV
 
 Formato: Keep a Changelog. El proyecto se rige por versiones de especificación (v1.0, v1.1)
-y de motor (v1.0.0-rc en F6).
+y de motor (v1.0.0-rc en F6). Desde `iter-18` el registro detallado de cada
+iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
+[`evidence/`](evidence/); este `CHANGELOG.md` resume los hitos verificados.
+
+## [iter-73] — `PR-P`: `Vote.view` (`MOEV-VOTE-2`) y puesta al día de `CHANGELOG.md` — 2026-12-23
+
+- **`moev-consensus` (`MOEV-VOTE-2` / `MOEV-QC-2`)**: añade `view: u64` a `Vote`, `WireVote` (sin `#[serde(default)]`), `vote_bytes` (`"MOEV-VOTE-2" || block || height || view`) y `qc_digest` (`MOEV-QC-2`). `HotStuffState::on_proposal` firma con `self.view` (`Vote::sign_in_view`); `on_vote` acota `vote.view` con `FUTURE_VIEW_WINDOW`, separa buckets en `(height, view, block)` y permite re-votar el **mismo** bloque en una vista estrictamente mayor (`voted: height → voter → (last_view, block)`, evitando deadlock tras view-change sin QC); `verify_qc` exige vista homogénea en todos los votos del `QC`.
+- **Tests adversariales**: `ATK5` (`consensus_replayed_view` con `NodeId(3)` fresco y aserción exacta `BadSignature`) en `pentest_consensus.rs`, `vote_view_binding_impide_replay_y_mezcla_en_qc` y `repropuesta_mismo_bloque_tras_view_change_alcanza_quorum_sin_deadlock` en `adversarial_negative.rs`, conservando `local_voted_height` (`no_doble_propuesta_conflictiva_entre_vistas_sin_qc`).
+- **Documentación**: añadido el resumen histórico `iter-18` → `iter-73` en este `CHANGELOG.md` (antes detenido en `0.3.5` / `iter-17`).
+
+## [iter-70..iter-72] — `PR-M..PR-O`: auditoría fresca 3×, `drand` en vivo y CI SHA-pineada — 2026-12-23
+
+- **`iter-70` / `PR-M` (PR #37, `2a1abac`, CI `51393719798` 6/6)**: cierre de bypasses P0 en `TOPLOC` (exactitud de longitudes, `c < p`, heap acotado `k`), `audit.rs` fail-closed sin auditores registrados, `SHA-256` previo al pairing BLS12-381 en `drand.rs`, `CLCR1` (`coord_count == 1`), `planner.rs` Leviathan + dedup, `transparency`/`storage` (`OsString` + contador + `sync_parent_dir`), `consensus` (`Block::hash()` en stack, dedup QC, `apply_view_change_quorum` tolerante), `moev-prefill` (`total_cmp`, overflow `1e20`, `try_encode`, `.max(1.0)`, `u128`) y 12 dominios en `simulate_untrusted_world.py`.
+- **`iter-71` / `PR-N` (PR #38, `078147a`, CI `51397974405` 6/6)**: panic DoS UTF-8 en decodificadores hex, `moev daemon` (`apply_view_change(&vc)` local bajo `f=1`, `DaemonRelay` vinculado a `(peer_id mTLS, session_id)` FIFO `1024` con verificación previa a inserción/expulsión + test de regresión, `BlockSyncReq` unicast max `16`, `prune_committed(32)`, tope `64` conn, timeout lectura, `worker_threads(4)`, `SIGTERM`, `DaemonConfig::validate`), `moev-rpc-shim` estricto, DER X.509 v3 y límites QUIC, `profile.rs` `MIN_PROFILE_BYTES=38`, fix panic `moev-proc`, WHOIS filtro no-global y `moev-agent/src/ledger.rs` `mode(0o600)` + symlink + `16 MiB` + temporales `pid+seq`.
+- **`iter-72` / `PR-O` (PR #39)**: `drand_relays` con política SSRF dedicada (`is_blocked_drand_host`, `\`, `.redirects(0)`, `16 KiB`), **polling opt-in en vivo `drand quicknet`** (`spawn_blocking`, 60 s con backoff offline a 300 s, `last_persisted_round`, `DRND1` `kind=7` reverse-scan, `beacon_scope` dinámico), cap de frames vacíos SSE en `LlamaStreamIter`, cap + rollback en `seen_cluster_sessions`, rutas relativas `<data_dir>/gateway.toml` en `moev-desktop`, `soak_cluster.py --resume`, `cluster_llama_rpc.py`, `join-rpc-worker.ps1` (`fd00:ec2::254` canónico), `RIESGOS.md` (`R-25b`/`R-26b`), `ci-raiz.yml` SHA-pineada (`11/11` crates en release + `moev-core --no-default-features`) y **pin #23** (smoke real `OLMoE-1B` + ronda mainnet **`35081333`** + reinicio offline `drand-verified`).
+
+## [iter-66..iter-69] — `PR-I..PR-L`: transparencia persistente, QUIC mTLS, `TOPLOC TPLC1`, `egui 0.38.1` — 2026-12-23
+
+- **`PR-I` (PR #32, `280351f`)**: persistencia `R-28` del log RFC 6962-BLAKE3 (`CTLF1` `kind=5`, `CTSH1` `kind=6`, `<log>.lock`, `.hwm` monotónico externo) y workflow keyless Sigstore OIDC + SLSA (`.github/workflows/release.yml`).
+- **`PR-J` (PR #33, `cf0cd1e`, CI `51370971437` 6/6)**: `moev daemon` sobre QUIC TLS 1.3 mTLS (`quinn 0.11` + `rustls 0.23`, Ed25519 X.509 v3 / PKCS#8 en Rust puro, `PeerTrust::Allowlist`), `sign_new_view()` (`2f+1` antes de avanzar vista), admisión DHT firmada, relay E2E con ventana anti-replay y E2E 4 nodos QUIC loopback.
+- **`PR-K` (PR #35, `6229f92`, CI `51377457160` 6/6)**: `TopLocPolyProof` (`TPLC1`) sobre $p = 2^{31}-1$ (`dim = 151.936`), verificador `drand quicknet` BLS12-381 (`drand-verify 0.6`, `DRND1` `kind=7`), `ShardReceiptV2` (`SHRD2`), `POST /v1/cluster/receipt` (V1) y `moev-rpc-shim`.
+- **`PR-L` (PR #36, `897fc1b`, CI `51387072216` 6/6)**: migración de `moev-desktop` a `eframe`/`egui 0.38.1` (`glow`, elimina `quick-xml 0.30.0` → **`R-30` cerrado**), `moev-gateway --init`, portada `moev/docs/moev-hero.png`, redacción neutra (`people`/`personas`) y pin #22 (`iter69-olmoe-final-smoke-real.log`).
+
+## [iter-58..iter-65] — comités homogéneos, `ADR-022`/`025`, `MATH_ONPATH`, `B-9` LAN y `TOPLOC` — 2026-12-23
+
+- Comités homogéneos por clase de hardware (`LocalCommittee::for_class`) y cadena de 8 receipts GPU (`iter-58`).
+- `ADR-022` (`HotStuff-2` `SafeNode` + TC), bloqueo IMDS, `/metrics` OpenMetrics, auditoría adaptativa (`SessionLog kind=4`, `AUDV1`, `iter-60` / PR #26 `1cde376`) y `ADR-025` (`TierA` fail-closed, `iter-61` / PR #27 `8021f16`).
+- Reconstrucción on-path (`docs/MATH_ONPATH.md`, `ONPATH_VS_OFFPATH.md`, `MULTI_CALL_PREFILL.md`, `scripts/calc_onpath.py`, `iter-61`).
+- Prueba física LAN 2 hosts PC ↔ portátil (`docs/INFORME-B9.md`, `94,23/94,51 Mbps`, handoff `86,61 ms`, `iter-62`).
+- `TOPLOC`, acumulador `µCU`, `AltruisticQuotaPolicy`, fix P0 `local_voted_height` (`v=0 → v=1`) y `simulate_untrusted_world.py` (`iter-63`–`iter-65`).
+
+## [iter-53..iter-57] — `TwoChain`, RFC 6962, economía `ADR-023` y calibración GPU `T4` — 2026-12-22/23
+
+- `CommitRule::TwoChain` por defecto (`ADR-021`), matriz CI ampliada (Windows MSVC, `linux-aarch64` QEMU, Miri), endurecimiento `receipts`/`merkle`/`storage`/`routes`/`harmony` y log de transparencia RFC 6962 (`iter-53`–`iter-55`).
+- Unificación motor + economía `ADR-023` (`ResourceHour`, `SessionLog kind=3` `CLCR1`, coordinador reducido `−96,9 %` en `gpt-oss-20b` y `−98,1 %` en `qwen3-30b-a3b` con RPC loopback 2 workers, `iter-56`).
+- Calibración GPU real en Tesla T4 (`ADR-024`, `HardwareClass::GpuT4 = 8,0 RH/h`), `moev-ffi -ngl 99` y hallazgo de no-determinismo CPU↔GPU (enmienda `ADR-014`, `iter-57`).
+
+## [iter-18..iter-52] — reconstrucción, gateway OpenAI, multi-MoE, repo público `MoEV-V2` — 2026-12-11/22
+
+- Integración del motor real (`HotStuff`, `wire`, handoff TCP federado entre procesos, rotación fractal, perfiles de hardware, `ADR-015..020`, regla `μ_B ≥ λ` en `MBB`) e informes detallados en `LEDGER.md` (`iter-18`–`iter-35`).
+- Fusión de líneas temporales, `moev-gateway` OpenAI compatible (`SessionLog` CRC-32, auth en keychain, streaming SSE con uso real, receipts Ed25519/Merkle, plantilla Harmony para `gpt-oss-20b` y ChatML para `qwen3-30b-a3b`), `moev-desktop`, publicación canónica de `Forja-orca/MoEV-V2` y archivo del legado `Forja-orca/MoEV` (`iter-36`–`iter-52`).
 
 ## [0.3.5] — iter-17: cerrar lo no verificado de iter-16 — 2026-12-10
 

@@ -90,9 +90,13 @@ def check_open_models_catalog() -> None:
 
 def check_consensus_pending_key() -> None:
     src = (ROOT / "crates/moev-consensus/src/lib.rs").read_text(encoding="utf-8")
-    assert "BTreeMap<(u64, [u8; HASH_LEN]), Vec<Vote>>" in src, "pending no está indexado por (height, block)"
+    # iter-73 (MOEV-VOTE-2): los buckets separan vista para impedir que un voto
+    # de otra vista contamine el QC; `voted` liga (last_view, block) por altura.
+    assert "BTreeMap<(u64, u64, [u8; HASH_LEN]), Vec<Vote>>" in src, "pending no está indexado por (height, view, block)"
+    assert "BTreeMap<u64, BTreeMap<NodeId, (u64, [u8; HASH_LEN])>>" in src, "voted no liga (last_view, block) por altura"
+    assert "MOEV-VOTE-2" in src or "MOEV-VOTE-2" in (ROOT / "crates/moev-consensus/src/wire.rs").read_text(encoding="utf-8"), "dominio MOEV-VOTE-2 ausente"
     assert "while cur.height > qc.height" in src, "on_proposal no camina ancestros sobre high_qc"
-    print("[OK] Consenso: pending por (height, block) y walk de ancestros presentes")
+    print("[OK] Consenso: pending por (height, view, block), voted por (last_view, block), dominio MOEV-VOTE-2 y walk de ancestros presentes")
 
 
 def main() -> int:

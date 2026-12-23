@@ -587,3 +587,120 @@ fn no_doble_propuesta_conflictiva_entre_vistas_sin_qc() {
     // Re-proponer el MISMO B1 sigue siendo idempotente (liveness).
     assert!(c.state.on_proposal(&b1).is_ok());
 }
+
+/// iter-73 (`PR-P`, `MOEV-VOTE-2`): `Vote` liga criptográficamente `view`,
+/// `on_vote` acota `vote.view` por `FUTURE_VIEW_WINDOW` y ni `on_vote` ni
+/// `on_qc` permiten mezclar votos de vistas distintas en un mismo QC.
+#[test]
+fn vote_view_binding_impide_replay_y_mezcla_en_qc() {
+    let mut c = comite(NodeId(0));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let b1 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x33; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let h1 = b1.hash();
+    let v0 = c.state.on_proposal(&b1).expect("propuesta válida");
+    assert_eq!(v0.view, 0);
+
+    // 1. Replay de firma view=0 con view=1 falla verificación estricta.
+    let mut forged = v0.clone();
+    forged.view = 1;
+    assert_eq!(
+        forged.verify(&c.keys[0].verifying_key()),
+        Err(ConsensusError::BadSignature)
+    );
+
+    // 2. Vista futura fuera de FUTURE_VIEW_WINDOW rechazada.
+    let far_v = Vote::sign_in_view(
+        &h1,
+        1,
+        moev_consensus::FUTURE_VIEW_WINDOW + 1,
+        NodeId(1),
+        &c.keys[1],
+    );
+    assert_eq!(c.state.on_vote(&far_v), Err(ConsensusError::FutureView));
+
+    // 3. on_qc rechaza QC que mezcle votos de vista 0 y vista 1.
+    let v1_same_view = Vote::sign_in_view(&h1, 1, 0, NodeId(1), &c.keys[1]);
+    let v2_other_view = Vote::sign_in_view(&h1, 1, 1, NodeId(2), &c.keys[2]);
+    let mixed_qc = QC {
+        block: h1,
+        height: 1,
+        votes: vec![v0.clone(), v1_same_view.clone(), v2_other_view.clone()],
+    };
+    assert_eq!(c.state.on_qc(&mixed_qc), Err(ConsensusError::NoQuorum));
+
+    // 4. on_vote separa buckets por vista: 2 votos en v=0 + 1 en v=1 no forman QC.
+    assert!(c.state.on_vote(&v0).expect("v0").is_none());
+    assert!(c.state.on_vote(&v1_same_view).expect("v1").is_none());
+    assert!(c
+        .state
+        .on_vote(&v2_other_view)
+        .expect("v2 en v=1")
+        .is_none());
+    assert!(c.state.high_qc.is_none());
+}
+
+/// iter-73 (`PR-P`, regresión de liveness): si `0` y `1` votan `B1` en `v=0`
+/// (sin quórum), tras view-change a `v=1` con `high_qc=None` deben poder
+/// re-votar el **mismo** `B1` en `v=1` y formar QC, sin permitir equivocación.
+#[test]
+fn repropuesta_mismo_bloque_tras_view_change_alcanza_quorum_sin_deadlock() {
+    let mut c = comite(NodeId(0));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let b1 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x44; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let h1 = b1.hash();
+    let v0_v0 = c.state.on_proposal(&b1).expect("propuesta v0");
+    let v1_v0 = Vote::sign_in_view(&h1, 1, 0, NodeId(1), &c.keys[1]);
+    assert!(c.state.on_vote(&v0_v0).expect("v0 en v0").is_none());
+    assert!(c.state.on_vote(&v1_v0).expect("v1 en v0").is_none());
+
+    // Cambio de vista a v=1 con high_qc=None.
+    let vcs: Vec<moev_consensus::ViewChange> = (0..3)
+        .map(|i| {
+            let mut st = comite(NodeId(i as u64)).state;
+            st.install_genesis([0; HASH_LEN]);
+            st.sign_new_view(1, NodeId(1), &c.keys[i])
+        })
+        .collect();
+    for vc in &vcs {
+        c.state.apply_view_change(vc).expect("VC válido");
+    }
+    assert_eq!(c.state.view, 1);
+
+    // Equivocación a bloque distinto en v=1 sigue rechazada.
+    let b1_fork = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x55; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    c.state.blocks.insert(b1_fork.hash(), b1_fork.clone());
+    let equiv = Vote::sign_in_view(&b1_fork.hash(), 1, 1, NodeId(0), &c.keys[0]);
+    assert_eq!(c.state.on_vote(&equiv), Err(ConsensusError::BadVoter));
+
+    // Re-votar el MISMO B1 en v=1 sí forma QC (sin deadlock).
+    let v0_v1 = c.state.on_proposal(&b1).expect("repropuesta B1 en v1");
+    assert_eq!(v0_v1.view, 1);
+    let v1_v1 = Vote::sign_in_view(&h1, 1, 1, NodeId(1), &c.keys[1]);
+    let v2_v1 = Vote::sign_in_view(&h1, 1, 1, NodeId(2), &c.keys[2]);
+    assert!(c.state.on_vote(&v0_v1).expect("v0 en v1").is_none());
+    assert!(c.state.on_vote(&v1_v1).expect("v1 en v1").is_none());
+    let qc = c
+        .state
+        .on_vote(&v2_v1)
+        .expect("v2 en v1")
+        .expect("quórum 3/3 en v=1");
+    assert_eq!(qc.block, h1);
+    assert!(qc.votes.iter().all(|v| v.view == 1));
+    // Regresión de vista tras votar en v=1 sigue rechazada.
+    assert_eq!(c.state.on_vote(&v0_v0), Err(ConsensusError::BadVoter));
+}

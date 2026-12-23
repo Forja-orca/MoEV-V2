@@ -103,22 +103,47 @@ impl Block {
     }
 }
 
-/// Voto de una réplica sobre un bloque, firmado con Ed25519 (C1: fallback por
-/// plataforma; la agregación BLS umbral sustituye la lista de votos en F2).
+/// Voto de una réplica sobre un bloque, firmado con Ed25519 (C1).
+///
+/// La agregación BLS umbral sustituye la lista de votos en F2. Desde
+/// `iter-73` (`PR-P`), el voto liga criptográficamente `(block || height || view)`
+/// bajo el dominio `MOEV-VOTE-2` para impedir replay y mezcla entre vistas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Vote {
     /// Hash del bloque votado.
     pub block: [u8; HASH_LEN],
     /// Altura del bloque votado (protección contra votos reciclados).
     pub height: u64,
+    /// Vista en la que se emitió el voto (ligada en la firma `MOEV-VOTE-2`).
+    pub view: u64,
     /// Votante.
     pub voter: NodeId,
-    /// Firma Ed25519 sobre `(block || height)`.
+    /// Firma Ed25519 sobre `("MOEV-VOTE-2" || block || height || view)`.
     pub sig: [u8; 64],
 }
 
 impl Vote {
-    /// Crea un voto firmado con la clave del votante.
+    /// Crea un voto firmado en la vista indicada (`MOEV-VOTE-2`).
+    #[must_use]
+    pub fn sign_in_view(
+        block: &[u8; HASH_LEN],
+        height: u64,
+        view: u64,
+        voter: NodeId,
+        key: &ed25519_dalek::SigningKey,
+    ) -> Self {
+        let sig = key.sign(&vote_bytes(block, height, view));
+        Self {
+            block: *block,
+            height,
+            view,
+            voter,
+            sig: sig.to_bytes(),
+        }
+    }
+
+    /// Crea un voto firmado en `view = 0` (helper de conveniencia; en el
+    /// protocolo se emplea [`Self::sign_in_view`] con `self.view`).
     #[must_use]
     pub fn sign(
         block: &[u8; HASH_LEN],
@@ -126,13 +151,7 @@ impl Vote {
         voter: NodeId,
         key: &ed25519_dalek::SigningKey,
     ) -> Self {
-        let sig = key.sign(&vote_bytes(block, height));
-        Self {
-            block: *block,
-            height,
-            voter,
-            sig: sig.to_bytes(),
-        }
+        Self::sign_in_view(block, height, 0, voter, key)
     }
 
     /// Verifica la firma del voto con la clave pública del votante.
@@ -141,16 +160,17 @@ impl Vote {
     /// Devuelve [`ConsensusError::BadSignature`] si no verifica.
     pub fn verify(&self, pk: &ed25519_dalek::VerifyingKey) -> Result<(), ConsensusError> {
         let sig = ed25519_dalek::Signature::from_bytes(&self.sig);
-        pk.verify_strict(&vote_bytes(&self.block, self.height), &sig)
+        pk.verify_strict(&vote_bytes(&self.block, self.height, self.view), &sig)
             .map_err(|_| ConsensusError::BadSignature)
     }
 }
 
-fn vote_bytes(block: &[u8; HASH_LEN], height: u64) -> [u8; 11 + HASH_LEN + 8] {
-    let mut out = [0_u8; 11 + HASH_LEN + 8];
-    out[..11].copy_from_slice(b"MOEV-VOTE-1");
+fn vote_bytes(block: &[u8; HASH_LEN], height: u64, view: u64) -> [u8; 11 + HASH_LEN + 16] {
+    let mut out = [0_u8; 11 + HASH_LEN + 16];
+    out[..11].copy_from_slice(b"MOEV-VOTE-2");
     out[11..11 + HASH_LEN].copy_from_slice(block);
-    out[11 + HASH_LEN..].copy_from_slice(&height.to_le_bytes());
+    out[11 + HASH_LEN..11 + HASH_LEN + 8].copy_from_slice(&height.to_le_bytes());
+    out[11 + HASH_LEN + 8..].copy_from_slice(&view.to_le_bytes());
     out
 }
 
@@ -162,13 +182,14 @@ pub fn qc_digest(qc: Option<&QC>) -> [u8; HASH_LEN] {
         return [0_u8; HASH_LEN];
     };
     let mut h = blake3::Hasher::new();
-    h.update(b"MOEV-QC-1");
+    h.update(b"MOEV-QC-2");
     h.update(&qc.block);
     h.update(&qc.height.to_le_bytes());
     h.update(&(u64::try_from(qc.votes.len()).unwrap_or(u64::MAX)).to_le_bytes());
     for v in &qc.votes {
         h.update(&v.block);
         h.update(&v.height.to_le_bytes());
+        h.update(&v.view.to_le_bytes());
         h.update(&v.voter.0.to_le_bytes());
         h.update(&v.sig);
     }
@@ -350,17 +371,19 @@ pub struct HotStuffState {
     /// Último intervalo de checkpoint ya emitido (`committed_height / L`).
     /// Evita que `checkpoint_due()` sea una tautología imposible (iter-49).
     last_checkpoint_emitted: u64,
-    /// Votos pendientes por `(altura, bloque)` para formar QCs.
+    /// Votos pendientes por `(altura, vista, bloque)` para formar QCs.
     ///
-    /// Indexar por `(height, block)` evita que un único votante bizantino
-    /// contamine el bucket de un bloque honesto con un voto firmado por un
-    /// fork a la misma altura (bug de liveness corregido en iter-42).
-    pending: BTreeMap<(u64, [u8; HASH_LEN]), Vec<Vote>>,
-    /// P1-3 (iter-37): votantes por altura — registro PERSISTENTE que
-    /// sobrevive a la formación del QC (el bucket `pending` se vacía y no
-    /// veía re-votos). Defensa en profundidad: un honesto nunca vota dos
-    /// veces a la misma altura (asunción 1 del ADR-020).
-    voted: BTreeMap<u64, BTreeSet<NodeId>>,
+    /// Indexar por `(height, view, block)` evita que un votante bizantino
+    /// contamine el bucket de un bloque honesto con un fork o mezcle votos de
+    /// vistas distintas en el mismo QC (`iter-42`, `iter-73`).
+    pending: BTreeMap<(u64, u64, [u8; HASH_LEN]), Vec<Vote>>,
+    /// P1-3 (iter-37) / iter-73 (`MOEV-VOTE-2`): registro PERSISTENTE por
+    /// altura → votante → `(última_vista, bloque)`. Sobrevive a la formación
+    /// del QC, impide doble voto en la misma vista, regresión de vista y
+    /// equivocación entre vistas (bloque distinto), pero permite re-votar el
+    /// **mismo** bloque en una vista estrictamente mayor tras view-change sin
+    /// QC (evita deadlock de liveness con memoria `O(n)` por altura).
+    voted: BTreeMap<u64, BTreeMap<NodeId, (u64, [u8; HASH_LEN])>>,
     /// Respaldos de `ViewChange` verificados por `(new_view, next_leader)`
     /// (`ADR-022`, `iter-59a`): `self.view` solo avanza con quórum `2f+1`.
     pending_vc: BTreeMap<(u64, NodeId), BTreeMap<NodeId, [u8; HASH_LEN]>>,
@@ -580,7 +603,13 @@ impl HotStuffState {
             .insert((self.view, block.height), hash);
         self.local_voted_height.entry(block.height).or_insert(hash);
         self.blocks.insert(hash, block.clone());
-        Ok(Vote::sign(&hash, block.height, self.local, &self.local_key))
+        Ok(Vote::sign_in_view(
+            &hash,
+            block.height,
+            self.view,
+            self.local,
+            &self.local_key,
+        ))
     }
 
     /// Registra un voto; al alcanzar el quórum `2f+1` forma el QC y aplica la
@@ -601,6 +630,9 @@ impl HotStuffState {
         {
             return Err(ConsensusError::BadHeight);
         }
+        if vote.view > self.view.saturating_add(FUTURE_VIEW_WINDOW) {
+            return Err(ConsensusError::FutureView);
+        }
         let known = self
             .blocks
             .get(&vote.block)
@@ -613,23 +645,30 @@ impl HotStuffState {
         }
         let pk = self.committee[&vote.voter];
         vote.verify(&pk)?;
-        // P1-3 (iter-37): registro persistente ANTES del bucket — el voto queda
-        // marcado aunque el QC posterior no llegue a formarse. La comprobación
-        // del bucket se mantiene como segunda barrera (redundante por diseño).
-        if !self
-            .voted
-            .entry(vote.height)
-            .or_default()
-            .insert(vote.voter)
-        {
-            return Err(ConsensusError::BadVoter);
+        // P1-3 (iter-37) / iter-73 (`MOEV-VOTE-2`): registro persistente ANTES
+        // del bucket — impide doble voto, vista regresiva y equivocación de
+        // bloque a la misma altura, permitiendo re-votar el MISMO bloque en una
+        // vista estrictamente superior (evita deadlock tras view-change).
+        let per_height = self.voted.entry(vote.height).or_default();
+        if let Some(&(prev_view, prev_block)) = per_height.get(&vote.voter) {
+            if vote.view <= prev_view || vote.block != prev_block {
+                return Err(ConsensusError::BadVoter);
+            }
+            let old_key = (vote.height, prev_view, prev_block);
+            if let Some(old_bucket) = self.pending.get_mut(&old_key) {
+                old_bucket.retain(|v| v.voter != vote.voter);
+                if old_bucket.is_empty() {
+                    self.pending.remove(&old_key);
+                }
+            }
         }
+        per_height.insert(vote.voter, (vote.view, vote.block));
         // PR-J (iter-67): una vez formado el QC de esta altura, no se emite un
         // segundo QC con votos tardíos.
         if self.qcs.values().any(|q| q.height == vote.height) {
             return Ok(None);
         }
-        let key = (vote.height, vote.block);
+        let key = (vote.height, vote.view, vote.block);
         let bucket = self.pending.entry(key).or_default();
         if bucket.iter().any(|v| v.voter == vote.voter) {
             return Err(ConsensusError::BadVoter);
@@ -638,15 +677,15 @@ impl HotStuffState {
         if bucket.len() < self.config.quorum() {
             return Ok(None);
         }
-        // Quórum alcanzado para (vote.height, vote.block): todos los votos del
-        // bucket apuntan al mismo bloque por construcción de la clave.
+        // Quórum alcanzado para (vote.height, vote.view, vote.block): todos los
+        // votos del bucket apuntan al mismo bloque y vista por construcción.
         let qc = QC {
             block: vote.block,
             height: vote.height,
             votes: bucket.clone(),
         };
         // Descartar cualquier otro bucket residual de esta misma altura.
-        self.pending.retain(|&(h, _), _| h != vote.height);
+        self.pending.retain(|&(h, _, _), _| h != vote.height);
         self.apply_qc_commit(&qc);
         match &self.high_qc {
             Some(current) if current.height >= qc.height => {}
@@ -718,9 +757,10 @@ impl HotStuffState {
     }
 
     /// Verifica que un `QC` tenga al menos `2f+1` votos válidos y distintos de
-    /// miembros del comité, todos sobre el mismo `(block, height)`.
+    /// miembros del comité, todos sobre el mismo `(block, height, view)`.
     fn verify_qc(&self, qc: &QC) -> Result<(), ConsensusError> {
         let mut seen: BTreeSet<NodeId> = BTreeSet::new();
+        let mut expected_view: Option<u64> = None;
         for v in &qc.votes {
             let pk = self
                 .committee
@@ -730,6 +770,9 @@ impl HotStuffState {
                 return Err(ConsensusError::BadVoter);
             }
             if v.block != qc.block || v.height != qc.height {
+                return Err(ConsensusError::NoQuorum);
+            }
+            if *expected_view.get_or_insert(v.view) != v.view {
                 return Err(ConsensusError::NoQuorum);
             }
             v.verify(pk)?;
@@ -765,7 +808,7 @@ impl HotStuffState {
         }
         self.verify_qc(qc)?;
         self.apply_qc_commit(qc);
-        self.pending.retain(|&(h, _), _| h != qc.height);
+        self.pending.retain(|&(h, _, _), _| h != qc.height);
         match &self.high_qc {
             Some(current) if current.height >= qc.height => {}
             _ => self.high_qc = Some(qc.clone()),
@@ -1094,7 +1137,7 @@ impl HotStuffState {
         self.committed.retain(|h, _| *h >= anchor);
         self.voted.retain(|h, _| *h >= anchor.saturating_sub(1));
         self.pending
-            .retain(|(h, _), _| *h >= anchor.saturating_sub(1));
+            .retain(|(h, _, _), _| *h >= anchor.saturating_sub(1));
         self.proposed_by_view_height
             .retain(|&(_, h), _| h >= anchor.saturating_sub(1));
         self.local_voted_height
