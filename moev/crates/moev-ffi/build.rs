@@ -101,6 +101,20 @@ fn main() {
         for cuda_dep in ["cudart", "cublas", "cublasLt", "cuda"] {
             println!("cargo:rustc-link-lib=dylib={cuda_dep}");
         }
+        // Si llama.cpp autodetectó NCCL al compilar ggml-cuda (p. ej. Colab),
+        // el enlace estático exige `-lnccl`. Solo añadimos si libnccl.so* existe.
+        if ["/usr/local/cuda/lib64", "/usr/lib/x86_64-linux-gnu"]
+            .iter()
+            .any(|p| {
+                std::fs::read_dir(p)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(std::result::Result::ok)
+                    .any(|e| e.file_name().to_string_lossy().starts_with("libnccl.so"))
+            })
+        {
+            println!("cargo:rustc-link-lib=dylib=nccl");
+        }
     }
     println!("cargo:rustc-link-lib=dylib=m");
     println!("cargo:rustc-link-lib=dylib=pthread");

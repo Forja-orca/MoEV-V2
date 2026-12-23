@@ -44,5 +44,15 @@
 ## 4. Consecuencias y compatibilidad
 
 - **Cero regresión CPU-only**: `ADR-023`, las clases `0..=3` y el default `HardwareClass::Worker8GB` permanecen intactos.
-- **`moev-ffi` (`57e`)**: `QwenModel::load()` conserva `n_gpu_layers = 0` (determinismo `B2` CPU); se añade `QwenModel::load_with_gpu_layers(path, n_ctx, n_gpu_layers)` y enlace opcional de `libggml-cuda.a` en `build.rs`.
+- **`moev-ffi` (`57e`)**: `QwenModel::load()` conserva `n_gpu_layers = 0` (determinismo `B2` CPU); se añade `QwenModel::load_with_gpu_layers(path, n_ctx, n_gpu_layers)` y enlace opcional de `libggml-cuda.a`, `libggml-rpc.a` y `libnccl.so*` (autodetectado) en `build.rs`.
 - **Límite honesto**: la calibración CUDA actual es sobre `OLMoE-1B` (`4,21 GB`, cabe entero en VRAM). Quedan pendientes mediciones GPU en `gpt-oss-20b` (`12,11 GB`), `qwen3-30b-a3b` (`18,56 GB`, split CPU+GPU), `L4` y `A100`.
+
+## 5. Validación real `moev-ffi -ngl 99` en `Tesla T4` (`iter-57e`)
+
+- **Evidencia**: [`../evidence/iter57e-colab-t4-ffi-ngl.log`](../evidence/iter57e-colab-t4-ffi-ngl.log) (`pin #19`: `pins/ITER57E_COLAB_T4_FFI_PROOF.sha256`).
+- **Resultado (`cargo test --locked --release -p moev-ffi --features llama --test gpu_en_comite`)**:
+  - `offloaded 17/17 layers to GPU` (`CUDA0 model buffer = 3.961,35 MiB`, `CPU_Mapped = 55,27 MiB`, `CUDA0 KV = 64,00 MiB`, `CUDA0 compute = 114,77 MiB`).
+  - `cpu_ms = 2.217` vs `gpu_ms = 1.452` (incluyendo carga del modelo), `test gpu_offload_en_comite ... ok` (`5,54 s`).
+  - `CPU_TOKENS = [7874, 15, 187, 187, 1276, 310, 253, 5347]` vs `GPU_TOKENS = [1737, 32, 187, 187, 1276, 310, 253, 4495]` (`5/8` idénticos; **`EXACT_TOKENS=false`**, **`EXACT_STATE_ROOT=false`**, **`EXACT_RECEIPT=false`**).
+- **Consecuencia de diseño (crítica)**: el orden de reducción FP16/MMQ en CUDA `sm_75` diverge del SIMD CPU. La verificación bit a bit (`B2`/`Q5`) rige **únicamente entre nodos de la misma clase de hardware/backend** (`CPU↔CPU` o `GPU_T4↔GPU_T4`). La auditoría cruzada `CPU↔GPU` requiere una futura ADR de tolerancia sobre logits o comités homogéneos por clase.
+- **Requisitos de enlazado Linux CUDA**: (a) compilar `llama.cpp` con `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` si se enlaza el `cdylib` (`libmoev_ffi.so`); (b) `-lnccl` si `ggml-cuda` autodetectó NCCL (ya autodetectado en `build.rs`).
