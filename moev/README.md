@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--55a-lightgrey.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--57-lightgrey.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -10,9 +10,10 @@ MoEV is a distributed inference engine for Mixture-of-Experts (MoE) models
 with cryptographic verification of work: every inference stage produces
 Ed25519-signed receipts with Merkle/BLAKE3 links that a local committee
 verifies before settling credit (CU, integer units). The core is portable
-Rust with bit-for-bit determinism: `#![forbid(unsafe_code)]` in moev-core,
-all `unsafe` confined to moev-ffi, declared-scale Int8 quantization, and
-receipt canonicity verified between x86_64 and aarch64.
+Rust with bit-for-bit determinism within the same hardware/backend class
+(`CPU↔CPU` or `GPU↔GPU`; `x86_64` vs `aarch64` verified for the integer/Int8
+core; `CPU↔CUDA sm_75` diverges per `iter-57e` / `ADR-024 §5`): `#![forbid(unsafe_code)]` in moev-core,
+all `unsafe` confined to moev-ffi, and declared-scale Int8 quantization.
 
 ## What it is and what it is NOT
 
@@ -324,6 +325,15 @@ This project states explicitly what is verified and what is not.
   `10,120.7→318.1 MB` (`−96.9%`, `eval 3.71 tok/s`), `qwen3-30b-a3b`
   `13,969.0→271.4 MB` (`−98.1%`, `eval 5.12 tok/s`, Windows MSVC `1→16 MiB`
   stack fix `/STACK:16777216`), `6/6` `CLCR1` (`kind=3`) conservation verified.
+- **iter-57 (`ADR-024`, `GpuT4` & `moev-ffi -ngl`)** ([`docs/ADR-024-gpu-hardware-classes.md`](docs/ADR-024-gpu-hardware-classes.md), PR [#19](https://github.com/Forja-orca/MoEV-V2/pull/19) `53daa67`, PR [#20](https://github.com/Forja-orca/MoEV-V2/pull/20) `575435a`, **19/19 pins**):
+  real Colab Pro `NVIDIA Tesla T4` calibration (`OLMoE-1B Q4_K_M`, `7de1119fa`):
+  `pp512 = 4,089.81 tok/s`, `tg128 = 196.87 tok/s`, `VRAM = 4,421 MiB`;
+  added `HardwareClass::GpuT4` (`8.0 RH/h`, `115.20 CU/h` gross / `109.44` net,
+  `1:1` parity; `gpu-l4`/`gpu-a100` reserved unmeasured). `moev-ffi -ngl 99`
+  offloaded `17/17` layers (`3,961.35 MiB`), showing **`EXACT_TOKENS=false` /
+  `EXACT_RECEIPT=false` between `CPU` and `CUDA sm_75`** (`5/8` identical
+  tokens) — bit-for-bit model receipt verification requires **homogeneous
+  hardware/backend classes** (`ADR-014` amended).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

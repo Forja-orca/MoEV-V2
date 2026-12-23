@@ -11,7 +11,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 ## Qué incluir en el reporte
 
 - Componente afectado (crate, binario o script) y versión/iteración
-  (versión soportada actualmente: **iter-56** / `iter-56e-hardened`).
+  (versión soportada actualmente: **iter-57** / `iter-56e-hardened` gateway + `ADR-024` GPU T4).
 - Reproducción paso a paso: comando, entrada, salida observada.
 - Plataforma: SO, arquitectura (x86_64/aarch64/otra), y si hubo modelo real
   o mock.
@@ -24,7 +24,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 
 | Versión | Soportada |
 | --- | --- |
-| iter-56 (actual) | Sí |
+| iter-57 (actual) | Sí |
 | Iteraciones anteriores | No |
 
 Los arreglos de seguridad entran en la iteración actual; no hay ramas de
@@ -42,9 +42,17 @@ del trabajo:
   sobre BLAKE3, de modo que alterar etapas anteriores es detectable.
 - **Comité local**: el crédito (CU, entero) solo se liquida tras la
   verificación del comité; ningún nodo liquida su propio crédito.
-- **Determinismo**: la canonicidad de receipts entre arquitecturas
-  (x86_64 vs aarch64, Q5) garantiza que el mismo trabajo produzca el mismo
-  receipt verificable en todas partes.
+- **Determinismo (alcance real `ADR-014` + enmienda `iter-57e`)**: la
+  canonicidad bit a bit de receipts del núcleo entero/Int8 está verificada
+  entre arquitecturas CPU (`x86_64` vs `aarch64`, Q5). En inferencia de modelo
+  real vía `moev-ffi`, la igualdad bit a bit rige **únicamente entre nodos de
+  la misma clase de hardware/backend** (`CPU↔CPU` o `GPU_T4↔GPU_T4`): en
+  `iter-57e` (`moev/evidence/iter57e-colab-t4-ffi-ngl.log`), `CPU` vs `CUDA
+  sm_75` coincidieron en `5/8` tokens pero divergieron (`EXACT_TOKENS=false`,
+  `EXACT_STATE_ROOT=false`, `EXACT_RECEIPT=false`) por orden de reducción
+  FP16/MMQ. **No mezcles nodos CPU y GPU en un comité de verificación bit a
+  bit** (ver `ADR-024 §5`); el *enforcement* automático en el scheduler queda
+  para `iter-58`.
 
 Una vulnerabilidad en cualquiera de estos cuatro puntos es crítica por
 defecto.
