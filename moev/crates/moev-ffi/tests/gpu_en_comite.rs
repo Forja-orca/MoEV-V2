@@ -1,9 +1,13 @@
-//! `iter-57e` — validación real de `moev-ffi` con `-ngl` (`load_with_gpu_layers`).
+//! `iter-57e` / `iter-58b` — validación real de `moev-ffi` con `-ngl`
+//! (`load_with_gpu_layers`) y verificación de **cadena completa** de receipts
+//! mediante `verify_chain_with_keys` (no solo firma individual).
 //!
 //! Se salta limpiamente salvo que `MOEV_GPU_LAYERS` y `MOEV_GGUF` existan.
 //! Ejecuta la misma entrada greedy en GPU (`n_gpu_layers = MOEV_GPU_LAYERS`) y
-//! en CPU (`n_gpu_layers = 0`), firmando un receipt Ed25519 por ejecución y
-//! reportando de forma honesta si los tokens/receipts coinciden bit a bit.
+//! en CPU (`n_gpu_layers = 0`), construyendo una cadena enlazada de 8 receipts
+//! (`stage = i % 3`, `prev_hash = BLAKE3(prev.encode())`), verificando cada
+//! cadena con `verify_chain_with_keys` y reportando honestamente si coinciden
+//! bit a bit entre CPU y GPU.
 
 #![cfg(feature = "llama")]
 
@@ -12,36 +16,71 @@ use moev_core::committee::LocalCommittee;
 use moev_core::merkle::MerkleTree;
 use moev_core::model::Model;
 use moev_core::platform::sim::SimClock;
-use moev_core::receipt::Receipt;
+use moev_core::receipt::{verify_chain_with_keys, Receipt};
 use moev_ffi::llama::QwenModel;
 use std::path::Path;
 
-fn run_once(gguf: &Path, ngl: i32, prompt_tokens: &[i32]) -> (Vec<i32>, [u8; 32], Vec<u8>, u128) {
+struct ChainRun {
+    tokens: Vec<i32>,
+    final_state_root: [u8; 32],
+    encoded_chain: Vec<Vec<u8>>,
+    elapsed_ms: u128,
+}
+
+fn run_chain(gguf: &Path, ngl: i32, prompt_tokens: &[i32]) -> ChainRun {
     let t0 = std::time::Instant::now();
     let mut m = QwenModel::load_with_gpu_layers(gguf, 512, ngl).expect("load model");
     for &t in prompt_tokens {
         m.step(t).expect("prefill step");
     }
+    let committee =
+        LocalCommittee::new(b"iter-57e-gpu-t4", 0x57E, 3, 0, SimClock::new()).expect("comite k=3");
+    let pks = committee.public_keys();
     let mut toks = Vec::with_capacity(8);
-    for _ in 0..8 {
+    let mut chain: Vec<Receipt> = Vec::with_capacity(8);
+    let mut prev_hash = [0_u8; 32];
+    let mut final_state_root = [0_u8; 32];
+
+    for i in 0..8_u32 {
         let next = m.greedy_token();
         let next_i = i32::try_from(next).expect("token en i32");
         toks.push(next_i);
         m.step(next_i).expect("decode step");
+
+        let in_root = MerkleTree::from_data(&next_i.to_le_bytes()).root();
+        let out_root: [u8; 32] = hash(&m.canonical_state()).into();
+        final_state_root = out_root;
+        let stage = usize::try_from(i).unwrap_or(0) % pks.len();
+        let mut r = Receipt::new(
+            57,
+            i,
+            u16::try_from(stage).unwrap_or(0),
+            prev_hash,
+            in_root,
+            out_root,
+            1,
+            0,
+            0,
+        );
+        r.sign_with(&committee.stages[stage].key);
+        prev_hash = hash(&r.encode()).into();
+        chain.push(r);
     }
     let elapsed_ms = t0.elapsed().as_millis();
-    let state = m.canonical_state();
-    let out_root: [u8; 32] = hash(&state).into();
-    let payload: Vec<u8> = toks.iter().flat_map(|t| t.to_le_bytes()).collect();
-    let in_root = MerkleTree::from_data(&payload).root();
-    let committee =
-        LocalCommittee::new(b"iter-57e-gpu-t4", 0x57E, 3, 0, SimClock::new()).expect("comite k=3");
-    let mut r = Receipt::new(57, 0, 0, [0_u8; 32], in_root, out_root, 8, 0, 0);
-    r.sign_with(&committee.stages[0].key);
-    assert!(r
-        .verify_signature(&committee.stages[0].key.verifying_key())
-        .is_ok());
-    (toks, out_root, r.encode().to_vec(), elapsed_ms)
+
+    verify_chain_with_keys(&chain, &pks).expect("cadena válida con verify_chain_with_keys");
+    // Check negativo: alterar la firma del primer receipt rompe la cadena.
+    let mut tampered = chain.clone();
+    tampered[0].out_root[0] ^= 0xFF;
+    assert!(verify_chain_with_keys(&tampered, &pks).is_err());
+
+    let encoded_chain = chain.iter().map(|r| r.encode().to_vec()).collect();
+    ChainRun {
+        tokens: toks,
+        final_state_root,
+        encoded_chain,
+        elapsed_ms,
+    }
 }
 
 #[test]
@@ -66,18 +105,22 @@ fn gpu_offload_en_comite() {
         .expect("tokenize");
     drop(prompt_src);
 
-    let (cpu_toks, cpu_root, cpu_rcpt, cpu_ms) = run_once(&gguf, 0, &prompt_tokens);
-    let (gpu_toks, gpu_root, gpu_rcpt, gpu_ms) = run_once(&gguf, ngl, &prompt_tokens);
-    let exact_toks = cpu_toks == gpu_toks;
-    let exact_rcpt = cpu_rcpt == gpu_rcpt;
+    let cpu = run_chain(&gguf, 0, &prompt_tokens);
+    let gpu = run_chain(&gguf, ngl, &prompt_tokens);
+    let exact_toks = cpu.tokens == gpu.tokens;
+    let exact_root = cpu.final_state_root == gpu.final_state_root;
+    let exact_chain = cpu.encoded_chain == gpu.encoded_chain;
     eprintln!(
-        "MOEV_FFI_GPU_CHECK ngl={ngl} prompt_len={} cpu_ms={cpu_ms} gpu_ms={gpu_ms}",
-        prompt_tokens.len()
+        "MOEV_FFI_GPU_CHECK ngl={ngl} prompt_len={} cpu_ms={} gpu_ms={}",
+        prompt_tokens.len(),
+        cpu.elapsed_ms,
+        gpu.elapsed_ms
     );
-    eprintln!("CPU_TOKENS={cpu_toks:?}");
-    eprintln!("GPU_TOKENS={gpu_toks:?}");
+    eprintln!("CPU_TOKENS={:?}", cpu.tokens);
+    eprintln!("GPU_TOKENS={:?}", gpu.tokens);
     eprintln!("EXACT_TOKENS={exact_toks}");
-    eprintln!("EXACT_STATE_ROOT={}", cpu_root == gpu_root);
-    eprintln!("EXACT_RECEIPT={exact_rcpt}");
-    assert_eq!(gpu_toks.len(), 8);
+    eprintln!("EXACT_STATE_ROOT={exact_root}");
+    eprintln!("EXACT_CHAIN={exact_chain}");
+    assert_eq!(gpu.tokens.len(), 8);
+    assert_eq!(gpu.encoded_chain.len(), 8);
 }
