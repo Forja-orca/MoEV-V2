@@ -158,7 +158,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-60-audit");
+    assert_eq!(v["version"], "iter-61-privacy-planner");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -1056,6 +1056,65 @@ async fn audit_endpoints_challenge_verdict_kind4_y_negativos() {
         StatusCode::BAD_REQUEST
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn privacy_tier_y_hardware_class_headers_fail_closed() {
+    let st = state(1_000_000, 60, Arc::new(FakeBackend { tokens: 5 }));
+    let key = generar_key(&st);
+    let router = app(st);
+    let body = serde_json::json!({
+        "model": "tiny",
+        "messages": [{"role": "user", "content": "hola"}],
+        "max_tokens": 8,
+    });
+
+    // Tier A sin quote TEE real -> rechazado fail-closed (400).
+    let req_a = Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("authorization", format!("Bearer {key}"))
+        .header("content-type", "application/json")
+        .header("x-privacy-tier", "tier-a")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    assert_eq!(
+        router.clone().oneshot(req_a).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // X-Hardware-Class inválido -> 400.
+    let req_hw = Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("authorization", format!("Bearer {key}"))
+        .header("content-type", "application/json")
+        .header("x-hardware-class", "quantum-chip")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    assert_eq!(
+        router.clone().oneshot(req_hw).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Tier B + gpu-t4 -> 200 con declaración honesta de límites.
+    let req_ok = Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("authorization", format!("Bearer {key}"))
+        .header("content-type", "application/json")
+        .header("x-privacy-tier", "tier-b")
+        .header("x-hardware-class", "gpu-t4")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let res = router.oneshot(req_ok).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = body_json(res).await;
+    assert_eq!(v["privacy_tier"], "tier-b");
+    assert_eq!(v["requested_hardware_class"], "gpu-t4");
+    assert!(v["privacy_disclosure"]
+        .as_str()
+        .is_some_and(|s| s.contains("2507.16372")));
 }
 
 #[test]
