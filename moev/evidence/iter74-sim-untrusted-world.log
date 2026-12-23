@@ -1,0 +1,75 @@
+=== iter-74 simulation 2026-12-23T18:31:28Z ===
+=== 1. Leviathan Exact Speculative Decoding + DISCO Bandwidth ===
+k=4, alpha=0.7: b_naive=3.8000, b_exact=2.7731, overestimation=37.0%
+  RTT= 10ms -> naive=  27.7ms/tok  exact=  37.9ms/tok
+  RTT= 20ms -> naive=  51.3ms/tok  exact=  70.4ms/tok
+  RTT= 50ms -> naive= 122.4ms/tok  exact= 167.7ms/tok
+  RTT=100ms -> naive= 240.8ms/tok  exact= 330.0ms/tok
+  RTT=150ms -> naive= 359.2ms/tok  exact= 492.3ms/tok
+DISCO (V=151936, k=4): full_logits=1,215,488 B vs index+scalar=32 B (37,984x reduction)
+
+=== 2. TOPLOC + VeriLLM OHV Fraud Detection & Expected Profit ===
+  cheated=  1: p_detect=  2.0%, EV_attacker=  -188.0 mCU
+  cheated= 10: p_detect= 18.3%, EV_attacker= -1709.3 mCU
+  cheated= 50: p_detect= 63.6%, EV_attacker= -5758.3 mCU
+  cheated=200: p_detect= 98.2%, EV_attacker= -7424.1 mCU
+TOPLOC proof footprint: 258 B vs 262,144 B raw activations (1,016x reduction)
+VeriLLM weight-load ratio (512 tok): 0.20% (batch prefill vs decode)
+
+=== 3. Altruistic Zero-GPU Economy + µCU Rounding + Sybil Resistance ===
+Micro-worker (500 tasks x 0.4 mCU): legacy_floor=0 mCU vs uCU_accum=200 mCU
+Altruistic pool (2% of 1000-node gross): 288.0 CU/h -> 120 requests/user/h for 200 zero-GPU users
+Sybil (100 IDs, pow_bits=16): hashes=6,553,600, unverified_reward=0.0, probe_bond_at_risk=100000 mCU
+
+=== 4. Halda/ECT Scheduling, Stochastic MBB & NAT Hole-Punching ===
+assign_het (80TF + 3x0.8TF, 20x1TF): naive_makespan=1.250s vs ECT_makespan=0.250s (5.0x faster)
+MBB buffer>15 prob (lam=100.0, W=2.0s): at mu=lam -> 96.6%, at mu=121.2 -> 4.0%
+NAT P2P connectivity (2000 consumer pairs): direct_QUIC=71.7%, relay_fallback=28.3%, connected=100.0%
+
+=== 5. HotStuff-2 Adversarial Trace (n=4, f=1, v=0->v=1) ===
+Forked commit possible? pre_fix=True (P0 CONFIRMED), post_fix=False (BLOCKED)
+
+=== 6. TOPLOC TPLC1 over F_{2^31-1}, Exponent Boundary & Dedup ===
+TPLC1 F_p=2147483647 (dim=151,936): k=4, horner_exact=True, off_peak_diff=True, bytes=59
+Exponent boundary: |1.999-2.001|=1 qsteps (<=8 OK), |1.0-4.0|=512 qsteps (>8 REJECT)
+Duplicate-index attack ([3,3,3,3]): unique_overlap=250‰ (<750‰ REJECT)
+
+=== 7. HotStuff-2 Premature View Bump vs 2f+1 NewView Quorum & Leader Guard ===
+Pre-fix (200 epochs): view_splits=200, spoof_leader_accepted=200
+Post-fix (200 epochs): view_splits=0, spoof_leader_accepted=0
+
+=== 8. CTSH1 Persistence & External .hwm Monotonic Anti-Rollback (R-28) ===
+HWM=(64, 6889649cb9d6…): truncate_32=False, fork_64=False, grow_80_consistent=True
+
+=== 9. TOPLOC Stuffing & Truncation Attacks (PR-M, iter-70) ===
+Truncation (1/16): pre_fix_accept=True, post_fix_accept=False
+Stuffing (256/16): pre_fix_accept=True, post_fix_accept=False
+
+=== 10. Daemon View-Change Liveness under f=1 (PR-N, iter-71) ===
+n=4, f=1, quorum=3: pre_fix_seen=2 (advance=False), post_fix_seen=3 (advance=True)
+
+=== 11. drand quicknet Persistence Budget & SHA-256 Pre-Filter (PR-O, iter-72) ===
+DRND1 (93 B): naive_3s=28,800/day (2615.6 KiB/d) vs epoch_60s=1,440/day (130.8 KiB/d, 20x reduction)
+1,000 forged beacons CPU: pairing_first=1501.0ms vs sha256_first=1.0ms (1,501x faster reject)
+
+=== 12. CTLF1 Persist-Before-Commit (ENOSPC) & SSE Empty-Frame Cap (PR-O) ===
+CTLF1 contiguous after ENOSPC: pre_fix=False (BRICKED), post_fix=True (CLEAN)
+SSE empty-frame DoS (cap=64): pre_fix_stopped=False, post_fix_stopped=True at 64
+
+=== 13. Contribución voluntaria honesta: ocioso por defecto + opt-in (ADR-026, iter-74) ===
+consent=0 -> 0 tok/d, CU=0
+idle-only (default) -> 14,000,000 tok/d (14.0 h/d); uso activo intacto
+opt-in   0% de uso activo -> 14,000,000 tok/d (14.00 h/d)
+opt-in   5% de uso activo -> 14,500,000 tok/d (14.50 h/d)
+opt-in  25% de uso activo -> 16,500,000 tok/d (16.50 h/d)
+opt-in 100% de uso activo -> 24,000,000 tok/d (24.00 h/d)
+antigua regla fija 1% de 24 h -> 240,000 tok/d (retirada)
+CU/día: idle-only=241,920,000 mCU; opt-in 100%=414,720,000 mCU (lineal sobre lo donado)
+Landauer (300 K) = 2.871e-21 J/op; CMOS 1 pJ/op = 3.5e+08x el piso (el margen no justifica un tope porcentual)
+
+SIMULATE_UNTRUSTED_WORLD_PASS
+SIM_EXIT=0
+Landauer (300 K) = 2.871e-21 J/op; CMOS 1 pJ/op = 3.5e+08x el piso (el margen no justifica un tope porcentual)
+
+SIMULATE_UNTRUSTED_WORLD_PASS
+SIM_O_EXIT=0

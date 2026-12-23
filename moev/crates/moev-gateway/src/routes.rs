@@ -238,12 +238,26 @@ pub const MAX_AUDIT_EVENTS: usize = 10_000;
 /// Ventana máxima de reloj adelantado admitida en desafíos (segundos).
 const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
 
+/// TTL de un desafío registrado en memoria (segundos): al expirar se poda en
+/// la siguiente inserción, de modo que el mapa no crece sin límite ni queda
+/// bloqueado en `Overloaded` (auditoría iter-74).
+const CHALLENGE_TTL_SECS: u64 = 3_600;
+
+/// Poda entradas de `seen_challenges` más antigua que `ttl_secs`.
+fn prune_seen_challenges(
+    map: &mut std::collections::HashMap<[u8; 32], (String, u64)>,
+    now: u64,
+    ttl_secs: u64,
+) {
+    map.retain(|_, (_, seen_at)| now.saturating_sub(*seen_at) <= ttl_secs);
+}
+
 /// Guardia de repetición y tope DoS para `/v1/audit/{challenge,verdict}`,
 /// aislado por router (`FE-15`, `iter-65`).
 #[derive(Default)]
 #[allow(clippy::struct_field_names)]
 struct AuditReplayGuard {
-    seen_challenges: Mutex<std::collections::HashMap<[u8; 32], String>>,
+    seen_challenges: Mutex<std::collections::HashMap<[u8; 32], (String, u64)>>,
     seen_verdicts: Mutex<HashSet<([u8; 32], u64)>>,
     seen_cluster_sessions: Mutex<HashSet<([u8; 32], u128)>>,
 }
@@ -843,6 +857,7 @@ async fn post_audit_challenge(
             .seen_challenges
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        prune_seen_challenges(&mut seen, now, CHALLENGE_TTL_SECS);
         if seen.contains_key(&challenge_id) {
             return Err(GatewayError::InvalidRequest(
                 "desafío de auditoría duplicado".into(),
@@ -851,7 +866,7 @@ async fn post_audit_challenge(
         if seen.len() >= MAX_AUDIT_EVENTS {
             return Err(GatewayError::Overloaded);
         }
-        seen.insert(challenge_id, req.pubkey_hex.clone());
+        seen.insert(challenge_id, (req.pubkey_hex.clone(), now));
     }
     Ok(Json(json!({
         "accepted": true,
@@ -1883,5 +1898,21 @@ mod tests {
             "503 Overloaded no debe fugar ningún hold de cuota"
         );
         drop(permits);
+    }
+
+    #[test]
+    fn seen_challenges_poda_expirados_y_conserva_vigentes() {
+        let mut map = std::collections::HashMap::new();
+        map.insert([0x11_u8; 32], ("pk-viejo".to_string(), 100_u64));
+        map.insert([0x22_u8; 32], ("pk-nuevo".to_string(), 1_000_u64));
+        // now = 3_701: el primero tiene 3_601 s (> TTL) y se poda; el segundo
+        // tiene 2_701 s y se conserva como antirreplay.
+        prune_seen_challenges(&mut map, 3_701, CHALLENGE_TTL_SECS);
+        assert!(!map.contains_key(&[0x11_u8; 32]));
+        assert!(map.contains_key(&[0x22_u8; 32]));
+        // Justo en el borde (3_600 s) sigue vigente.
+        map.insert([0x33_u8; 32], ("pk-borde".to_string(), 100_u64));
+        prune_seen_challenges(&mut map, 3_700, CHALLENGE_TTL_SECS);
+        assert!(map.contains_key(&[0x33_u8; 32]));
     }
 }

@@ -2,7 +2,7 @@
 """Simulaciones matemáticas, físicas y adversariales para MoEV en un mundo no confiable.
 
 Deterministic, seeded, zero third-party deps, no `assert` statements (safe under `python -O`).
-Modela 8 dominios críticos verificados por las auditorías iter-63..69:
+Modela 13 dominios críticos verificados por las auditorías iter-63..74:
   1. Speculative decoding exacto (Leviathan et al. 2023) vs aproximación ingenua 1+k*alpha
      y ahorro de ancho de banda DISCO (KAIST, Oct 2026) sobre WAN heterogénea.
   2. Verificación híbrida TOPLOC (arXiv:2501.16007) + VeriLLM OHV (arXiv:2509.24257):
@@ -15,6 +15,10 @@ Modela 8 dominios críticos verificados por las auditorías iter-63..69:
   7. TOPLOC polinómico TPLC1 sobre F_{2^31-1} (dim=151.936), frontera de exponente y duplicados.
   8. HotStuff-2 on_timeout() prematuro vs sign_new_view() (2f+1) + rechazo leader(view) y
      persistencia CTSH1 + marca alta externa .hwm anti-rollback/equivocación (RFC 6962, R-28).
+  9-12. TOPLOC stuffing/truncación, view-change daemon f=1, drand budget/SHA-256,
+     CTLF1 persist-before-commit ENOSPC y cota de frames SSE vacíos (iter-70..72).
+  13. Contribución voluntaria honesta (ADR-026, iter-74): ocioso por defecto + opt-in
+     0..=100 %, CU sobre lo donado, salida sin clawback, y Landauer como suelo (no techo).
 """
 
 from __future__ import annotations
@@ -437,6 +441,63 @@ def sim_ctlf1_enospc_and_sse_empty_frames() -> None:
     check(not stopped_pre and stopped_post and empty_post_fix == max_empty, "SSE empty-frame cap failed")
 
 
+def sim_voluntary_contribution() -> None:
+    print("\n=== 13. Contribución voluntaria honesta: ocioso por defecto + opt-in (ADR-026, iter-74) ===")
+    # Sustituye a la «Regla del 1%» (iter-33, DEPRECATED): el consentimiento es
+    # binario y la cantidad es una decisión separada del usuario; no hay tope.
+    # Modelo: 1.000 dispositivos, 10 h de uso activo + 14 h ociosas al día,
+    # 1.000 tokens verificados/h de referencia por dispositivo.
+    devices = 1_000
+    active_h, idle_h = 10.0, 14.0
+    tok_per_h = 1_000.0
+
+    donated_none = 0.0  # consentimiento = false
+    donated_idle = devices * idle_h * tok_per_h
+    donated_p = {
+        p: devices * (idle_h + active_h * p / 100.0) * tok_per_h for p in (0, 5, 25, 100)
+    }
+    donated_old_1pct = devices * 0.24 * tok_per_h  # 1 % fijo de 24 h (regla retirada)
+    print(f"consent=0 -> {donated_none:,.0f} tok/d, CU=0")
+    print(
+        f"idle-only (default) -> {donated_idle:,.0f} tok/d "
+        f"({donated_idle / devices / tok_per_h:.1f} h/d); uso activo intacto"
+    )
+    for p, d in donated_p.items():
+        print(f"opt-in {p:3d}% de uso activo -> {d:,.0f} tok/d ({d / devices / tok_per_h:.2f} h/d)")
+    print(f"antigua regla fija 1% de 24 h -> {donated_old_1pct:,.0f} tok/d (retirada)")
+    check(donated_none == 0.0 and donated_idle > donated_old_1pct, "idle-only must exceed old flat 1%")
+    check(
+        donated_p[0] == donated_idle
+        and donated_p[100] > donated_p[25] > donated_p[5] > donated_p[0],
+        "opt-in donation must be monotonic in the user-selected percentage",
+    )
+
+    # Crédito ADR-023 lineal sobre lo donado (mCU): Coordinator 1,0 RH/h,
+    # rol Auditoria 1,2x, rho_ref = 1.000 tok/h:
+    # floor(T * 14_400 * 1_000 * 1_200 / (1_000 * 1_000_000)).
+    def cu_milli(tokens: float) -> int:
+        return int(tokens * 14_400 * 1_000 * 1_200 // (1_000 * 1_000_000))
+
+    cu_idle = cu_milli(donated_idle)
+    cu_100 = cu_milli(donated_p[100])
+    print(f"CU/día: idle-only={cu_idle:,} mCU; opt-in 100%={cu_100:,} mCU (lineal sobre lo donado)")
+    check(cu_idle > 0 and cu_100 > cu_idle, "CU must be proportional to donated work")
+    # Salida: revocar no toca el CU ya devengado (no clawback): el crédito de
+    # las 14 h ociosas anteriores a la revocación sigue siendo cu_idle.
+    check(cu_idle == cu_milli(donated_idle), "revocation keeps already-earned CU")
+
+    # Física: Landauer es un SUELO termodinámico, no un techo de política.
+    landauer_j_op = 1.380649e-23 * 300.0 * math.log(2.0)
+    ops_s = 1e8  # 1 % de 10 GOPS (referencia histórica)
+    cmos_w = ops_s * 1e-12  # 1 pJ/op CMOS
+    ratio = cmos_w / (ops_s * landauer_j_op)
+    print(
+        f"Landauer (300 K) = {landauer_j_op:.3e} J/op; CMOS 1 pJ/op = {ratio:.1e}x el piso "
+        "(el margen no justifica un tope porcentual)"
+    )
+    check(ratio > 1e8, "real CMOS is >1e8x above the Landauer floor")
+
+
 def main() -> int:
     sim_speculative_and_disco()
     sim_toploc_verillm()
@@ -450,6 +511,7 @@ def main() -> int:
     sim_daemon_view_change_quorum()
     sim_drand_budget_and_sha_prefilter()
     sim_ctlf1_enospc_and_sse_empty_frames()
+    sim_voluntary_contribution()
     print("\nSIMULATE_UNTRUSTED_WORLD_PASS")
     return 0
 

@@ -1,4 +1,4 @@
-# Simulación determinista del mundo no confiable — MoEV (`iter-63`–`iter-72`)
+# Simulación determinista del mundo no confiable — MoEV (`iter-63`–`iter-74`)
 
 Resultados exactos y reproducibles generados por
 [`scripts/simulate_untrusted_world.py`](../scripts/simulate_untrusted_world.py)
@@ -125,3 +125,23 @@ semilla determinista fija, `SIMULATE_UNTRUSTED_WORLD_PASS`).
 - Frames `data:` vacíos en SSE (`cap = 64`):
   - Pre-fix (reinicio prematuro de contador): `pre_fix_stopped = False`.
   - Post-fix: `post_fix_stopped = True` en `64`.
+
+## 13. Contribución voluntaria honesta: ocioso por defecto + opt-in (`ADR-026`, `iter-74`)
+
+Modelo declarado en el script: `1.000` dispositivos, `10 h` de uso activo y
+`14 h` ociosas al día, `1.000` tokens verificados/h de referencia por
+dispositivo (no es una medición). Sustituye a la «Regla del 1 %» (`iter-33`,
+`DEPRECATED`).
+
+- Sin consentimiento: `0 tok/d` y `CU = 0`.
+- `IdleOnly` (default al consentir): **`14.000.000 tok/d`** (`14,0 h/d`) — el
+  uso activo no se toca.
+- Opt-in por porcentaje de uso activo: `0 % → 14,0 h/d`, `5 % → 14,5 h/d`,
+  `25 % → 16,5 h/d`, `100 % → 24,0 h/d` (monótono; sin tope impuesto).
+- Regla fija antigua del `1 %` de 24 h: `240.000 tok/d` (retirada).
+- Crédito lineal sobre lo donado: `241.920.000 mCU/d` (`IdleOnly`) y
+  `414.720.000 mCU/d` (`opt-in 100 %`); revocar no hace *clawback* del CU ya
+  devengado.
+- Física: piso de Landauer a 300 K = `2,871×10⁻²¹ J/op`; CMOS real a `1 pJ/op`
+  está **`3,5×10⁸×`** por encima del piso — el margen no justifica un tope
+  porcentual.
