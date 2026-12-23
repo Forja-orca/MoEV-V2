@@ -109,10 +109,11 @@ impl ResourceUnit {
     }
 }
 
-/// Clase de hardware para `ADR-023` (en milli-RH por hora `mRH/h`).
+/// Clase de hardware para `ADR-023` (CPU) y `ADR-024` (GPU calibrada,
+/// en milli-RH por hora `mRH/h`).
 ///
-/// Las clases GPU se reservan para `ADR-024` (`iter-57`) una vez calibradas
-/// con mediciones reales `-ngl`.
+/// Solo `GpuT4` está medida en silicio real (`iter-57b`); `L4` y `A100`
+/// quedan reservadas en `ADR-024` hasta medir hardware real.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HardwareClass {
     /// Coordinador ligero sin pesos residentes (`1,0 RH/h`).
@@ -124,6 +125,8 @@ pub enum HardwareClass {
     Worker8GBVram4,
     /// `16 GB` RAM + `8 GB` VRAM (`3,0 RH/h`).
     Worker16GBVram8,
+    /// `NVIDIA Tesla T4` `15 GiB` VRAM `sm_75` (`8,0 RH/h`, `ADR-024` `iter-57b`).
+    GpuT4,
 }
 
 impl HardwareClass {
@@ -135,6 +138,7 @@ impl HardwareClass {
             Self::Worker8GB => 1_500,
             Self::Worker8GBVram4 => 2_000,
             Self::Worker16GBVram8 => 3_000,
+            Self::GpuT4 => 8_000,
         }
     }
 
@@ -146,11 +150,12 @@ impl HardwareClass {
             Self::Worker8GB => "worker-8gb",
             Self::Worker8GBVram4 => "worker-8gb-vram4",
             Self::Worker16GBVram8 => "worker-16gb-vram8",
+            Self::GpuT4 => "gpu-t4",
         }
     }
 
     /// Parsea la clase desde texto (`coordinator`, `worker-8gb`,
-    /// `worker-8gb-vram4`, `worker-16gb-vram8`).
+    /// `worker-8gb-vram4`, `worker-16gb-vram8`, `gpu-t4`).
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
         match s {
@@ -158,10 +163,16 @@ impl HardwareClass {
             "worker-8gb" => Some(Self::Worker8GB),
             "worker-8gb-vram4" => Some(Self::Worker8GBVram4),
             "worker-16gb-vram8" => Some(Self::Worker16GBVram8),
+            "gpu-t4" => Some(Self::GpuT4),
             _ => None,
         }
     }
 }
+
+/// Rendimiento de referencia calibrado en `Tesla T4` (`OLMoE-1B`, `pp512`, `iter-57b`).
+pub const GPU_T4_OLMOE_PREFILL_TOK_H: u64 = 14_723_299;
+/// Rendimiento de referencia calibrado en `Tesla T4` (`OLMoE-1B`, `tg128`, `iter-57b`).
+pub const GPU_T4_OLMOE_DECODE_TOK_H: u64 = 708_733;
 
 /// Especificación efectiva de hardware de un nodo (`ADR-023`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1201,5 +1212,69 @@ mod tests {
             Some(HardwareClass::Worker16GBVram8)
         );
         assert_eq!(HardwareClass::parse("gpu-h100"), None);
+    }
+
+    #[test]
+    fn gpu_t4_prefill_decode_parity_1_to_1_and_no_unmeasured_classes() {
+        let t4 = NodeHardware::new(HardwareClass::GpuT4, false);
+        assert_eq!(t4.rh_per_hour_mille(), 8_000);
+        assert_eq!(HardwareClass::parse("gpu-t4"), Some(HardwareClass::GpuT4));
+        assert_eq!(HardwareClass::GpuT4.as_str(), "gpu-t4");
+        // ADR-024: L4/A100 reservadas hasta medir silicio real.
+        assert_eq!(HardwareClass::parse("gpu-l4"), None);
+        assert_eq!(HardwareClass::parse("gpu-a100"), None);
+
+        let prefill = cu_emitido_rh_milli(
+            GPU_T4_OLMOE_PREFILL_TOK_H,
+            GPU_T4_OLMOE_PREFILL_TOK_H,
+            t4,
+            Rol::Prefill,
+        );
+        let decode = cu_emitido_rh_milli(
+            GPU_T4_OLMOE_DECODE_TOK_H,
+            GPU_T4_OLMOE_DECODE_TOK_H,
+            t4,
+            Rol::Decode,
+        );
+        assert_eq!(prefill, 115_200);
+        assert_eq!(decode, 115_200);
+        assert_eq!(prefill, decode);
+    }
+
+    #[test]
+    fn gpu_t4_mixed_cluster_conservation_and_cpu_untouched() {
+        let coord = NodeHardware::new(HardwareClass::Coordinator, false);
+        let t4 = NodeHardware::new(HardwareClass::GpuT4, false);
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        // Clúster mixto: Coord (1,0) + T4 (8,0) + Worker8GB (1,5) = 10,5 RH -> 151.200 mCU/h.
+        let alloc = distribuir_cluster_cu(
+            151_200,
+            &[
+                ClusterMember {
+                    node_id: 0,
+                    hw: coord,
+                    rol: Rol::Coordinator,
+                },
+                ClusterMember {
+                    node_id: 1,
+                    hw: t4,
+                    rol: Rol::Decode,
+                },
+                ClusterMember {
+                    node_id: 2,
+                    hw: w8,
+                    rol: Rol::Prefill,
+                },
+            ],
+            scaled_coord_bonus_mille(2),
+        )
+        .expect("mixed");
+        let sum: u64 = alloc.shares.iter().map(|(_, s)| *s).sum();
+        assert_eq!(alloc.gross_milli, alloc.net_pool_milli + alloc.fee_milli);
+        assert_eq!(alloc.net_pool_milli, sum + alloc.dust_milli);
+        // La GPU T4 (8,0 RH) debe recibir estrictamente más que el Worker8GB (1,5 RH).
+        assert!(alloc.shares[1].1 > alloc.shares[2].1 * 5);
+        // CPU-only ADR-023 intacto.
+        assert_eq!(HardwareClass::Worker8GB.rh_per_hour_mille(), 1_500);
     }
 }

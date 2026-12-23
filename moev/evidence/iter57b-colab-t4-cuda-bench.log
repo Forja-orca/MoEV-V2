@@ -1,0 +1,47 @@
+===== IDENTIDAD Y ENTORNO (2026-12-23T03:08:25Z) =====
+source: Google Colab Pro runtime GPU (verified via screenshot final_step_651.png)
+gpu: Tesla T4, 15360 MiB total, 14913 MiB free, driver 580.82.07, compute_cap 7.5 (sm_75)
+cpu: Intel(R) Xeon(R) CPU @ 2.00GHz (2 vCPU, 1 core / 2 threads)
+ram: 12 GiB total (11 GiB available)
+disk: 236 GiB free
+llama_cpp_commit: 7de1119facdc7d8184594929e9182774beaf16c4
+cmake_flags: -DBUILD_SHARED_LIBS=OFF -DGGML_CUDA=ON -DGGML_RPC=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=ON -DLLAMA_BUILD_SERVER=ON -DCMAKE_BUILD_TYPE=Release
+static_libs: libggml-cuda.a (103M), libllama.a (12M)
+build_ok: 1
+model_file: olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+model_size_bytes: 4213512672
+model_sha256_verified: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f (OK)
+
+===== CUDA BENCH (-ngl 99, pp512/pp2048/tg128, r=5) =====
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 14912 MiB):
+  Device 0: Tesla T4, compute capability 7.5, VMM: yes, VRAM: 14912 MiB
+{"build_commit": "7de1119fa", "build_number": 1, "cpu_info": "Intel(R) Xeon(R) CPU @ 2.00GHz", "gpu_info": "Tesla T4", "backends": "CUDA", "model_filename": "olmoe-1b-7b-0924-instruct-q4_k_m.gguf", "model_type": "olmoe A1.7B Q4_K - Medium", "model_size": 4211730432, "model_n_params": 6919161856, "n_batch": 2048, "n_ubatch": 512, "n_threads": 1, "cpu_mask": "0x0", "cpu_strict": false, "poll": 50, "type_k": "f16", "type_v": "f16", "n_gpu_layers": 99, "n_cpu_moe": 0, "split_mode": "layer", "main_gpu": 0, "no_kv_offload": false, "flash_attn": -1, "devices": "auto", "tensor_split": "0.00", "tensor_buft_overrides": "none", "load_mode": "auto", "lazy_mode": "auto", "embeddings": false, "no_op_offload": 0, "no_host": false, "repack": true, "fit_target": 0, "fit_min_ctx": 0, "n_prompt": 512, "n_gen": 0, "n_depth": 0, "test_time": "2026-12-23T03:08:12Z", "avg_ns": 125590146, "stddev_ns": 8237557, "avg_ts": 4089.805396, "stddev_ts": 248.854925, "samples_ns": [ 140030092, 119582334, 124079329, 122671799, 121587178 ],"samples_ts": [ 3656.36, 4281.57, 4126.39, 4173.74, 4210.97 ]}
+{"build_commit": "7de1119fa", "build_number": 1, "cpu_info": "Intel(R) Xeon(R) CPU @ 2.00GHz", "gpu_info": "Tesla T4", "backends": "CUDA", "model_filename": "olmoe-1b-7b-0924-instruct-q4_k_m.gguf", "model_type": "olmoe A1.7B Q4_K - Medium", "model_size": 4211730432, "model_n_params": 6919161856, "n_batch": 2048, "n_ubatch": 512, "n_threads": 1, "cpu_mask": "0x0", "cpu_strict": false, "poll": 50, "type_k": "f16", "type_v": "f16", "n_gpu_layers": 99, "n_cpu_moe": 0, "split_mode": "layer", "main_gpu": 0, "no_kv_offload": false, "flash_attn": -1, "devices": "auto", "tensor_split": "0.00", "tensor_buft_overrides": "none", "load_mode": "auto", "lazy_mode": "auto", "embeddings": false, "no_op_offload": 0, "no_host": false, "repack": true, "fit_target": 0, "fit_min_ctx": 0, "n_prompt": 2048, "n_gen": 0, "n_depth": 0, "test_time": "2026-12-23T03:08:13Z", "avg_ns": 512745725, "stddev_ns": 2530116, "avg_ts": 3994.260095, "stddev_ts": 19.659899, "samples_ns": [ 513618459, 510783893, 510219242, 512544401, 516562633 ],"samples_ts": [ 3987.4, 4009.52, 4013.96, 3995.75, 3964.67 ]}
+{"build_commit": "7de1119fa", "build_number": 1, "cpu_info": "Intel(R) Xeon(R) CPU @ 2.00GHz", "gpu_info": "Tesla T4", "backends": "CUDA", "model_filename": "olmoe-1b-7b-0924-instruct-q4_k_m.gguf", "model_size": 4211730432, "model_n_params": 6919161856, "n_batch": 2048, "n_ubatch": 512, "n_threads": 1, "cpu_mask": "0x0", "cpu_strict": false, "poll": 50, "type_k": "f16", "type_v": "f16", "n_gpu_layers": 99, "n_cpu_moe": 0, "split_mode": "layer", "main_gpu": 0, "no_kv_offload": false, "flash_attn": -1, "devices": "auto", "tensor_split": "0.00", "tensor_buft_overrides": "none", "load_mode": "auto", "lazy_mode": "auto", "embeddings": false, "no_op_offload": 0, "no_host": false, "repack": true, "fit_target": 0, "fit_min_ctx": 0, "n_prompt": 0, "n_gen": 128, "n_depth": 0, "test_time": "2026-12-23T03:08:16Z", "avg_ns": 650206701, "stddev_ns": 5116057, "avg_ts": 196.870272, "stddev_ts": 1.556484, "samples_ns": [ 642209992, 650211972, 649427218, 655507771, 653676552 ],"samples_ts": [ 199.312, 196.859, 197.097, 195.268, 195.815 ]}
+
+===== CPU BENCH (-ngl 0, pp512/tg64, r=3, Xeon 2 vCPU) =====
+{"build_commit": "7de1119fa", "build_number": 1, "cpu_info": "Intel(R) Xeon(R) CPU @ 2.00GHz", "gpu_info": "Tesla T4", "backends": "CUDA", "model_filename": "olmoe-1b-7b-0924-instruct-q4_k_m.gguf", "model_type": "olmoe A1.7B Q4_K - Medium", "model_size": 4211730432, "model_n_params": 6919161856, "n_batch": 2048, "n_ubatch": 512, "n_threads": 2, "cpu_mask": "0x0", "cpu_strict": false, "poll": 50, "type_k": "f16", "type_v": "f16", "n_gpu_layers": 0, "n_cpu_moe": 0, "split_mode": "layer", "main_gpu": 0, "no_kv_offload": false, "flash_attn": -1, "devices": "auto", "tensor_split": "0.00", "tensor_buft_overrides": "none", "load_mode": "auto", "lazy_mode": "auto", "embeddings": false, "no_op_offload": 0, "no_host": false, "repack": true, "fit_target": 0, "fit_min_ctx": 0, "n_prompt": 512, "n_gen": 0, "n_depth": 0, "test_time": "2026-12-23T03:08:21Z", "avg_ns": 897749501, "stddev_ns": 32064140, "avg_ts": 570.801389, "stddev_ts": 20.431933, "samples_ns": [ 898693951, 865223598, 929330956 ],"samples_ts": [ 569.716, 591.755, 550.934 ]}
+{"build_commit": "7de1119fa", "build_number": 1, "cpu_info": "Intel(R) Xeon(R) CPU @ 2.00GHz", "gpu_info": "Tesla T4", "backends": "CUDA", "model_filename": "olmoe-1b-7b-0924-instruct-q4_k_m.gguf", "model_type": "olmoe A1.7B Q4_K - Medium", "model_size": 4211730432, "model_n_params": 6919161856, "n_batch": 2048, "n_ubatch": 512, "n_threads": 2, "cpu_mask": "0x0", "cpu_strict": false, "poll": 50, "type_k": "f16", "type_v": "f16", "n_gpu_layers": 0, "n_cpu_moe": 0, "split_mode": "layer", "main_gpu": 0, "no_op_offload": 0, "no_host": false, "repack": true, "fit_target": 0, "fit_min_ctx": 0, "n_prompt": 0, "n_gen": 64, "n_depth": 0, "test_time": "2026-12-23T03:08:25Z", "avg_ns": 6818482137, "stddev_ns": 3739585302, "avg_ts": 9.960260, "stddev_ts": 2.690596, "samples_ns": [ 5539845899, 9337944725, 5577655787 ],"samples_ts": [ 11.5527, 6.85376, 11.4744 ]}
+
+===== CUDA SERVER SMOKE (-ngl 99, c=2048, raw /completion sin plantilla chat) =====
+memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+4421 MiB, 10492 MiB, 8 %
+prompt_eval: 117.34 ms / 11 tokens (93.74 tok/s)
+eval: 132.88 ms / 16 tokens (112.89 tok/s)
+total: 250.22 ms / 27 tokens
+graphs_reused: 15
+graph_reallocs: 0 / 0
+note: raw /completion sin chat_template OLMo produjo continuacion cruda; objetivo del smoke era medir offload CUDA, VRAM y timings HTTP.
+
+===== RESUMEN CALIBRACION =====
+gpu_pp512_tok_s=4089.81 gpu_pp512_tok_h=14723299
+gpu_pp2048_tok_s=3994.26 gpu_pp2048_tok_h=14379336
+gpu_tg128_tok_s=196.87 gpu_tg128_tok_h=708733
+cpu_pp512_tok_s=570.80 cpu_pp512_tok_h=2054885
+cpu_tg64_tok_s=9.96 cpu_tg64_tok_h=35857
+speedup_prefill_vs_2vcpu=7.17x
+speedup_decode_vs_2vcpu=19.77x
+speedup_decode_vs_local_xeon16t_24_63=7.99x
+ratio_pp512_tg_cpu=57.31x
+ratio_pp512_tg_gpu=20.77x
+BENCH57B_DONE=1
