@@ -21,8 +21,193 @@ use std::collections::BTreeSet;
 
 const CLUSTER_ID_DOMAIN: &[u8] = b"MOEV-CLUSTER-1";
 const SHARD_DOMAIN: &[u8] = b"MOEV-SHARD-1";
+const SHARD_DOMAIN_V2: &[u8] = b"MOEV-SHARD-2";
+const SHARD_V2_MAGIC: &[u8; 5] = b"SHRD2";
 const CLUSTER_RCPT_DOMAIN: &[u8] = b"MOEV-CLUSTER-RCPT-1";
 const RECORD_MAGIC: &[u8; 5] = b"CLCR1";
+
+/// Modo honesto de atestación de un shard (`PR-K`, `iter-68`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttestationMode {
+    /// Ejecución nativa verificada en proceso vía `moev-ffi`.
+    NativeFfi = 0,
+    /// Sidecar envolviendo `ggml-rpc-server` loopback (no inspecciona pesos/KV).
+    RpcSidecar = 1,
+    /// Auto-declarado por el operador (sin prueba independiente).
+    SelfReported = 2,
+}
+
+impl AttestationMode {
+    /// Convierte el tag binario de `SHRD2`.
+    #[must_use]
+    pub const fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            0 => Some(Self::NativeFfi),
+            1 => Some(Self::RpcSidecar),
+            2 => Some(Self::SelfReported),
+            _ => None,
+        }
+    }
+
+    /// Nombre canónico expuesto en API/JSON.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NativeFfi => "native-ffi",
+            Self::RpcSidecar => "rpc-sidecar",
+            Self::SelfReported => "self-reported",
+        }
+    }
+}
+
+/// Comprobante de shard V2 (`MOEV-SHARD-2` / `SHRD2`): vincula `work_root`
+/// (`TOPLOC` / raíz Merkle de activaciones) y [`AttestationMode`] explícito.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShardReceiptV2 {
+    pub base: ShardReceipt,
+    pub work_root: [u8; 32],
+    pub attestation_mode: AttestationMode,
+}
+
+impl ShardReceiptV2 {
+    /// Bytes canónicos firmables con separación de dominio `MOEV-SHARD-2`.
+    #[must_use]
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(145);
+        b.extend_from_slice(SHARD_DOMAIN_V2);
+        b.extend_from_slice(&self.base.cluster_id);
+        b.extend_from_slice(&self.base.session_id.to_le_bytes());
+        b.extend_from_slice(&self.base.node_id.to_le_bytes());
+        b.push(hw_tag(self.base.hw.class));
+        b.push(u8::from(self.base.hw.tee_tier_a));
+        b.push(rol_tag(self.base.rol));
+        b.extend_from_slice(&self.base.layer_start.to_le_bytes());
+        b.extend_from_slice(&self.base.layer_end.to_le_bytes());
+        b.extend_from_slice(&self.base.cu_earned_milli.to_le_bytes());
+        b.extend_from_slice(&self.base.ts_secs.to_le_bytes());
+        b.extend_from_slice(&self.work_root);
+        b.push(self.attestation_mode as u8);
+        b
+    }
+
+    /// Crea y firma un `ShardReceiptV2`.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign(
+        cluster_id: [u8; 32],
+        session_id: u128,
+        node_id: u64,
+        hw: NodeHardware,
+        rol: Rol,
+        layer_start: u16,
+        layer_end: u16,
+        cu_earned_milli: u64,
+        ts_secs: u64,
+        work_root: [u8; 32],
+        attestation_mode: AttestationMode,
+        key: &SigningKey,
+    ) -> Self {
+        let mut r = Self {
+            base: ShardReceipt {
+                cluster_id,
+                session_id,
+                node_id,
+                hw,
+                rol,
+                layer_start,
+                layer_end,
+                cu_earned_milli,
+                ts_secs,
+                pubkey: key.verifying_key().to_bytes(),
+                sig: [0_u8; 64],
+            },
+            work_root,
+            attestation_mode,
+        };
+        r.base.sig = key.sign(&r.canonical_bytes()).to_bytes();
+        r
+    }
+
+    /// Verifica la firma `MOEV-SHARD-2` con `verify_strict`.
+    ///
+    /// # Errors
+    /// Error si la clave pública o firma son inválidas.
+    pub fn verify(&self) -> Result<(), String> {
+        let vk =
+            VerifyingKey::from_bytes(&self.base.pubkey).map_err(|_| "pubkey shard v2 inválida")?;
+        let sig = Signature::from_bytes(&self.base.sig);
+        vk.verify_strict(&self.canonical_bytes(), &sig)
+            .map_err(|_| "firma shard v2 inválida".to_string())
+    }
+
+    /// Codificación binaria canónica `SHRD2` (233 B exactos).
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(233);
+        out.extend_from_slice(SHARD_V2_MAGIC);
+        out.extend_from_slice(&self.base.cluster_id);
+        out.extend_from_slice(&self.base.session_id.to_le_bytes());
+        out.extend_from_slice(&self.base.node_id.to_le_bytes());
+        out.push(hw_tag(self.base.hw.class));
+        out.push(u8::from(self.base.hw.tee_tier_a));
+        out.push(rol_tag(self.base.rol));
+        out.extend_from_slice(&self.base.layer_start.to_le_bytes());
+        out.extend_from_slice(&self.base.layer_end.to_le_bytes());
+        out.extend_from_slice(&self.base.cu_earned_milli.to_le_bytes());
+        out.extend_from_slice(&self.base.ts_secs.to_le_bytes());
+        out.extend_from_slice(&self.work_root);
+        out.push(self.attestation_mode as u8);
+        out.extend_from_slice(&self.base.pubkey);
+        out.extend_from_slice(&self.base.sig);
+        out
+    }
+
+    /// Decodificación estricta `SHRD2` (213 B exactos — sin bytes extra).
+    ///
+    /// # Errors
+    /// Error si magic, longitud, tags o firma fallan.
+    pub fn decode_strict(buf: &[u8]) -> Result<Self, String> {
+        const LEN: usize = 5 + 32 + 16 + 8 + 3 + 2 + 2 + 8 + 8 + 32 + 1 + 32 + 64;
+        if buf.len() != LEN || &buf[..5] != SHARD_V2_MAGIC {
+            return Err("registro SHRD2 inválido".into());
+        }
+        let cluster_id: [u8; 32] = buf[5..37].try_into().map_err(|_| "cluster_id")?;
+        let session_id = u128::from_le_bytes(buf[37..53].try_into().map_err(|_| "session_id")?);
+        let node_id = u64::from_le_bytes(buf[53..61].try_into().map_err(|_| "node_id")?);
+        let hw_class = hw_from_tag(buf[61]).ok_or("hw_class inválido")?;
+        if buf[62] > 1 {
+            return Err("tee_tier_a inválido".into());
+        }
+        let rol = rol_from_tag(buf[63]).ok_or("rol inválido")?;
+        let layer_start = u16::from_le_bytes(buf[64..66].try_into().map_err(|_| "layer_start")?);
+        let layer_end = u16::from_le_bytes(buf[66..68].try_into().map_err(|_| "layer_end")?);
+        let cu_earned_milli = u64::from_le_bytes(buf[68..76].try_into().map_err(|_| "cu")?);
+        let ts_secs = u64::from_le_bytes(buf[76..84].try_into().map_err(|_| "ts")?);
+        let work_root: [u8; 32] = buf[84..116].try_into().map_err(|_| "work_root")?;
+        let attestation_mode = AttestationMode::from_tag(buf[116]).ok_or("attestation_mode")?;
+        let pubkey: [u8; 32] = buf[117..149].try_into().map_err(|_| "pubkey")?;
+        let sig: [u8; 64] = buf[149..213].try_into().map_err(|_| "sig")?;
+        let rec = Self {
+            base: ShardReceipt {
+                cluster_id,
+                session_id,
+                node_id,
+                hw: NodeHardware::new(hw_class, buf[62] == 1),
+                rol,
+                layer_start,
+                layer_end,
+                cu_earned_milli,
+                ts_secs,
+                pubkey,
+                sig,
+            },
+            work_root,
+            attestation_mode,
+        };
+        rec.verify()?;
+        Ok(rec)
+    }
+}
 
 /// Calcula `cluster_id = BLAKE3("MOEV-CLUSTER-1" || coord_id || len || sorted(workers) || model)`.
 ///
@@ -236,6 +421,7 @@ pub struct ClusterReceipt {
     pub coordinator_sig: [u8; 64],
 }
 
+#[allow(clippy::too_many_lines)]
 fn validate_shards_and_alloc(
     cluster_id: [u8; 32],
     session_id: u128,
@@ -283,6 +469,12 @@ fn validate_shards_and_alloc(
                     s.node_id
                 ));
             }
+            if s.layer_start != 0 || s.layer_end != 0 {
+                return Err(format!(
+                    "shard coordinador debe declarar capas 0..0 (recibido {}..{})",
+                    s.layer_start, s.layer_end
+                ));
+            }
         } else {
             worker_ids.push(s.node_id);
             if s.layer_end <= s.layer_start {
@@ -313,8 +505,14 @@ fn validate_shards_and_alloc(
     if expected_cid != cluster_id {
         return Err("cluster_id no coincide con compute_cluster_id(coord, workers, model)".into());
     }
-    // Verifica cobertura no solapada y contigua de capas entre workers.
+    // Verifica cobertura no solapada, contigua y arrancando en capa 0 entre workers.
     layer_ranges.sort_unstable();
+    if layer_ranges[0].0 != 0 {
+        return Err(format!(
+            "rango de capas debe empezar en 0 (empieza en {})",
+            layer_ranges[0].0
+        ));
+    }
     for pair in layer_ranges.windows(2) {
         if pair[0].1 != pair[1].0 {
             return Err(format!(
@@ -458,6 +656,14 @@ impl ClusterReceipt {
             };
             if coord_shard.pubkey != expected_coordinator_pk.to_bytes() {
                 return Err("pubkey de coordinador != shard coordinador".into());
+            }
+        } else if let Some(single) = self.shards.first() {
+            if single.node_id != self.coordinator_id
+                || single.pubkey != expected_coordinator_pk.to_bytes()
+            {
+                return Err(
+                    "shard único debe pertenecer y estar firmado por el coordinador".into(),
+                );
             }
         }
         let (alloc, root) = validate_shards_and_alloc(
@@ -680,6 +886,34 @@ impl ClusterCreditRecord {
         let max_dust = u64::try_from(participants.len()).unwrap_or(u64::MAX);
         if dust_milli > max_dust {
             return Err("dust_milli excede cota N mCU".into());
+        }
+        // PR-K (iter-68): verificar también el reparto exacto ADR-023 por
+        // participante (impide alterar pesos entre nodos manteniendo la suma).
+        let worker_count = participants
+            .iter()
+            .filter(|(_, _, r, _)| *r != Rol::Coordinator)
+            .count();
+        let expected_bonus_rate = scaled_coord_bonus_mille(worker_count);
+        let members: Vec<ClusterMember> = participants
+            .iter()
+            .map(|(nid, hw, rol, _)| ClusterMember {
+                node_id: *nid,
+                hw: *hw,
+                rol: *rol,
+            })
+            .collect();
+        let expected_alloc = distribuir_cluster_cu(gross_milli, &members, expected_bonus_rate)?;
+        if coord_bonus_milli != expected_alloc.coord_bonus_milli {
+            return Err("coord_bonus_milli no coincide con fórmula ADR-023 isqrt".into());
+        }
+        for ((nid, _, _, share), &(enid, eshare)) in
+            participants.iter().zip(expected_alloc.shares.iter())
+        {
+            if *nid != enid || *share != eshare {
+                return Err(format!(
+                    "share CLCR1 node={nid} ({share}) != reparto ADR-023 ({eshare})"
+                ));
+            }
         }
         Ok(Self {
             session_id,
@@ -964,5 +1198,201 @@ mod tests {
         let mut bad_cid = rcpt;
         bad_cid.cluster_id[0] ^= 0xFF;
         assert!(bad_cid.verify(&coord_key.verifying_key()).is_err());
+    }
+
+    #[allow(clippy::too_many_lines)]
+    #[test]
+    fn test_shard_v2_shrd2_y_cuatro_huecos_cluster_cerrados() {
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        let c_hw = NodeHardware::new(HardwareClass::Coordinator, false);
+        let coord_key = key(100);
+        let w1_key = key(1);
+        let w2_key = key(2);
+        let cid = compute_cluster_id(0, &[1, 2], "gpt-oss-20b").expect("cid");
+
+        // SHRD2 roundtrip + rechazo de mutación y modo honesto RpcSidecar.
+        let s2 = ShardReceiptV2::sign(
+            cid,
+            55,
+            1,
+            w8,
+            Rol::Decode,
+            0,
+            12,
+            20_000,
+            1_797_980_000,
+            [0xAB; 32],
+            AttestationMode::RpcSidecar,
+            &w1_key,
+        );
+        let enc = s2.encode();
+        assert_eq!(ShardReceiptV2::decode_strict(&enc).expect("shrd2 ok"), s2);
+        let mut bad = enc;
+        bad[100] ^= 0x01;
+        assert!(ShardReceiptV2::decode_strict(&bad).is_err());
+
+        // Hueco 1: coordinador con rango distinto de 0..0 rechazado.
+        let members = vec![
+            ClusterMember {
+                node_id: 0,
+                hw: c_hw,
+                rol: Rol::Coordinator,
+            },
+            ClusterMember {
+                node_id: 1,
+                hw: w8,
+                rol: Rol::Decode,
+            },
+            ClusterMember {
+                node_id: 2,
+                hw: w8,
+                rol: Rol::Decode,
+            },
+        ];
+        let alloc = distribuir_cluster_cu(57_600, &members, scaled_coord_bonus_mille(2)).unwrap();
+        let bad_coord_range = vec![
+            ShardReceipt::sign(
+                cid,
+                1,
+                0,
+                c_hw,
+                Rol::Coordinator,
+                0,
+                1,
+                alloc.shares[0].1,
+                1,
+                &coord_key,
+            ),
+            ShardReceipt::sign(
+                cid,
+                1,
+                1,
+                w8,
+                Rol::Decode,
+                0,
+                2,
+                alloc.shares[1].1,
+                1,
+                &w1_key,
+            ),
+            ShardReceipt::sign(
+                cid,
+                1,
+                2,
+                w8,
+                Rol::Decode,
+                2,
+                4,
+                alloc.shares[2].1,
+                1,
+                &w2_key,
+            ),
+        ];
+        assert!(ClusterReceipt::build_and_sign(
+            cid,
+            1,
+            0,
+            "gpt-oss-20b",
+            57_600,
+            bad_coord_range,
+            1,
+            &coord_key
+        )
+        .is_err());
+
+        // Hueco 2: workers que no arrancan en capa 0 rechazados.
+        let bad_start = vec![
+            ShardReceipt::sign(
+                cid,
+                1,
+                0,
+                c_hw,
+                Rol::Coordinator,
+                0,
+                0,
+                alloc.shares[0].1,
+                1,
+                &coord_key,
+            ),
+            ShardReceipt::sign(
+                cid,
+                1,
+                1,
+                w8,
+                Rol::Decode,
+                2,
+                4,
+                alloc.shares[1].1,
+                1,
+                &w1_key,
+            ),
+            ShardReceipt::sign(
+                cid,
+                1,
+                2,
+                w8,
+                Rol::Decode,
+                4,
+                6,
+                alloc.shares[2].1,
+                1,
+                &w2_key,
+            ),
+        ];
+        assert!(ClusterReceipt::build_and_sign(
+            cid,
+            1,
+            0,
+            "gpt-oss-20b",
+            57_600,
+            bad_start,
+            1,
+            &coord_key
+        )
+        .is_err());
+
+        // Hueco 3: single-node con clave ajena rechazado en verify().
+        let cid1 = compute_cluster_id(1, &[1], "olmoe-7b").unwrap();
+        let alloc1 = distribuir_cluster_cu(
+            21_600,
+            &[ClusterMember {
+                node_id: 1,
+                hw: w8,
+                rol: Rol::Decode,
+            }],
+            0,
+        )
+        .unwrap();
+        let single_shard = ShardReceipt::sign(
+            cid1,
+            9,
+            1,
+            w8,
+            Rol::Decode,
+            0,
+            17,
+            alloc1.shares[0].1,
+            1,
+            &w2_key,
+        );
+        let rcpt1 = ClusterReceipt::build_and_sign(
+            cid1,
+            9,
+            1,
+            "olmoe-7b",
+            21_600,
+            vec![single_shard],
+            1,
+            &coord_key,
+        )
+        .unwrap();
+        assert!(rcpt1.verify(&coord_key.verifying_key()).is_err());
+
+        // Hueco 4: CLCR1 con shares intercambiados manteniendo suma exacta rechazado.
+        let (good_rcpt, _) = build_cluster_receipt(2, w8, 57_600);
+        let mut swapped = good_rcpt.to_credit_record();
+        swapped.participants[0].3 += 10;
+        swapped.participants[1].3 -= 10;
+        assert!(ClusterCreditRecord::decode_strict(&swapped.encode()).is_err());
     }
 }

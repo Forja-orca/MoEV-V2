@@ -170,6 +170,9 @@ fn run_side(
         model
             .step(tok_i)
             .map_err(|e| format!("decode i={i}: {e}"))?;
+        if let Some(e) = model.take_error() {
+            return Err(format!("decode i={i}: error FFI diferido {e}"));
+        }
     }
     Ok((out, receipts))
 }

@@ -101,6 +101,7 @@ fn state(initial_milli: u64, per_min: u32, backend: Arc<dyn InferenceBackend>) -
             moev_gateway::routes::MAX_CONCURRENT_STREAMS,
         )),
         metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
     }
 }
 
@@ -237,6 +238,7 @@ async fn cluster_header_x_cluster_id_y_kind3_en_gateway() {
             moev_gateway::routes::MAX_CONCURRENT_STREAMS,
         )),
         metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
     };
     let router = app(st);
 
@@ -525,6 +527,7 @@ async fn gateway_quota_persiste_tras_reinicio() {
             moev_gateway::routes::MAX_CONCURRENT_STREAMS,
         )),
         metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
     };
     let key = generar_key(&st);
     let body = serde_json::json!({
@@ -922,6 +925,7 @@ async fn audit_endpoints_challenge_verdict_kind4_y_negativos() {
             moev_gateway::routes::MAX_CONCURRENT_STREAMS,
         )),
         metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
     };
     let router = app(st);
 
@@ -1145,6 +1149,7 @@ async fn iter65_hardening_tee_message_headers_imds_y_auditoria() {
             moev_gateway::routes::MAX_CONCURRENT_STREAMS,
         )),
         metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
     };
     let key = generar_key(&st);
     let router = app(st);
@@ -1470,6 +1475,7 @@ async fn chat_backend_olmo_envia_prompt_con_plantilla() {
             moev_gateway::routes::MAX_CONCURRENT_STREAMS,
         )),
         metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
     };
     let key = generar_key(&st);
     let body = serde_json::json!({
@@ -2194,6 +2200,7 @@ async fn receipt_se_consulta_desde_ledger_si_no_esta_en_memoria() {
             moev_gateway::routes::MAX_CONCURRENT_STREAMS,
         )),
         metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
     };
     let key = generar_key(&st);
     let router = app(st);
@@ -2223,6 +2230,7 @@ async fn receipt_se_consulta_desde_ledger_si_no_esta_en_memoria() {
             moev_gateway::routes::MAX_CONCURRENT_STREAMS,
         )),
         metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
     });
     let res = router2
         .oneshot(req_get(&format!("/v1/receipts/{rid}"), Some(&key)))
@@ -2823,6 +2831,7 @@ async fn r28_transparencia_persistente_y_hwm_anti_rollback() {
                 moev_gateway::routes::MAX_CONCURRENT_STREAMS,
             )),
             metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+            beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
         };
         let key = generar_key(&st);
         let router = app(st);
@@ -2895,4 +2904,223 @@ fn config_rechaza_claves_compuestas_y_metadata_dns() {
     assert!(
         GatewayConfig::load_from_str(r#"backend_url = "http://metadata.google.internal""#).is_err()
     );
+}
+
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+async fn post_cluster_receipt_verifica_claves_rechaza_merkle_cero_y_replay() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::cluster::{compute_cluster_id, ClusterReceipt, ShardReceipt};
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, HardwareClass,
+        NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-prk-cluster-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let log_path = dir.join("cluster.moevlog");
+    let key_path = dir.join("receipt.key");
+
+    let coord_key = SigningKey::from_bytes(&[0x41; 32]);
+    let w1_key = SigningKey::from_bytes(&[0x42; 32]);
+    let w2_key = SigningKey::from_bytes(&[0x43; 32]);
+    let mut worker_pks = std::collections::BTreeMap::new();
+    worker_pks.insert(0, encode_hex(coord_key.verifying_key().as_bytes()));
+    worker_pks.insert(1, encode_hex(w1_key.verifying_key().as_bytes()));
+    worker_pks.insert(2, encode_hex(w2_key.verifying_key().as_bytes()));
+
+    let cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        receipt_key_path: Some(key_path),
+        cluster_coordinator_pubkey: Some(encode_hex(coord_key.verifying_key().as_bytes())),
+        cluster_worker_pubkeys: worker_pks,
+        ..GatewayConfig::default()
+    };
+    let st = AppState::from_config(&cfg).expect("state");
+    let api_key = st.auth.generate_and_store().expect("api key");
+    let router = app(st);
+
+    // 1. `/health` reporta honestamente el fallback de beacon sin relays configurados.
+    let h_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("health");
+    let h_bytes = axum::body::to_bytes(h_res.into_body(), 65_536)
+        .await
+        .expect("body");
+    let h_json: serde_json::Value = serde_json::from_slice(&h_bytes).expect("json");
+    assert_eq!(h_json["beacon_source"], "single-gateway-blake3-fallback");
+
+    // 2. Construir un `ClusterReceipt` válido con `shards_merkle_root != 0`.
+    let cid = compute_cluster_id(0, &[1, 2], "gpt-oss-20b").expect("cid");
+    let c_hw = NodeHardware::new(HardwareClass::Coordinator, false);
+    let w_hw = NodeHardware::new(HardwareClass::Worker8GB, false);
+    let members = vec![
+        ClusterMember {
+            node_id: 0,
+            hw: c_hw,
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 1,
+            hw: w_hw,
+            rol: Rol::Decode,
+        },
+        ClusterMember {
+            node_id: 2,
+            hw: w_hw,
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(57_600, &members, scaled_coord_bonus_mille(2)).expect("alloc");
+    let s0 = ShardReceipt::sign(
+        cid,
+        77,
+        0,
+        c_hw,
+        Rol::Coordinator,
+        0,
+        0,
+        alloc.shares[0].1,
+        1_797_980_000,
+        &coord_key,
+    );
+    let s1 = ShardReceipt::sign(
+        cid,
+        77,
+        1,
+        w_hw,
+        Rol::Decode,
+        0,
+        12,
+        alloc.shares[1].1,
+        1_797_980_000,
+        &w1_key,
+    );
+    let s2 = ShardReceipt::sign(
+        cid,
+        77,
+        2,
+        w_hw,
+        Rol::Decode,
+        12,
+        24,
+        alloc.shares[2].1,
+        1_797_980_000,
+        &w2_key,
+    );
+    let rcpt = ClusterReceipt::build_and_sign(
+        cid,
+        77,
+        0,
+        "gpt-oss-20b",
+        57_600,
+        vec![s0, s1, s2],
+        1_797_980_000,
+        &coord_key,
+    )
+    .expect("rcpt");
+    assert_ne!(rcpt.shards_merkle_root, [0_u8; 32]);
+
+    let to_body = |r: &ClusterReceipt, root_hex: String| {
+        serde_json::json!({
+            "cluster_id_hex": encode_hex(&r.cluster_id),
+            "session_id": r.session_id,
+            "coordinator_id": r.coordinator_id,
+            "model_id": r.model_id,
+            "gross_milli": r.gross_milli,
+            "fee_milli": r.fee_milli,
+            "net_pool_milli": r.net_pool_milli,
+            "dust_milli": r.dust_milli,
+            "coord_bonus_milli": r.coord_bonus_milli,
+            "shards_merkle_root_hex": root_hex,
+            "ts_secs": r.ts_secs,
+            "coordinator_pubkey_hex": encode_hex(&r.coordinator_pubkey),
+            "coordinator_sig_hex": encode_hex(&r.coordinator_sig),
+            "distribution": r.distribution,
+            "shards": r.shards.iter().map(|s| serde_json::json!({
+                "cluster_id_hex": encode_hex(&s.cluster_id),
+                "session_id": s.session_id,
+                "node_id": s.node_id,
+                "hardware_class": s.hw.class.as_str(),
+                "tee_tier_a": false,
+                "rol": match s.rol {
+                    Rol::Decode => "decode",
+                    Rol::Prefill => "prefill",
+                    Rol::Frio => "frio",
+                    Rol::Auditoria => "auditoria",
+                    Rol::Coordinator => "coordinator",
+                },
+                "layer_start": s.layer_start,
+                "layer_end": s.layer_end,
+                "cu_earned_milli": s.cu_earned_milli,
+                "ts_secs": s.ts_secs,
+                "pubkey_hex": encode_hex(&s.pubkey),
+                "sig_hex": encode_hex(&s.sig),
+            })).collect::<Vec<_>>(),
+        })
+        .to_string()
+    };
+
+    // Raíz Merkle todo ceros → 400.
+    let zero_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/cluster/receipt")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {api_key}"))
+                .body(Body::from(to_body(&rcpt, "0".repeat(64))))
+                .expect("req"),
+        )
+        .await
+        .expect("res");
+    assert_eq!(zero_res.status(), StatusCode::BAD_REQUEST);
+
+    // Recibo válido → 200.
+    let good_body = to_body(&rcpt, encode_hex(&rcpt.shards_merkle_root));
+    let ok_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/cluster/receipt")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {api_key}"))
+                .body(Body::from(good_body.clone()))
+                .expect("req"),
+        )
+        .await
+        .expect("res");
+    assert_eq!(ok_res.status(), StatusCode::OK);
+
+    // Replay del mismo `(cluster_id, session_id)` → 400.
+    let replay_res = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/cluster/receipt")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {api_key}"))
+                .body(Body::from(good_body))
+                .expect("req"),
+        )
+        .await
+        .expect("res");
+    assert_eq!(replay_res.status(), StatusCode::BAD_REQUEST);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

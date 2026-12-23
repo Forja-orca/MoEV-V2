@@ -172,6 +172,12 @@ pub struct GatewayConfig {
     /// para `/v1/audit/{challenge,verdict}`. Vacía = modo demo (se marca
     /// `auditor_pubkey_registered: false` en las respuestas).
     pub audit_allowed_pubkeys: Vec<String>,
+    /// Clave pública Ed25519 pineada del coordinador para `POST /v1/cluster/receipt`.
+    pub cluster_coordinator_pubkey: Option<String>,
+    /// Claves públicas Ed25519 pineadas por `node_id` (`"1" = "<64 hex>"`) para shards.
+    pub cluster_worker_pubkeys: std::collections::BTreeMap<u64, String>,
+    /// Relays HTTPS de `drand quicknet` (vacío = solo fallback honesto BLAKE3 local).
+    pub drand_relays: Vec<String>,
 }
 
 impl Default for GatewayConfig {
@@ -201,6 +207,9 @@ impl Default for GatewayConfig {
             cluster_active_nodes: 1,
             cluster_rh_per_hour_mille: None,
             audit_allowed_pubkeys: Vec::new(),
+            cluster_coordinator_pubkey: None,
+            cluster_worker_pubkeys: std::collections::BTreeMap::new(),
+            drand_relays: Vec::new(),
         }
     }
 }
@@ -211,6 +220,7 @@ impl GatewayConfig {
     /// # Errors
     /// Bind no-loopback sin `allow_remote_bind`, lista de modelos vacía
     /// o puerto reservado/0.
+    #[allow(clippy::too_many_lines)]
     pub fn validate(&self) -> Result<(), GatewayError> {
         if !self.bind.is_loopback() && !self.allow_remote_bind {
             return Err(GatewayError::Config(
@@ -282,6 +292,34 @@ impl GatewayConfig {
                 ));
             }
         }
+        if let Some(pk) = &self.cluster_coordinator_pubkey {
+            if crate::receipts::decode_hex::<32>(pk).is_none() {
+                return Err(GatewayError::Config(format!(
+                    "cluster_coordinator_pubkey inválida (64 hex minúsculas): {pk}"
+                )));
+            }
+        }
+        for (nid, pk) in &self.cluster_worker_pubkeys {
+            if crate::receipts::decode_hex::<32>(pk).is_none() {
+                return Err(GatewayError::Config(format!(
+                    "cluster_worker_pubkeys[{nid}] inválida (64 hex minúsculas)"
+                )));
+            }
+        }
+        for relay in &self.drand_relays {
+            if !relay.starts_with("https://") {
+                return Err(GatewayError::Config(format!(
+                    "drand_relays exige https://: {relay}"
+                )));
+            }
+            if let Some(host) = extract_url_host(relay) {
+                if is_blocked_backend_host(&host) {
+                    return Err(GatewayError::Config(format!(
+                        "drand_relays bloqueado por política SSRF/IMDS: {host}"
+                    )));
+                }
+            }
+        }
         for pk_hex in &self.audit_allowed_pubkeys {
             let Some(bytes) = crate::receipts::decode_hex::<32>(pk_hex) else {
                 return Err(GatewayError::Config(
@@ -318,6 +356,7 @@ impl GatewayConfig {
     /// `quota_initial_milli = …` plano en vez de `[quota] initial_milli`, o
     /// `moed = "volatile"`) rechaza el arranque en vez de ignorarse en
     /// silencio (iter-51).
+    #[allow(clippy::too_many_lines)]
     pub fn load_from_str(raw: &str) -> Result<Self, GatewayError> {
         let value: toml::Value = raw
             .parse()
@@ -414,6 +453,22 @@ impl GatewayConfig {
         if let Some(pks) = f.audit_allowed_pubkeys {
             c.audit_allowed_pubkeys = pks;
         }
+        if let Some(cpk) = f.cluster_coordinator_pubkey {
+            c.cluster_coordinator_pubkey = Some(cpk);
+        }
+        if let Some(wpks) = f.cluster_worker_pubkeys {
+            for (k, v) in wpks {
+                let nid: u64 = k.parse().map_err(|_| {
+                    GatewayError::Config(format!(
+                        "clave node_id inválida en cluster_worker_pubkeys: {k}"
+                    ))
+                })?;
+                c.cluster_worker_pubkeys.insert(nid, v);
+            }
+        }
+        if let Some(relays) = f.drand_relays {
+            c.drand_relays = relays;
+        }
         c.validate()?;
         Ok(c)
     }
@@ -482,6 +537,9 @@ struct ConfigFile {
     cluster_active_nodes: Option<usize>,
     cluster_rh_per_hour_mille: Option<u64>,
     audit_allowed_pubkeys: Option<Vec<String>>,
+    cluster_coordinator_pubkey: Option<String>,
+    cluster_worker_pubkeys: Option<std::collections::BTreeMap<String, String>>,
+    drand_relays: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -160,6 +160,9 @@ fn run_side(model: &mut BonsaiModel, committee: &LocalCommittee, tokens: &[i32])
         model
             .step(tok_i)
             .map_err(|e| format!("decode i={i}: {e}"))?;
+        if let Some(e) = model.take_error() {
+            return Err(format!("decode i={i}: error FFI diferido {e}"));
+        }
     }
     let estado = model.canonical_state();
     Ok((out, receipts, estado))

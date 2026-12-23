@@ -494,6 +494,24 @@ impl QwenModel {
         }
         out
     }
+
+    /// Extrae la huella compacta `TOPLOC` de los `k` logits de mayor magnitud (`PR-K`).
+    #[must_use]
+    pub fn toploc_proof(&self, k: usize) -> moev_core::toploc::TopLocProof {
+        moev_core::toploc::extract_toploc(&self.logits, k)
+    }
+
+    /// Construye la prueba polinómica `TPLC1` sobre $\mathbb{F}_{2^{31}-1}$ (`PR-K`).
+    ///
+    /// # Errors
+    /// [`moev_core::CoreError`] si los logits están vacíos o `k` es inválido.
+    pub fn toploc_poly_proof(
+        &self,
+        k: usize,
+    ) -> Result<moev_core::toploc::TopLocPolyProof, moev_core::CoreError> {
+        let proof = self.toploc_proof(k);
+        moev_core::toploc::TopLocPolyProof::from_proof(&proof)
+    }
 }
 
 impl Drop for QwenModel {

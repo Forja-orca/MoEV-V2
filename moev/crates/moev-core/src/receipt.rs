@@ -21,6 +21,11 @@ pub const RECEIPT_LEN: usize = 193;
 pub const RECEIPT_BODY_LEN: usize = 129;
 /// Valor máximo de `fee` representable en 3 bytes LE (`u24`).
 pub const MAX_RECEIPT_FEE: u32 = 0x00FF_FFFF;
+/// Bit de bandera: `flags & FLAG_RECOMPUTE` obliga a recomputo completo.
+pub const FLAG_RECOMPUTE: u16 = 1 << 0;
+/// Bit de bandera (`PR-K`, `iter-68`): el paso compromete una prueba `TOPLOC`/`TPLC1`
+/// en `out_root` manteniendo intacto `RECEIPT_LEN = 193`.
+pub const FLAG_TOPLOC_COMMIT: u16 = 1 << 1;
 /// Desplazamiento del `prev_hash` dentro del cuerpo.
 const PREV_HASH_OFF: usize = 22;
 
