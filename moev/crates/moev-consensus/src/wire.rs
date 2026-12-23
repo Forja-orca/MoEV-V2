@@ -92,10 +92,16 @@ impl From<&QC> for WireQC {
     }
 }
 
+/// Cota de votos aceptados en un `WireQC` recibido por red (`ADR-022`, anti-OOM).
+pub const MAX_QC_VOTES: usize = 1024;
+
 impl TryFrom<WireQC> for QC {
     type Error = ConsensusError;
 
     fn try_from(w: WireQC) -> Result<Self, Self::Error> {
+        if w.votes.len() > MAX_QC_VOTES {
+            return Err(ConsensusError::NoQuorum);
+        }
         Ok(Self {
             block: fixed(&w.block)?,
             height: w.height,

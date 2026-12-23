@@ -150,8 +150,14 @@ fn no_doble_voto_misma_altura_tras_qc() {
         proposer: NodeId(1),
     };
 
-    // R1 (que ya votó A en el QC) emite voto para A'(1) con firma VÁLIDA.
+    // ADR-022: un voto sobre un bloque desconocido se rechaza (anti-OOM).
     let re_voto = c.vote_from(1, &fork.hash(), 1);
+    assert_eq!(
+        c.state.on_vote(&re_voto),
+        Err(ConsensusError::InvalidProposal)
+    );
+    // Insertar el fork en el mapa de bloques conocidos para probar doble voto.
+    c.state.blocks.insert(fork.hash(), fork.clone());
     let err = c
         .state
         .on_vote(&re_voto)
@@ -377,8 +383,14 @@ fn byzantine_single_fork_vote_does_not_stall_liveness() {
     };
     assert_ne!(honest.hash(), fork.hash());
 
-    // El bizantino (R3) vota primero por el fork (firma válida).
+    // El bizantino (R3) vota primero por el fork: si es desconocido se rechaza;
+    // si es conocido, queda en su propio bucket sin bloquear `honest`.
     let byz_vote = c.vote_from(3, &fork.hash(), 1);
+    assert_eq!(
+        c.state.on_vote(&byz_vote),
+        Err(ConsensusError::InvalidProposal)
+    );
+    c.state.blocks.insert(fork.hash(), fork.clone());
     assert_eq!(c.state.on_vote(&byz_vote), Ok(None));
 
     // Ahora los 3 honestos (R0, R1, R2) votan por `honest` → debe formar QC.
@@ -460,7 +472,7 @@ fn apply_view_change_rechaza_high_qc_fabricado() {
 
     assert_eq!(
         c.state.apply_view_change(&vc),
-        Err(ConsensusError::NoQuorum)
+        Err(ConsensusError::BadSignature)
     );
     assert_eq!(
         c.state.view, prev_view,
@@ -471,11 +483,27 @@ fn apply_view_change_rechaza_high_qc_fabricado() {
         "high_qc no debe cambiar ante QC fabricado"
     );
 
+    // Firmando explícitamente un high_qc sin quórum -> NoQuorum.
+    vc = other
+        .state
+        .sign_new_view(prev_view + 1, NodeId(1), &other.keys[3]);
+    let mut forged_state = other.state.clone();
+    forged_state.high_qc = Some(QC {
+        block: [0xEE; HASH_LEN],
+        height: 999_999,
+        votes: Vec::new(),
+    });
+    let vc_no_quorum = forged_state.sign_new_view(prev_view + 1, NodeId(1), &other.keys[3]);
+    assert_eq!(
+        c.state.apply_view_change(&vc_no_quorum),
+        Err(ConsensusError::NoQuorum)
+    );
+
     // También debe rechazar un QC con quórum nominal pero una firma inválida.
     let fake_hash = [0xDD; HASH_LEN];
     let mut bad_vote = other.vote_from(2, &fake_hash, 999_999);
     bad_vote.sig[0] ^= 0xAA;
-    vc.high_qc = Some(QC {
+    forged_state.high_qc = Some(QC {
         block: fake_hash,
         height: 999_999,
         votes: vec![
@@ -484,12 +512,14 @@ fn apply_view_change_rechaza_high_qc_fabricado() {
             bad_vote,
         ],
     });
+    let vc_bad_qc_sig = forged_state.sign_new_view(prev_view + 1, NodeId(1), &other.keys[3]);
     assert_eq!(
-        c.state.apply_view_change(&vc),
+        c.state.apply_view_change(&vc_bad_qc_sig),
         Err(ConsensusError::BadSignature)
     );
     assert_eq!(c.state.view, prev_view);
     assert_eq!(c.state.high_qc, prev_qc);
+    let _ = vc;
 }
 
 /// iter-46: `on_qc` debe rechazar votos firmados correctamente pero emitidos

@@ -23,11 +23,13 @@ pub struct CommitteeCandidate {
     pub score: u32,
 }
 
-/// Etapa del comité: clave, slab de capas y reloj compartido.
+/// Etapa del comité: clave, `node_id` real (si procede), slab de capas y reloj compartido.
 #[derive(Debug, Clone)]
 pub struct StageCommittee {
     /// Índice de etapa (0..k).
     pub stage: u16,
+    /// Identificador de nodo asignado a la etapa (`iter-59a`).
+    pub node_id: u64,
     /// Primera capa del slab (inclusiva).
     pub from_layer: usize,
     /// Última capa del slab (exclusiva).
@@ -99,6 +101,7 @@ impl LocalCommittee {
                 let key = SigningKey::from_bytes(blake3::hash(&input).as_bytes());
                 StageCommittee {
                     stage: u16::try_from(s).unwrap_or(0),
+                    node_id: 0xA11CE,
                     from_layer: 0,
                     to_layer: 0,
                     key,
@@ -219,7 +222,10 @@ impl LocalCommittee {
                 .then_with(|| a.node_id.cmp(&b.node_id))
         });
         let selected_ids: Vec<u64> = list.into_iter().take(k).map(|c| c.node_id).collect();
-        let committee = Self::new_for_class(seed, session_id, k, stage_base, clock, hw_class)?;
+        let mut committee = Self::new_for_class(seed, session_id, k, stage_base, clock, hw_class)?;
+        for (stage, &nid) in committee.stages.iter_mut().zip(selected_ids.iter()) {
+            stage.node_id = nid;
+        }
         Ok((committee, selected_ids))
     }
 
@@ -255,7 +261,7 @@ impl LocalCommittee {
     ) -> crate::receipt::Receipt {
         let s = &self.stages[stage];
         let mut receipt = crate::receipt::Receipt::new(
-            0xA11CE,
+            s.node_id,
             round,
             s.stage,
             prev_hash,

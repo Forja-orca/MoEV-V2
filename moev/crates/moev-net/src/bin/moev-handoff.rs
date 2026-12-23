@@ -46,7 +46,7 @@ use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
 use blake3::Hasher;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use moev_core::model::{Model, ModelConfig, TinyModel};
 use moev_net::frame::{read_msg, send_msg};
 
@@ -138,10 +138,42 @@ fn b3(parts: &[&[u8]]) -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
-fn hex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2)
-        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).expect("hex"))
-        .collect()
+fn slice_exact<'a>(
+    buf: &'a [u8],
+    start: usize,
+    end: usize,
+    label: &str,
+) -> Result<&'a [u8], String> {
+    buf.get(start..end)
+        .ok_or_else(|| format!("{label}: frame truncado ({} < {end})", buf.len()))
+}
+
+fn array32(buf: &[u8], start: usize, label: &str) -> Result<[u8; 32], String> {
+    let s = slice_exact(buf, start, start + 32, label)?;
+    s.try_into().map_err(|_| format!("{label}: no 32 B"))
+}
+
+fn u64_le_at(buf: &[u8], start: usize, label: &str) -> Result<u64, String> {
+    let s = slice_exact(buf, start, start + 8, label)?;
+    Ok(u64::from_le_bytes(s.try_into().expect("8 B exactos")))
+}
+
+fn u32_le_at(buf: &[u8], start: usize, label: &str) -> Result<u32, String> {
+    let s = slice_exact(buf, start, start + 4, label)?;
+    Ok(u32::from_le_bytes(s.try_into().expect("4 B exactos")))
+}
+
+fn hex(s: &str) -> Result<Vec<u8>, String> {
+    if !s.len().is_multiple_of(2) {
+        return Err("hex con longitud impar".to_string());
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    for i in 0..s.len() / 2 {
+        let byte = u8::from_str_radix(&s[2 * i..2 * i + 2], 16)
+            .map_err(|_| format!("hex inválido en offset {}", 2 * i))?;
+        out.push(byte);
+    }
+    Ok(out)
 }
 
 fn hex_of(bytes: &[u8]) -> String {
@@ -217,8 +249,12 @@ fn wire_verify(m: &WireMsg, tag: &[u8; 4], pub_key: &VerifyingKey) -> bool {
     let mut payload = Vec::with_capacity(4 + m.body.len());
     payload.extend_from_slice(&m.tag);
     payload.extend_from_slice(&m.body);
-    let sig = Signature::from_bytes(m.sig.as_slice().try_into().expect("64 B"));
-    pub_key.verify(&payload, &sig).is_ok()
+    let Ok(sig_bytes) = <[u8; 64]>::try_from(m.sig.as_slice()) else {
+        return false;
+    };
+    let sig = Signature::from_bytes(&sig_bytes);
+    // FC-06: verify_strict rechaza firmas maleables (RFC 8032).
+    pub_key.verify_strict(&payload, &sig).is_ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -253,8 +289,8 @@ fn load_peers(path: &str) -> Result<Vec<Peer>, String> {
                 .parse()
                 .map_err(|e| format!("línea {}: {e}", i + 1))?,
             endpoint: parts[1].to_string(),
-            pin: hex(parts[2]),
-            pubkey: hex(parts[3]),
+            pin: hex(parts[2]).map_err(|e| format!("línea {} pin: {e}", i + 1))?,
+            pubkey: hex(parts[3]).map_err(|e| format!("línea {} pubkey: {e}", i + 1))?,
         });
     }
     if peers.is_empty() {
@@ -268,7 +304,7 @@ fn load_peers(path: &str) -> Result<Vec<Peer>, String> {
 // ---------------------------------------------------------------------------
 
 fn role_keygen(seed_hex: &str) -> Result<(), String> {
-    let seed = hex(seed_hex);
+    let seed = hex(seed_hex)?;
     if seed.len() != 32 {
         return Err("--seed-hex exige 64 dígitos hex".to_string());
     }
@@ -353,7 +389,7 @@ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
     put_u64(me.cluster_id, &mut ob);
     put_u32(CU_POR_RECEIPT * RONDAS, &mut ob);
     ob.push(35); // carga actual (%)
-    ob.extend_from_slice(&hex(PIN_TINY_HEX));
+    ob.extend_from_slice(&hex(PIN_TINY_HEX)?);
     put_u64(11_000, &mut ob);
     send_flush(&mut writer, &wire_signed(&TAG_OFFER, ob, &key_b))?;
     eprintln!("B: MHQY verificado, MHCO enviado");
@@ -364,12 +400,12 @@ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
         return Err("MHRQ con firma o tag inválido".to_string());
     }
     let body = &req.body;
-    let handoff_id = u64::from_le_bytes(body[0..8].try_into().expect("layout"));
-    let session_id = u64::from_le_bytes(body[8..16].try_into().expect("layout"));
-    let pin_req: &[u8; 32] = body[16..48].try_into().expect("layout");
-    let in_root_a: [u8; 32] = body[48..80].try_into().expect("layout");
-    let pin = hex(PIN_TINY_HEX);
-    if pin_req != pin.as_slice() {
+    let handoff_id = u64_le_at(body, 0, "MHRQ.handoff_id")?;
+    let session_id = u64_le_at(body, 8, "MHRQ.session_id")?;
+    let pin_req = array32(body, 16, "MHRQ.pin")?;
+    let in_root_a = array32(body, 48, "MHRQ.in_root")?;
+    let pin = hex(PIN_TINY_HEX)?;
+    if pin_req.as_slice() != pin.as_slice() {
         return Err("pin del request != pin del cluster B (9ee36184…)".to_string());
     }
     // [4] HandoffOffer (eco del request_digest)
@@ -380,6 +416,7 @@ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
     put_u16(1, &mut offer_body);
     put_u64(13_000, &mut offer_body);
     offer_body.extend_from_slice(&request_digest);
+    let offer_digest = b3(&[b"MHHD", &offer_body]);
     send_flush(
         &mut writer,
         &wire_signed(&TAG_HANDOFF_OFFER, offer_body, &key_b),
@@ -387,10 +424,15 @@ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     eprintln!("B: MHRQ verificado (sess {session_id} handoff {handoff_id}), MHHD enviado");
 
-    // [5] HandoffAccept → firma de A verificada; punto sin retorno
+    // [5] HandoffAccept → firma de A verificada y offer_digest enlazado; punto sin retorno
     let acc = read_msg::<WireMsg>(&mut reader).map_err(|e| e.to_string())?;
     if !wire_verify(&acc, &TAG_ACCEPT, &pub_a) {
         return Err("MHAC con firma o tag inválido".to_string());
+    }
+    let acc_handoff = u64_le_at(&acc.body, 0, "MHAC.handoff_id")?;
+    let acc_offer_digest = array32(&acc.body, 8, "MHAC.offer_digest")?;
+    if acc_handoff != handoff_id || acc_offer_digest != offer_digest {
+        return Err("MHAC: handoff_id o offer_digest no coinciden con MHHD".to_string());
     }
     eprintln!("B: MHAC verificado — ejecutando tramo");
 
@@ -439,7 +481,7 @@ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
         peer_a.cluster_id,
         me.cluster_id,
         &request_digest,
-        pin_req,
+        &pin_req,
         &det,
         &chain_digest,
         count,
@@ -477,7 +519,7 @@ fn role_cluster_b(peers: &[Peer], seed: [u8; 32]) -> Result<(), String> {
     if !wire_verify(&st, &TAG_SETTLE, &pub_a) {
         return Err("MHST con firma o tag inválido".to_string());
     }
-    let anchor_id_settled = &st.body[8..40];
+    let anchor_id_settled = slice_exact(&st.body, 8, 40, "MHST.anchor_id")?;
     if anchor_id_settled != b3(&[&anchor]).as_slice() {
         return Err("settle: anchor_id != anchor emitido".to_string());
     }
@@ -504,7 +546,7 @@ fn role_gateway(
         .ok_or("el --id no está en el fichero de peers")?;
     let pub_a = key_a.verifying_key();
     let _ = pub_a;
-    let pin = hex(PIN_TINY_HEX);
+    let pin = hex(PIN_TINY_HEX)?;
 
     // [1] CapacityQuery al directorio (TCP real)
     let dir_stream = TcpStream::connect(dir).map_err(|e| format!("connect {dir}: {e}"))?;
@@ -573,7 +615,7 @@ fn role_gateway(
     if !wire_verify(&hoffer, &TAG_HANDOFF_OFFER, &pub_b) {
         return Err("MHHD con firma o tag inválido".to_string());
     }
-    let eco = &hoffer.body[22..54];
+    let eco = slice_exact(&hoffer.body, 22, 54, "MHHD.request_digest")?;
     if eco != request_digest.as_slice() {
         return Err("MHHD: request_digest no coincide con el eco".to_string());
     }
@@ -601,10 +643,11 @@ fn role_gateway(
         if r.len() != RECEIPT_LEN {
             return Err(format!("receipt {i}: {} B != 193", r.len()));
         }
-        let (rb, rsig) = (r[..129].to_vec(), r[129..].to_vec());
-        let sig = Signature::from_bytes(rsig.as_slice().try_into().expect("64"));
+        let rb = slice_exact(r, 0, 129, "receipt.body")?;
+        let rsig = slice_exact(r, 129, RECEIPT_LEN, "receipt.sig")?;
+        let sig = Signature::from_bytes(rsig.try_into().expect("64"));
         pub_b
-            .verify(&rb, &sig)
+            .verify_strict(rb, &sig)
             .map_err(|_| "receipt: firma de B inválida")?;
         if i == 0 {
             if r[22..54] != [0_u8; 32] {
@@ -629,25 +672,46 @@ fn role_gateway(
         .map(|r| r.as_slice())
         .collect::<Vec<_>>());
     let anchor = &bundle.anchor;
-    if anchor.len() != 256 || anchor[0..4] != *b"MHAN" {
+    if anchor.len() != 256 || anchor.get(0..4) != Some(b"MHAN".as_slice()) {
         return Err("anchor ilegible (len/magic)".to_string());
     }
-    let adigest = &anchor[136..168];
+    let a_session = u64_le_at(anchor, 8, "anchor.session")?;
+    let a_handoff = u64_le_at(anchor, 16, "anchor.handoff")?;
+    let a_cluster_a = u64_le_at(anchor, 24, "anchor.cluster_a")?;
+    let a_cluster_b = u64_le_at(anchor, 32, "anchor.cluster_b")?;
+    let a_req_digest = array32(anchor, 40, "anchor.request_digest")?;
+    let a_pin = array32(anchor, 72, "anchor.pin")?;
+    let adigest = slice_exact(anchor, 136, 168, "anchor.chain_digest")?;
+    let a_count = u64_le_at(anchor, 168, "anchor.count")?;
+    if a_session != session
+        || a_handoff != handoff_id
+        || a_cluster_a != me.cluster_id
+        || a_cluster_b != entry.cluster_id
+        || a_req_digest != request_digest
+        || a_pin.as_slice() != pin.as_slice()
+        || a_count != bundle.receipts.len() as u64
+    {
+        return Err(
+            "anchor: metadatos de sesión/handoff/clusters/pin/count no coinciden".to_string(),
+        );
+    }
     if adigest != chain_digest.as_slice() {
         return Err("anchor: chain_digest != bundle".to_string());
     }
-    let acu = u32::from_le_bytes(anchor[176..180].try_into().expect("layout"));
-    let cu_sum: u32 = bundle
-        .receipts
-        .iter()
-        .map(|r| u32::from_le_bytes(r[18..22].try_into().expect("layout")))
-        .sum();
+    let acu = u32_le_at(anchor, 176, "anchor.cu_used")?;
+    let mut cu_sum: u32 = 0;
+    for r in &bundle.receipts {
+        cu_sum = cu_sum
+            .checked_add(u32_le_at(r, 18, "receipt.cu_used")?)
+            .ok_or("overflow sumando cu_used")?;
+    }
     if acu != cu_sum {
         return Err("anchor: cu_used_total != Σ receipts".to_string());
     }
-    let anchor_sig = Signature::from_bytes(anchor[192..].try_into().expect("64"));
+    let anchor_sig_bytes = slice_exact(anchor, 192, 256, "anchor.sig")?;
+    let anchor_sig = Signature::from_bytes(anchor_sig_bytes.try_into().expect("64"));
     pub_b
-        .verify(&anchor[..192], &anchor_sig)
+        .verify_strict(slice_exact(anchor, 0, 192, "anchor.body")?, &anchor_sig)
         .map_err(|_| "anchor: firma de B inválida")?;
     println!("  [6/7] HandoffReceiptBundle verificado: {} receipts, cu_total={acu}, anchor de B firma OK", bundle.receipts.len());
 
@@ -725,49 +789,43 @@ fn main() -> std::process::ExitCode {
         role = args[i].clone();
         i += 1;
     }
+    let next_arg = |i: &mut usize, flag: &str| -> Result<String, String> {
+        *i += 1;
+        args.get(*i)
+            .cloned()
+            .ok_or_else(|| format!("falta valor para {flag}"))
+    };
     while i < args.len() {
-        match args[i].as_str() {
-            "--role" => {
-                role = args[i + 1].clone();
-                i += 1;
+        let parsed = match args[i].as_str() {
+            "--role" => next_arg(&mut i, "--role").map(|v| role = v),
+            "--port" => next_arg(&mut i, "--port").and_then(|v| {
+                port = v.parse().map_err(|_| format!("puerto inválido: {v}"))?;
+                Ok(())
+            }),
+            "--peers" => next_arg(&mut i, "--peers").map(|v| peers_path = v),
+            "--seed-hex" => next_arg(&mut i, "--seed-hex").map(|v| seed_hex = v),
+            "--id" => next_arg(&mut i, "--id").and_then(|v| {
+                id = v.parse().map_err(|_| format!("id inválido: {v}"))?;
+                Ok(())
+            }),
+            "--dir" => next_arg(&mut i, "--dir").map(|v| dir = v),
+            "--session" => next_arg(&mut i, "--session").and_then(|v| {
+                session = v.parse().map_err(|_| format!("session inválida: {v}"))?;
+                Ok(())
+            }),
+            "--out" => next_arg(&mut i, "--out").map(|v| out = v),
+            "--ledger" => next_arg(&mut i, "--ledger").map(|v| ledger = v),
+            "--gateway" => {
+                gateway = true;
+                Ok(())
             }
-            "--port" => {
-                port = args[i + 1].parse().unwrap_or(0);
-                i += 1;
-            }
-            "--peers" => {
-                peers_path = args[i + 1].clone();
-                i += 1;
-            }
-            "--seed-hex" => {
-                seed_hex = args[i + 1].clone();
-                i += 1;
-            }
-            "--id" => {
-                id = args[i + 1].parse().unwrap_or(0);
-                i += 1;
-            }
-            "--dir" => {
-                dir = args[i + 1].clone();
-                i += 1;
-            }
-            "--session" => {
-                session = args[i + 1].parse().unwrap_or(8_001);
-                i += 1;
-            }
-            "--out" => {
-                out = args[i + 1].clone();
-                i += 1;
-            }
-            "--ledger" => {
-                ledger = args[i + 1].clone();
-                i += 1;
-            }
-            "--gateway" => gateway = true,
             other => {
                 eprintln!("argumento desconocido: {other}");
                 return std::process::ExitCode::from(2);
             }
+        };
+        if let Err(e) = parsed {
+            return fail(&e);
         }
         i += 1;
     }
@@ -779,7 +837,10 @@ fn main() -> std::process::ExitCode {
                 Ok(p) => p,
                 Err(e) => return fail(&e),
             };
-            let seed = hex(&seed_hex);
+            let seed = match hex(&seed_hex) {
+                Ok(s) => s,
+                Err(e) => return fail(&e),
+            };
             if seed.len() != 32 {
                 return fail("--seed-hex exige 64 hex");
             }
@@ -804,7 +865,10 @@ fn main() -> std::process::ExitCode {
                 Ok(p) => p,
                 Err(e) => return fail(&e),
             };
-            let seed = hex(&seed_hex);
+            let seed = match hex(&seed_hex) {
+                Ok(s) => s,
+                Err(e) => return fail(&e),
+            };
             if seed.len() != 32 {
                 return fail("--seed-hex exige 64 hex");
             }

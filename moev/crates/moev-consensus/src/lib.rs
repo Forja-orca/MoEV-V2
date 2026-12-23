@@ -34,6 +34,9 @@ pub const CHECKPOINT_INTERVAL: u64 = 100;
 /// Ventana máxima de salto de vista hacia el futuro en `apply_view_change`
 /// (`iter-54a`, mitigación `DoS` de vista `u64::MAX` en `HotStuff-2`).
 pub const FUTURE_VIEW_WINDOW: u64 = 50;
+/// Ventana máxima de altura de bloque/voto por encima de `committed_height`
+/// (`ADR-022`, `iter-59a`, mitigación `OOM` por votos/bloques futuros).
+pub const FUTURE_HEIGHT_WINDOW: u64 = 50;
 
 /// Identificador de nodo BFT.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -145,18 +148,42 @@ fn vote_bytes(block: &[u8; HASH_LEN], height: u64) -> Vec<u8> {
     out
 }
 
-/// Bytes firmados de un view-change (T2/iter-19: incluye al firmante).
-///
-/// La verificación ata identidad + vista + líder. Public: la capa de
-/// transporte/verificación externa (tests, nodos) necesita recomputar los
-/// bytes exactos para validar `ViewChange.sig`.
+/// Digest canónico de un `QC` opcional para vincular `high_qc` al firmar un
+/// `ViewChange` (`ADR-022`, `iter-59a`).
 #[must_use]
-pub fn view_bytes(new_view: u64, next_leader: NodeId, voter: NodeId) -> Vec<u8> {
-    let mut out = Vec::with_capacity(28);
+pub fn qc_digest(qc: Option<&QC>) -> [u8; HASH_LEN] {
+    let Some(qc) = qc else {
+        return [0_u8; HASH_LEN];
+    };
+    let mut h = blake3::Hasher::new();
+    h.update(b"MOEV-QC-1");
+    h.update(&qc.block);
+    h.update(&qc.height.to_le_bytes());
+    h.update(&(u64::try_from(qc.votes.len()).unwrap_or(u64::MAX)).to_le_bytes());
+    for v in &qc.votes {
+        h.update(&v.block);
+        h.update(&v.height.to_le_bytes());
+        h.update(&v.voter.0.to_le_bytes());
+        h.update(&v.sig);
+    }
+    *h.finalize().as_bytes()
+}
+
+/// Bytes firmados de un view-change (`ADR-022`, `iter-59a`): ata identidad,
+/// vista, líder y digest del `high_qc` arrastrado.
+#[must_use]
+pub fn view_bytes(
+    new_view: u64,
+    next_leader: NodeId,
+    voter: NodeId,
+    high_qc: Option<&QC>,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(11 + 24 + HASH_LEN);
     out.extend_from_slice(b"MOEV-VIEW-1");
     out.extend_from_slice(&new_view.to_le_bytes());
     out.extend_from_slice(&next_leader.0.to_le_bytes());
     out.extend_from_slice(&voter.0.to_le_bytes());
+    out.extend_from_slice(&qc_digest(high_qc));
     out
 }
 
@@ -269,6 +296,13 @@ pub struct HotStuffState {
     /// veía re-votos). Defensa en profundidad: un honesto nunca vota dos
     /// veces a la misma altura (asunción 1 del ADR-020).
     voted: BTreeMap<u64, BTreeSet<NodeId>>,
+    /// Respaldos de `ViewChange` verificados por `(new_view, next_leader)`
+    /// (`ADR-022`, `iter-59a`): `self.view` solo avanza con quórum `2f+1`.
+    pending_vc: BTreeMap<(u64, NodeId), BTreeMap<NodeId, [u8; HASH_LEN]>>,
+    /// Primera propuesta aceptada por `(view, height)` (`ADR-022`): bloquea
+    /// equivocación del líder en la misma vista y permite proponer una rama
+    /// honesta alternativa tras un view-change (`view + 1`).
+    proposed_by_view_height: BTreeMap<(u64, u64), [u8; HASH_LEN]>,
     /// Vista actual (se incrementa en view-change).
     pub view: u64,
     /// Identificador local de esta réplica.
@@ -313,6 +347,8 @@ impl HotStuffState {
             last_checkpoint_emitted: 0,
             pending: BTreeMap::new(),
             voted: BTreeMap::new(),
+            pending_vc: BTreeMap::new(),
+            proposed_by_view_height: BTreeMap::new(),
             view: 0,
             local,
             local_key,
@@ -371,49 +407,49 @@ impl HotStuffState {
         h
     }
 
-    /// Procesa una propuesta: valida padre/justificación, la registra y emite
-    /// el voto firmado de esta réplica.
+    /// Procesa una propuesta: valida padre/justificación, `SafeNode` (`locked`)
+    /// y pertenencia del proponente, la registra y emite el voto firmado local.
     ///
     /// # Errors
-    /// Devuelve [`ConsensusError::BadHeight`] si la altura no es la del tip +1,
-    /// [`ConsensusError::InvalidProposal`] si el padre no está certificado por
-    /// el `high_qc` arrastrado (sin saltar el bloque bloqueado).
+    /// Devuelve [`ConsensusError::BadHeight`] si la altura no es `parent.height + 1`,
+    /// es `0`, ya está comprometida o excede [`FUTURE_HEIGHT_WINDOW`];
+    /// [`ConsensusError::BadVoter`] si el proponente no pertenece al comité;
+    /// [`ConsensusError::InvalidProposal`] si el padre es desconocido o viola
+    /// `SafeNode` (`locked`) / `high_qc`.
     pub fn on_proposal(&mut self, block: &Block) -> Result<Vote, ConsensusError> {
-        let tip_height = self.blocks.values().map(|b| b.height).max().unwrap_or(0);
-        if block.height != tip_height + 1 || block.height == 0 {
+        if !self.committee.contains_key(&block.proposer) {
+            return Err(ConsensusError::BadVoter);
+        }
+        let parent = self
+            .blocks
+            .get(&block.parent)
+            .ok_or(ConsensusError::InvalidProposal)?;
+        // Altura local a la rama (ADR-022): un fork sin certificar a h+1 no
+        // bloquea una propuesta honesta alternativa en la misma altura.
+        if block.height == 0
+            || block.height != parent.height.saturating_add(1)
+            || block.height <= self.committed_height
+            || block.height > self.committed_height.saturating_add(FUTURE_HEIGHT_WINDOW)
+        {
             return Err(ConsensusError::BadHeight);
         }
-        if !self.blocks.contains_key(&block.parent) {
-            return Err(ConsensusError::InvalidProposal);
+        // SafeNode (HotStuff-2, ADR-022): el bloque debe extender el bloque
+        // bloqueado `self.locked` si existe.
+        if let Some((locked_hash, locked_height)) = self.locked {
+            let mut cur = parent;
+            while cur.height > locked_height {
+                cur = self
+                    .blocks
+                    .get(&cur.parent)
+                    .ok_or(ConsensusError::InvalidProposal)?;
+            }
+            if cur.hash() != locked_hash {
+                return Err(ConsensusError::InvalidProposal);
+            }
         }
-        // El bloque debe extender la cadena del high_qc (no bifurcar):
-        // P0-1 (iter-37): el padre no puede estar a la ALTURA del bloque
-        // certificado (o debajo) sin SER ese bloque — un fork a `qc.height`
-        // era aceptado por el check antiguo (`parent.height < qc.height`) y
-        // rompía la inmutabilidad del high_qc (un fork a h puede ser ancestro
-        // de un bloque a h+1 y obtener QC sin que high_qc lo aprobara).
-        // NOTA iter-37: el diff literal de la auditoría usaba `>=`, que
-        // también rechaza el AVANCE HONESTO más allá del high_qc (tip sin QC
-        // aún — broadcast parcial de ISS-5, paso [5]: R1 con h2 como tip y
-        // high_qc=h1 no puede proponer h3). El predicado aplicado es
-        // `parent.height <= qc.height && block.parent != qc.block`: rechaza
-        // forks a la altura certificada (el ataque del informe) y todo lo
-        // que quede DEBAJO (semántica del check antiguo), y admite el avance
-        // honesto por encima — la cadena de un bloque a h+1 sólo puede
-        // entrar vía on_proposal (fork a h rechazado aquí) o vía
-        // insert_block_from_peer (exige QC encadenado; un fork no puede
-        // tener QC por la asunción 3 del ADR-020).
+        // El bloque debe extender la cadena del high_qc (no bifurcar).
         if let Some(qc) = &self.high_qc {
-            let mut cur = self
-                .blocks
-                .get(&block.parent)
-                .ok_or(ConsensusError::InvalidProposal)?;
-            // P0-1 + iter-42: el padre (o su ancestro en qc.height) debe
-            // coincidir con el bloque certificado por high_qc. Si el padre está
-            // en <= qc.height y no es qc.block, se rechaza de inmediato; si está
-            // por encima (avance honesto sin QC aún, ISS-5 paso [5]), caminamos
-            // ancestros hasta qc.height para impedir extender cualquier fork
-            // no certificado.
+            let mut cur = parent;
             while cur.height > qc.height {
                 cur = self
                     .blocks
@@ -425,6 +461,13 @@ impl HotStuffState {
             }
         }
         let hash = block.hash();
+        if let Some(&prev_hash) = self.proposed_by_view_height.get(&(self.view, block.height)) {
+            if prev_hash != hash {
+                return Err(ConsensusError::BadHeight);
+            }
+        }
+        self.proposed_by_view_height
+            .insert((self.view, block.height), hash);
         self.blocks.insert(hash, block.clone());
         Ok(Vote::sign(&hash, block.height, self.local, &self.local_key))
     }
@@ -434,13 +477,25 @@ impl HotStuffState {
     /// one-chain ADR-020 solo bajo opt-in explícito).
     ///
     /// # Errors
-    /// Devuelve [`ConsensusError::BadHeight`] si la altura ya está comprometida
-    /// (cuando `committed_height > 0`), [`ConsensusError::BadVoter`] si el
-    /// votante no está en el comité o ya votó esa altura, y
-    /// [`ConsensusError::BadSignature`] si la firma no verifica.
+    /// Devuelve [`ConsensusError::BadHeight`] si la altura es `0`, ya está
+    /// comprometida o excede [`FUTURE_HEIGHT_WINDOW`];
+    /// [`ConsensusError::InvalidProposal`] si el bloque es desconocido o su
+    /// altura no coincide con `vote.height`;
+    /// [`ConsensusError::BadVoter`] si el votante no está en el comité o ya
+    /// votó esa altura; y [`ConsensusError::BadSignature`] si la firma no verifica.
     pub fn on_vote(&mut self, vote: &Vote) -> Result<Option<QC>, ConsensusError> {
-        if self.committed_height > 0 && vote.height <= self.committed_height {
+        if vote.height == 0
+            || vote.height <= self.committed_height
+            || vote.height > self.committed_height.saturating_add(FUTURE_HEIGHT_WINDOW)
+        {
             return Err(ConsensusError::BadHeight);
+        }
+        let known = self
+            .blocks
+            .get(&vote.block)
+            .ok_or(ConsensusError::InvalidProposal)?;
+        if known.height != vote.height {
+            return Err(ConsensusError::InvalidProposal);
         }
         if !self.committee.contains_key(&vote.voter) {
             return Err(ConsensusError::BadVoter);
@@ -568,6 +623,14 @@ impl HotStuffState {
     /// no verifica y [`ConsensusError::NoQuorum`] sin quórum o con votos
     /// mezclados de bloques o alturas distintas.
     pub fn on_qc(&mut self, qc: &QC) -> Result<(), ConsensusError> {
+        if qc.height == 0 {
+            return Err(ConsensusError::BadHeight);
+        }
+        if let Some(block) = self.blocks.get(&qc.block) {
+            if block.height != qc.height {
+                return Err(ConsensusError::InvalidProposal);
+            }
+        }
         self.verify_qc(qc)?;
         self.apply_qc_commit(qc);
         match &self.high_qc {
@@ -617,10 +680,8 @@ impl HotStuffState {
             return Ok(());
         }
         self.blocks.insert(hash, block.clone());
-        // 5. el high_qc avanza si la justificación es más alta.
-        self.qcs
-            .entry(justify.block)
-            .or_insert_with(|| justify.clone());
+        // 5. aplicar commit/lock de la justificación y avanzar high_qc (ADR-022).
+        self.apply_qc_commit(justify);
         match &self.high_qc {
             Some(current) if current.height >= justify.height => {}
             _ => self.high_qc = Some(justify.clone()),
@@ -638,7 +699,12 @@ impl HotStuffState {
         self.view += 1;
         let vc_view = self.view;
         let sig = key
-            .sign(&view_bytes(vc_view, next_leader, self.local))
+            .sign(&view_bytes(
+                vc_view,
+                next_leader,
+                self.local,
+                self.high_qc.as_ref(),
+            ))
             .to_bytes();
         ViewChange {
             new_view: vc_view,
@@ -650,12 +716,6 @@ impl HotStuffState {
     }
 
     /// Firma un `NewView` para `target_view` SIN avanzar la vista local.
-    ///
-    /// T2/iter-19: el próximo líder ya adoptó la vista aplicando los
-    /// `NewView` ajenos — su PROPIO respaldo debe contar para la vista que se
-    /// está formando, no para la siguiente (con `on_timeout` el comité rotaba
-    /// de líder sin cerrar nunca el quórum: cada `timeout` re-avanzaba la
-    /// vista del líder electo antes de que contara su firma).
     #[must_use]
     pub fn sign_new_view(
         &self,
@@ -664,7 +724,12 @@ impl HotStuffState {
         key: &ed25519_dalek::SigningKey,
     ) -> ViewChange {
         let sig = key
-            .sign(&view_bytes(target_view, next_leader, self.local))
+            .sign(&view_bytes(
+                target_view,
+                next_leader,
+                self.local,
+                self.high_qc.as_ref(),
+            ))
             .to_bytes();
         ViewChange {
             new_view: target_view,
@@ -675,26 +740,28 @@ impl HotStuffState {
         }
     }
 
-    /// Aplica un view-change de otra réplica: VERIFICA la firma contra la
-    /// clave pública del firmante declarado (T2/iter-19), monotonicidad de
-    /// vistas, quórum y firmas del `high_qc` si viene presente (iter-46), y
-    /// adopción del `high_qc` si es más alto.
+    /// Aplica un view-change verificando firma (con `high_qc` ligado),
+    /// monotonicidad, ventana [`FUTURE_VIEW_WINDOW`], líder del comité y QC.
+    ///
+    /// **ADR-022 (`iter-59a`):** un único `ViewChange` **no** avanza `self.view`.
+    /// Se almacena en `pending_vc[(new_view, next_leader)]` y `self.view` avanza
+    /// únicamente cuando se alcanza quórum **`2f+1` votantes distintos** del
+    /// comité para esa tupla `(new_view, next_leader)`.
     ///
     /// # Errors
-    /// Devuelve [`ConsensusError::BadVoter`] si el firmante (o algún votante
-    /// de `high_qc`) no está en el comité o vota duplicado,
-    /// [`ConsensusError::BadSignature`] si una firma no verifica,
-    /// [`ConsensusError::StaleView`] si la vista no avanza y
-    /// [`ConsensusError::NoQuorum`] si `high_qc` no alcanza el quórum `2f+1`
-    /// o mezcla votos de bloques o alturas distintas.
+    /// Devuelve errores de firma, vista obsoleta/futura, líder desconocido o
+    /// `high_qc` sin quórum.
     pub fn apply_view_change(&mut self, vc: &ViewChange) -> Result<(), ConsensusError> {
         let pk = self
             .committee
             .get(&vc.voter)
             .ok_or(ConsensusError::BadVoter)?;
         let sig = ed25519_dalek::Signature::from_bytes(&vc.sig);
-        pk.verify_strict(&view_bytes(vc.new_view, vc.next_leader, vc.voter), &sig)
-            .map_err(|_| ConsensusError::BadSignature)?;
+        pk.verify_strict(
+            &view_bytes(vc.new_view, vc.next_leader, vc.voter, vc.high_qc.as_ref()),
+            &sig,
+        )
+        .map_err(|_| ConsensusError::BadSignature)?;
         if vc.new_view <= self.view {
             return Err(ConsensusError::StaleView);
         }
@@ -706,14 +773,93 @@ impl HotStuffState {
         }
         if let Some(qc) = &vc.high_qc {
             self.verify_qc(qc)?;
-        }
-        self.view = vc.new_view;
-        if let Some(qc) = &vc.high_qc {
+            self.apply_qc_commit(qc);
             match &self.high_qc {
                 Some(current) if current.height >= qc.height => {}
                 _ => self.high_qc = Some(qc.clone()),
             }
         }
+        let digest = qc_digest(vc.high_qc.as_ref());
+        let bucket = self
+            .pending_vc
+            .entry((vc.new_view, vc.next_leader))
+            .or_default();
+        if let Some(prev) = bucket.get(&vc.voter) {
+            if *prev != digest {
+                return Err(ConsensusError::BadVoter);
+            }
+        } else {
+            bucket.insert(vc.voter, digest);
+        }
+        if bucket.len() >= self.config.quorum() {
+            self.view = vc.new_view;
+            self.pending_vc.retain(|&(v, _), _| v > self.view);
+        }
+        Ok(())
+    }
+
+    /// Aplica un certificado de cambio de vista (`TimeoutCertificate` implícito
+    /// de `>= 2f+1` `ViewChange`s concordantes).
+    ///
+    /// # Errors
+    /// Devuelve [`ConsensusError::NoQuorum`] si no se alcanza `2f+1` tras validar
+    /// cada respaldo, o el error del primer mensaje inválido.
+    pub fn apply_view_change_quorum(&mut self, vcs: &[ViewChange]) -> Result<(), ConsensusError> {
+        let Some(first) = vcs.first() else {
+            return Err(ConsensusError::NoQuorum);
+        };
+        let target_view = first.new_view;
+        let target_leader = first.next_leader;
+        let mut voters = BTreeSet::new();
+        for vc in vcs {
+            if vc.new_view != target_view || vc.next_leader != target_leader {
+                return Err(ConsensusError::NoQuorum);
+            }
+            if !voters.insert(vc.voter) {
+                return Err(ConsensusError::BadVoter);
+            }
+        }
+        if voters.len() < self.config.quorum() {
+            return Err(ConsensusError::NoQuorum);
+        }
+        if target_view <= self.view {
+            return Err(ConsensusError::StaleView);
+        }
+        if target_view > self.view.saturating_add(FUTURE_VIEW_WINDOW) {
+            return Err(ConsensusError::FutureView);
+        }
+        if !self.committee.contains_key(&target_leader) {
+            return Err(ConsensusError::UnknownLeader);
+        }
+        let mut validated: Vec<(NodeId, [u8; HASH_LEN], Option<QC>)> =
+            Vec::with_capacity(vcs.len());
+        for vc in vcs {
+            let pk = self
+                .committee
+                .get(&vc.voter)
+                .ok_or(ConsensusError::BadVoter)?;
+            let sig = ed25519_dalek::Signature::from_bytes(&vc.sig);
+            pk.verify_strict(
+                &view_bytes(vc.new_view, vc.next_leader, vc.voter, vc.high_qc.as_ref()),
+                &sig,
+            )
+            .map_err(|_| ConsensusError::BadSignature)?;
+            if let Some(qc) = &vc.high_qc {
+                self.verify_qc(qc)?;
+            }
+            validated.push((vc.voter, qc_digest(vc.high_qc.as_ref()), vc.high_qc.clone()));
+        }
+        for (_, _, maybe_qc) in &validated {
+            if let Some(qc) = maybe_qc {
+                self.apply_qc_commit(qc);
+                match &self.high_qc {
+                    Some(current) if current.height >= qc.height => {}
+                    _ => self.high_qc = Some(qc.clone()),
+                }
+            }
+        }
+        self.view = target_view;
+        self.pending_vc.retain(|&(v, _), _| v > self.view);
         Ok(())
     }
 
@@ -756,6 +902,8 @@ impl HotStuffState {
         self.voted.retain(|h, _| *h >= anchor.saturating_sub(1));
         self.pending
             .retain(|(h, _), _| *h >= anchor.saturating_sub(1));
+        self.proposed_by_view_height
+            .retain(|&(_, h), _| h >= anchor.saturating_sub(1));
         before_blocks.saturating_sub(self.blocks.len())
     }
 }

@@ -39,8 +39,9 @@ pub const fn egress_allow(dest: Option<EgressDest>, port: u16) -> Result<EgressD
     }
 }
 
-/// Decide si un endpoint tipo host:puerto está DECLARADO en la allowlist
-/// (los hosts concretos entran por config del nodo). Un par del comité usa
+/// Decide si un endpoint tipo `host:puerto` está DECLARADO en la allowlist.
+///
+/// (Los hosts concretos entran por config del nodo.) Un par del comité usa
 /// el puerto de su asignación; cualquier otro destino → Deny.
 ///
 /// # Errors
