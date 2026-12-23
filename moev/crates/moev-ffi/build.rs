@@ -59,13 +59,49 @@ fn main() {
     // Orden de enlace estático: dependientes antes que dependencias —
     // llama → ggml (umbrella) → backends/variantes → ggml-base.
     println!("cargo:rustc-link-lib=static=llama");
+    let cuda_lib = dir.join("ggml/src/ggml-cuda/libggml-cuda.a");
+    let has_cuda = cuda_lib.is_file();
+    if has_cuda {
+        println!(
+            "cargo:rustc-link-search=native={}",
+            dir.join("ggml/src/ggml-cuda").display()
+        );
+    }
+    let rpc_lib = dir.join("ggml/src/ggml-rpc/libggml-rpc.a");
+    let has_rpc = rpc_lib.is_file();
+    if has_rpc {
+        println!(
+            "cargo:rustc-link-search=native={}",
+            dir.join("ggml/src/ggml-rpc").display()
+        );
+    }
     for name in &libs {
         println!("cargo:rustc-link-lib=static={name}");
+    }
+    if has_cuda {
+        println!("cargo:rustc-link-lib=static=ggml-cuda");
+    }
+    if has_rpc {
+        println!("cargo:rustc-link-lib=static=ggml-rpc");
     }
     // El core de llama.cpp es C++ (GCC): libstdc++ + libs de sistema.
     println!("cargo:rustc-link-lib=dylib=stdc++");
     // ggml-cpu del pin compila con OpenMP (GGML_OPENMP default ON) → libgomp
     println!("cargo:rustc-link-lib=dylib=gomp");
+    if has_cuda {
+        for path in [
+            "/usr/local/cuda/lib64",
+            "/usr/local/cuda/lib64/stubs",
+            "/usr/lib/x86_64-linux-gnu",
+        ] {
+            if Path::new(path).is_dir() {
+                println!("cargo:rustc-link-search=native={path}");
+            }
+        }
+        for cuda_dep in ["cudart", "cublas", "cublasLt", "cuda"] {
+            println!("cargo:rustc-link-lib=dylib={cuda_dep}");
+        }
+    }
     println!("cargo:rustc-link-lib=dylib=m");
     println!("cargo:rustc-link-lib=dylib=pthread");
     println!("cargo:rustc-link-lib=dylib=dl");

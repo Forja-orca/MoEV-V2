@@ -63,6 +63,7 @@ const fn hw_tag(class: HardwareClass) -> u8 {
         HardwareClass::Worker8GB => 1,
         HardwareClass::Worker8GBVram4 => 2,
         HardwareClass::Worker16GBVram8 => 3,
+        HardwareClass::GpuT4 => 4,
     }
 }
 
@@ -72,6 +73,8 @@ const fn hw_from_tag(tag: u8) -> Option<HardwareClass> {
         1 => Some(HardwareClass::Worker8GB),
         2 => Some(HardwareClass::Worker8GBVram4),
         3 => Some(HardwareClass::Worker16GBVram8),
+        4 => Some(HardwareClass::GpuT4),
+        // Tags 5 (gpu-l4) y 6 (gpu-a100) reservados en ADR-024 hasta medición real.
         _ => None,
     }
 }
@@ -792,5 +795,11 @@ mod tests {
         let mut forged = rcpt.to_credit_record();
         forged.participants[1].3 += 1;
         assert!(ClusterCreditRecord::decode_strict(&forged.encode()).is_err());
+
+        // ADR-024: hw_tag 4 (GpuT4) ida y vuelta; tags reservados 5/6 (L4/A100) rechazados.
+        assert_eq!(hw_tag(HardwareClass::GpuT4), 4);
+        assert_eq!(hw_from_tag(4), Some(HardwareClass::GpuT4));
+        assert_eq!(hw_from_tag(5), None);
+        assert_eq!(hw_from_tag(6), None);
     }
 }

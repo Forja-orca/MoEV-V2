@@ -365,7 +365,7 @@ impl GatewayConfig {
             c.hardware_class = moev_core::credit::HardwareClass::parse(&hw).ok_or_else(|| {
                 GatewayError::Config(format!(
                     "hardware_class inválida: {hw:?} (valores: coordinator | worker-8gb | \
-                     worker-8gb-vram4 | worker-16gb-vram8)"
+                     worker-8gb-vram4 | worker-16gb-vram8 | gpu-t4)"
                 ))
             })?;
         }

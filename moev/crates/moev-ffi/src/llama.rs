@@ -236,6 +236,25 @@ impl QwenModel {
     /// # Errors
     /// [`LlamaError::Load`] si la ruta no es UTF-8 o llama.cpp devuelve NULL.
     pub fn load(path: &Path, n_ctx: u32) -> Result<Self, LlamaError> {
+        Self::load_with_gpu_layers(path, n_ctx, 0)
+    }
+
+    /// Carga el GGUF en `path` descargando hasta `n_gpu_layers` capas a GPU
+    /// (`0` = CPU puro determinista `B2`; `99` = offload completo en CUDA).
+    ///
+    /// # Errors
+    /// [`LlamaError::Load`] si `n_gpu_layers < 0`, la ruta no es UTF-8 o
+    /// llama.cpp devuelve NULL.
+    pub fn load_with_gpu_layers(
+        path: &Path,
+        n_ctx: u32,
+        n_gpu_layers: i32,
+    ) -> Result<Self, LlamaError> {
+        if n_gpu_layers < 0 {
+            return Err(LlamaError::Load(format!(
+                "n_gpu_layers inválido ({n_gpu_layers}); debe ser >= 0"
+            )));
+        }
         let cpath = CString::new(path.as_os_str().to_string_lossy().as_bytes())
             .map_err(|_| LlamaError::Load(format!("ruta con NUL interno: {}", path.display())))?;
         // SAFETY: llamadas FFI con structs transcritos del header del pin;
@@ -243,7 +262,7 @@ impl QwenModel {
         // documentados (n_gpu_layers, contexto, threads). `cpath` vive durante
         // la llamada.
         let mut mparams = unsafe { llama_model_default_params() };
-        mparams.n_gpu_layers = 0; // CPU puro (sandbox sin GPU)
+        mparams.n_gpu_layers = n_gpu_layers;
         mparams.check_tensors = false;
         let mut cparams = unsafe { llama_context_default_params() };
         cparams.n_ctx = n_ctx;
