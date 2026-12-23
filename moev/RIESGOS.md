@@ -76,7 +76,7 @@ Mitigación: `cargo clippy --workspace --all-targets --release` + `cargo check
 --workspace` (debug) se ejecutan en cada iteración; cualquier suite nueva debe medir
 su presupuesto en ambos perfiles antes de sumarse a la batería.
 
-## R-25 (iter-12): dependencias del pipeline de verificación en el sandbox
+## R-25b (iter-12): dependencias del pipeline de verificación en el sandbox
 
 1. El egreso externo del netns (T1) depende del relay userspace (S-56): si el
    sandbox pierde /tmp compartido o cambia el broker, la verificación deja de
@@ -89,13 +89,15 @@ su presupuesto en ambos perfiles antes de sumarse a la batería.
    funcionar con degradación controlada si la fuente cae (lookup → None →
    LookupFailed, no aceptación por defecto).
 
-## R-26 (iter-14): TCB del relay de egreso y firma de release
+## R-26b (iter-14): TCB del relay de egreso y firma de release
 
 - El broker endurecido es TCB: un bug de parser/allowlist es un hueco. Mitigado
   con fuente única (D-28) y token por conexión; el fuzz del protocolo del
   broker queda como trabajo futuro (el protocolo es de 80+6 bytes binarios).
-- Firma de release con par ad-hoc: la identidad de producción requiere
-  HSM/OIDC del operador (coste: soporte de firma en su infra).
+- Firma de release: desde `iter-66` (`PR #32`) `.github/workflows/release.yml`
+  usa firma **Sigstore OIDC keyless** (Fulcio + Rekor) y atestación SLSA en
+  lugar del par ad-hoc local; un HSM físico sigue pendiente si se exige en
+  futuro despliegue institucional.
 - cosign latest rompió la CLI local dos veces (rc-iter14.log): pinnear la
   versión del firmante en el procedimiento de release.
 
@@ -105,8 +107,9 @@ El sandbox se recicla entre iteraciones y los procesos lanzados NO
 sobreviven al cierre del turno: R1 (24 h continuas) no puede completarse
 aquí ni dejarse «corriendo entre iteraciones». Mitigación: harness real
 reanudable `scripts/soak_cluster.py` (el driver heredado `scripts/r1_driver.sh`
-no está presente en `v2-stage/moev/scripts/`; `soak_cluster.py` ejecuta la
-verificación real Ed25519 fail-closed con checkpoints JSONL). Desbloqueo real:
+no está presente en `v2-stage/moev/scripts/`; `soak_cluster.py` soporta
+`--resume`, tolera fallos de red/timeout/JSON por iteración y ejecuta
+verificación real Ed25519 fail-closed con checkpoints JSONL desde `iter-72`). Desbloqueo real:
 VM dedicada con uptime ≥24 h (coste: ~1 vCPU/2-4 GB por 24 h; responsable:
 operador). Riesgo residual: el claim de continuous operation 24 h permanece
 NO VERIFICADO hasta entonces.

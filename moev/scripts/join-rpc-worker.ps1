@@ -25,17 +25,23 @@ if ($CleanHost -in @("0.0.0.0", "::", "100.100.100.200", "fd00:ec2::254") -and -
     throw "RECHAZADO (fail-closed): $BindHost es unspecified/IMDS y ggml-rpc no autentica."
 }
 if ($CleanHost -notin @("localhost", "127.0.0.1", "::1") -and -not $AllowPublicInsecure) {
-    $ip = [System.Net.IPAddress]::Parse($CleanHost)
+    $ip = $null
+    if (-not [System.Net.IPAddress]::TryParse($CleanHost, [ref]$ip)) {
+        throw "RECHAZADO (fail-closed): $BindHost no es una IP literal válida."
+    }
     if ($ip.IsIPv4MappedToIPv6) { $ip = $ip.MapToIPv4() }
     $b = $ip.GetAddressBytes()
+    $isUnspecified = ($b.Length -eq 4 -and $b[0] -eq 0 -and $b[1] -eq 0 -and $b[2] -eq 0 -and $b[3] -eq 0) -or [System.Net.IPAddress]::IPv6Any.Equals($ip)
     $isImds = ($b.Length -eq 4 -and (($b[0] -eq 169 -and $b[1] -eq 254) -or ($b[0] -eq 100 -and $b[1] -eq 100 -and $b[2] -eq 100 -and $b[3] -eq 200)))
+    $isAwsV6Imds = $ip.Equals([System.Net.IPAddress]::Parse("fd00:ec2::254"))
     $isV6LinkLocal = ($b.Length -eq 16 -and $b[0] -eq 0xfe -and ($b[1] -band 0xc0) -eq 0x80)
-    if ($isImds -or $isV6LinkLocal) {
-        throw "RECHAZADO (fail-closed): $BindHost es link-local/IMDS cloud."
+    if ($isUnspecified -or $isImds -or $isAwsV6Imds -or $isV6LinkLocal) {
+        throw "RECHAZADO (fail-closed): $BindHost es unspecified/link-local/IMDS cloud."
     }
     $isV6Ula = ($b.Length -eq 16 -and ($b[0] -band 0xfe) -eq 0xfc)
-    $isPrivate = ($b.Length -eq 4 -and (
+    $isPrivate = [System.Net.IPAddress]::IsLoopback($ip) -or ($b.Length -eq 4 -and (
         $b[0] -eq 10 -or
+        $b[0] -eq 127 -or
         ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or
         ($b[0] -eq 192 -and $b[1] -eq 168) -or
         ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127)
@@ -53,5 +59,5 @@ if ($CacheDir -ne "") {
 }
 
 Write-Host "[moev-worker] Iniciando $RpcBin $($argsList -join ' ')"
-Write-Host "[moev-worker] Firewall Windows recomendado: New-NetFirewallRule -DisplayName 'MoEV-RPC' -Direction Inbound -Protocol TCP -LocalPort $Port -RemoteAddress <COORD_IP> -Action Allow"
+Write-Host "[moev-worker] Firewall Windows recomendado: New-NetFirewallRule -DisplayName 'MoEV-RPC' -Direction Inbound -Protocol TCP -LocalPort $Port -RemoteAddress <COORD_IP> -Profile Private -Action Allow"
 & $RpcBin @argsList

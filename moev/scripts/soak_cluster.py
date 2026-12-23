@@ -202,10 +202,17 @@ def post_json(url: str, key: str, payload: dict, timeout: float = 120.0) -> tupl
     t0 = time.perf_counter()
     try:
         with _OPENER.open(req, timeout=timeout) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
+            body = json.loads(resp.read().decode("utf-8", errors="replace"))
             return resp.status, body, (time.perf_counter() - t0) * 1000.0
     except urllib.error.HTTPError as e:
-        return e.code, {"error": e.reason}, (time.perf_counter() - t0) * 1000.0
+        snippet = ""
+        try:
+            snippet = e.read(512).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        return e.code, {"error": e.reason, "body": snippet}, (time.perf_counter() - t0) * 1000.0
+    except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError, OSError) as e:
+        return 0, {"error": str(e)}, (time.perf_counter() - t0) * 1000.0
 
 
 def get_json(url: str, key: str | None = None, timeout: float = 15.0) -> tuple[int, dict]:
@@ -214,9 +221,11 @@ def get_json(url: str, key: str | None = None, timeout: float = 15.0) -> tuple[i
     req = urllib.request.Request(url, headers=headers, method="GET")
     try:
         with _OPENER.open(req, timeout=timeout) as resp:
-            return resp.status, json.loads(resp.read().decode("utf-8"))
+            return resp.status, json.loads(resp.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as e:
         return e.code, {"error": e.reason}
+    except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError, OSError) as e:
+        return 0, {"error": str(e)}
 
 
 def main() -> int:
@@ -230,6 +239,7 @@ def main() -> int:
     ap.add_argument("--max-tokens", type=int, default=24)
     ap.add_argument("--ledger-path", default=None)
     ap.add_argument("--process-filter", default="build-rpc")
+    ap.add_argument("--resume", action="store_true", help="Reanudar anexando al checkpoint JSONL existente")
     ap.add_argument("--checkpoint", required=True, help="Fichero JSONL de salida (LF, sin secretos)")
     args = ap.parse_args()
 
@@ -263,11 +273,12 @@ def main() -> int:
     deadline = start + duration_s
     step = 0
 
-    with ckpt.open("w", encoding="utf-8", newline="\n") as out:
+    open_mode = "a" if (args.resume and ckpt.exists()) else "w"
+    with ckpt.open(open_mode, encoding="utf-8", newline="\n") as out:
         out.write(
             json.dumps(
                 {
-                    "event": "start",
+                    "event": "resume" if open_mode == "a" else "start",
                     "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "model": args.model,
                     "target_duration_s": duration_s,

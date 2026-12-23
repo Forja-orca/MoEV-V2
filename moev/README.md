@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--69-brightgreen.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--72-brightgreen.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
@@ -340,7 +340,8 @@ This project states explicitly what is verified and what is not.
   - **`PR-I` (`#32`, `280351f`)**: `R-28` persisted RFC 6962-BLAKE3 transparency log (`CTLF1` `kind=5`, `CTSH1` `kind=6`, `<log>.lock`, external monotonic `<log>.hwm`), `moev-core` P0 fixes, and keyless Sigstore OIDC + SLSA provenance workflow (`../.github/workflows/release.yml`).
   - **`PR-J` (`#33`, `cf0cd1e`, CI `51370971437` 6/6)**: unified `moev daemon` over **QUIC TLS 1.3 mTLS** (`quinn 0.11` + `rustls 0.23`, pure-Rust Ed25519 X.509 v3 / PKCS#8, `PeerTrust::Allowlist`), `HotStuff-2` `sign_new_view()` (`2f+1` before advancing `view`) + `on_proposal_from_leader`, signed DHT admission, replay-windowed E2E relay, and 4-node QUIC loopback E2E test.
   - **`PR-K` (`#35`, `6229f92`, CI `51377457160` 6/6, Miri 0 UB)**: `TopLocPolyProof` (`TPLC1`) over Mersenne prime $p = 2^{31}-1$ (`dim = 151,936`), `drand quicknet` BLS12-381 verifier (`drand-verify 0.6`, `DRND1` `kind=7` hydration; live relay polling not yet wired in `moev-gateway`), `ShardReceiptV2` (`SHRD2`, explicit `AttestationMode`) in `moev-core` + `moev-rpc-shim`, and `POST /v1/cluster/receipt` (V1 `ShardReceipt`).
-  - **`PR-L` (`iter-69-final`, pin #22)**: `moev-desktop` migrated to **`eframe`/`egui 0.38.1`** (`glow` OpenGL backend, eliminating `quick-xml 0.30.0` → **`R-30` closed**), `moev-gateway --init` zero-secret starter config, `NaN`/inf guard in `moev-prefill`, 8-domain `simulate_untrusted_world.py`, bright public hero artwork, and real `OLMoE-1B` smoke verifying restart persistence (`tree_size = 2`, `log_persisted = true`, `.hwm` `149 B`, `15.91/18.07 tok/s`, `sk-moev-` leaks `= 0`; `evidence/iter69-olmoe-final-smoke-real.log`, `pins/ITER69_OLMOE_FINAL_SMOKE_PROOF.sha256`).
+  - **`PR-L` (`#36`, `897fc1b`, CI `51387072216` 6/6, pin #22)**: `moev-desktop` migrated to **`eframe`/`egui 0.38.1`** (`glow` OpenGL backend, eliminating `quick-xml 0.30.0` → **`R-30` closed**), `moev-gateway --init`, bright hero artwork, README refresh, and `iter-69-final` smoke.
+  - **`PR-M..PR-O` (`iter-70`–`iter-72`, pin #23)**: closed `TOPLOC` truncation/stuffing P0s, `audit.rs` fail-closed P0, `consensus` QC dedup/batch tolerance, `prefill` `NaN`/overflow, daemon `f=1` view-change deadlock & UTF-8 hex panic DoS, `DaemonRelay` mTLS `peer_id` binding, strict X.509 v3 DER & QUIC caps, `drand_relays` SSRF guard + **live `drand quicknet` polling** (verified mainnet round **`35081333`**, offline `DRND1` hydration), `LlamaStreamIter` empty-frame cap, `desktop` relative `data_dir`, `soak_cluster.py --resume`, SHA-pinned 6-job CI (11/11 crates release + `moev-core --no-default-features`), 12-domain sims, and **pin #23** (`evidence/iter72-olmoe-drand-final-smoke-real.log`, `pins/ITER72_OLMOE_DRAND_FINAL_SMOKE_PROOF.sha256`).
 
 The full workspace suite and its details are documented in
 [LEDGER.md](LEDGER.md) and [evidence/](evidence/): every claim traces to a

@@ -207,14 +207,14 @@ impl AppState {
                     .map_err(GatewayError::Storage)?;
             }
         }
-        // PR-K (`iter-68`): hidratar último beacon drand quicknet verificado desde kind=7.
+        // PR-K / iter-72: escanear DRND1 desde el final (evita verificar BLS12-381
+        // en todos los registros históricos lineales al arrancar).
         let mut initial_beacon: Option<moev_core::drand::DrandBeaconRecord> = None;
-        for raw in quota.drand_beacon_records() {
+        for raw in quota.drand_beacon_records().into_iter().rev() {
             if let Ok(rec) = moev_core::drand::DrandBeaconRecord::decode_strict(&raw) {
-                if rec.verify_quicknet().is_ok()
-                    && initial_beacon.as_ref().is_none_or(|p| rec.round > p.round)
-                {
+                if rec.verify_quicknet().is_ok() {
                     initial_beacon = Some(rec);
+                    break;
                 }
             }
         }
@@ -563,12 +563,16 @@ async fn post_cluster_receipt(
         rcpt.verify_with_worker_keys(&expected_coord_vk, &pinned_workers)
             .map_err(GatewayError::InvalidRequest)?;
     }
+    let cluster_key = (rcpt.cluster_id, rcpt.session_id);
     {
         let mut seen = guard
             .seen_cluster_sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !seen.insert((rcpt.cluster_id, rcpt.session_id)) {
+        if seen.len() >= MAX_AUDIT_EVENTS && !seen.contains(&cluster_key) {
+            return Err(GatewayError::Overloaded);
+        }
+        if !seen.insert(cluster_key) {
             return Err(GatewayError::InvalidRequest(
                 "cluster receipt duplicado (replay de session_id)".into(),
             ));
@@ -576,9 +580,19 @@ async fn post_cluster_receipt(
     }
     let encoded = rcpt.to_credit_record().encode();
     let quota_bg = Arc::clone(&st.quota);
-    tokio::task::spawn_blocking(move || quota_bg.record_cluster_credit(&encoded))
+    let write_res = tokio::task::spawn_blocking(move || quota_bg.record_cluster_credit(&encoded))
         .await
-        .map_err(|e| GatewayError::Storage(format!("worker cluster credit abortó: {e}")))??;
+        .map_err(|e| GatewayError::Storage(format!("worker cluster credit abortó: {e}")))
+        .and_then(|r| r);
+    if let Err(e) = write_res {
+        // iter-72 (P1): rollback para no envenenar `session_id` ante fallo I/O transitorio.
+        guard
+            .seen_cluster_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&cluster_key);
+        return Err(e);
+    }
     Ok(Json(json!({
         "accepted": true,
         "cluster_id_hex": req.cluster_id_hex,
@@ -713,7 +727,7 @@ async fn get_audit_status(State(st): State<Arc<AppState>>) -> Json<Value> {
         "audit_events_persisted": count,
         "max_audit_events": MAX_AUDIT_EVENTS,
         "audit_pubkey_allowlist_configured": !st.config.audit_allowed_pubkeys.is_empty(),
-        "beacon_scope": "single-gateway-blake3-demo",
+        "beacon_scope": st.beacon.snapshot().0,
     }))
 }
 

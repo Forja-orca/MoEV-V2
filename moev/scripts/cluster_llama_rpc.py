@@ -31,7 +31,6 @@ import sys
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
 PROFILE_DEFAULTS = {
     "loopback": {"mtu": 65535, "iface": "lo", "notes": "Pruebas locales en una máquina."},
@@ -58,11 +57,9 @@ SAFE_V4_NETS = (
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
     ipaddress.ip_network("100.64.0.0/10"),  # Tailscale CGNAT
-    ipaddress.ip_network("169.254.0.0/16"),  # link-local IPv4
 )
 SAFE_V6_NETS = (
     ipaddress.ip_network("fc00::/7"),  # IPv6 ULA
-    ipaddress.ip_network("fe80::/10"),  # link-local IPv6
 )
 HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 IMDS_V4 = ipaddress.ip_address("100.100.100.200")
@@ -76,10 +73,11 @@ def ps_quote(val: str) -> str:
 
 
 def is_safe_private_host(host: str) -> bool:
-    if host in ("localhost", "127.0.0.1", "::1"):
+    clean = host.strip().strip("[]").lower()
+    if clean in ("localhost", "127.0.0.1", "::1"):
         return True
     try:
-        ip = ipaddress.ip_address(host)
+        ip = ipaddress.ip_address(clean)
     except ValueError:
         return False
     if isinstance(ip, ipaddress.IPv6Address):

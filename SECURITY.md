@@ -11,7 +11,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 ## Qué incluir en el reporte
 
 - Componente afectado (crate, binario o script) y versión/iteración
-  (versión soportada actualmente: **iter-69** / `iter-69-final` gateway + `ADR-022..025`, `PR-I..PR-L`).
+  (versión soportada actualmente: **iter-72** / `iter-72-final` gateway + `ADR-022..025`, `PR-I..PR-O`).
 - Reproducción paso a paso: comando, entrada, salida observada.
 - Plataforma: SO, arquitectura (x86_64/aarch64/otra), y si hubo modelo real
   o mock.
@@ -24,7 +24,7 @@ una advisori privada visible solo para el equipo de mantenimiento.
 
 | Versión | Soportada |
 | --- | --- |
-| iter-69 (actual) | Sí |
+| iter-72 (actual) | Sí |
 | Iteraciones anteriores | No |
 
 Los arreglos de seguridad entran en la iteración actual; no hay ramas de
@@ -64,11 +64,12 @@ del trabajo:
 - **Transporte P2P, beacon público y pruebas compactas (`iter-67`–`iter-68`)**:
   `moev daemon` unificado sobre **QUIC TLS 1.3 mTLS** (`quinn 0.11` + `rustls 0.23`,
   certificados Ed25519 X.509 v3 / PKCS#8 en Rust puro, `PeerTrust::Allowlist`);
-  beacon **`drand quicknet`** verificable con firmas **BLS12-381 RFC 9380**
-  (`drand-verify 0.6`, `DRND1`, `kind = 7` — la hidratación desde `.moevlog`
-  está cableada; el *polling* en vivo a relays aún no está invocado desde
-  `moev-gateway`, que reporta honestamente `single-gateway-blake3-fallback`
-  salvo `DRND1` previo); compromisos **`TOPLOC` `TPLC1`** sobre
+  beacon **`drand quicknet`** verificado con firmas **BLS12-381 RFC 9380**
+  (`drand-verify 0.6`, `DRND1`, `kind = 7`, pre-filtro `SHA-256` antes del
+  pairing; polling opt-in en segundo plano cableado desde `iter-72`, 60 s con
+  backoff exponencial hasta 5 min, verificado en vivo contra la ronda mainnet
+  `35081333` e hidratado offline — `single-gateway-blake3-fallback` si
+  `drand_relays` está vacío y no hay `DRND1` válido hidratado desde `.moevlog`); compromisos **`TOPLOC` `TPLC1`** sobre
   $\mathbb{F}_{2^{31}-1}$ (`moev-core::toploc` + `moev-ffi`); recibos de
   shard **`SHRD2`** (`MOEV-SHARD-2`, `AttestationMode` explícito) en
   `moev-core` + `moev-rpc-shim`; y `POST /v1/cluster/receipt` (actualmente

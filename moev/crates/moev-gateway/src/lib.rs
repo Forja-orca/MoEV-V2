@@ -26,10 +26,10 @@
 //! arranque. `VolatileQuota` queda para tests (y para la UI con banner
 //! explícito de volatilidad, B12).
 //!
-//! B13 (iter-41): `stream: true` en `/v1/chat/completions` responde SSE
-//! OpenAI (`chat.completion.chunk` … `data: [DONE]`), con carga de cuota
-//! por chunk (estimación ~4 B/token documentada; los tokens REALES llegan
-//! con receipts F3).
+//! B13 (iter-41 → iter-46 → iter-72): `stream: true` en `/v1/chat/completions`
+//! responde SSE OpenAI (`chat.completion.chunk` … `data: [DONE]`), con hold de
+//! cuota previo y liquidación exacta al cierre con `tokens_predicted` real de
+//! `llama-server` + receipts Ed25519/Merkle.
 
 #![forbid(unsafe_code)]
 // Lints pedantic de estilo relajados A NIVEL DE CRATE con justificación:
@@ -70,7 +70,7 @@ pub use receipts::{
 pub use routes::{build_router, AppState};
 
 /// Versión del contrato del gateway (expuesta en `/health`).
-pub const GATEWAY_VERSION: &str = "iter-69-final";
+pub const GATEWAY_VERSION: &str = "iter-72-final";
 
 /// Arranca el servicio HTTP de referencia (bloqueante hasta Ctrl-C).
 ///
@@ -92,6 +92,17 @@ pub async fn run_with_state(
 ) -> Result<(), GatewayError> {
     config.validate()?;
     let addr = std::net::SocketAddr::new(config.bind, config.port);
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let drand_task = if config.drand_relays.is_empty() {
+        None
+    } else {
+        let relays = config.drand_relays.clone();
+        let beacon = std::sync::Arc::clone(&state.beacon);
+        let quota = std::sync::Arc::clone(&state.quota);
+        Some(tokio::spawn(async move {
+            poll_drand_loop(relays, beacon, quota, stop_rx).await;
+        }))
+    };
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -104,11 +115,68 @@ pub async fn run_with_state(
              127.0.0.1 o usa TLS/túnel (docs/DESKTOP_APP.md)."
         );
     }
-    axum::serve(listener, app)
+    let res = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
-        .map_err(GatewayError::Io)?;
-    Ok(())
+        .map_err(GatewayError::Io);
+    let _ = stop_tx.send(true);
+    if let Some(t) = drand_task {
+        t.abort();
+    }
+    res
+}
+
+/// Bucle de fondo opt-in de `drand quicknet` (`iter-72`): ejecuta consultas
+/// HTTPS fuera de Tokio (`spawn_blocking`), cadencia 60 s con backoff
+/// exponencial hasta 5 min cuando no hay red, y persiste `DRND1` (`kind = 7`)
+/// únicamente si avanza >= 20 rondas (~60 s) para evitar inflar `.moevlog`.
+async fn poll_drand_loop(
+    relays: Vec<String>,
+    beacon: std::sync::Arc<beacon::BeaconState>,
+    quota: std::sync::Arc<dyn QuotaReader>,
+    mut stop_rx: tokio::sync::watch::Receiver<bool>,
+) {
+    const BASE_SECS: u64 = 60;
+    const MAX_BACKOFF_SECS: u64 = 300;
+    const MIN_ROUND_GAP: u64 = 20;
+    let mut backoff_secs = BASE_SECS;
+    let mut last_persisted_round = beacon.latest_round().unwrap_or(0);
+    loop {
+        if *stop_rx.borrow() {
+            break;
+        }
+        let relays_c = relays.clone();
+        let fetched =
+            tokio::task::spawn_blocking(move || beacon::fetch_verified_quicknet(&relays_c, 5))
+                .await
+                .ok()
+                .flatten();
+        if let Some(rec) = fetched {
+            backoff_secs = BASE_SECS;
+            let round = rec.round;
+            let encoded = rec.encode();
+            let advanced = beacon.record_already_verified(rec);
+            if advanced && round >= last_persisted_round.saturating_add(MIN_ROUND_GAP) {
+                let q = std::sync::Arc::clone(&quota);
+                if matches!(
+                    tokio::task::spawn_blocking(move || q.record_drand_beacon(&encoded)).await,
+                    Ok(Ok(()))
+                ) {
+                    last_persisted_round = round;
+                }
+            }
+        } else {
+            backoff_secs = backoff_secs.saturating_mul(2).min(MAX_BACKOFF_SECS);
+        }
+        tokio::select! {
+            _ = stop_rx.changed() => {
+                if *stop_rx.borrow() {
+                    break;
+                }
+            }
+            () = tokio::time::sleep(std::time::Duration::from_secs(backoff_secs)) => {}
+        }
+    }
 }
 
 #[cfg(unix)]

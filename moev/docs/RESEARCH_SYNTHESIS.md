@@ -1,4 +1,4 @@
-# Síntesis de investigación frontera — MoEV (iter-42)
+# Síntesis de investigación frontera — MoEV (`iter-42` → `iter-72`)
 
 Resumen técnico de las fuentes primarias que sustentan la arquitectura de MoEV y
 la ruta hacia producción real sobre hardware heterogéneo reciclado.
@@ -45,24 +45,27 @@ la ruta hacia producción real sobre hardware heterogéneo reciclado.
 | **VeriLLM** | `arXiv:2509.24257` (2025) | Muestreo probabilístico en *batch prefill* (ratio carga pesos `0,20 %` en 512 tok). | Integrado en el modelo de auditoría adaptativa `moev-core::audit` (`PR #26/#29`). |
 | **DISCO** | KAIST (oct 2026) | Transmisión índice+escalar para verificación especulativa (32 B vs 1,21 MB en `V=151.936`). | Cuantificado en `scripts/simulate_untrusted_world.py`; transporte especulativo multi-host pendiente. |
 | **Hidden No More / ADMI / ConjFormer** | ICML 2025 (`arXiv:2507.16372`), jun 2026 (`arXiv:2606.16461`) | Inversión de activaciones en inferencia dividida; defensa por transformaciones ortogonales/privacidad honesta. | `ADR-025` (`TierA` fail-closed sin TEE; `TierB` honesto con divulgación explícita). `ConjFormer` pendiente. |
-| **drand / Threshold Beacons** | League of Entropy / HotStuff-2 | Beacon no sesgable por un solo líder para auditoría aleatoria y view-sync. | Hoy `beacon_scope = "single-gateway-blake3-demo"`; beacon multi-parte `drand` pendiente. |
-| **Iroh / libp2p DCUtR** | `quinn` (TLS 1.3), RFC 8445 | Perforación NAT QUIC + fallback relay (`71,7 %` directo / `28,3 %` relay en 2.000 pares simulados). | `rustls 0.23.48` + `quinn 0.11.12` presentes en `Cargo.lock`; transporte P2P completo pendiente (falta `rcgen`). |
+| **drand / Threshold Beacons** | League of Entropy / HotStuff-2 | Beacon no sesgable por un solo líder para auditoría aleatoria y view-sync. | Verificador BLS12-381 RFC 9380 (`drand-verify 0.6`), `DRND1` `kind=7`, pre-filtro `SHA-256` (`iter-70`) y polling opt-in en segundo plano (`iter-72`, 60 s con backoff offline; fallback honesto `single-gateway-blake3-fallback` si `drand_relays` está vacío). |
+| **Iroh / libp2p DCUtR** | `quinn` (TLS 1.3), RFC 8445 | Perforación NAT QUIC + fallback relay (`71,7 %` directo / `28,3 %` relay en 2.000 pares simulados). | `moev daemon` sobre `quinn 0.11.12` + `rustls 0.23.48` mTLS Ed25519 X.509 v3 en Rust puro (`PR-J`, endurecido en `PR-N`). Perforación NAT UDP WAN completa pendiente. |
 
-## 5. Brecha honesta hacia producción mundial
+## 5. Brecha honesta hacia producción mundial (`iter-72`)
 
 Lo que **ya existe y pasa tests reales**: núcleo criptográfico y contable
-(`TOPLOC`, `SubMcuAccumulator`, `AltruisticQuotaPolicy`, `ADR-023/024/025`),
-consenso HotStuff-2 endurecido (`ADR-021/022`, fix P0 `v=0 → v=1`), DHT con
-admisión y validación IP en respuesta WHOIS, relay con firma E2E Ed25519
-(`MOEV-RELAY-CHUNK-1`), rotación fractal y RS Cauchy corregido, gateway OpenAI
-endurecido (`iter-65-hardened`: `nosniff`/`no-store`, allowlist auditoría,
-`tee_attested: false` estructural, IMDS extendido, semáforo compartido), desktop
-`egui`, `moev-ffi` contra `llama.cpp` real y LAN física `B-9` en 2 máquinas.
+(`TOPLOC TPLC1` con cotas exactas P0, `SubMcuAccumulator`, `AltruisticQuotaPolicy`,
+`ADR-023/024/025`, `audit.rs` fail-closed), consenso HotStuff-2 endurecido
+(`ADR-021/022`, fixes `v=0 → v=1`, dedup QC, `apply_view_change` local bajo `f=1`),
+`moev daemon` unificado sobre QUIC TLS 1.3 mTLS con `DaemonRelay` vinculado a
+`peer_id`, DHT con admisión y filtro no-global WHOIS, rotación fractal y RS Cauchy
+corregido, gateway OpenAI (`iter-72-final`: persistencia `R-28` + `.hwm`, `drand`
+polling opt-in, SSRF `drand_relays`, cap SSE frames vacíos, `--init`), desktop
+`egui 0.38.1` (`glow`, **`R-30` cerrado**), `moev-ffi` contra `llama.cpp` real y
+LAN física `B-9` en 2 máquinas.
 
 Lo que **sigue pendiente de ingeniería de producción en hardware real**:
 1. `iter-58c`: verificación viva `GPU_T4↔GPU_T4` y calibración real `GpuL4`/`GpuA100`.
 2. Sustituir el simulador `moev-prefill` y `ggml-rpc` sin auth por pipeline
-   cifrado P2P (QUIC TLS 1.3 + `rcgen` / mTLS + `ConjFormer` + receipts por shard).
-3. Cablear en runtime `consensus`/`dht`/`net`/`relay`/`agent` dentro de `moev-node`.
-4. Beacon multi-parte `drand`, hardware TEE real, soak continuo 24 h (`R-27`) y
-   migración `egui 0.29 → 0.38` (`R-30`, PR #7).
+   cifrado P2P con `ConjFormer`, `ShardReceiptV2`/`SHRD2` en `POST /v1/cluster/receipt`
+   y persistencia de consenso en `moev daemon`.
+3. Hardware TEE real, soak continuo 24 h multi-host WAN (`R-27`), auditoría
+   externa independiente, HSM físico (hoy Sigstore OIDC keyless en `release.yml`)
+   y `R-29` (`curve25519-dalek` AVX-512 no compilado).

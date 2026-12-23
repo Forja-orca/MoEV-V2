@@ -307,17 +307,27 @@ impl GatewayConfig {
             }
         }
         for relay in &self.drand_relays {
-            if !relay.starts_with("https://") {
+            let has_ws = relay.chars().any(|c| c.is_whitespace() || c.is_control());
+            let has_bad_part = relay.contains('@') || relay.contains('?') || relay.contains('#');
+            if !relay.starts_with("https://")
+                || has_ws
+                || has_bad_part
+                || relay.len() <= "https://a".len()
+            {
                 return Err(GatewayError::Config(format!(
-                    "drand_relays exige https://: {relay}"
+                    "drand_relays exige https:// sin espacios, userinfo, query ni fragmento: {relay}"
                 )));
             }
             if let Some(host) = extract_url_host(relay) {
-                if is_blocked_backend_host(&host) {
+                if is_blocked_drand_host(&host) {
                     return Err(GatewayError::Config(format!(
                         "drand_relays bloqueado por política SSRF/IMDS: {host}"
                     )));
                 }
+            } else {
+                return Err(GatewayError::Config(format!(
+                    "drand_relays sin host válido: {relay}"
+                )));
             }
         }
         for pk_hex in &self.audit_allowed_pubkeys {
@@ -555,7 +565,7 @@ fn extract_url_host(url: &str) -> Option<String> {
     let rest = url
         .strip_prefix("http://")
         .or_else(|| url.strip_prefix("https://"))?;
-    let authority = rest.split('/').next()?;
+    let authority = rest.split(['/', '\\']).next()?;
     if authority.is_empty() {
         return None;
     }
@@ -664,5 +674,39 @@ fn is_blocked_backend_host(host: &str) -> bool {
             (o[0] == 169 && o[1] == 254) || o == [100, 100, 100, 200]
         }
         IpAddr::V6(_) => false,
+    }
+}
+
+/// Bloquea además loopback, `localhost`, RFC 1918, CGNAT `100.64.0.0/10` y ULA
+/// `fc00::/7` para `drand_relays` públicos (sin afectar `backend_url` local).
+fn is_blocked_drand_host(host: &str) -> bool {
+    let low = host.trim_end_matches('.').to_ascii_lowercase();
+    if low == "localhost" || is_blocked_backend_host(host) {
+        return true;
+    }
+    let Ok(ip) = host.parse::<IpAddr>() else {
+        return false;
+    };
+    let normalized = match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or_else(
+            || {
+                let segs = v6.segments();
+                if segs[..6] == [0, 0, 0, 0, 0, 0] && !v6.is_unspecified() && !v6.is_loopback() {
+                    let oct = v6.octets();
+                    IpAddr::V4(std::net::Ipv4Addr::new(oct[12], oct[13], oct[14], oct[15]))
+                } else {
+                    IpAddr::V6(v6)
+                }
+            },
+            IpAddr::V4,
+        ),
+        v4 @ IpAddr::V4(_) => v4,
+    };
+    match normalized {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback() || v4.is_private() || (o[0] == 100 && (64..=127).contains(&o[1]))
+        }
+        IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
     }
 }

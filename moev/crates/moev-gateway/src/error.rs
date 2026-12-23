@@ -30,7 +30,7 @@ pub enum GatewayError {
     /// Petición inválida para la plantilla/contrato del gateway
     /// (p. ej. `messages` vacío o rol no soportado).
     InvalidRequest(String),
-    /// `stream: true` — llega en F3.
+    /// Variante heredada (streaming SSE activo desde iter-41).
     StreamingNoSoportado,
     /// No hay backend de inferencia configurado (`backend_url` vacío).
     BackendUnavailable,

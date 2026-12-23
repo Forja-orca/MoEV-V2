@@ -5,7 +5,7 @@
 [![CI](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml/badge.svg)](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml)
 ![Rust pinned](https://img.shields.io/badge/rust-1.100.1-orange.svg)
 ![moev-core](https://img.shields.io/badge/moev--core-forbid(unsafe__code)-blue.svg)
-![Status](https://img.shields.io/badge/status-iter--69-brightgreen.svg)
+![Status](https://img.shields.io/badge/status-iter--72-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 
 > **Canonical repository**: `Forja-orca/MoEV-V2` is the single active, public repository (legacy `Forja-orca/MoEV` is archived and read-only).
@@ -20,9 +20,9 @@ MoEV is an **11-crate Rust workspace** providing the **trust, consensus, transpo
 ```text
 OpenAI-compatible clients / moev-desktop (egui 0.38.1)
                          │
-moev-gateway (iter-69-final · Bearer auth · SessionLog CRC-32 · SSE real usage)
+moev-gateway (iter-72-final · Bearer auth · SessionLog CRC-32 · SSE real usage)
   · Persistent RFC 6962-BLAKE3 transparency log (CTLF1/CTSH1 + external .hwm)
-  · drand quicknet BLS12-381 verifier + DRND1 kind=7 hydration (live polling pending; honest local fallback)
+  · drand quicknet BLS12-381 live polling (opt-in, 60 s backoff, DRND1 kind=7)
   · POST /v1/cluster/receipt (ShardReceipt v1, non-zero Merkle, pinned keys, anti-replay) · /v1/audit/* · /metrics
                          │
 moev daemon (QUIC TLS 1.3 mTLS, Ed25519 X.509 v3, PeerTrust::Allowlist)
@@ -88,7 +88,7 @@ For the desktop app, `moev-desktop` (migrated to `eframe`/`egui 0.38.1` in `iter
 
 *"Without confirming the reality of a fact, it is impossible to verify it."*
 
-### Verified empirically in this repository (`moev/evidence/`, 22 SHA-256 pins in `moev/pins/`)
+### Verified empirically in this repository (`moev/evidence/`, 23 SHA-256 pins in `moev/pins/`)
 
 | Area | Empirical result | Primary evidence / PR |
 | --- | --- | --- |
@@ -99,8 +99,8 @@ For the desktop app, `moev-desktop` (migrated to `eframe`/`egui 0.38.1` in `iter
 | **Consensus & P2P daemon (`PR-J`)** | `HotStuff-2` two-chain default (`ADR-021`/`ADR-022`), `local_voted_height` (`v=0→v=1` fix), `sign_new_view()` (`2f+1` before view bump), `on_proposal_from_leader`, unified `moev daemon` over **QUIC TLS 1.3 mTLS** (pure-Rust Ed25519 X.509 v3 / PKCS#8, `PeerTrust::Allowlist`), signed DHT admission, replay-windowed E2E relay, and 4-node QUIC loopback E2E test. | PR [#29](https://github.com/Forja-orca/MoEV-V2/pull/29), PR [#33](https://github.com/Forja-orca/MoEV-V2/pull/33) (CI `51370971437` 6/6) |
 | **Verifiable proofs, randomness & shards (`PR-K`)** | `TOPLOC TPLC1` Lagrange/Horner over Mersenne prime $p = 2^{31}-1$ (tested at `dim = 151,936`), `drand quicknet` BLS12-381 verifier (`drand-verify 0.6`, official Round 1 mainnet vector, `DRND1` `kind=7` hydration), `ShardReceiptV2` (`SHRD2` + explicit `AttestationMode`) in `moev-core` + `moev-rpc-shim` loopback sidecar, and `POST /v1/cluster/receipt` (V1 `ShardReceipt`, pinned keys, anti-replay). | PR [#35](https://github.com/Forja-orca/MoEV-V2/pull/35) (CI `51377457160` 6/6, Miri 0 UB) |
 | **Persisted transparency (`R-28`) & releases** | Append-only `RFC-6962-BLAKE3` log persisted in `.moevlog` (`CTLF1` `kind=5`, `CTSH1` `kind=6`, `<log>.lock`) with external monotonic `<log>.hwm` anti-rollback check. Keyless **Sigstore OIDC** + SLSA provenance workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml). | PR [#32](https://github.com/Forja-orca/MoEV-V2/pull/32) · pin #22 |
-| **Desktop `egui 0.38.1`, `R-30` closed & `iter-69-final` smoke** | `moev-desktop` migrated from `eframe`/`egui 0.29.1` to **`0.38.1`** (`glow` OpenGL backend on Windows/Linux), eliminating `quick-xml 0.30.0` (only `0.41.0` remains; `RUSTSEC-2026-0194/-0195` removed from `audit.toml`). `moev-gateway --init` tested (`rc=0`, overwrite refused `rc=1`, zero secrets). Real `OLMoE-1B` smoke (`iter-69-final`) verified `nosniff`/`no-store`, `401` unauth, `tier-a` `400`, malformed `/v1/cluster/receipt` `422`, `tier-b` `200` (`15.91/18.07 tok/s`), `.hwm` (`149 B`), restart persistence (`tree_size=2`, `log_persisted=true`), honest `beacon_source: "single-gateway-blake3-fallback"` (live `drand` polling not wired yet), and `sk-moev-` leaks `= 0`. | `iter69-olmoe-final-smoke-real.log` · pin #22 (`dc9605b6…`) |
-| **6-job CI & deterministic models** | GitHub Actions runs `consensus-ci-debug`, `gates` (fmt, strict pedantic+nursery clippy, `ci-debug`, release tests across 10 crates, 4 deterministic Python simulations, 22 SHA-256 pins), `linux-aarch64` (QEMU static-musl selftest, Q5 cross-arch match, `moev-core`/`moev-consensus` tests), `windows-msvc`, `miri` UB check, and `cargo-audit --deny unsound --deny yanked`. | [`.github/workflows/ci-raiz.yml`](.github/workflows/ci-raiz.yml) · [`SIMULATION_UNTRUSTED_WORLD.md`](moev/docs/SIMULATION_UNTRUSTED_WORLD.md) |
+| **Desktop `egui 0.38.1`, `R-30` closed & `iter-72-final` live `drand` smoke** | `moev-desktop` migrated to `eframe`/`egui 0.38.1` (`glow` backend, `quick-xml 0.30.0` removed, relative `data_dir` paths resolved). `PR-M` closed `TOPLOC` truncation/stuffing P0s, `audit.rs` empty-allowlist fail-closed P0, `consensus` QC dedup/batch tolerance & `prefill` `NaN`/overflow bugs. `PR-N` closed daemon `f=1` view-change deadlock, UTF-8 hex panic DoS, `DaemonRelay` mTLS `peer_id` binding, strict X.509 v3 DER & QUIC caps. Real `OLMoE-1B` smoke (`iter-72-final`) verified **live `drand quicknet` mainnet round `35081333` (`drand-verified`)**, `beacon_scope=drand-verified`, `16.32 tok/s`, `.hwm` (`149 B`), and **offline restart hydration (`drand_relays=[]`)** preserving `tree_size=1`, `log_persisted=true`, and `drand-verified` round `35081333` (`sk-moev-` leaks `= 0`). | `iter69` (pin #22) · `iter72` (pin #23 `93920f03…`) |
+| **6-job SHA-pinned CI & 12-domain models** | GitHub Actions (all actions SHA-pinned per OpenSSF Scorecard) runs `consensus-ci-debug`, `gates` (`moev-core --no-default-features`, fmt, strict pedantic+nursery clippy, `ci-debug`, release tests across **all 11/11 crates**, 4 deterministic Python simulations incl. 12-domain `simulate_untrusted_world.py`, 23 SHA-256 pins), `linux-aarch64` (QEMU static-musl selftest, Q5 cross-arch match, `moev-core`/`moev-consensus` tests), `windows-msvc`, `miri` UB check, and `cargo-audit --deny unsound --deny yanked`. | [`.github/workflows/ci-raiz.yml`](.github/workflows/ci-raiz.yml) · [`SIMULATION_UNTRUSTED_WORLD.md`](moev/docs/SIMULATION_UNTRUSTED_WORLD.md) |
 
 ### Not yet verified (explicitly open — honest boundaries)
 
@@ -109,7 +109,7 @@ For the desktop app, `moev-desktop` (migrated to `eframe`/`egui 0.38.1` in `iter
 - **Real hardware TEE attestation** (SEV-SNP / TDX / SGX / NVIDIA CC) — `PrivacyTier::TierA` always fails closed (`tee_attested: false`) until real hardware quotes are integrated.
 - **External independent third-party security audit** and **physical HSM release signing** (GitHub Actions Sigstore OIDC keyless is configured; no third-party audit has been performed yet).
 - **Upstream `curve25519-dalek` advisory (`R-29`, `RUSTSEC-2026-0620`)** — AVX-512 backend is **not compiled** in this workspace (`default-features = false`), tracked in `moev/.cargo/audit.toml` (review date `2027-03-12`).
-- **Unmeasured / unlinked items**: live background polling of `drand quicknet` relays in `moev-gateway` (currently only `DRND1` `kind=7` hydration is wired, so `/health` reports `single-gateway-blake3-fallback` unless pre-populated), wiring `ShardReceiptV2` (`SHRD2`) into `POST /v1/cluster/receipt` (endpoint currently accepts V1 `ShardReceipt`), `qwen3-235b-a22b` & `Qwen/Qwen4-35B-A3B`, `ConjFormer` (`arXiv:2606.16461`), distributed multi-host speculative decoding over QUIC, and wiring real GPU/GGUF kernels into `moev-prefill::executor` (`prima.cpp` C++ is not linked).
+- **Unmeasured / unlinked items**: persistent consensus state across restarts in `moev daemon` (plus `(view, height)` wire vote binding), wiring `ShardReceiptV2` (`SHRD2`) into `POST /v1/cluster/receipt` (endpoint currently accepts V1 `ShardReceipt`), deferred gateway hardening (`CTLF1` persist-before-commit on `ENOSPC` modeled in §12, `seen_cluster_sessions` permanent `10,000`-entry cap pending rotation, bounded SSE `blocking_send` timeout / JSON error frame, `seen_challenges` TTL, and `smoke-*.sh` keychain isolation), `qwen3-235b-a22b` & `Qwen/Qwen4-35B-A3B`, `ConjFormer` (`arXiv:2606.16461`), distributed multi-host speculative decoding over QUIC, and wiring real GPU/GGUF kernels into `moev-prefill::executor` (`prima.cpp` C++ is not linked).
 
 ## Community & License
 
