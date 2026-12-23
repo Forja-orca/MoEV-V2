@@ -1,5 +1,5 @@
 # FASE 0.4 (iter-15.5) — cargo-deny: licencias permitidas (P9).
-# El workspace es MIT OR Apache-2.0; dependencias con licencias compatibles.
+# El workspace es Apache-2.0; dependencias con licencias compatibles.
 [licenses]
 allow = [
     "MIT",

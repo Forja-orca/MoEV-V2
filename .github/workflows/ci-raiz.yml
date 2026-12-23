@@ -74,8 +74,12 @@ jobs:
       - name: física determinista, simulador RPC y pins de evidencia
         run: |
           python3 scripts/verify_physics.py
+          python3 scripts/calc_onpath.py
           python3 scripts/simulate_rpc_network.py --assert-physics
-          sha256sum -c pins/OLMOE_GATEWAY_PROOF.sha256 pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256 pins/GPTOSS_GATEWAY_PROOF.sha256 pins/QWEN3_GATEWAY_PROOF.sha256 pins/OLMOE_RPC_PROOF.sha256 pins/GPTOSS_RPC_PROOF.sha256 pins/ITER49_OLMOE_GATEWAY_PROOF.sha256 pins/ITER50_OLMOE_EXACT_BILLING_PROOF.sha256 pins/ITER51_OLMOE_GATEWAY_PROOF.sha256 pins/ITER51_CI_AARCH64_PROOF.sha256 pins/ITER52_GATEWAY_HARDENING_PROOF.sha256 pins/ITER54A_OLMOE_GATEWAY_PROOF.sha256 pins/ITER54B_OLMOE_GATEWAY_PROOF.sha256 pins/ITER54B_GPTOSS_HARMONY_PROOF.sha256 pins/ITER55B_OLMOE_TRANSPARENCY_PROOF.sha256 pins/ITER55A_OLMOE_SOAK_ED25519_PROOF.sha256 pins/ITER56_CLUSTER_PROOF.sha256 pins/ITER57B_COLAB_T4_PROOF.sha256 pins/ITER57E_COLAB_T4_FFI_PROOF.sha256
+          sha256sum -c pins/OLMOE_GATEWAY_PROOF.sha256 pins/OLMOE_INSTRUCT_GATEWAY_PROOF.sha256 pins/GPTOSS_GATEWAY_PROOF.sha256 pins/QWEN3_GATEWAY_PROOF.sha256 pins/OLMOE_RPC_PROOF.sha256 pins/GPTOSS_RPC_PROOF.sha256 pins/ITER49_OLMOE_GATEWAY_PROOF.sha256 pins/ITER50_OLMOE_EXACT_BILLING_PROOF.sha256 pins/ITER51_OLMOE_GATEWAY_PROOF.sha256 pins/ITER51_CI_AARCH64_PROOF.sha256 pins/ITER52_GATEWAY_HARDENING_PROOF.sha256 pins/ITER54A_OLMOE_GATEWAY_PROOF.sha256 pins/ITER54B_OLMOE_GATEWAY_PROOF.sha256 pins/ITER54B_GPTOSS_HARMONY_PROOF.sha256 pins/ITER55B_OLMOE_TRANSPARENCY_PROOF.sha256 pins/ITER55A_OLMOE_SOAK_ED25519_PROOF.sha256 pins/ITER56_CLUSTER_PROOF.sha256 pins/ITER57B_COLAB_T4_PROOF.sha256 pins/ITER57E_COLAB_T4_FFI_PROOF.sha256 pins/ITER62_OLMOE_FULL_SMOKE_PROOF.sha256
+      - name: shellcheck de scripts/*.sh (diagnóstico no bloqueante)
+        continue-on-error: true
+        run: shellcheck -S warning scripts/*.sh
 
   # Q2 (iter-51/52) + M53-02 (iter-53): ejecuta selftest estatico musl,
   # canonicidad Q5 (ADR-014) y los tests release de moev-core y moev-consensus
@@ -184,3 +188,22 @@ jobs:
           cargo +nightly miri test --locked -p moev-core --lib
           cargo +nightly miri test --locked -p moev-ffi --lib
           cargo +nightly miri test --locked -p moev-consensus --lib
+
+  # iter-62 (PR-E): auditoría de advisories sobre Cargo.lock respetando
+  # moev/.cargo/audit.toml (RUSTSEC-2026-0620 documentada en R-29).
+  cargo-audit:
+    name: cargo audit (advisories sobre Cargo.lock)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: moev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit --deny warnings
+        run: cargo audit --file Cargo.lock

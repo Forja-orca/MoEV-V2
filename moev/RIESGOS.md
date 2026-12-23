@@ -122,3 +122,19 @@ aceptada y documentada en .cargo/audit.toml con su justificación. Revisar en
 cada iteración si ed25519-dalek publica soporte de dalek >=5.1 (coste: bump
 de ed25519-dalek + re-verificación del suite de receipts; responsable:
 siguiente iteración de mantenimiento).
+
+## Estado `R-13` y `B-9` (`iter-61`–`iter-62`)
+
+- **`R-13` (privacidad Tier B sobreestimada):** mitigado por diseño en `iter-61`
+  ([`docs/ADR-025-privacy-tiers-honest-threat-model.md`](docs/ADR-025-privacy-tiers-honest-threat-model.md)):
+  `TierA` falla cerrado sin quote TEE real, y `TierB`/`TierC` exponen
+  `privacy_disclosure` explícito tanto en `/health` como en
+  `/v1/chat/completions` (`arXiv:2507.16372`, `arXiv:2606.16461`).
+- **`B-9` (prueba física en 2 máquinas LAN):** **cerrado parcialmente** para
+  2 hosts físicos en cable directo `100BASE-TX` (`192.168.1.128` Windows 11 ↔
+  `192.168.1.50` Ubuntu 26.04, `94,23/94,51 Mbps`, handoff TCP `86,61 ms`,
+  consenso LAN y RPC `2w`), documentado con salidas literales y 8 límites
+  honestos en [`docs/INFORME-B9.md`](docs/INFORME-B9.md). Siguen abiertos:
+  WAN real (>2 hosts), `GPU_T4↔GPU_T4` en vivo (`iter-58c`), `GpuL4`/`GpuA100`,
+  TEE hardware real, `ConjFormer`, decodificación especulativa multi-host sobre
+  QUIC TLS 1.3 y soak continuo de 24 h (`R-27`).

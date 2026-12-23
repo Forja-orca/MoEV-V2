@@ -13,6 +13,7 @@
 
 use blake3::hash;
 use moev_core::committee::LocalCommittee;
+use moev_core::credit::HardwareClass;
 use moev_core::merkle::MerkleTree;
 use moev_core::model::Model;
 use moev_core::platform::sim::SimClock;
@@ -33,8 +34,14 @@ fn run_chain(gguf: &Path, ngl: i32, prompt_tokens: &[i32]) -> ChainRun {
     for &t in prompt_tokens {
         m.step(t).expect("prefill step");
     }
+    let hw = if ngl > 0 {
+        HardwareClass::GpuT4
+    } else {
+        HardwareClass::Worker8GB
+    };
     let committee =
-        LocalCommittee::new(b"iter-57e-gpu-t4", 0x57E, 3, 0, SimClock::new()).expect("comite k=3");
+        LocalCommittee::new_for_class(b"iter-57e-gpu-t4", 0x57E, 3, 0, SimClock::new(), hw)
+            .expect("comite homogeneo k=3");
     let pks = committee.public_keys();
     let mut toks = Vec::with_capacity(8);
     let mut chain: Vec<Receipt> = Vec::with_capacity(8);
