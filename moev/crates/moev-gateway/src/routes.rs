@@ -227,6 +227,9 @@ pub fn build_router(state: AppState) -> Router {
     let protected = Router::new()
         .route("/v1/models", get(models))
         .route("/metrics", get(get_metrics))
+        .route("/v1/audit/status", get(get_audit_status))
+        .route("/v1/audit/challenge", post(post_audit_challenge))
+        .route("/v1/audit/verdict", post(post_audit_verdict))
         .route("/v1/receipts/{id}", get(get_receipt))
         .route("/v1/receipts/{id}/proof", get(get_receipt_proof))
         .route(
@@ -423,6 +426,145 @@ async fn get_transparency_consistency(
             .map_err(|e| GatewayError::Backend(format!("worker de consistencia abortó: {e}")))?
             .map_err(GatewayError::InvalidRequest)?;
     Ok(Json(serde_json::to_value(bundle).unwrap_or(Value::Null)))
+}
+
+/// `GET /v1/audit/status` — política `S-15` y conteo de eventos `AUDV1` (`kind = 4`).
+async fn get_audit_status(State(st): State<Arc<AppState>>) -> Json<Value> {
+    let pol = moev_core::audit::SamplingPolicy::default();
+    let count = st.quota.audit_event_records().len();
+    Json(json!({
+        "spec": "S-15/S-18/S-28/S-29/S-31",
+        "p0_mille": pol.p0_mille,
+        "p_min_mille": pol.p_min_mille,
+        "p_max_mille": pol.p_max_mille,
+        "t_fraude_secs": moev_core::audit::T_FRAUDE_SECS,
+        "t_lock_secs": moev_core::audit::T_LOCK_SECS,
+        "min_bond_standard_mcu": moev_core::audit::MIN_BOND_STANDARD_MCU,
+        "grace_verified_stages": moev_core::audit::GRACE_VERIFIED_STAGES,
+        "max_unattributed_strikes": moev_core::audit::MAX_UNATTRIBUTED_STRIKES,
+        "audit_events_persisted": count,
+        "beacon_scope": "single-gateway-blake3-demo",
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct AuditChallengeReq {
+    challenge_id_hex: String,
+    receipt_hash_hex: String,
+    accused_node_id: u64,
+    challenger_node_id: u64,
+    receipt_ts_secs: u64,
+    created_ts_secs: u64,
+    pubkey_hex: String,
+    sig_hex: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct AuditVerdictReq {
+    challenge_id_hex: String,
+    accused_node_id: u64,
+    auditor_node_id: u64,
+    kind: u8,
+    max_delta: u8,
+    ts_secs: u64,
+    pubkey_hex: String,
+    sig_hex: String,
+}
+
+/// `POST /v1/audit/challenge` — verifica firma Ed25519 estricta, disjunción y
+/// ventana `T_fraude = 24 h` (`S-18`, `S-28`, `S-29`).
+async fn post_audit_challenge(
+    OpenAiJson(req): OpenAiJson<AuditChallengeReq>,
+) -> Result<Json<Value>, GatewayError> {
+    let challenge_id = crate::receipts::decode_hex::<32>(&req.challenge_id_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("challenge_id_hex inválido".into()))?;
+    let receipt_hash = crate::receipts::decode_hex::<32>(&req.receipt_hash_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("receipt_hash_hex inválido".into()))?;
+    let pk_bytes = crate::receipts::decode_hex::<32>(&req.pubkey_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("pubkey_hex inválido".into()))?;
+    let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes)
+        .map_err(|_| GatewayError::InvalidRequest("pubkey Ed25519 inválida".into()))?;
+    let challenge = moev_core::audit::AuditChallenge {
+        challenge_id,
+        receipt_hash,
+        accused_node_id: req.accused_node_id,
+        challenger_node_id: req.challenger_node_id,
+        receipt_ts_secs: req.receipt_ts_secs,
+        created_ts_secs: req.created_ts_secs,
+        sig,
+    };
+    challenge
+        .verify(&vk, unix_now())
+        .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    Ok(Json(json!({
+        "accepted": true,
+        "challenge_id_hex": req.challenge_id_hex,
+        "accused_node_id": req.accused_node_id,
+        "challenger_node_id": req.challenger_node_id,
+    })))
+}
+
+/// `POST /v1/audit/verdict` — verifica firma Ed25519 estricta + disjunción y
+/// persiste `AUDV1` en `SessionLog kind = 4` (`KIND_AUDIT_EVENT`).
+async fn post_audit_verdict(
+    State(st): State<Arc<AppState>>,
+    OpenAiJson(req): OpenAiJson<AuditVerdictReq>,
+) -> Result<Json<Value>, GatewayError> {
+    let challenge_id = crate::receipts::decode_hex::<32>(&req.challenge_id_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("challenge_id_hex inválido".into()))?;
+    let pk_bytes = crate::receipts::decode_hex::<32>(&req.pubkey_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("pubkey_hex inválido".into()))?;
+    let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
+    let kind = moev_core::audit::VerdictKind::from_u8(req.kind)
+        .ok_or_else(|| GatewayError::InvalidRequest("kind de veredicto inválido (0..=2)".into()))?;
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes)
+        .map_err(|_| GatewayError::InvalidRequest("pubkey Ed25519 inválida".into()))?;
+    let verdict = moev_core::audit::AuditVerdict {
+        challenge_id,
+        accused_node_id: req.accused_node_id,
+        auditor_node_id: req.auditor_node_id,
+        kind,
+        max_delta: req.max_delta,
+        ts_secs: req.ts_secs,
+        sig,
+    };
+    verdict
+        .verify(&vk)
+        .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    let rec = moev_core::audit::AuditEventRecord {
+        challenge_id,
+        accused_node_id: req.accused_node_id,
+        auditor_node_id: req.auditor_node_id,
+        kind,
+        max_delta: req.max_delta,
+        ts_secs: req.ts_secs,
+        sig,
+    };
+    let encoded = rec.encode();
+    let quota_bg = Arc::clone(&st.quota);
+    tokio::task::spawn_blocking(move || quota_bg.record_audit_event(&encoded))
+        .await
+        .map_err(|e| GatewayError::Storage(format!("worker de auditoría abortó: {e}")))??;
+    Ok(Json(json!({
+        "accepted": true,
+        "persisted_kind": moev_core::storage::KIND_AUDIT_EVENT,
+        "challenge_id_hex": req.challenge_id_hex,
+        "auditor_node_id": req.auditor_node_id,
+        "kind": req.kind,
+    })))
+}
+
+/// Evalúa muestreo determinista `S-15` para un receipt recién emitido.
+fn receipt_audit_decision(receipt: &crate::receipts::SignedReceipt) -> (bool, u32) {
+    let beacon = *blake3::hash(&receipt.canonical_bytes()).as_bytes();
+    moev_core::audit::SamplingPolicy::default().should_audit(
+        &beacon,
+        receipt.receipt_id.as_bytes(),
+        &moev_core::audit::RiskFactors::default(),
+    )
 }
 
 /// `GET /metrics` — OpenMetrics `0.0.4` / Prometheus (`MatchedPath` sin alta
@@ -708,6 +850,7 @@ async fn chat_completions(
         .map_err(|_| GatewayError::Overloaded)?;
     st.metrics.record_receipt(out.tokens_generated);
     persist_receipt_and_cluster(&st, &receipt, cluster_id.as_deref(), real).await;
+    let (audit_sampled, audit_prob_mille) = receipt_audit_decision(&receipt);
     let _ = kid;
     let mut resp = json!({
         "id": format!("chatcmpl-{}", receipt.receipt_id),
@@ -716,6 +859,8 @@ async fn chat_completions(
         "model": req.model,
         "receipt_id": receipt.receipt_id,
         "receipt": receipt,
+        "audit_sampled": audit_sampled,
+        "audit_prob_mille": audit_prob_mille,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": out.text}, "finish_reason": "stop"}],
         "usage": {
             "prompt_tokens": prompt_tokens,
