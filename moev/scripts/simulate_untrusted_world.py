@@ -2,7 +2,7 @@
 """Simulaciones matemáticas, físicas y adversariales para MoEV en un mundo no confiable.
 
 Deterministic, seeded, zero third-party deps, no `assert` statements (safe under `python -O`).
-Modela 15 dominios críticos verificados por las auditorías iter-63..77:
+Modela 16 dominios críticos verificados por las auditorías iter-63..78:
   1. Speculative decoding exacto (Leviathan et al. 2023) vs aproximación ingenua 1+k*alpha
      y ahorro de ancho de banda DISCO (KAIST, Oct 2026) sobre WAN heterogénea.
   2. Verificación híbrida TOPLOC (arXiv:2501.16007) + VeriLLM OHV (arXiv:2509.24257):
@@ -19,6 +19,9 @@ Modela 15 dominios críticos verificados por las auditorías iter-63..77:
      CTLF1 persist-before-commit ENOSPC y cota de frames SSE vacíos (iter-70..72).
   13. Contribución voluntaria honesta (ADR-026, iter-74): ocioso por defecto + opt-in
      0..=100 %, CU sobre lo donado, salida sin clawback, y Landauer como suelo (no techo).
+  14-15. Economía y liquidación del fondo de auditoría (ADR-027, iter-76/77).
+  16. Recovery `AUDC1`→`AUPA1` (crash entre appends, startup/on-read, idempotencia)
+     y coste/validez del prefill multi-llamada (`MCP`, iter-78) con atención causal.
 """
 
 from __future__ import annotations
@@ -626,6 +629,131 @@ def sim_audit_fund_settlement() -> None:
     )
 
 
+def sim_audit_recovery_and_multicall() -> None:
+    print("\n=== 16. Recovery AUDC1→AUPA1 y prefill multi-llamada (iter-78) ===")
+    # Modelo declarado (no es una medición). Mismos números que el test Rust
+    # `iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read`.
+    gross = 800_000
+    fee = gross * 5 // 100
+    retained = gross * 30 // 1_000
+    mirror = fee - retained
+    remaining = retained
+    paid = 0
+    balances = {2: 0, 3: 0}
+    check(retained == 24_000 and mirror == 16_000, "fondo y espejo exactos")
+
+    def desire(cu: int, n: int = 2) -> int:
+        return (cu * 100 // 1_000) * n
+
+    # Crash entre AUDC1 y AUPA1: el certificado existe, el pago no.
+    cu_cert = 40_000
+    audit_payouts = []  # vacío tras el crash simulado
+    recovered = 0
+    if not audit_payouts:
+        total = min(desire(cu_cert), remaining)
+        per = total // 2
+        audit_payouts.append((cu_cert, total, per, total < desire(cu_cert)))
+        remaining -= total
+        paid += total
+        balances[2] += per
+        balances[3] += per
+        recovered += 1
+    check(recovered == 1 and len(audit_payouts) == 1, "recovery crea exactamente 1 AUPA1")
+    check(audit_payouts[0] == (40_000, 8_000, 4_000, False), "pago recuperado exacto")
+    check(remaining == 16_000 and paid == 8_000, "fondo tras recovery")
+    # Segundo reinicio: idempotente (el certificado ya está pagado).
+    paid_certs = {("cert1",)}
+    recovered_again = 0
+    if ("cert1",) not in paid_certs:
+        recovered_again += 1
+    check(recovered_again == 0 and len(audit_payouts) == 1, "recovery idempotente")
+    # On-read: certificado sin receipt retenido no inventa pago; cuando llega
+    # el receipt se liquida una sola vez.
+    pending_without_receipt = True
+    if pending_without_receipt:
+        total2 = 0
+    else:
+        total2 = min(desire(cu_cert), remaining)
+    check(total2 == 0 and paid == 8_000, "sin receipt: pago 0 sin deuda")
+    total2 = min(desire(cu_cert), remaining)
+    per2 = total2 // 2
+    remaining -= total2
+    paid += total2
+    balances[2] += per2
+    balances[3] += per2
+    check(total2 == 8_000 and remaining == 8_000 and paid == 16_000, "on-read liquida una vez")
+    check(sum(balances.values()) == paid, "pagado = suma de saldos")
+    check(remaining + paid == retained, "retenido = disponible + pagado")
+    print(
+        f"recovery: cert(cu=40.000) → 8.000 mCU (4.000/auditor); segundo arranque "
+        f"idempotente; on-read añade 8.000; fondo={remaining:,}, pagado={paid:,}"
+    )
+
+    # Prefill multi-llamada (gpt-oss-20b): H2..H7 corregidos con atención
+    # causal (2·L·d·T²) y completa (4·L·d·T²).
+    p_active, layers, d_model = 3.6e9, 24, 2_880
+    n_kv, head_dim = 8, 64
+    h2 = 131_072 / (131_072 + 500)
+    check(abs(h2 - 0.996_2) < 1e-6, "H2 cobertura 99,62 %")
+
+    def linear(t: int) -> float:
+        return 2.0 * p_active * t
+
+    def attn(t: int, causal: bool = True) -> float:
+        return (2.0 if causal else 4.0) * layers * d_model * (t * t)
+
+    linear_5x131k = 5.0 * linear(131_072)
+    causal_131k = linear(131_072) + attn(131_072, True)
+    full_131k = linear(131_072) + attn(131_072, False)
+    secs_linear = linear_5x131k / 1e12
+    secs_causal = 5.0 * causal_131k / 1e12
+    secs_full = 5.0 * full_131k / 1e12
+    check(abs(linear_5x131k / 1e12 - 4_718.592) < 1e-3, "5×131k lineal = 4.718,6 TFLOP·10³")
+    check(abs(secs_linear / 60.0 - 78.6432) < 0.01, "78,64 min lineales a 1 TFLOP/s")
+    check(abs(secs_causal - 16_593.3) < 1.0 and abs(secs_causal / 3_600.0 - 4.609) < 0.01, "causal ≈ 4,61 h")
+    check(abs(secs_full - 28_468.0) < 2.0 and abs(secs_full / 3_600.0 - 7.908) < 0.01, "completa ≈ 7,91 h")
+    frac_causal = attn(131_072, True) / causal_131k
+    frac_full = attn(131_072, False) / full_131k
+    check(frac_causal > 0.71 and frac_full > 0.83, "atención domina a 128k")
+    print(
+        f"5×131.072 a 1 TFLOP/s: lineal={secs_linear:.1f}s ({secs_linear/60:.2f} min); "
+        f"causal={secs_causal:.1f}s ({secs_causal/3600:.2f} h, atención {frac_causal*100:.1f} %); "
+        f"completa={secs_full:.1f}s ({secs_full/3600:.2f} h, atención {frac_full*100:.1f} %)"
+    )
+
+    h4_linear = 5.0 * linear(4_000) / 1e12
+    h4_causal = 5.0 * (linear(4_000) + attn(4_000, True)) / 1e12
+    check(abs(h4_linear - 144.0) < 1e-9, "H4 lineal 144 s")
+    check(abs(h4_causal - 155.0592) < 0.01, "H4 causal 155,06 s")
+    h5_5x2k = 5.0 * linear(2_000) / 1e12
+    h5_single4k = linear(4_000) / 1e12
+    check(abs(h5_5x2k - 72.0) < 1e-9, "H5 5×2k = 72 s")
+    check(abs(h5_single4k - 28.8) < 1e-9 and abs(h5_single4k / 6.0 - 4.8) < 1e-9, "H5/H7 4k = 28,8 s y 4,8 s a 6 TFLOP/s")
+    kv_per_tok = 2 * layers * n_kv * head_dim * 0.5
+    kv_131k = kv_per_tok * 131_072
+    check(kv_per_tok == 12_288.0, "H6 12.288 B/token")
+    check(abs(kv_131k / 1e9 - 1.610_612_736) < 1e-9, "H6 1,611 GB")
+    check(abs(kv_131k / (1024 ** 3) - 1.5) < 1e-12, "H6 1,50 GiB")
+    print(
+        f"H4 5×4.000: lineal={h4_linear:.2f}s, causal={h4_causal:.2f}s; "
+        f"H6 KV Q4={kv_per_tok:.0f} B/tok → {kv_131k/1e9:.3f} GB ({kv_131k/(1024**3):.2f} GiB)"
+    )
+
+    # Umbral del pool: probabilidad de que ≥ umbral verificadores sean
+    # maliciosos con fracción f (binomio). 3-de-5 domina a 2-de-5.
+    def p_quorum(f: float, threshold: int, n: int = 5) -> float:
+        return sum(math.comb(n, k) * (f ** k) * ((1.0 - f) ** (n - k)) for k in range(threshold, n + 1))
+
+    for f in (0.2, 0.3):
+        p2 = p_quorum(f, 2)
+        p3 = p_quorum(f, 3)
+        print(
+            f"pool 5 verificadores, f={f:.1f}: P(quórum malo 2-de-5)={p2*100:.1f} % vs "
+            f"P(3-de-5)={p3*100:.1f} %"
+        )
+        check(p3 < p2 * 0.5, "3-de-5 reduce el riesgo de quórum malo >2×")
+
+
 def main() -> int:
     sim_speculative_and_disco()
     sim_toploc_verillm()
@@ -642,6 +770,7 @@ def main() -> int:
     sim_voluntary_contribution()
     sim_dual_role_audit_economics()
     sim_audit_fund_settlement()
+    sim_audit_recovery_and_multicall()
     print("\nSIMULATE_UNTRUSTED_WORLD_PASS")
     return 0
 

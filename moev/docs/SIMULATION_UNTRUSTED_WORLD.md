@@ -183,3 +183,34 @@ espejo `2 %` = `16.000`), neto `760.000 mCU`.
   `bruto (800.000) = neto (760.000) + espejo (16.000) + auditoría (24.000)`.
 - El registro `AUPA1` (`kind = 9`) permite reconstruir el libro desde el
   ledger (`CLCR1` + `AUPA1`) con los mismos saldos.
+
+## 16. Recovery `AUDC1`→`AUPA1` y prefill multi-llamada (`iter-78`)
+
+Modelo declarado (no es una medición), mismos números que el test Rust
+`iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read` y el dominio 16 de
+`scripts/simulate_untrusted_world.py` (16 dominios).
+
+- **Crash entre appends**: clúster bruto `800.000 mCU` (`fee` `40.000`,
+  auditoría `24.000`, espejo `16.000`, neto `760.000`); `AUDC1` con
+  `cu_auditado = 40.000 mCU` persistido sin `AUPA1`. Al arrancar, el recovery
+  crea exactamente 1 `AUPA1`: `4.000 mCU` por auditor (`8.000` total, sin
+  tope), fondo `16.000`, pagado `8.000`. Un segundo arranque no crea nada
+  (`0` recuperados).
+- **On-read**: un `AUDC1` sin receipt retenido paga `0` sin deuda; cuando el
+  receipt llega al ledger persistido, `GET /v1/audit/certificate/{hash}`
+  liquida una sola vez (`8.000 mCU`), fondo `8.000`, pagado `16.000`,
+  `retenido = disponible + pagado` y `pagado = Σ saldos`.
+- **Prefill multi-llamada (`gpt-oss-20b`, `1 TFLOP/s`)**:
+  - `H2`: `131072 / (131072 + 500) = 99,62 %`.
+  - `5 × 131.072`: `4.718,6 TFLOP` lineales = `4.718,6 s` (`78,64 min`);
+    con atención causal (`2·L·d·T²`, `71,6 %`) = `16.593,3 s` (`4,61 h`);
+    atención completa (`4·L·d·T²`, `83,4 %`) = `28.468,0 s` (`7,91 h`).
+  - `H4` (`5 × 4.000`): `144,00 s` lineales, `155,06 s` causales.
+  - `H5/H7` (`5 × 2.000` = `72 s`; `4.000` en 1 llamada = `28,8 s` a
+    `1 TFLOP/s`, `4,8 s` a `6 TFLOP/s`).
+  - `H6` KV `Q4`: `12.288 B/token` → `131.072` tokens = `1.611 GB`
+    (`1,50 GiB`).
+- **Riesgo de quórum del pool (5 verificadores)**: con fracción maliciosa
+  `f = 0,2`, `P(quórum malo)` es `26,3 %` en `2-de-5` y `5,8 %` en `3-de-5`;
+  con `f = 0,3`, `47,2 %` vs `16,3 %`. Refuerza recomendar `3-de-5` en
+  producción (el default `2` del gateway se conserva por compatibilidad).

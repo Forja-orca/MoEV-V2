@@ -1,0 +1,70 @@
+== iter-78 gates (UTC 2026-12-23T23:08:45Z) ==
+== cargo fmt --all --check
+FMT_EXIT=0
+== cargo check --locked -p moev-core --no-default-features
+CORE_NODEFAULT_EXIT=0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.05s
+== cargo check --locked -p moev-node --no-default-features
+NODE_NODEFAULT_EXIT=0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.25s
+== cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+CLIPPY_WORKSPACE_EXIT=0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.52s
+== cargo test --locked -p moev-core -p moev-gateway -p moev-node -p moev-prefill --profile ci-debug
+TESTS_EXIT=0
+test result: ok. 92 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.07s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.65s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 76 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+SUITES=27 PASSED=267 FAILED=0
+test iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read ... ok
+test multicall::tests::mcp_politica_mayoria_estricta_y_votos ... ok
+test multicall::tests::mcp_merkle_apertura_y_manipulacion ... ok
+test multicall::tests::mcp_modelo_de_coste_h2_h4_h5_h6_h7 ... ok
+test multicall::tests::mcp_seleccion_determinista_unica_y_sensible ... ok
+test multicall::tests::mcp_toploc_detecta_activacion_alterada ... ok
+test multicall::tests::mcp_ring_recheck_real_detecta_bloque_alterado ... ok
+== python scripts
+VERIFY_PHYSICS_EXIT=0
+VERIFY_PHYSICS_PASS
+CALC_ONPATH_EXIT=0
+CALC_ONPATH_PASS
+SIM_RPC_EXIT=0
+wan_derp_120ms   tensor       1.0    175.0  20676.5   99.2    0.05 95251.7     6.13 cuello_red
+SIM_EXIT=0
+doble entrada: retenido=24,000 = disponible(0) + pagado(24,000); saldos={2: 12000, 3: 12000} (suma=24,000)
+
+=== 16. Recovery AUDC1→AUPA1 y prefill multi-llamada (iter-78) ===
+recovery: cert(cu=40.000) → 8.000 mCU (4.000/auditor); segundo arranque idempotente; on-read añade 8.000; fondo=8,000, pagado=16,000
+5×131.072 a 1 TFLOP/s: lineal=4718.6s (78.64 min); causal=16593.3s (4.61 h, atención 71.6 %); completa=28468.0s (7.91 h, atención 83.4 %)
+H4 5×4.000: lineal=144.00s, causal=155.06s; H6 KV Q4=12288 B/tok → 1.611 GB (1.50 GiB)
+pool 5 verificadores, f=0.2: P(quórum malo 2-de-5)=26.3 % vs P(3-de-5)=5.8 %
+pool 5 verificadores, f=0.3: P(quórum malo 2-de-5)=47.2 % vs P(3-de-5)=16.3 %
+
+SIMULATE_UNTRUSTED_WORLD_PASS
+SIM_O_EXIT=0
+
+SIMULATE_UNTRUSTED_WORLD_PASS

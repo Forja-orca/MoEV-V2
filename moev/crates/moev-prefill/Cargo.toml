@@ -7,6 +7,7 @@ description = "Prefill distribuido como núcleo de MoEV v1.2: chunking, ring att
 
 [dependencies]
 moev-core = { path = "../moev-core" }
+blake3 = { workspace = true }
 
 [dev-dependencies]
 proptest = "1"

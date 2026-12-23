@@ -36,3 +36,49 @@ A `131k` tokens la atención domina incluso frente al FFN: prefill es aún más 
 ## 4. Estado epistémico
 
 Las hipótesis `H1..H7` de prefill multi-llamada quedan documentadas como **modelo analítico corregido pendiente de benchmark real multi-host** (el único dato empírico real disponible hoy en `moev-prefill` es el ejecutor Ring-Attention TCP loopback en `f32`/`Int8` sobre tensores sintéticos).
+
+## 5. Implementación `iter-78` (`moev-prefill::multicall`, beta `MCP`)
+
+Se implementó el **núcleo de verificación** de correctness por re-ejecución de
+prefill multi-llamada, sin fingir un benchmark con pesos reales:
+
+- `ChunkClaim`: ventana `(index, start, len)` + huella `TOPLOC` del chunk
+  (`extract_toploc`, `k = 16` por defecto) y bytes canónicos con dominio
+  `MOEV-MCP-1`.
+- `TraceCommitment`: raíz Merkle RFC 6962 sobre los hashes de hoja de todos
+  los chunks del transcript `prompt || output`; valida índices consecutivos,
+  offsets acumulados y `len <= chunk_tokens`.
+- `select_chunks(root, receipt_hash, calls, n_chunks)`: selección
+determinista y sin reemplazo (BLAKE3 con dominio `MOEV-MCP-SELECT-1`), común
+  al rico y al pool.
+- `open_chunks`: aperturas con ruta de auditoría RFC 6962 verificadas con
+  `InclusionProof::verify_leaf_hash`.
+- `verify_claim_activations`: re-ejecuta la huella `TOPLOC` del verificador y
+  la compara con tolerancia (`TopLocTolerance`), no exige bits iguales.
+- `tally_pool`: votos de los 5 verificadores; mayoría estricta (default
+  `3-de-5`, `threshold * 2 > verifiers`), `Accepted` / `Mismatch` /
+  `Inconclusive`.
+- `PrefillCostModel`: `2·P_active·T` lineal **más** atención causal
+  `2·L·d·T²` o completa `4·L·d·T²`. Números corregidos a `1 TFLOP/s`:
+  `5 × 131.072` lineales `4.718,6 TFLOP` (`78,64 min`); causales `16.593 s`
+  (`4,61 h`, `71,6 %` atención); completas `28.468 s` (`7,91 h`, `83,4 %`).
+  `H4` (`5 × 4.000`): `144,00 s` lineales, `155,06 s` causales. `H6` KV
+  `Q4`: `12.288 B/token` → `1,611 GB` (`1,50 GiB`) a 131k.
+- **Prueba real**: `run_tcp_ring_prefill` con 5 nodos sobre tensores
+  sintéticos (`f32`/`Int8`); la re-ejecución honesta pasa `TOPLOC` y un bloque
+  KV alterado (`K = 0`, `V = 40`) se detecta. Coste del pool: `gpt-oss-20b`
+  MXFP4 ≈ `12,1 GB` → ≈ `2,42 GB/nodo` en 5 nodos (más shard de KV `Q4`).
+
+**Alcance honesto de la beta:** no está cableada aún a receipts ni a `AUDC1`
+  del gateway; no hay benchmark con pesos reales/GPU; `TOPLOC` no detecta
+  decoding especulativo barato (`arXiv:2501.16007` §6); si `≥ threshold`
+  verificadores coluden, el pool no lo ve; el re-ejecución de 128k sigue
+  siendo horas de cómputo. TEE real es la otra vía (roadmap `iter-79+`).
+
+Referencias de la iteración: `TopLoc` (arXiv:2501.16007), `VeriLLM`
+(arXiv:2509.24257), `Verde` (arXiv:2502.19405), `DiFR` (arXiv:2511.20621),
+`Seal, Then Sample` (arXiv:2609.27367), `FlashProve-Next`
+(arXiv:2611.33741), `zkLLM` (arXiv:2404.16109). Nota: «multi-call prefill»
+no es un término acuñado en la literatura indexada; el diseño `MCP` combina
+commit-before-challenge y verificación por re-ejecución de prefill con
+huellas tolerantes.

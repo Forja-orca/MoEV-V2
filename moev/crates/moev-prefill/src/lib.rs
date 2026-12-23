@@ -25,6 +25,7 @@
 pub mod chunk;
 pub mod executor;
 pub mod kv;
+pub mod multicall;
 pub mod ring;
 pub mod sched;
 pub mod sim;
@@ -36,6 +37,12 @@ pub use executor::{
     RingExecReport, TensorChunk,
 };
 pub use kv::{KvBlob, KvCompressor, KvEncoding, KvLayout};
+pub use multicall::{
+    audit_coverage_ratio, open_chunks, select_chunks, tally_pool, verify_claim_activations,
+    ChunkClaim, ChunkCost, ChunkOpening, McpError, McpPolicy, McpVerdict, PrefillCostModel,
+    TraceCommitment, VerifierVote, DEFAULT_MCP_CALLS, DEFAULT_MCP_CHUNK_TOKENS,
+    DEFAULT_MCP_THRESHOLD, DEFAULT_MCP_TOP_K, DEFAULT_MCP_VERIFIERS,
+};
 pub use ring::{RingPlan, DEFAULT_D_KV, DEFAULT_D_MODEL, DEFAULT_LAYERS, DEFAULT_P_ACTIVE};
 pub use sched::{assign_lpt, NodeClass, NodeSpec};
 pub use sim::{ModelConfig, NetConfig, PoolSpec, SimResult, SimulateError, DEFAULT_SEED};
