@@ -182,8 +182,12 @@ Resultados observados en local:
   `SIM_EXIT=0` y `SIM_O_EXIT=0` (`SIMULATE_UNTRUSTED_WORLD_PASS` en 16
   dominios normal y `-O`).
 
+CI remoto: PR [#49](https://github.com/Forja-orca/MoEV-V2/pull/49), run
+`51460734909`, **6/6 `success`** (gates duros, consensus, Windows MSVC,
+Miri, aarch64 QEMU, cargo-audit); merge squash `df0655a`.
+
 No verificado en esta máquina: benchmark `MCP` con pesos reales/GPU, loop
-24 h, WAN >2 máquinas, TEE real, CI remoto (se registra al mergear).
+24 h, WAN >2 máquinas, TEE real.
 
 ## 8. Límites vigentes
 
