@@ -40,8 +40,10 @@ pub const MAX_TRANSPARENCY_LEAVES: usize = 65_536;
 /// **Aviso**: `verify()` comprueba la firma contra `self.pubkey_hex`; los
 /// clientes DEBEN fijar `pubkey_hex` desde `/health` o configuración confiable.
 /// `log_persisted` y `log_capped` son metadatos operativos no cubiertos por la
-/// firma: en `iter-55b` el log es volátil en memoria y un reinicio devuelve
-/// `tree_size = 0` incluso con `receipt_key_path` persistente.
+/// firma: con `session-log` y `hydrate_persisted` (`R-28`, `iter-66`) se
+/// persisten hojas `CTLF1` (`kind = 5`), `CTSH1` (`kind = 6`) y la marca alta
+/// externa `<log>.hwm`, informando `log_persisted: true`; sin almacén en disco
+/// informa honestamente `false`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedCheckpoint {
     pub spec: String,

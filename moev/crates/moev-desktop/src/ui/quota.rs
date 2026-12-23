@@ -4,8 +4,8 @@ use crate::viewmodel::QuotaViewModel;
 
 /// Render de la pantalla. El banner (B12) se decide en
 /// [`QuotaViewModel::banner`] — aquí solo se dibuja si existe.
-pub fn render(ctx: &egui::Context, vm: &QuotaViewModel) {
-    egui::CentralPanel::default().show(ctx, |ui| {
+pub fn render(ui: &mut egui::Ui, vm: &QuotaViewModel) {
+    egui::CentralPanel::default().show(ui, |ui| {
         ui.heading("Cuota");
         ui.separator();
         if let Some(banner) = vm.banner() {

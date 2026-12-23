@@ -111,12 +111,15 @@ VM dedicada con uptime ≥24 h (coste: ~1 vCPU/2-4 GB por 24 h; responsable:
 operador). Riesgo residual: el claim de continuous operation 24 h permanece
 NO VERIFICADO hasta entonces.
 
-## R-28 — Persistencia del log de transparencia (`RFC-6962-BLAKE3`)
+## R-28 — Persistencia del log de transparencia (`RFC-6962-BLAKE3`) — **CERRADO (`iter-66`, `PR-I`)**
 
-El log de transparencia en memoria (`MAX_TRANSPARENCY_LEAVES = 65.536`) opera
-en modo **fail-closed** (`503` al llenar el tope), pero sigue siendo volátil
-(`log_persisted: false`): un reinicio reinicia `tree_size = 0`. Pendiente de
-persistencia append-only en `.moevlog` con marca alta monotónica.
+Resuelto con persistencia append-only en `.moevlog` (`CTLF1`, `kind = 5`;
+`CTSH1`, `kind = 6`), lock asesor exclusivo (`<log>.lock`) y marca alta
+monotónica externa (`<log>.hwm`) verificada al arranque (anti-rollback y
+anti-equivocación). Con `quota.mode = "session-log"`, `/health` informa
+`transparency_log_persisted: true` y `/v1/transparency/checkpoint` devuelve
+`log_persisted: true`. El tope `MAX_TRANSPARENCY_LEAVES = 65.536` sigue en
+modo **fail-closed** (`503`). Sin almacén en disco, informa honestamente `false`.
 
 ## R-29 — curve25519-dalek 4.1.3 (RUSTSEC-2026-0620) bloqueada upstream
 
@@ -130,19 +133,12 @@ cada iteración si ed25519-dalek publica soporte de dalek >=5.1 (coste: bump
 de ed25519-dalek + re-verificación del suite de receipts; responsable:
 siguiente iteración de mantenimiento).
 
-## R-30 — quick-xml 0.30.0 (RUSTSEC-2026-0194 / -0195) bloqueada en `eframe 0.29`
+## R-30 — quick-xml 0.30.0 (RUSTSEC-2026-0194 / -0195) — **CERRADO (`iter-69`, `PR-L`)**
 
-`cargo audit` (activado en CI en `iter-62`) detectó dos advisories `7.5` en
-`quick-xml 0.30.0` (DoS por namespaces y tiempo cuadrático en atributos
-duplicados, parcheadas en `>=0.41.0`). Traza exacta en `Cargo.lock`:
-`moev-desktop` → `eframe 0.29.1` → `egui-winit 0.29.1` → `accesskit_winit 0.22.4`
-→ `accesskit_unix 0.12.3` → `atspi-common 0.6.0` → `zbus-lockstep 0.4.4` →
-`zbus_xml 4.0.0` → `quick-xml 0.30.0`. Solo afecta al stack de accesibilidad
-local AT-SPI D-Bus en Linux de `moev-desktop`; ningún crate de servidor/consenso
-ni entrada XML no fiable pasa por `quick-xml 0.30.0`. `wayland-scanner` ya
-resuelve `quick-xml 0.41.0`. Aceptadas temporalmente en `.cargo/audit.toml`
-(revisión `2027-03-12`) hasta la iteración dedicada de migración breaking
-`egui 0.29 → 0.38` (Dependabot PR #7).
+Cerrado al migrar `moev-desktop` de `eframe`/`egui 0.29.1` a **`0.38.1`**
+(`zbus_xml 4.0.0 → 5.2.1`). `quick-xml 0.30.0` desapareció de `Cargo.lock`
+(solo permanece `quick-xml 0.41.0`) y ambas excepciones fueron retiradas de
+`.cargo/audit.toml`.
 
 ## Estado `R-13` y `B-9` (`iter-61`–`iter-62`)
 

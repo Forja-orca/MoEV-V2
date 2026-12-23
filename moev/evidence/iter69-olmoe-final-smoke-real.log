@@ -1,0 +1,70 @@
+===== IDENTIDAD Y HASHES (2026-12-23T16:41:59Z) =====
+gguf: D:\moev-prueba-20261213\models\olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+gguf_size_bytes: 4213512672
+gguf_sha256: 8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f
+llama_server_sha256: fa41a455982620dc093ae2be1f2ad3593d3ce634c0b5dedc97a2158b96c023a1
+moev_gateway_sha256: 7cca92c225863b2c3d587f93abdfa8b8b1c9315057ca12db97a664116f137c8a
+note_isolation: volatile_keys=true (OS Keychain untouched), tee_tier_a=true in TOML to prove tee_attested stays false, loopback TCP single host, D:\Models untouched
+
+===== CLI --init (zero-secret starter config, refuses overwrite) =====
+init_create_rc=0 init_overwrite_rc=1 contains_sk_moev=False
+
+===== ARRANQUE llama-server (127.0.0.1:18090) =====
+llama_server_ready=1
+
+===== ARRANQUE moev-gateway (127.0.0.1:18091) =====
+moev_gateway_ready=1 key_captured_in_memory=1 key_len=51
+
+===== GET /health (sin auth, headers seguridad, tee_attested=false, transparency_log_persisted=true) =====
+HTTP_STATUS=200
+x_content_type_options=nosniff
+cache_control=no-store
+{"active_nodes":1,"audit_pubkey_allowlist_configured":false,"base_mcu_per_rh":14400,"beacon_source":"single-gateway-blake3-fallback","billing_formula":"legacy-8.1-min-1mcu","bind":"127.0.0.1","chat_output":"raw","chat_template":"olmo","cluster_id":"iter69-local-loopback","cluster_rh_per_hour_mille":1500,"cluster_settlement_spec":"ADR-023","drand_latest_round":null,"drand_randomness_hex":null,"economics_spec":"ADR-023","enable_thinking":null,"fee_total_mille":50,"hardware_class":"worker-8gb","max_audit_events":10000,"max_concurrent_streams":64,"models":["olmoe-7b","tiny"],"port":18091,"privacy_default_tier":"tier-b","privacy_tier_b_disclosure":"Tier B protects transport and rotates session_id every 50 rounds (S-26), NOT plaintext privacy against the executing node (see arXiv:2507.16372, arXiv:2606.16461, ADR-025).","quota_mode":"session-log","reasoning_effort":null,"receipt_key_persistent":true,"receipt_pubkey":"bbb236e096808327eaf1fcd90b2d0ed3588efa46e79dfc822e15e23b9f286626","resource_unit":"resource-hour","status":"ok","tee_attested":false,"tee_tier_a":true,"transparency_log_persisted":true,"transparency_spec":"RFC-6962-BLAKE3","transparency_tree_size":0,"version":"iter-69-final","volatile_keys":true}
+
+===== GET /v1/models SIN auth (esperado 401) =====
+HTTP_STATUS=401
+
+===== POST /v1/chat/completions & /message X-Privacy-Tier: tier-a (fail-closed 400) =====
+chat_tier_a_status=400 message_tier_a_status=400
+{"error":{"code":"invalid_request","message":"petición inválida: Tier A no disponible (fail-closed): sin quote TEE real verificada (SEV-SNP/TDX/SGX/NVIDIA CC); no se simula atestación","type":"invalid_request_error"}}
+{"error":{"code":"invalid_request","message":"petición inválida: Tier A no disponible (fail-closed): sin quote TEE real verificada (SEV-SNP/TDX/SGX/NVIDIA CC); no se simula atestación","type":"invalid_request_error"}}
+
+===== POST /v1/cluster/receipt con shards_merkle_root=0 (esperado rechazo 4xx) =====
+cluster_receipt_zero_status=422
+{"error":{"code":"invalid_request","message":"Failed to deserialize the JSON body into the target type: missing field `cluster_id_hex` at line 1 column 94","type":"invalid_request_error"}}
+
+===== POST /v1/chat/completions NO-STREAM tier-b =====
+HTTP_STATUS=200 client_elapsed_ms=2534
+{"audit_prob_mille":20,"audit_sampled":false,"choices":[{"finish_reason":"stop","index":0,"message":{"content":"2+2 is equal to 4. This is a basic arithmetic calculation that follows the rules of addition. If you have two quantities and add them together, the","role":"assistant"}}],"cluster_id":"iter69-local-loopback","created":1798044150,"id":"chatcmpl-rcpt-afc6629db3636aae","model":"olmoe-7b","object":"chat.completion","privacy_disclosure":"Tier B protects transport and rotates session_id every 50 rounds (S-26), NOT plaintext privacy against the executing node (see arXiv:2507.16372, arXiv:2606.16461, ADR-025).","privacy_tier":"tier-b","receipt":{"completion_merkle_root_hex":"0c9deee610cb22741e52189164d277e4db8b09b59d934978e1930195e1b239af","cu_used_milli":12,"model":"olmoe-7b","prompt_hash_hex":"80e2330b5ea285406bbb858606ab0d188e52a2a630ce9943b6ae9521ab147e2e","pubkey_hex":"bbb236e096808327eaf1fcd90b2d0ed3588efa46e79dfc822e15e23b9f286626","receipt_id":"rcpt-afc6629db3636aae","sig_hex":"127d8ea9c7470228f96f76b09d385b04c633917c603c8a06dade1a44a154c1257f50f45464cefe0bbb11ed607e9b9376608a7223f1647bc9e4865bee0ded3806","token_count":32,"ts_secs":1798044150},"receipt_id":"rcpt-afc6629db3636aae","requested_hardware_class":null,"usage":{"completion_tokens":32,"cu_used_milli":12,"prompt_tokens":19,"saldo_milli":999999988,"total_tokens":51}}
+
+===== POST /v1/chat/completions SSE tier-b (footer incluye privacy_disclosure) =====
+sse_http=200 has_done=True sse_id=chatcmpl-moev-1798044150-0 sse_receipt_id=rcpt-6328e833ac7db59b privacy_tier=tier-b audit_sampled=false
+
+===== GET /v1/receipts/{id}/proof, /checkpoint, /v1/audit/status, /metrics =====
+proof_http=200 checkpoint_http=200 audit_http=200 metrics_http=200 metrics_ct=application/openmetrics-text; version=1.0.0; charset=utf-8
+audit_status={"audit_events_persisted":0,"audit_pubkey_allowlist_configured":false,"beacon_scope":"single-gateway-blake3-demo","grace_verified_stages":50,"max_audit_events":10000,"max_unattributed_strikes":3,"min_bond_standard_mcu":10000,"p0_mille":20,"p_max_mille":500,"p_min_mille":10,"spec":"S-15/S-18/S-28/S-29/S-31","t_fraude_secs":86400,"t_lock_secs":3600}
+checkpoint={"log_capped":false,"log_persisted":true,"pubkey_hex":"bbb236e096808327eaf1fcd90b2d0ed3588efa46e79dfc822e15e23b9f286626","root_hash_hex":"0672ebcedda7f25b1cc8aa3ed5d116c9d6c18793424256ce0bca63ed88f37ee6","sig_hex":"e5b97d0b9bd8c9cfc3a0cd516133aca40b68e4d7e9eda12f8e9a690a2e3128196e6d315fa1b078cf7d83b20571eb86845035f2a1fd6c8aaf0d220b995034fd04","spec":"RFC-6962-BLAKE3","tree_size":2,"ts_secs":1798044151}
+
+===== VERIFICACION PERSISTENCIA R-28 TRAS REINICIO =====
+hwm_exists=True hwm_bytes=149 ledger_bytes=1932
+restart_health_http=200 restart_tree_size=2 restart_log_persisted=True restart_beacon_source=single-gateway-blake3-fallback
+
+===== LLAMA-SERVER TIMINGS =====
+0.08.732.778 I srv  server_run_i: model loaded
+0.12.148.581 I slot print_timing: id  0 | task 0 | prompt eval time =     437.65 ms /    19 tokens (   23.03 ms per token,    43.41 tokens per second)
+0.12.148.600 I slot print_timing: id  0 | task 0 |        eval time =    1948.67 ms /    32 tokens (   62.86 ms per token,    15.91 tokens per second)
+0.12.148.602 I slot print_timing: id  0 | task 0 |       total time =    2386.32 ms /    51 tokens
+0.12.148.604 I slot print_timing: id  0 | task 0 |    graphs reused =         30
+0.12.148.606 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.13.746.648 I slot print_timing: id  0 | task 33 | prompt eval time =     204.34 ms /    18 tokens (   11.35 ms per token,    88.09 tokens per second)
+0.13.746.695 I slot print_timing: id  0 | task 33 |        eval time =    1272.79 ms /    24 tokens (   55.34 ms per token,    18.07 tokens per second)
+0.13.746.698 I slot print_timing: id  0 | task 33 |       total time =    1477.13 ms /    42 tokens
+0.13.746.704 I slot print_timing: id  0 | task 33 |    graphs reused =         52
+0.13.746.706 I slot print_timing: id  0 | task 33 |   graph reallocs =          0    /     0        (same size) / (changed size)
+
+===== CIERRE =====
+gw_stderr: AVISO: key inicial generada; se muestra UNA vez y no se persiste en claro. Guárdala ahora (si se pierde, solo se puede rotar).
+gw_stderr: moev-gateway iter-69-final: config=C:\Users\FoRJa\AppData\Local\Temp\moev-iter69-smoke-kg6usadg\gateway.toml backend=Some("http://127.0.0.1:18090") chat_template=olmo chat_output=raw reasoning_effort=None enable_thinking=None models=["olmoe-7b", "tiny"] quota_mode=session-log
+gw_stderr: moev-gateway iter-69-final escuchando en 127.0.0.1:18091
+key_leak_check_sk_moev_occurrences=0
+ITER69_OLMOE_FINAL_SMOKE_OK

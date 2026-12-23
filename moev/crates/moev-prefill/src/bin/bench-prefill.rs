@@ -64,9 +64,12 @@ fn main() {
 
     let stdout = std::io::stdout();
     let mut w = stdout.lock();
-    let mut file = out_path
-        .as_ref()
-        .and_then(|p| std::fs::File::create(p).ok());
+    let mut file = out_path.as_ref().map(|p| {
+        std::fs::File::create(p).unwrap_or_else(|e| {
+            eprintln!("ERROR creando {p}: {e}");
+            std::process::exit(1);
+        })
+    });
     let _ = writeln!(
         w,
         "# bench-prefill v1.2 seed={seed} rtt={rtt_ms}ms chunk={chunk} kv={kv}"

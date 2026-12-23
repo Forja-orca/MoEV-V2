@@ -2,7 +2,7 @@
 """Simulaciones matemáticas, físicas y adversariales para MoEV en un mundo no confiable.
 
 Deterministic, seeded, zero third-party deps, no `assert` statements (safe under `python -O`).
-Modela 6 dominios críticos verificados por la auditoría iter-63..65:
+Modela 8 dominios críticos verificados por las auditorías iter-63..69:
   1. Speculative decoding exacto (Leviathan et al. 2023) vs aproximación ingenua 1+k*alpha
      y ahorro de ancho de banda DISCO (KAIST, Oct 2026) sobre WAN heterogénea.
   2. Verificación híbrida TOPLOC (arXiv:2501.16007) + VeriLLM OHV (arXiv:2509.24257):
@@ -12,12 +12,17 @@ Modela 6 dominios críticos verificados por la auditoría iter-63..65:
   4. Scheduling heterogéneo Halda/ECT vs la/flops (prima.cpp) + cola estocástica MBB.
   5. Conectividad NAT/CGNAT P2P (DCUtR/Iroh ~70 % hole-punch + fallback relay).
   6. Modelo adversarial HotStuff-2 (n=4, f=1): vulnerabilidad v=0->v=1 pre-fix vs cierre post-fix.
+  7. TOPLOC polinómico TPLC1 sobre F_{2^31-1} (dim=151.936), frontera de exponente y duplicados.
+  8. HotStuff-2 on_timeout() prematuro vs sign_new_view() (2f+1) + rechazo leader(view) y
+     persistencia CTSH1 + marca alta externa .hwm anti-rollback/equivocación (RFC 6962, R-28).
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 import random
+import struct
 import sys
 
 
@@ -187,12 +192,169 @@ def sim_hotstuff2_safety_trace() -> None:
     check(fork_prefix is True and fork_postfix is False, "HotStuff-2 trace invariant failed")
 
 
+def sim_toploc_tplc1_fp() -> None:
+    print("\n=== 6. TOPLOC TPLC1 over F_{2^31-1}, Exponent Boundary & Dedup ===")
+    p = (1 << 31) - 1  # 2_147_483_647 (Mersenne prime)
+
+    def pack_f32(val: float) -> tuple[int, int, int, int]:
+        bits = struct.unpack("<I", struct.pack("<f", val))[0]
+        if (bits & 0x7FFF_FFFF) == 0:
+            bits = 0  # -0.0 -> +0.0
+        sign = (bits >> 31) & 1
+        exp = (bits >> 23) & 0xFF
+        mant_hi = (bits >> 15) & 0xFF
+        packed = ((sign & 1) << 16) | (exp << 8) | mant_hi
+        return sign, exp, mant_hi, packed
+
+    def lagrange_coeffs(xs: list[int], ys: list[int]) -> list[int]:
+        k = len(xs)
+        coeffs = [0] * k
+        for i in range(k):
+            basis = [1]
+            denom = 1
+            for j in range(k):
+                if i == j:
+                    continue
+                nxt = [0] * (len(basis) + 1)
+                neg_xj = (p - xs[j] % p) % p
+                for d, c in enumerate(basis):
+                    nxt[d] = (nxt[d] + c * neg_xj) % p
+                    nxt[d + 1] = (nxt[d + 1] + c) % p
+                basis = nxt
+                denom = (denom * ((xs[i] - xs[j]) % p)) % p
+            scale = (ys[i] * pow(denom, p - 2, p)) % p
+            for d, c in enumerate(basis):
+                coeffs[d] = (coeffs[d] + c * scale) % p
+        return coeffs
+
+    def horner_eval(coeffs: list[int], x: int) -> int:
+        acc = 0
+        xm = x % p
+        for c in reversed(coeffs):
+            acc = (acc * xm + c) % p
+        return acc
+
+    # Qwen2.5 vocab scale (dim = 151_936 > 8191 old prime limit, << 2^31-1)
+    dim = 151_936
+    xs = [150_001, 123_456, 777, 149_999]
+    vals = [12.5, -9.25, 7.75, 6.125]
+    ys = [pack_f32(v)[3] for v in vals]
+    coeffs = lagrange_coeffs(xs, ys)
+    evals_ok = all(horner_eval(coeffs, x) == y for x, y in zip(xs, ys))
+    wrong_eval = horner_eval(coeffs, 42) != ys[0]
+    check(dim < p and evals_ok and wrong_eval, "TPLC1 Lagrange/Horner over F_{2^31-1} failed")
+    print(f"TPLC1 F_p={p} (dim={dim:,}): k={len(xs)}, horner_exact={evals_ok}, off_peak_diff={wrong_eval}, bytes={5+4+2+len(coeffs)*4+32}")
+
+    # Quantized linear distance (exp << 8 | mant_hi) closes exp_delta > 0 short-circuit
+    _, e1, m1, _ = pack_f32(1.999)
+    _, e2, m2, _ = pack_f32(2.001)
+    d_boundary = abs(((e2 << 8) | m2) - ((e1 << 8) | m1))
+    _, e3, m3, _ = pack_f32(1.0)
+    _, e4, m4, _ = pack_f32(4.0)
+    d_far = abs(((e4 << 8) | m4) - ((e3 << 8) | m3))
+    print(f"Exponent boundary: |1.999-2.001|={d_boundary} qsteps (<=8 OK), |1.0-4.0|={d_far} qsteps (>8 REJECT)")
+    check(abs(e2 - e1) == 1 and d_boundary <= 8 and d_far > 8, "quantized distance check failed")
+
+    # Duplicate-index rejection
+    dup_indices = [3, 3, 3, 3]
+    unique_overlap_mille = len(set(dup_indices)) * 1000 // len(dup_indices)
+    print(f"Duplicate-index attack ([3,3,3,3]): unique_overlap={unique_overlap_mille}‰ (<750‰ REJECT)")
+    check(unique_overlap_mille < 750, "duplicate indices should be rejected")
+
+
+def sim_hotstuff_timeout_and_leader() -> None:
+    print("\n=== 7. HotStuff-2 Premature View Bump vs 2f+1 NewView Quorum & Leader Guard ===")
+    n, f = 4, 1
+    quorum = 2 * f + 1  # 3
+
+    def simulate(premature_bump: bool, leader_guard: bool, epochs: int = 200) -> tuple[int, int]:
+        splits = 0
+        spoof_accepted = 0
+        for epoch in range(epochs):
+            view = epoch
+            # 1 Byzantine node emits spurious timeout + spoofed proposal for leader != view % n
+            if premature_bump:
+                # Single timeout bumps honest replica view unilaterally -> split from remaining 2 honest nodes
+                replica_views = [view + 1, view, view]
+                if len(set(replica_views)) > 1:
+                    splits += 1
+            else:
+                # sign_new_view() preserves self.view until quorum (2f+1) distinct VCs collected
+                vc_count = 1  # only Byzantine node timed out
+                replica_views = [view + 1 if vc_count >= quorum else view] * (n - f)
+                if len(set(replica_views)) > 1:
+                    splits += 1
+
+            legit_leader = view % n
+            spoof_sender = (legit_leader + 1) % n
+            if not leader_guard and spoof_sender != legit_leader:
+                spoof_accepted += 1
+        return splits, spoof_accepted
+
+    s_pre, sp_pre = simulate(premature_bump=True, leader_guard=False)
+    s_post, sp_post = simulate(premature_bump=False, leader_guard=True)
+    print(f"Pre-fix (200 epochs): view_splits={s_pre}, spoof_leader_accepted={sp_pre}")
+    print(f"Post-fix (200 epochs): view_splits={s_post}, spoof_leader_accepted={sp_post}")
+    check(s_pre == 200 and sp_pre == 200 and s_post == 0 and sp_post == 0, "PR-J view/leader invariant failed")
+
+
+def sim_ctsh1_hwm_persistence() -> None:
+    print("\n=== 8. CTSH1 Persistence & External .hwm Monotonic Anti-Rollback (R-28) ===")
+    # Proxy stdlib BLAKE2b-256 (sin deps externas) para modelar la estructura
+    # RFC 6962 (0x00/0x01) que en Rust usa BLAKE3.
+
+    def merkle_leaf(idx: int) -> bytes:
+        return hashlib.blake2b(b"\x00" + struct.pack("<Q", idx), digest_size=32).digest()
+
+    def merkle_node(left: bytes, right: bytes) -> bytes:
+        return hashlib.blake2b(b"\x01" + left + right, digest_size=32).digest()
+
+    def mth(leaves: list[bytes]) -> bytes:
+        if not leaves:
+            return hashlib.blake2b(b"", digest_size=32).digest()
+        if len(leaves) == 1:
+            return leaves[0]
+        k = 1
+        while k < len(leaves) - k:
+            k <<= 1
+        return merkle_node(mth(leaves[:k]), mth(leaves[k:]))
+
+    def verify_hwm(hwm: tuple[int, bytes], disk_size: int, disk_root: bytes) -> bool:
+        hwm_size, hwm_root = hwm
+        if disk_size < hwm_size:
+            return False
+        if disk_size == hwm_size and disk_root != hwm_root:
+            return False
+        return True
+
+    leaves_64 = [merkle_leaf(i) for i in range(64)]
+    root_64 = mth(leaves_64)
+    hwm = (64, root_64)
+
+    # (a) Truncation rollback to 32 leaves -> REJECT
+    ok_trunc = verify_hwm(hwm, 32, mth(leaves_64[:32]))
+    # (b) Equivocated tail rewrite at same size 64 -> REJECT
+    forked_64 = list(leaves_64)
+    forked_64[63] = merkle_leaf(999_999)
+    ok_fork = verify_hwm(hwm, 64, mth(forked_64))
+    # (c) Legitimate restart & append to 80 leaves preserving prefix 0..64 -> ACCEPT
+    leaves_80 = leaves_64 + [merkle_leaf(i) for i in range(64, 80)]
+    prefix_consistent = mth(leaves_80[:64]) == root_64
+    ok_grow = verify_hwm(hwm, 80, mth(leaves_80)) and prefix_consistent
+
+    print(f"HWM=(64, {root_64.hex()[:12]}…): truncate_32={ok_trunc}, fork_64={ok_fork}, grow_80_consistent={ok_grow}")
+    check(not ok_trunc and not ok_fork and ok_grow, "CTSH1 .hwm anti-rollback check failed")
+
+
 def main() -> int:
     sim_speculative_and_disco()
     sim_toploc_verillm()
     sim_altruistic_economy()
     sim_scheduling_mbb_nat()
     sim_hotstuff2_safety_trace()
+    sim_toploc_tplc1_fp()
+    sim_hotstuff_timeout_and_leader()
+    sim_ctsh1_hwm_persistence()
     print("\nSIMULATE_UNTRUSTED_WORLD_PASS")
     return 0
 

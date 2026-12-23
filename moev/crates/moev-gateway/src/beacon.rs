@@ -1,11 +1,11 @@
 //! Integración de beacon público `drand quicknet` (`PR-K`, `iter-68`).
 //!
-//! Consulta relays oficiales de League of Entropy (`api.drand.sh`,
-//! `api2.drand.sh`, `drand.cloudflare.com`), verifica localmente la firma
-//! BLS12-381 G1/G2 RFC 9380 y `SHA-256(sig) == randomness` vía
-//! `moev_core::drand::verify_quicknet_beacon`, y degrada de forma explícita y
-//! honesta a `"single-gateway-blake3-fallback"` cuando no hay conectividad o
-//! cuando `drand_relays` está vacío.
+//! Expone el verificador BLS12-381 G1/G2 RFC 9380 y `SHA-256(sig) == randomness`
+//! (`fetch_verified_quicknet` + `moev_core::drand::verify_quicknet_beacon`) y la
+//! caché hidratable desde `SessionLog kind = 7` (`DRND1`). El *polling* en vivo
+//! a relays desde `moev-gateway` aún no está cableado: mientras no haya un
+//! `DRND1` previo hidratado, `/health` informa honestamente
+//! `"single-gateway-blake3-fallback"`.
 
 use moev_core::drand::{DrandBeaconRecord, QUICKNET_CHAIN_HASH};
 use std::sync::Mutex;

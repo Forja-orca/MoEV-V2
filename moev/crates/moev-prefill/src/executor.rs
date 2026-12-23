@@ -233,6 +233,15 @@ impl OnlineSoftmaxState {
                 "dimensiones incompatibles entre Q, K, V y OnlineSoftmaxState",
             ));
         }
+        if q.data.iter().any(|x| !x.is_finite())
+            || kv.k.data.iter().any(|x| !x.is_finite())
+            || kv.v.data.iter().any(|x| !x.is_finite())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "NaN o infinito detectado en Q/K/V",
+            ));
+        }
         self.accumulate_unchecked(q, kv, causal);
         Ok(())
     }
@@ -240,10 +249,10 @@ impl OnlineSoftmaxState {
     /// Acumula la contribución de un bloque `K`/`V` usando reescalado LSE exacto.
     ///
     /// # Panics
-    /// Si las dimensiones de `q`, `kv.k` o `kv.v` no coinciden con este estado.
+    /// Si las dimensiones de `q`, `kv.k` o `kv.v` no coinciden o contienen `NaN`/infinito.
     pub fn accumulate(&mut self, q: &TensorChunk, kv: &KvChunk, causal: bool) {
         self.try_accumulate(q, kv, causal)
-            .expect("dimensiones incompatibles en OnlineSoftmaxState::accumulate");
+            .expect("entrada inválida (dimensiones o no-finito) en OnlineSoftmaxState::accumulate");
     }
 
     fn accumulate_unchecked(&mut self, q: &TensorChunk, kv: &KvChunk, causal: bool) {
@@ -754,5 +763,9 @@ mod tests {
         assert!(st.try_accumulate(&q, &kv_bad, false).is_err());
         let mut st2 = OnlineSoftmaxState::new(2, 8);
         assert!(st2.try_accumulate(&q, &kv_small_d, false).is_err());
+        // PR-L: rechaza NaN/infinito antes de contaminar acumuladores (m, l, acc).
+        let (mut q_nan, kv_ok) = synth(0, 0, 2, 8, 0.1);
+        q_nan.data[0] = f32::NAN;
+        assert!(st2.try_accumulate(&q_nan, &kv_ok, false).is_err());
     }
 }

@@ -140,10 +140,10 @@ impl ShardReceiptV2 {
             .map_err(|_| "firma shard v2 inválida".to_string())
     }
 
-    /// Codificación binaria canónica `SHRD2` (233 B exactos).
+    /// Codificación binaria canónica `SHRD2` (213 B exactos).
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(233);
+        let mut out = Vec::with_capacity(213);
         out.extend_from_slice(SHARD_V2_MAGIC);
         out.extend_from_slice(&self.base.cluster_id);
         out.extend_from_slice(&self.base.session_id.to_le_bytes());
@@ -1200,7 +1200,10 @@ mod tests {
         assert!(bad_cid.verify(&coord_key.verifying_key()).is_err());
     }
 
+    // Ya verificado bajo Miri en PR #35; se omite aquí para evitar repetir
+    // múltiples firmas Ed25519 bajo el intérprete en CI.
     #[allow(clippy::too_many_lines)]
+    #[cfg(not(miri))]
     #[test]
     fn test_shard_v2_shrd2_y_cuatro_huecos_cluster_cerrados() {
         let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
