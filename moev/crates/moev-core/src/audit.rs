@@ -142,7 +142,8 @@ impl SamplingPolicy {
         if risk.collusion_signal {
             p = p.saturating_mul(1_500) / 1_000;
         }
-        let value_mult = 1_000_u128.saturating_add(u128::from(risk.high_value_mille.min(1_000)) / 2);
+        let value_mult =
+            1_000_u128.saturating_add(u128::from(risk.high_value_mille.min(1_000)) / 2);
         p = p.saturating_mul(value_mult) / 1_000;
         if risk.crisis_mode {
             p = p.saturating_mul(5_000) / 1_000;
@@ -466,9 +467,17 @@ pub struct BondAccount {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlashOutcome {
     NoAction,
-    GraceRecorded { strikes: u8 },
-    FrozenPendingCommittee { strikes: u8 },
-    Slashed { amount_milli: u64, auditor_reward_milli: u64, burned_milli: u64 },
+    GraceRecorded {
+        strikes: u8,
+    },
+    FrozenPendingCommittee {
+        strikes: u8,
+    },
+    Slashed {
+        amount_milli: u64,
+        auditor_reward_milli: u64,
+        burned_milli: u64,
+    },
 }
 
 /// Libro contable entero de fianzas y slashing (cero inflación).
@@ -547,10 +556,9 @@ impl EscrowLedger {
             }
             VerdictKind::FraudAttributed => {
                 let frac = u128::from(slash_fraction_mille.min(1_000));
-                let amount_milli =
-                    u64::try_from(u128::from(acct.balance_milli) * frac / 1_000)
-                        .unwrap_or(acct.balance_milli)
-                        .min(acct.balance_milli);
+                let amount_milli = u64::try_from(u128::from(acct.balance_milli) * frac / 1_000)
+                    .unwrap_or(acct.balance_milli)
+                    .min(acct.balance_milli);
                 acct.balance_milli -= amount_milli;
                 acct.frozen = true;
                 // 20 % recompensa al auditor honesto; 80 % quemado/fondo (conservación exacta).
@@ -696,7 +704,10 @@ mod tests {
         let trials = 2_000_u32;
         for i in 0..trials {
             let beacon = *blake3::hash(&i.to_le_bytes()).as_bytes();
-            if pol_5.should_audit(&beacon, b"rcpt-1", &RiskFactors::default()).0 {
+            if pol_5
+                .should_audit(&beacon, b"rcpt-1", &RiskFactors::default())
+                .0
+            {
                 hits += 1;
             }
         }
@@ -707,21 +718,35 @@ mod tests {
     #[test]
     fn select_disjoint_auditors_exige_disjuncion_y_homogeneidad() {
         let cands = vec![
-            CommitteeCandidate { node_id: 1, hw_class: HardwareClass::Worker8GB, score: 900 },
-            CommitteeCandidate { node_id: 2, hw_class: HardwareClass::Worker8GB, score: 900 },
-            CommitteeCandidate { node_id: 3, hw_class: HardwareClass::Worker8GB, score: 900 },
-            CommitteeCandidate { node_id: 4, hw_class: HardwareClass::Worker8GB, score: 900 },
-            CommitteeCandidate { node_id: 5, hw_class: HardwareClass::GpuT4, score: 950 },
+            CommitteeCandidate {
+                node_id: 1,
+                hw_class: HardwareClass::Worker8GB,
+                score: 900,
+            },
+            CommitteeCandidate {
+                node_id: 2,
+                hw_class: HardwareClass::Worker8GB,
+                score: 900,
+            },
+            CommitteeCandidate {
+                node_id: 3,
+                hw_class: HardwareClass::Worker8GB,
+                score: 900,
+            },
+            CommitteeCandidate {
+                node_id: 4,
+                hw_class: HardwareClass::Worker8GB,
+                score: 900,
+            },
+            CommitteeCandidate {
+                node_id: 5,
+                hw_class: HardwareClass::GpuT4,
+                score: 950,
+            },
         ];
-        let picked = select_disjoint_auditors(
-            &cands,
-            &[1],
-            &[2],
-            HardwareClass::Worker8GB,
-            &[0xAA; 32],
-            0,
-        )
-        .expect("deben elegirse 3 y 4");
+        let picked =
+            select_disjoint_auditors(&cands, &[1], &[2], HardwareClass::Worker8GB, &[0xAA; 32], 0)
+                .expect("deben elegirse 3 y 4");
         assert_eq!(picked.len(), 2);
         assert!(picked.contains(&3) && picked.contains(&4));
         assert!(!picked.contains(&5), "GPU no debe auditar CPU");
@@ -745,7 +770,15 @@ mod tests {
 
         // Auto-auditor rechazado (S-29).
         assert_eq!(
-            AuditVerdict::sign([1; 32], 10, 10, VerdictKind::FraudAttributed, 5, 2_000, &k_aud),
+            AuditVerdict::sign(
+                [1; 32],
+                10,
+                10,
+                VerdictKind::FraudAttributed,
+                5,
+                2_000,
+                &k_aud
+            ),
             Err(AuditError::NotDisjoint(10))
         );
 

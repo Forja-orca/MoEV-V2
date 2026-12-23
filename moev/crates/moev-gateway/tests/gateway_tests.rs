@@ -891,7 +891,9 @@ fn receipt_signer_reserve_slot_bloquea_toctou_fe01() {
 #[tokio::test]
 async fn audit_endpoints_challenge_verdict_kind4_y_negativos() {
     use ed25519_dalek::SigningKey;
-    use moev_core::audit::{AuditChallenge, AuditEventRecord, AuditVerdict, VerdictKind, T_FRAUDE_SECS};
+    use moev_core::audit::{
+        AuditChallenge, AuditEventRecord, AuditVerdict, VerdictKind, T_FRAUDE_SECS,
+    };
     use moev_gateway::receipts::encode_hex;
 
     let dir = std::env::temp_dir().join(format!("moev-gw-audit-{}", std::process::id()));
