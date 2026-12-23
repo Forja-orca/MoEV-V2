@@ -222,9 +222,10 @@ impl GatewayConfig {
         if let Some(url) = &self.backend_url {
             let ok_scheme = url.starts_with("http://") || url.starts_with("https://");
             let has_ws = url.chars().any(|c| c.is_whitespace() || c.is_control());
-            if !ok_scheme || has_ws || url.len() <= "http://a".len() {
+            let has_bad_part = url.contains('@') || url.contains('?') || url.contains('#');
+            if !ok_scheme || has_ws || has_bad_part || url.len() <= "http://a".len() {
                 return Err(GatewayError::Config(format!(
-                    "backend_url inválida (exige http(s):// sin espacios): {url}"
+                    "backend_url inválida (exige http(s):// sin espacios, userinfo, query ni fragmento): {url}"
                 )));
             }
         }

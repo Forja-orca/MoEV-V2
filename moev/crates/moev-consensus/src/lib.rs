@@ -24,7 +24,7 @@
 /// transporte que el test `hotstuff_ledger_red` conecta a sockets TCP reales.
 pub mod wire;
 
-use ed25519_dalek::{Signer, Verifier};
+use ed25519_dalek::Signer;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Longitud de los identificadores de bloque/etapa (BLAKE3-256).
@@ -132,7 +132,7 @@ impl Vote {
     /// Devuelve [`ConsensusError::BadSignature`] si no verifica.
     pub fn verify(&self, pk: &ed25519_dalek::VerifyingKey) -> Result<(), ConsensusError> {
         let sig = ed25519_dalek::Signature::from_bytes(&self.sig);
-        pk.verify(&vote_bytes(&self.block, self.height), &sig)
+        pk.verify_strict(&vote_bytes(&self.block, self.height), &sig)
             .map_err(|_| ConsensusError::BadSignature)
     }
 }
@@ -693,7 +693,7 @@ impl HotStuffState {
             .get(&vc.voter)
             .ok_or(ConsensusError::BadVoter)?;
         let sig = ed25519_dalek::Signature::from_bytes(&vc.sig);
-        pk.verify(&view_bytes(vc.new_view, vc.next_leader, vc.voter), &sig)
+        pk.verify_strict(&view_bytes(vc.new_view, vc.next_leader, vc.voter), &sig)
             .map_err(|_| ConsensusError::BadSignature)?;
         if vc.new_view <= self.view {
             return Err(ConsensusError::StaleView);

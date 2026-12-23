@@ -78,17 +78,25 @@ pub enum Risk {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RawActionSet {
     pub version: u32,
     pub actions: BTreeMap<String, RawAction>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RawAction {
     pub risk: Risk,
     pub min_stage: u8,
     #[serde(default)]
+    pub precondition: Option<String>,
+    #[serde(default)]
     pub requires_cause: Vec<RootCause>,
+    #[serde(default)]
+    pub effect: Option<String>,
+    #[serde(default)]
+    pub rollback: Option<String>,
     #[serde(default)]
     pub writes: Vec<WriteScope>,
     pub max_attempts: u32,

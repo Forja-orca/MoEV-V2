@@ -387,7 +387,8 @@ impl ReceiptSigner {
         while guard.order.len() > MAX_RECEIPTS_IN_MEMORY {
             if let Some(old) = guard.order.pop_front() {
                 guard.by_id.remove(&old);
-                guard.index_by_id.remove(&old);
+                // FE-11: NO evictar `index_by_id` aquí para mantener pruebas
+                // de inclusión RFC 6962 hasta `max_transparency_leaves` (65.536).
             }
         }
         guard.by_id.insert(receipt_id, receipt.clone());

@@ -127,6 +127,9 @@ impl MerkleProof {
         let mut cur = hash_leaf(leaf);
         let mut idx = self.leaf_index;
         let mut n = usize::from(self.n_leaves);
+        if n == 0 || idx >= n {
+            return Err(CoreError::RootMismatch);
+        }
         for entry in &self.siblings {
             if n <= 1 {
                 return Err(CoreError::RootMismatch);
@@ -141,21 +144,24 @@ impl MerkleProof {
                     n = (n - 1) / 2 + 1;
                 }
                 Some((h, is_left)) => {
+                    // FC-13: vinculación posicional (RFC 6962 §2.1.1 / RFC 9162).
+                    if idx == n - 1 && n % 2 == 1 {
+                        return Err(CoreError::RootMismatch);
+                    }
+                    if is_left != (idx % 2 == 1) {
+                        return Err(CoreError::RootMismatch);
+                    }
                     cur = if is_left {
                         hash_pair(&h, &cur)
                     } else {
                         hash_pair(&cur, &h)
                     };
                     idx /= 2;
-                    n = if n % 2 == 1 && idx == n / 2 {
-                        idx + 1
-                    } else {
-                        n.div_ceil(2)
-                    };
+                    n = n.div_ceil(2);
                 }
             }
         }
-        if n == 1 && cur == *root {
+        if n == 1 && idx == 0 && cur == *root {
             Ok(())
         } else {
             Err(CoreError::RootMismatch)
@@ -341,5 +347,24 @@ mod tests {
             tree_from_leaf_hashes(vec![left, right], 1).is_err(),
             "leaves.len() != n_leaves debe rechazarse"
         );
+        // FC-13: prueba que miente sobre leaf_index/is_left en árbol de 2 hojas debe rechazarse.
+        let tree =
+            tree_from_leaf_hashes(vec![super::hash_leaf(&left), super::hash_leaf(&right)], 2)
+                .expect("2");
+        let forged = super::MerkleProof {
+            leaf_index: 1,
+            n_leaves: 2,
+            siblings: vec![Some((super::hash_leaf(&right), false))],
+        };
+        assert!(
+            forged.verify(&tree.root(), &left).is_err(),
+            "leaf_index falsificado debe rechazarse"
+        );
+        let oob = super::MerkleProof {
+            leaf_index: 2,
+            n_leaves: 2,
+            siblings: vec![],
+        };
+        assert!(oob.verify(&tree.root(), &left).is_err());
     }
 }

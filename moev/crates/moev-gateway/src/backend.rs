@@ -21,7 +21,7 @@ use crate::chat_template::{render_olmo, ChatTemplate};
 use crate::error::GatewayError;
 use crate::harmony::{extract_final, ChatOutput, HarmonyStream};
 use serde::{Deserialize, Serialize};
-use std::io::BufRead;
+use std::io::{BufRead, Read as _};
 
 /// Mensaje en formato OpenAI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,6 +141,7 @@ pub struct LlamaServerBackend {
 impl LlamaServerBackend {
     fn build_agent(read_timeout_secs: u64) -> ureq::Agent {
         ureq::AgentBuilder::new()
+            .redirects(0) // FE-14: impedir SSRF por redirect HTTP del backend.
             .timeout_connect(std::time::Duration::from_secs(10))
             .timeout_write(std::time::Duration::from_secs(30))
             .timeout_read(std::time::Duration::from_secs(read_timeout_secs))
@@ -331,7 +332,7 @@ impl InferenceBackend for LlamaServerBackend {
             .map_err(|e| GatewayError::Backend(format!("llama-server: {e}")))?;
         let reader: Box<dyn std::io::Read + Send> = Box::new(resp.into_reader());
         Ok(Box::new(LlamaStreamIter {
-            lines: std::io::BufReader::new(reader).lines(),
+            reader: std::io::BufReader::new(reader),
             done: false,
             output: self.chat_output,
             harmony: HarmonyStream::default(),
@@ -343,13 +344,16 @@ impl InferenceBackend for LlamaServerBackend {
     }
 }
 
+/// Tope de longitud de una línea SSE upstream (`1 MiB`, `FE-14`).
+const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
+
 /// Iterador de deltas sobre el SSE de llama-server (`/completion` con
 /// `stream: true`): cada línea `data: {...}` con campo `content` es un
 /// delta; `stop: true` o `data: [DONE]` cierra drenando Harmony (iter-48) y
 /// emitiendo además `Usage` si el servidor reportó `tokens_predicted` o
 /// `timings.predicted_n` (o la estimación sobre bytes crudos upstream si no).
 struct LlamaStreamIter {
-    lines: std::io::Lines<std::io::BufReader<Box<dyn std::io::Read + Send>>>,
+    reader: std::io::BufReader<Box<dyn std::io::Read + Send>>,
     done: bool,
     output: ChatOutput,
     harmony: HarmonyStream,
@@ -417,6 +421,26 @@ impl LlamaStreamIter {
                 })
             })
     }
+    /// Lee una línea SSE acotada a `MAX_SSE_LINE_BYTES` (UTF-8 válido).
+    /// Devuelve `Ok(None)` en EOF.
+    fn read_sse_line(&mut self) -> Result<Option<String>, GatewayError> {
+        let mut buf = Vec::new();
+        let mut limited = (&mut self.reader).take((MAX_SSE_LINE_BYTES + 1) as u64);
+        let n = limited
+            .read_until(b'\n', &mut buf)
+            .map_err(|e| GatewayError::Backend(format!("stream upstream: {e}")))?;
+        if n == 0 {
+            return Ok(None);
+        }
+        if buf.len() > MAX_SSE_LINE_BYTES {
+            return Err(GatewayError::Backend(
+                "línea SSE upstream excede 1 MiB".into(),
+            ));
+        }
+        String::from_utf8(buf)
+            .map(Some)
+            .map_err(|_| GatewayError::Backend("chunk SSE upstream no es UTF-8 válido".into()))
+    }
 }
 
 impl Iterator for LlamaStreamIter {
@@ -435,13 +459,13 @@ impl Iterator for LlamaStreamIter {
                 });
         }
         loop {
-            let line = match self.lines.next() {
-                Some(Ok(l)) => l,
-                Some(Err(e)) => {
+            let line = match self.read_sse_line() {
+                Ok(Some(line)) => line,
+                Ok(None) => return self.finish_stream(),
+                Err(e) => {
                     self.done = true;
-                    return Some(Err(GatewayError::Backend(format!("stream upstream: {e}"))));
+                    return Some(Err(e));
                 }
-                None => return self.finish_stream(),
             };
             let data = line.trim();
             let Some(rest) = data.strip_prefix("data:") else {
@@ -552,7 +576,7 @@ mod tests {
     fn make_iter(sse: &str, output: ChatOutput) -> LlamaStreamIter {
         let reader: Box<dyn std::io::Read + Send> = Box::new(Cursor::new(sse.as_bytes().to_vec()));
         LlamaStreamIter {
-            lines: std::io::BufReader::new(reader).lines(),
+            reader: std::io::BufReader::new(reader),
             done: false,
             output,
             harmony: HarmonyStream::default(),

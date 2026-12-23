@@ -74,17 +74,37 @@ def sample_process_stats(filter_substr: str) -> list[dict]:
     return []
 
 
-def verify_receipt_honest(rbody: dict, rid: str) -> tuple[bool, bool, str]:
-    """Valida estructura del receipt y, si está disponible un backend Ed25519
-    (p. ej. `cryptography` o `nacl`), no afirma firma sin verificarla.
-    Nota: la firma del gateway usa BLAKE3 + prefijos u32 LE en canonical_bytes;
-    sin librería `blake3`/`ed25519` instalada se reporta `structural-only`."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirects disabled (FE-03)", headers, fp)
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _check_http_url(url: str) -> None:
+    if not (url.startswith("http://") or url.startswith("https://")):
+        raise ValueError(f"URL rechazada (solo http/https): {url!r}")
+
+
+def _is_lower_hex(val: object, exact_len: int) -> bool:
+    return (
+        isinstance(val, str)
+        and len(val) == exact_len
+        and all(ch in "0123456789abcdef" for ch in val)
+    )
+
+
+def verify_receipt_honest(
+    rbody: dict, rid: str, expected_pubkey_hex: str | None = None
+) -> tuple[bool, bool, str]:
+    """Valida estructura del receipt, fija `expected_pubkey_hex` de `/health`
+    (`FE-03`) y verifica firma Ed25519 si `cryptography` está instalada."""
     structural = (
         rbody.get("receipt_id") == rid
-        and isinstance(rbody.get("sig_hex"), str)
-        and len(rbody["sig_hex"]) == 128
-        and isinstance(rbody.get("pubkey_hex"), str)
-        and len(rbody["pubkey_hex"]) == 64
+        and _is_lower_hex(rbody.get("sig_hex"), 128)
+        and _is_lower_hex(rbody.get("pubkey_hex"), 64)
+        and (expected_pubkey_hex is None or rbody.get("pubkey_hex") == expected_pubkey_hex)
     )
     if not structural:
         return False, False, "invalid"
@@ -109,6 +129,7 @@ def verify_receipt_honest(rbody: dict, rid: str) -> tuple[bool, bool, str]:
 
 
 def post_json(url: str, key: str, payload: dict, timeout: float = 120.0) -> tuple[int, dict, float]:
+    _check_http_url(url)
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -121,7 +142,7 @@ def post_json(url: str, key: str, payload: dict, timeout: float = 120.0) -> tupl
     )
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _OPENER.open(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
             return resp.status, body, (time.perf_counter() - t0) * 1000.0
     except urllib.error.HTTPError as e:
@@ -129,10 +150,11 @@ def post_json(url: str, key: str, payload: dict, timeout: float = 120.0) -> tupl
 
 
 def get_json(url: str, key: str | None = None, timeout: float = 15.0) -> tuple[int, dict]:
+    _check_http_url(url)
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     req = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _OPENER.open(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         return e.code, {"error": e.reason}
@@ -234,7 +256,9 @@ def main() -> int:
                 if rid:
                     rs, rbody = get_json(f"{base}/v1/receipts/{rid}", key=key)
                     if rs == 200 and isinstance(rbody, dict):
-                        ok_s, ok_sig, sig_mode = verify_receipt_honest(rbody, rid)
+                        ok_s, ok_sig, sig_mode = verify_receipt_honest(
+                            rbody, rid, expected_pubkey_hex=health.get("receipt_pubkey")
+                        )
                         if ok_s and sig_mode != "ed25519-failed":
                             rcpt_ok += 1
                             rcpt_verified = True

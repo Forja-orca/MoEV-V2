@@ -99,6 +99,7 @@ impl Cond {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RawRule {
     pub metric: MetricName,
     pub condition: String,
@@ -145,6 +146,7 @@ pub struct RawRuleSet {
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RawBudget {
     pub loop_interval_s_min: u64,
     pub max_ram_mb: u64,

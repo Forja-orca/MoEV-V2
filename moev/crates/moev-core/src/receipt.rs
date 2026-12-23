@@ -13,7 +13,7 @@
 #![allow(clippy::module_name_repetitions)]
 
 use crate::error::CoreError;
-use ed25519_dalek::{Signature, Signer, Verifier};
+use ed25519_dalek::{Signature, Signer};
 
 /// Longitud total del receipt serializado (cuerpo + firma).
 pub const RECEIPT_LEN: usize = 193;
@@ -159,12 +159,12 @@ impl Receipt {
         self.sig = key.sign(&self.body_bytes());
     }
 
-    /// Verifica la firma contra la clave pública de la etapa.
+    /// Verifica la firma contra la clave pública de la etapa (`verify_strict`, RFC 8032 / `FC-06`).
     ///
     /// # Errors
     /// Devuelve [`CoreError::BadSignature`] si no verifica.
     pub fn verify_signature(&self, pk: &ed25519_dalek::VerifyingKey) -> Result<(), CoreError> {
-        pk.verify(&self.body_bytes(), &self.sig)
+        pk.verify_strict(&self.body_bytes(), &self.sig)
             .map_err(|_| CoreError::BadSignature)
     }
 }

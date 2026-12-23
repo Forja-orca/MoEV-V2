@@ -33,16 +33,24 @@ pub fn audit_line(
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    format!(
-        "{{\"ts\":{ts},\"method\":\"{method}\",\"path\":\"{path}\",\"status\":{status},\"dur_ms\":{dur_ms},\"key_id\":\"{key_id}\"}}"
-    )
+    // FE-25: serialización JSON real (escapa comillas/controles, evita log forging).
+    serde_json::json!({
+        "ts": ts,
+        "method": method,
+        "path": path,
+        "status": status,
+        "dur_ms": dur_ms,
+        "key_id": key_id,
+    })
+    .to_string()
 }
 
-/// Prefijo hex (8 chars) del SHA-256 de la cabecera Authorization.
+/// Prefijo hex (16 chars / 64 bits) del SHA-256 de la cabecera Authorization,
+/// alineado con `auth::KeyId` (`FE-25`).
 fn sha_short(v: &str) -> String {
     let d = Sha256::digest(v.as_bytes());
-    let mut s = String::with_capacity(8);
-    for b in &d[..4] {
+    let mut s = String::with_capacity(16);
+    for b in &d[..8] {
         let _ = write!(s, "{b:02x}");
     }
     s

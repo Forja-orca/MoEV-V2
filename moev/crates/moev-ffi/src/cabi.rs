@@ -13,9 +13,8 @@ use crate::buffer::MoevBuffer;
 ///
 /// # Safety
 /// El llamador garantiza que `out` apunta a `out_len` bytes escribibles.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[unsafe(no_mangle)]
-pub extern "C" fn moev_selftest_ffi(out: *mut u8, out_len: usize) -> i32 {
+pub unsafe extern "C" fn moev_selftest_ffi(out: *mut u8, out_len: usize) -> i32 {
     if out.is_null() {
         return -1;
     }
@@ -30,23 +29,30 @@ pub extern "C" fn moev_selftest_ffi(out: *mut u8, out_len: usize) -> i32 {
     i32::try_from(bytes.len()).unwrap_or(-1)
 }
 
-/// Copia `src` en `dst` con contrato C completo. Devuelve 0 si va bien, -1 si
-/// los punteros/longitudes no cumplen el contrato.
+/// Copia `src` en `dst` con contrato C completo (tolera solapamiento vía `ptr::copy`).
+/// Devuelve `0` si va bien, `-1` si los punteros/longitudes no cumplen el contrato.
 ///
 /// # Safety
 /// `dst` debe apuntar a `dst_len` bytes escribibles; `src` a `src_len`
 /// bytes legibles.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[unsafe(no_mangle)]
 // una función extern "C" nunca puede ser const (ABI); el lint no lo sabe (R-16)
 #[allow(clippy::missing_const_for_fn)]
-pub extern "C" fn moev_copy(dst: *mut u8, dst_len: usize, src: *const u8, src_len: usize) -> i32 {
-    if dst.is_null() || src.is_null() || src_len > dst_len {
+pub unsafe extern "C" fn moev_copy(
+    dst: *mut u8,
+    dst_len: usize,
+    src: *const u8,
+    src_len: usize,
+) -> i32 {
+    if src_len == 0 {
+        return 0;
+    }
+    if dst.is_null() || src.is_null() || src_len > dst_len || isize::try_from(src_len).is_err() {
         return -1;
     }
-    // SAFETY: contrato del llamador verificado arriba.
+    // SAFETY: contrato del llamador + no-null + longitud válida en isize; `copy` admite solapamiento (`FC-12`).
     unsafe {
-        std::ptr::copy_nonoverlapping(src, dst, src_len);
+        std::ptr::copy(src, dst, src_len);
     }
     0
 }
@@ -80,17 +86,23 @@ mod tests {
     #[test]
     fn contratos_c() {
         let mut out = [0_u8; 16];
-        let n = moev_selftest_ffi(out.as_mut_ptr(), out.len());
-        assert_eq!(n, 12);
-        assert_eq!(&out[..11], b"MOEV-FFI-OK");
-        // buffer corto y nulo
-        assert_eq!(moev_selftest_ffi(out.as_mut_ptr(), 5), -1);
-        assert_eq!(moev_selftest_ffi(std::ptr::null_mut(), 16), -1);
-        // copia con contrato
-        let mut dst = [0_u8; 8];
-        assert_eq!(moev_copy(dst.as_mut_ptr(), 8, b"abc".as_ptr(), 3), 0);
-        assert_eq!(&dst[..3], b"abc");
-        assert_eq!(moev_copy(dst.as_mut_ptr(), 2, b"abc".as_ptr(), 3), -1);
-        assert_eq!(moev_copy(std::ptr::null_mut(), 8, b"abc".as_ptr(), 3), -1);
+        // SAFETY: buffers válidos en stack de longitud exacta.
+        unsafe {
+            let n = moev_selftest_ffi(out.as_mut_ptr(), out.len());
+            assert_eq!(n, 12);
+            assert_eq!(&out[..11], b"MOEV-FFI-OK");
+            // buffer corto y nulo
+            assert_eq!(moev_selftest_ffi(out.as_mut_ptr(), 5), -1);
+            assert_eq!(moev_selftest_ffi(std::ptr::null_mut(), 16), -1);
+            // copia con contrato (incl. solapamiento y longitud > isize::MAX)
+            let mut dst = [0_u8; 8];
+            assert_eq!(moev_copy(dst.as_mut_ptr(), 8, b"abc".as_ptr(), 3), 0);
+            assert_eq!(&dst[..3], b"abc");
+            assert_eq!(moev_copy(dst.as_mut_ptr().add(1), 7, dst.as_ptr(), 3), 0);
+            assert_eq!(&dst[1..4], b"abc");
+            assert_eq!(moev_copy(dst.as_mut_ptr(), 2, b"abc".as_ptr(), 3), -1);
+            assert_eq!(moev_copy(std::ptr::null_mut(), 8, b"abc".as_ptr(), 3), -1);
+            assert_eq!(moev_copy(dst.as_mut_ptr(), 8, b"abc".as_ptr(), 0), 0);
+        }
     }
 }

@@ -23,7 +23,7 @@
 //! con umbrales menores (D-32: 400/300, calibración del operador pendiente).
 
 use blake3::Hasher;
-use ed25519_dalek::{Signer, Verifier};
+use ed25519_dalek::Signer;
 
 /// Peso del modelo en per-mille (§8.1): 8B → 0,4; 20B → 1,0; 230B → 8,0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -574,7 +574,7 @@ impl CreditEntry {
                 self.cu_milli, cu_esperado, self.tokens
             ));
         }
-        vk.verify(
+        vk.verify_strict(
             &self.to_sign_bytes(es_consumo),
             &ed25519_dalek::Signature::from_bytes(&self.sig),
         )

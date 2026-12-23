@@ -96,7 +96,7 @@ impl ErasureCode {
         if k == 0 || r == 0 {
             return Err(CoreError::Rotation("k y r deben ser ≥ 1".into()));
         }
-        if k + r > 255 {
+        if k.checked_add(r).is_none_or(|n| n > 255) {
             return Err(CoreError::Rotation("k + r ≤ 255 (GF(2⁸))".into()));
         }
         Ok(Self { k, r })

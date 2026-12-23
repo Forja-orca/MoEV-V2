@@ -78,7 +78,7 @@ case "$cmd" in
     ;;
   moev-directory)
     # T2 iter-27 — ciclo de vida del directorio de la federación (§15)
-    ACTION="${2:-status}"; shift 2>/dev/null; shift 2>/dev/null || true
+    ACTION="${2:-status}"; shift 2 2>/dev/null || shift $# 2>/dev/null || true
     BIN="target/debug/moev-handoff"
     [ -x "$BIN" ] || BIN="target/release/moev-handoff"
     PIDF=".moev-directorio.pid"; PORT_DIR="${FED_PORT:-9150}"
@@ -136,7 +136,7 @@ case "$cmd" in
     # prototipo el gateway ejecuta UN flujo de 7 mensajes por sesión y sale —
     # "start" lanza esa sesión en background; al completarse el PID muere y
     # "status" lo reporta como exited (comportamiento POR DISEÑO, no un fallo).
-    ACTION="${2:-status}"; shift 2>/dev/null; shift 2>/dev/null || true
+    ACTION="${2:-status}"; shift 2 2>/dev/null || shift $# 2>/dev/null || true
     BIN="target/debug/moev-handoff"
     [ -x "$BIN" ] || BIN="target/release/moev-handoff"
     PIDF=".moev-cluster.pid"
