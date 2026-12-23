@@ -138,7 +138,12 @@ fn b3(parts: &[&[u8]]) -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
-fn slice_exact<'a>(buf: &'a [u8], start: usize, end: usize, label: &str) -> Result<&'a [u8], String> {
+fn slice_exact<'a>(
+    buf: &'a [u8],
+    start: usize,
+    end: usize,
+    label: &str,
+) -> Result<&'a [u8], String> {
     buf.get(start..end)
         .ok_or_else(|| format!("{label}: frame truncado ({} < {end})", buf.len()))
 }
@@ -686,7 +691,9 @@ fn role_gateway(
         || a_pin.as_slice() != pin.as_slice()
         || a_count != bundle.receipts.len() as u64
     {
-        return Err("anchor: metadatos de sesión/handoff/clusters/pin/count no coinciden".to_string());
+        return Err(
+            "anchor: metadatos de sesión/handoff/clusters/pin/count no coinciden".to_string(),
+        );
     }
     if adigest != chain_digest.as_slice() {
         return Err("anchor: chain_digest != bundle".to_string());

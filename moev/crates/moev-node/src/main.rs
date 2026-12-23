@@ -181,8 +181,7 @@ fn build_local_homogeneous_committee(session_id: u128, k: usize) -> LocalCommitt
         })
         .collect();
     let classes: Vec<HardwareClass> = candidates.iter().map(|c| c.hw_class).collect();
-    let req =
-        LocalCommittee::verify_homogeneous_roster(&classes).expect("roster local homogéneo");
+    let req = LocalCommittee::verify_homogeneous_roster(&classes).expect("roster local homogéneo");
     let (committee, _ids) = LocalCommittee::for_class(
         SELFTEST_SEED,
         session_id,

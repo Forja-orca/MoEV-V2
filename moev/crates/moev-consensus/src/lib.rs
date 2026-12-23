@@ -172,7 +172,12 @@ pub fn qc_digest(qc: Option<&QC>) -> [u8; HASH_LEN] {
 /// Bytes firmados de un view-change (`ADR-022`, `iter-59a`): ata identidad,
 /// vista, líder y digest del `high_qc` arrastrado.
 #[must_use]
-pub fn view_bytes(new_view: u64, next_leader: NodeId, voter: NodeId, high_qc: Option<&QC>) -> Vec<u8> {
+pub fn view_bytes(
+    new_view: u64,
+    next_leader: NodeId,
+    voter: NodeId,
+    high_qc: Option<&QC>,
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(11 + 24 + HASH_LEN);
     out.extend_from_slice(b"MOEV-VIEW-1");
     out.extend_from_slice(&new_view.to_le_bytes());

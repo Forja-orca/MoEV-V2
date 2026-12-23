@@ -39,8 +39,8 @@ fn build_13() -> (Vec<SigningKey>, Vec<HotStuffState>) {
         .iter()
         .enumerate()
         .map(|(i, k)| {
-            let mut st =
-                HotStuffState::new(cfg, committee.clone(), NodeId(i as u64), k.clone()).expect("st");
+            let mut st = HotStuffState::new(cfg, committee.clone(), NodeId(i as u64), k.clone())
+                .expect("st");
             st.install_genesis([0x42; HASH_LEN]);
             st
         })
