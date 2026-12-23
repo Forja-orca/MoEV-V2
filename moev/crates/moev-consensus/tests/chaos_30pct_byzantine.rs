@@ -57,7 +57,6 @@ fn thirty_pct_byzantine_13_nodes_safety_and_liveness() {
 
     // 1. 4 bizantinos NO pueden avanzar la vista ni con firmas válidas (falta 2f+1 = 9).
     let byz_vcs: Vec<ViewChange> = byz
-        .clone()
         .map(|i| states[i].sign_new_view(1, NodeId(0), &keys[i]))
         .collect();
     for h in honest.clone() {
@@ -136,7 +135,7 @@ fn thirty_pct_byzantine_13_nodes_safety_and_liveness() {
     }
 
     // 4. Todos los honestos comprometen las alturas 1 y 2 de forma idéntica bajo TwoChain.
-    for h in honest.clone() {
+    for h in honest {
         assert_eq!(states[h].committed_height, 2);
         assert_eq!(states[h].committed.get(&1), Some(&b1_hash));
         assert_eq!(states[h].committed, states[0].committed);
