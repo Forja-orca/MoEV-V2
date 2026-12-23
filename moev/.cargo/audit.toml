@@ -12,6 +12,16 @@ ignore = [
     # sube de major (v5) en el árbol, el gate 6 FALLA y hay que revisar.
     # fecha de revisión: 2027-03-12 · comando: cargo tree -i curve25519-dalek
     "RUSTSEC-2026-0620",
+    # iter-62 (PR-E, R-30): RUSTSEC-2026-0194 / RUSTSEC-2026-0195 en
+    # quick-xml 0.30.0 (transitive: eframe 0.29.1 -> egui-winit 0.29.1 ->
+    # accesskit_winit 0.22.4 -> accesskit_unix 0.12.3 -> atspi-common 0.6.0 ->
+    # zbus-lockstep 0.4.4 -> zbus_xml 4.0.0). SOLO accesibilidad AT-SPI D-Bus
+    # local en Linux dentro de moev-desktop; ningún crate del protocolo/gateway
+    # ni XML no fiable usa quick-xml 0.30.0. Migración bloqueada por bump
+    # breaking egui 0.29 -> 0.38 (Dependabot PR #7).
+    # fecha de revisión: 2027-03-12 · comando: cargo tree -i quick-xml@0.30.0
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
 ]
 
 # --- Recordatorio operativo (iter-26 T6) — SOLO comentarios (cargo audit

@@ -123,6 +123,20 @@ cada iteración si ed25519-dalek publica soporte de dalek >=5.1 (coste: bump
 de ed25519-dalek + re-verificación del suite de receipts; responsable:
 siguiente iteración de mantenimiento).
 
+## R-30 — quick-xml 0.30.0 (RUSTSEC-2026-0194 / -0195) bloqueada en `eframe 0.29`
+
+`cargo audit` (activado en CI en `iter-62`) detectó dos advisories `7.5` en
+`quick-xml 0.30.0` (DoS por namespaces y tiempo cuadrático en atributos
+duplicados, parcheadas en `>=0.41.0`). Traza exacta en `Cargo.lock`:
+`moev-desktop` → `eframe 0.29.1` → `egui-winit 0.29.1` → `accesskit_winit 0.22.4`
+→ `accesskit_unix 0.12.3` → `atspi-common 0.6.0` → `zbus-lockstep 0.4.4` →
+`zbus_xml 4.0.0` → `quick-xml 0.30.0`. Solo afecta al stack de accesibilidad
+local AT-SPI D-Bus en Linux de `moev-desktop`; ningún crate de servidor/consenso
+ni entrada XML no fiable pasa por `quick-xml 0.30.0`. `wayland-scanner` ya
+resuelve `quick-xml 0.41.0`. Aceptadas temporalmente en `.cargo/audit.toml`
+(revisión `2027-03-12`) hasta la iteración dedicada de migración breaking
+`egui 0.29 → 0.38` (Dependabot PR #7).
+
 ## Estado `R-13` y `B-9` (`iter-61`–`iter-62`)
 
 - **`R-13` (privacidad Tier B sobreestimada):** mitigado por diseño en `iter-61`
