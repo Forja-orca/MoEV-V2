@@ -6,6 +6,9 @@ license.workspace = true
 description = "Nucleo portable de MoEV"
 
 [features]
+default = ["drand"]
+# Verificación BLS12-381 RFC 9380 en Rust puro para el beacon drand quicknet (`PR-K`).
+drand = ["dep:drand-verify", "dep:sha2"]
 # Modelo REAL (llama.cpp/llama-server + GGUF) — solo para el test de
 # integración tests/real_model.rs. El test se SALTA con mensaje claro si los
 # artefactos (binario llama-server, GGUF) no están; corre con:
@@ -16,6 +19,8 @@ real-model = []
 blake3.workspace = true
 ed25519-dalek.workspace = true
 zeroize = "1"
+drand-verify = { version = "0.6", optional = true }
+sha2 = { version = "0.10", optional = true }
 
 [dev-dependencies]
 proptest = "1"

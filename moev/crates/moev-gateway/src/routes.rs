@@ -143,6 +143,7 @@ pub struct AppState {
     pub receipts: Arc<ReceiptSigner>,
     pub stream_sem: Arc<tokio::sync::Semaphore>,
     pub metrics: Arc<crate::metrics::GatewayMetrics>,
+    pub beacon: Arc<crate::beacon::BeaconState>,
 }
 
 impl AppState {
@@ -206,6 +207,17 @@ impl AppState {
                     .map_err(GatewayError::Storage)?;
             }
         }
+        // PR-K (`iter-68`): hidratar último beacon drand quicknet verificado desde kind=7.
+        let mut initial_beacon: Option<moev_core::drand::DrandBeaconRecord> = None;
+        for raw in quota.drand_beacon_records() {
+            if let Ok(rec) = moev_core::drand::DrandBeaconRecord::decode_strict(&raw) {
+                if rec.verify_quicknet().is_ok()
+                    && initial_beacon.as_ref().is_none_or(|p| rec.round > p.round)
+                {
+                    initial_beacon = Some(rec);
+                }
+            }
+        }
         Ok(Self {
             auth,
             config: Arc::new(cfg.clone()),
@@ -215,6 +227,7 @@ impl AppState {
             receipts: Arc::new(receipts),
             stream_sem: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_STREAMS)),
             metrics: Arc::new(crate::metrics::GatewayMetrics::default()),
+            beacon: Arc::new(crate::beacon::BeaconState::new(initial_beacon)),
         })
     }
 }
@@ -228,9 +241,11 @@ const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
 /// Guardia de repetición y tope DoS para `/v1/audit/{challenge,verdict}`,
 /// aislado por router (`FE-15`, `iter-65`).
 #[derive(Default)]
+#[allow(clippy::struct_field_names)]
 struct AuditReplayGuard {
     seen_challenges: Mutex<std::collections::HashMap<[u8; 32], String>>,
     seen_verdicts: Mutex<HashSet<([u8; 32], u64)>>,
+    seen_cluster_sessions: Mutex<HashSet<([u8; 32], u128)>>,
 }
 
 impl AuditReplayGuard {
@@ -241,9 +256,16 @@ impl AuditReplayGuard {
                 seen_verdicts.insert((rec.challenge_id, rec.auditor_node_id));
             }
         }
+        let mut seen_cluster_sessions = HashSet::new();
+        for raw in quota.cluster_credit_records() {
+            if let Ok(rec) = moev_core::cluster::ClusterCreditRecord::decode_strict(&raw) {
+                seen_cluster_sessions.insert((rec.cluster_id, rec.session_id));
+            }
+        }
         Self {
             seen_challenges: Mutex::new(std::collections::HashMap::new()),
             seen_verdicts: Mutex::new(seen_verdicts),
+            seen_cluster_sessions: Mutex::new(seen_cluster_sessions),
         }
     }
 }
@@ -283,6 +305,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/audit/status", get(get_audit_status))
         .route("/v1/audit/challenge", post(post_audit_challenge))
         .route("/v1/audit/verdict", post(post_audit_verdict))
+        .route("/v1/cluster/receipt", post(post_cluster_receipt))
         .route("/v1/receipts/{id}", get(get_receipt))
         .route("/v1/receipts/{id}/proof", get(get_receipt_proof))
         .route(
@@ -341,6 +364,7 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
     // Honestidad estructural (iter-65/66): `tee_tier_a` en TOML no infla +20 %
     // RH/h ni reporta atestación mientras no exista verificador real de quotes TEE.
     let hw = moev_core::credit::NodeHardware::new(st.config.hardware_class, false);
+    let (beacon_source, drand_round, drand_rand_hex) = st.beacon.snapshot();
     let cluster_rh_mille = st
         .config
         .cluster_rh_per_hour_mille
@@ -382,7 +406,186 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "tee_attested": false,
         "audit_pubkey_allowlist_configured": !st.config.audit_allowed_pubkeys.is_empty(),
         "max_audit_events": MAX_AUDIT_EVENTS,
+        "beacon_source": beacon_source,
+        "drand_latest_round": drand_round,
+        "drand_randomness_hex": drand_rand_hex,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShardReceiptSubmit {
+    cluster_id_hex: String,
+    session_id: u128,
+    node_id: u64,
+    hardware_class: String,
+    #[serde(default)]
+    tee_tier_a: bool,
+    rol: String,
+    layer_start: u16,
+    layer_end: u16,
+    cu_earned_milli: u64,
+    ts_secs: u64,
+    pubkey_hex: String,
+    sig_hex: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClusterReceiptSubmit {
+    cluster_id_hex: String,
+    session_id: u128,
+    coordinator_id: u64,
+    model_id: String,
+    gross_milli: u64,
+    fee_milli: u64,
+    net_pool_milli: u64,
+    dust_milli: u64,
+    coord_bonus_milli: u64,
+    shards_merkle_root_hex: String,
+    ts_secs: u64,
+    coordinator_pubkey_hex: String,
+    coordinator_sig_hex: String,
+    distribution: Vec<(u64, u64)>,
+    shards: Vec<ShardReceiptSubmit>,
+}
+
+fn parse_rol(s: &str) -> Option<moev_core::credit::Rol> {
+    match s {
+        "decode" => Some(moev_core::credit::Rol::Decode),
+        "prefill" => Some(moev_core::credit::Rol::Prefill),
+        "frio" => Some(moev_core::credit::Rol::Frio),
+        "auditoria" => Some(moev_core::credit::Rol::Auditoria),
+        "coordinator" => Some(moev_core::credit::Rol::Coordinator),
+        _ => None,
+    }
+}
+
+/// `POST /v1/cluster/receipt` — verifica e ingresa un `ClusterReceipt` con
+/// `shards_merkle_root != [0; 32]`, claves pineadas y anti-replay (`PR-K`).
+#[allow(clippy::too_many_lines)]
+async fn post_cluster_receipt(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    OpenAiJson(req): OpenAiJson<ClusterReceiptSubmit>,
+) -> Result<Json<Value>, GatewayError> {
+    let coord_pk_hex = st
+        .config
+        .cluster_coordinator_pubkey
+        .as_deref()
+        .ok_or_else(|| {
+            GatewayError::Config(
+                "cluster_coordinator_pubkey no configurada (POST /v1/cluster/receipt fail-closed)"
+                    .into(),
+            )
+        })?;
+    let coord_pk_bytes = crate::receipts::decode_hex::<32>(coord_pk_hex)
+        .ok_or_else(|| GatewayError::Config("cluster_coordinator_pubkey inválida".into()))?;
+    let expected_coord_vk =
+        ed25519_dalek::VerifyingKey::from_bytes(&coord_pk_bytes).map_err(|_| {
+            GatewayError::Config("cluster_coordinator_pubkey no es punto Ed25519".into())
+        })?;
+    let mut pinned_workers = std::collections::BTreeMap::new();
+    for (&nid, pk_hex) in &st.config.cluster_worker_pubkeys {
+        let bytes = crate::receipts::decode_hex::<32>(pk_hex)
+            .ok_or_else(|| GatewayError::Config("worker pubkey inválida".into()))?;
+        let vk = ed25519_dalek::VerifyingKey::from_bytes(&bytes)
+            .map_err(|_| GatewayError::Config("worker pubkey no es punto Ed25519".into()))?;
+        pinned_workers.insert(nid, vk);
+    }
+
+    let cluster_id = crate::receipts::decode_hex::<32>(&req.cluster_id_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("cluster_id_hex inválido".into()))?;
+    let shards_merkle_root = crate::receipts::decode_hex::<32>(&req.shards_merkle_root_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("shards_merkle_root_hex inválido".into()))?;
+    if shards_merkle_root == [0_u8; 32] {
+        return Err(GatewayError::InvalidRequest(
+            "shards_merkle_root no puede ser todo ceros".into(),
+        ));
+    }
+    let coordinator_pubkey = crate::receipts::decode_hex::<32>(&req.coordinator_pubkey_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("coordinator_pubkey_hex inválido".into()))?;
+    let coordinator_sig = crate::receipts::decode_hex::<64>(&req.coordinator_sig_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("coordinator_sig_hex inválido".into()))?;
+    let mut shards = Vec::with_capacity(req.shards.len());
+    for s in req.shards {
+        let cid = crate::receipts::decode_hex::<32>(&s.cluster_id_hex)
+            .ok_or_else(|| GatewayError::InvalidRequest("shard cluster_id_hex inválido".into()))?;
+        let hw_cls = moev_core::credit::HardwareClass::parse(&s.hardware_class)
+            .ok_or_else(|| GatewayError::InvalidRequest("shard hardware_class inválida".into()))?;
+        let rol = parse_rol(&s.rol)
+            .ok_or_else(|| GatewayError::InvalidRequest("shard rol inválido".into()))?;
+        let pubkey = crate::receipts::decode_hex::<32>(&s.pubkey_hex)
+            .ok_or_else(|| GatewayError::InvalidRequest("shard pubkey_hex inválido".into()))?;
+        let sig = crate::receipts::decode_hex::<64>(&s.sig_hex)
+            .ok_or_else(|| GatewayError::InvalidRequest("shard sig_hex inválido".into()))?;
+        // Honestidad estructural: sin verificador de quotes TEE, `tee_tier_a` se rechaza.
+        if s.tee_tier_a {
+            return Err(GatewayError::InvalidRequest(
+                "tee_tier_a=true rechazado sin verificador de quote TEE real".into(),
+            ));
+        }
+        shards.push(moev_core::cluster::ShardReceipt {
+            cluster_id: cid,
+            session_id: s.session_id,
+            node_id: s.node_id,
+            hw: moev_core::credit::NodeHardware::new(hw_cls, false),
+            rol,
+            layer_start: s.layer_start,
+            layer_end: s.layer_end,
+            cu_earned_milli: s.cu_earned_milli,
+            ts_secs: s.ts_secs,
+            pubkey,
+            sig,
+        });
+    }
+    let rcpt = moev_core::cluster::ClusterReceipt {
+        cluster_id,
+        session_id: req.session_id,
+        coordinator_id: req.coordinator_id,
+        model_id: req.model_id,
+        gross_milli: req.gross_milli,
+        fee_milli: req.fee_milli,
+        net_pool_milli: req.net_pool_milli,
+        dust_milli: req.dust_milli,
+        coord_bonus_milli: req.coord_bonus_milli,
+        shards,
+        distribution: req.distribution,
+        shards_merkle_root,
+        ts_secs: req.ts_secs,
+        coordinator_pubkey,
+        coordinator_sig,
+    };
+    if pinned_workers.is_empty() {
+        rcpt.verify(&expected_coord_vk)
+            .map_err(GatewayError::InvalidRequest)?;
+    } else {
+        rcpt.verify_with_worker_keys(&expected_coord_vk, &pinned_workers)
+            .map_err(GatewayError::InvalidRequest)?;
+    }
+    {
+        let mut seen = guard
+            .seen_cluster_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !seen.insert((rcpt.cluster_id, rcpt.session_id)) {
+            return Err(GatewayError::InvalidRequest(
+                "cluster receipt duplicado (replay de session_id)".into(),
+            ));
+        }
+    }
+    let encoded = rcpt.to_credit_record().encode();
+    let quota_bg = Arc::clone(&st.quota);
+    tokio::task::spawn_blocking(move || quota_bg.record_cluster_credit(&encoded))
+        .await
+        .map_err(|e| GatewayError::Storage(format!("worker cluster credit abortó: {e}")))??;
+    Ok(Json(json!({
+        "accepted": true,
+        "cluster_id_hex": req.cluster_id_hex,
+        "session_id": rcpt.session_id,
+        "shards_merkle_root_hex": req.shards_merkle_root_hex,
+        "persisted_kind": moev_core::storage::KIND_CLUSTER_CREDIT,
+    })))
 }
 
 /// Cobro mínimo de 1 mCU por generación no vacía (`iter-54a`): evita el abuso
@@ -1647,6 +1850,7 @@ mod tests {
             receipts: Arc::new(ReceiptSigner::from_seed([0x77; 32])),
             stream_sem,
             metrics: Arc::new(crate::metrics::GatewayMetrics::default()),
+            beacon: Arc::new(crate::beacon::BeaconState::default()),
         };
         let req = Request::builder()
             .method("POST")

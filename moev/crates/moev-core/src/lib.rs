@@ -17,6 +17,8 @@ pub mod cluster;
 pub mod committee;
 /// Crédito de inferencia (CU) y asignación por perfil (Entregable 5, §8).
 pub mod credit;
+/// Beacon público `drand quicknet` (BLS12-381 RFC 9380 + codec `DRND1`, `PR-K`).
+pub mod drand;
 /// Errores del núcleo.
 pub mod error;
 /// Cuantización Int8 con escala declarada.

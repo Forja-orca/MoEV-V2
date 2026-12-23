@@ -19,7 +19,6 @@ use moev_core::model::Model;
 use moev_core::platform::sim::SimClock;
 use moev_core::receipt::{verify_chain_with_keys, Receipt};
 use moev_ffi::llama::QwenModel;
-use std::path::Path;
 
 struct ChainRun {
     tokens: Vec<i32>,
@@ -28,34 +27,34 @@ struct ChainRun {
     elapsed_ms: u128,
 }
 
-fn run_chain(gguf: &Path, ngl: i32, prompt_tokens: &[i32]) -> ChainRun {
+fn run_chain(m: &mut QwenModel, hw: HardwareClass, prompt_tokens: &[i32], seed: &[u8]) -> ChainRun {
     let t0 = std::time::Instant::now();
-    let mut m = QwenModel::load_with_gpu_layers(gguf, 512, ngl).expect("load model");
+    m.reset();
     for &t in prompt_tokens {
         m.step(t).expect("prefill step");
     }
-    let hw = if ngl > 0 {
-        HardwareClass::GpuT4
-    } else {
-        HardwareClass::Worker8GB
-    };
-    let committee =
-        LocalCommittee::new_for_class(b"iter-57e-gpu-t4", 0x57E, 3, 0, SimClock::new(), hw)
-            .expect("comite homogeneo k=3");
+    let committee = LocalCommittee::new_for_class(seed, 0x57E, 3, 0, SimClock::new(), hw)
+        .expect("comite homogeneo k=3");
     let pks = committee.public_keys();
     let mut toks = Vec::with_capacity(8);
     let mut chain: Vec<Receipt> = Vec::with_capacity(8);
     let mut prev_hash = [0_u8; 32];
+    let mut prev_out_root = MerkleTree::from_data(b"moev-prompt-root").root();
     let mut final_state_root = [0_u8; 32];
 
     for i in 0..8_u32 {
         let next = m.greedy_token();
+        assert!(m.take_error().is_none(), "error FFI diferido en decode");
         let next_i = i32::try_from(next).expect("token en i32");
         toks.push(next_i);
         m.step(next_i).expect("decode step");
 
-        let in_root = MerkleTree::from_data(&next_i.to_le_bytes()).root();
-        let out_root: [u8; 32] = hash(&m.canonical_state()).into();
+        let poly = m
+            .toploc_poly_proof(moev_core::toploc::TOPLOC_DEFAULT_K)
+            .expect("TOPLOC TPLC1");
+        let in_root = prev_out_root;
+        let out_root: [u8; 32] = hash(&poly.encode()).into();
+        prev_out_root = out_root;
         final_state_root = out_root;
         let stage = usize::try_from(i).unwrap_or(0) % pks.len();
         let mut r = Receipt::new(
@@ -69,6 +68,7 @@ fn run_chain(gguf: &Path, ngl: i32, prompt_tokens: &[i32]) -> ChainRun {
             0,
             0,
         );
+        r.flags |= moev_core::receipt::FLAG_TOPLOC_COMMIT;
         r.sign_with(&committee.stages[stage].key);
         prev_hash = hash(&r.encode()).into();
         chain.push(r);
@@ -76,7 +76,6 @@ fn run_chain(gguf: &Path, ngl: i32, prompt_tokens: &[i32]) -> ChainRun {
     let elapsed_ms = t0.elapsed().as_millis();
 
     verify_chain_with_keys(&chain, &pks).expect("cadena válida con verify_chain_with_keys");
-    // Check negativo: alterar la firma del primer receipt rompe la cadena.
     let mut tampered = chain.clone();
     tampered[0].out_root[0] ^= 0xFF;
     assert!(verify_chain_with_keys(&tampered, &pks).is_err());
@@ -106,24 +105,66 @@ fn gpu_offload_en_comite() {
     };
     let gguf = std::path::PathBuf::from(gguf_s);
     assert!(gguf.is_file(), "MOEV_GGUF no existe: {}", gguf.display());
-    let prompt_src = QwenModel::load_with_gpu_layers(&gguf, 512, ngl).expect("tokenize load");
-    let prompt_tokens = prompt_src
+    let mode = std::env::var("MOEV_GPU_CHECK_MODE").unwrap_or_else(|_| "cpu-vs-gpu".into());
+
+    let mut gpu_model = QwenModel::load_with_gpu_layers(&gguf, 512, ngl).expect("load gpu");
+    let prompt_tokens = gpu_model
         .tokenize("What is 2+2? Answer in one word:")
         .expect("tokenize");
-    drop(prompt_src);
+    let neg_tokens = gpu_model
+        .tokenize("Describe photosynthesis in French:")
+        .expect("tokenize neg");
 
-    let cpu = run_chain(&gguf, 0, &prompt_tokens);
-    let gpu = run_chain(&gguf, ngl, &prompt_tokens);
-    let exact_toks = cpu.tokens == gpu.tokens;
-    let exact_root = cpu.final_state_root == gpu.final_state_root;
-    let exact_chain = cpu.encoded_chain == gpu.encoded_chain;
+    let gpu = run_chain(
+        &mut gpu_model,
+        HardwareClass::GpuT4,
+        &prompt_tokens,
+        b"iter-58c-gpu-a",
+    );
+    let gpu_neg = run_chain(
+        &mut gpu_model,
+        HardwareClass::GpuT4,
+        &neg_tokens,
+        b"iter-58c-gpu-neg",
+    );
+    assert_ne!(
+        gpu.final_state_root, gpu_neg.final_state_root,
+        "control negativo debe diferir"
+    );
+
+    let (label, other) = if mode == "t4-pair" {
+        let mut gpu_model_b = QwenModel::load_with_gpu_layers(&gguf, 512, ngl).expect("load gpu b");
+        (
+            "t4-pair",
+            run_chain(
+                &mut gpu_model_b,
+                HardwareClass::GpuT4,
+                &prompt_tokens,
+                b"iter-58c-gpu-a",
+            ),
+        )
+    } else {
+        let mut cpu_model = QwenModel::load_with_gpu_layers(&gguf, 512, 0).expect("load cpu");
+        (
+            "cpu-vs-gpu",
+            run_chain(
+                &mut cpu_model,
+                HardwareClass::Worker8GB,
+                &prompt_tokens,
+                b"iter-58c-gpu-a",
+            ),
+        )
+    };
+    let exact_toks = other.tokens == gpu.tokens;
+    let exact_root = other.final_state_root == gpu.final_state_root;
+    let exact_chain = other.encoded_chain == gpu.encoded_chain;
     eprintln!(
-        "MOEV_FFI_GPU_CHECK ngl={ngl} prompt_len={} cpu_ms={} gpu_ms={}",
+        "MOEV_FFI_GPU_CHECK mode={label} ngl={ngl} prompt_len={} other_ms={} gpu_ms={}",
         prompt_tokens.len(),
-        cpu.elapsed_ms,
+        other.elapsed_ms,
         gpu.elapsed_ms
     );
-    eprintln!("CPU_TOKENS={:?}", cpu.tokens);
+    eprintln!("OTHER_TOKENS={:?}", other.tokens);
     eprintln!("GPU_TOKENS={:?}", gpu.tokens);
     eprintln!("EXACT_TOKENS={exact_toks}");
     eprintln!("EXACT_STATE_ROOT={exact_root}");

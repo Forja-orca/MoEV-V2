@@ -12,6 +12,7 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
+#[allow(clippy::too_many_lines)]
 fn main() {
     println!("cargo:rerun-if-env-changed=MOEV_LLAMA_BUILD");
     println!("cargo:rerun-if-env-changed=MOEV_CACHE");
@@ -75,14 +76,21 @@ fn main() {
             dir.join("ggml/src/ggml-rpc").display()
         );
     }
+    // Orden de enlace estático en GNU ld (izquierda -> derecha):
+    // llama → backends/variantes (ggml-cuda, ggml-rpc, ggml-cpu, …) → ggml-base.
     for name in &libs {
-        println!("cargo:rustc-link-lib=static={name}");
+        if name != "ggml-base" {
+            println!("cargo:rustc-link-lib=static={name}");
+        }
     }
     if has_cuda {
         println!("cargo:rustc-link-lib=static=ggml-cuda");
     }
     if has_rpc {
         println!("cargo:rustc-link-lib=static=ggml-rpc");
+    }
+    if libs.iter().any(|n| n == "ggml-base") {
+        println!("cargo:rustc-link-lib=static=ggml-base");
     }
     // El core de llama.cpp es C++ (GCC): libstdc++ + libs de sistema.
     println!("cargo:rustc-link-lib=dylib=stdc++");

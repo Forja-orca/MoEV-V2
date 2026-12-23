@@ -46,6 +46,7 @@
 pub mod audit;
 pub mod auth;
 pub mod backend;
+pub mod beacon;
 pub mod bridge;
 pub mod chat_template;
 pub mod config;

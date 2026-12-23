@@ -119,6 +119,17 @@ pub trait QuotaReader: Send + Sync {
         Vec::new()
     }
 
+    /// Persiste una ronda verificada `DRND1` (`kind = 7`, `KIND_DRAND_BEACON`).
+    fn record_drand_beacon(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 7` (`DRND1`) persistidos en el ledger.
+    fn drand_beacon_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
     /// Persiste un evento/veredicto de auditoría (`kind = 4`, `KIND_AUDIT_EVENT`,
     /// formato binario canónico `AUDV1` de `moev_core::audit`).
     fn record_audit_event(&self, payload: &[u8]) -> Result<(), GatewayError> {
@@ -580,6 +591,29 @@ impl QuotaReader for SessionLogQuota {
             .records()
             .iter()
             .filter(|r| r.kind == moev_core::storage::KIND_CLUSTER_CREDIT)
+            .map(|r| r.payload.clone())
+            .collect()
+    }
+
+    fn record_drand_beacon(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_DRAND_BEACON, payload)?;
+        Ok(())
+    }
+
+    fn drand_beacon_records(&self) -> Vec<Vec<u8>> {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .records()
+            .iter()
+            .filter(|r| r.kind == moev_core::storage::KIND_DRAND_BEACON)
             .map(|r| r.payload.clone())
             .collect()
     }
