@@ -565,9 +565,7 @@ impl AsnLookupCache {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             // iter-64: no borrar todo el caché si el reloj retrocede; solo podar entradas caducadas.
-            map.retain(|_, &mut (_, ts)| {
-                ts > now_ms || now_ms.saturating_sub(ts) <= self.ttl_ms
-            });
+            map.retain(|_, &mut (_, ts)| ts > now_ms || now_ms.saturating_sub(ts) <= self.ttl_ms);
             if !map.contains_key(&ip) && map.len() >= self.max_entries {
                 if let Some(oldest_ip) = map.iter().min_by_key(|(_, (_, ts))| *ts).map(|(k, _)| *k)
                 {

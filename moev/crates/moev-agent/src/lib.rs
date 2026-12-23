@@ -167,7 +167,7 @@ impl MapeKAgent {
             return Err(err);
         }
         let decision = rules::classify(snap, &self.rules, cpu_sustained_windows); // C2
-        // iter-64: comprobar `is_degraded()` ANTES de mutar el estado del planner.
+                                                                                  // iter-64: comprobar `is_degraded()` ANTES de mutar el estado del planner.
         if self.ledger.is_degraded() {
             let step = PlanStep::GuardFailed {
                 action: crate::actions::AgentAction::OpenDiagnosticTicket,
