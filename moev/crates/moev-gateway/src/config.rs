@@ -156,6 +156,16 @@ pub struct GatewayConfig {
     /// receipts. `None` = clave efímera por arranque (los receipts antiguos
     /// dejan de verificar con la pubkey publicada tras reiniciar).
     pub receipt_key_path: Option<PathBuf>,
+    /// Clase de hardware reportada en `/health` (`ADR-023`).
+    pub hardware_class: moev_core::credit::HardwareClass,
+    /// Modificador `TEE_TierA` (`+20 %` en `ADR-023`, `S-10`).
+    pub tee_tier_a: bool,
+    /// Identificador opcional del clúster al que pertenece este gateway.
+    pub cluster_id: Option<String>,
+    /// Número de nodos activos del clúster (`1` en modo single-node).
+    pub cluster_active_nodes: usize,
+    /// Capacidad agregada en `mRH/h` del clúster; `None` = solo este nodo.
+    pub cluster_rh_per_hour_mille: Option<u64>,
 }
 
 impl Default for GatewayConfig {
@@ -179,6 +189,11 @@ impl Default for GatewayConfig {
             max_tokens_cap: 2048,
             backend_timeout_secs: 300,
             receipt_key_path: None,
+            hardware_class: moev_core::credit::HardwareClass::Worker8GB,
+            tee_tier_a: false,
+            cluster_id: None,
+            cluster_active_nodes: 1,
+            cluster_rh_per_hour_mille: None,
         }
     }
 }
@@ -228,6 +243,25 @@ impl GatewayConfig {
             return Err(GatewayError::Config(
                 "backend_timeout_secs debe estar en 1..=3600".into(),
             ));
+        }
+        if self.cluster_active_nodes == 0 {
+            return Err(GatewayError::Config(
+                "cluster_active_nodes debe ser >= 1".into(),
+            ));
+        }
+        if let Some(cid) = &self.cluster_id {
+            if cid.trim().is_empty() || cid.len() > 128 {
+                return Err(GatewayError::Config(
+                    "cluster_id debe medir 1..=128 caracteres".into(),
+                ));
+            }
+        }
+        if let Some(rh) = self.cluster_rh_per_hour_mille {
+            if rh == 0 {
+                return Err(GatewayError::Config(
+                    "cluster_rh_per_hour_mille debe ser > 0".into(),
+                ));
+            }
         }
         Ok(())
     }
@@ -326,6 +360,26 @@ impl GatewayConfig {
         if let Some(p) = f.receipt_key_path {
             c.receipt_key_path = Some(PathBuf::from(p));
         }
+        if let Some(hw) = f.hardware_class {
+            c.hardware_class = moev_core::credit::HardwareClass::parse(&hw).ok_or_else(|| {
+                GatewayError::Config(format!(
+                    "hardware_class inválida: {hw:?} (valores: coordinator | worker-8gb | \
+                     worker-8gb-vram4 | worker-16gb-vram8)"
+                ))
+            })?;
+        }
+        if let Some(tee) = f.tee_tier_a {
+            c.tee_tier_a = tee;
+        }
+        if let Some(cid) = f.cluster_id {
+            c.cluster_id = Some(cid);
+        }
+        if let Some(n) = f.cluster_active_nodes {
+            c.cluster_active_nodes = n;
+        }
+        if let Some(rh) = f.cluster_rh_per_hour_mille {
+            c.cluster_rh_per_hour_mille = Some(rh);
+        }
         c.validate()?;
         Ok(c)
     }
@@ -378,6 +432,11 @@ struct ConfigFile {
     max_tokens_cap: Option<u32>,
     backend_timeout_secs: Option<u64>,
     receipt_key_path: Option<String>,
+    hardware_class: Option<String>,
+    tee_tier_a: Option<bool>,
+    cluster_id: Option<String>,
+    cluster_active_nodes: Option<usize>,
+    cluster_rh_per_hour_mille: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]

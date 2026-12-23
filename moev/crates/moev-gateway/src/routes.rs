@@ -275,6 +275,11 @@ fn authorize(state: &AppState, headers: &HeaderMap) -> Result<KeyId, GatewayErro
 
 /// `GET /health` — SIN auth (transparencia del nodo; sin secretos).
 async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
+    let hw = moev_core::credit::NodeHardware::new(st.config.hardware_class, st.config.tee_tier_a);
+    let cluster_rh_mille = st
+        .config
+        .cluster_rh_per_hour_mille
+        .unwrap_or_else(|| u64::from(hw.rh_per_hour_mille()));
     Json(json!({
         "status": "ok",
         "version": GATEWAY_VERSION,
@@ -293,6 +298,15 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "transparency_spec": crate::receipts::TRANSPARENCY_SPEC,
         "transparency_log_persisted": false,
         "transparency_tree_size": st.receipts.tree_size(),
+        "economics_spec": "ADR-023",
+        "resource_unit": moev_core::credit::ResourceUnit::ResourceHour.as_str(),
+        "base_mcu_per_rh": moev_core::credit::BASE_MCU_PER_RH,
+        "fee_total_mille": moev_core::credit::TOTAL_FEE_MILLE,
+        "hardware_class": st.config.hardware_class.as_str(),
+        "tee_tier_a": st.config.tee_tier_a,
+        "cluster_id": st.config.cluster_id,
+        "active_nodes": st.config.cluster_active_nodes,
+        "cluster_rh_per_hour_mille": cluster_rh_mille,
     }))
 }
 

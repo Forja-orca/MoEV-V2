@@ -48,8 +48,9 @@ impl WeightsModel {
     }
 }
 
-/// Peso del rol en per-mille (§8.1): decode 1,0; prefill 0,8; frío 0,3;
-/// auditoría 1,2 (por el coste de recomputo).
+/// Peso del rol en per-mille (§8.1 legacy: decode 1,0; prefill 0,8; frío 0,3;
+/// auditoría 1,2; coordinador 1,0). Para la economía justa `ADR-023` usar
+/// [`Rol::adr023_per_mille`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rol {
     /// Decode (etapa del comité).
@@ -60,19 +61,327 @@ pub enum Rol {
     Frio,
     /// Auditoría (recomputo).
     Auditoria,
+    /// Coordinador de clúster (`ADR-023`: orquestación sin pesos residentes).
+    Coordinator,
 }
 
 impl Rol {
-    /// Peso en per-mille.
+    /// Peso legacy en per-mille (`iter-16 §8.1`, compatibilidad de `CreditEntry`
+    /// y pruebas históricas `WDRR`).
     #[must_use]
     pub const fn per_mille(self) -> u32 {
         match self {
-            Self::Decode => 1_000,
+            Self::Decode | Self::Coordinator => 1_000,
             Self::Prefill => 800,
             Self::Frio => 300,
             Self::Auditoria => 1_200,
         }
     }
+
+    /// Factor de rol bajo `ADR-023` (`iter-56b`, paridad `1:1` Prefill/Decode).
+    #[must_use]
+    pub const fn adr023_per_mille(self) -> u32 {
+        match self {
+            Self::Decode | Self::Prefill | Self::Coordinator => 1_000,
+            Self::Frio => 600,
+            Self::Auditoria => 1_200,
+        }
+    }
+}
+
+/// Unidad económica del protocolo (`ADR-023`): la contabilidad permanece en
+/// `CU` (`1 CU = 1.000 mCU`), calibrada por `resource-hour` derivada de tokens
+/// verificados ÷ rendimiento de referencia `ρ_ref`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ResourceUnit {
+    /// Hora de recurso ponderada por clase de hardware y factor de rol.
+    #[default]
+    ResourceHour,
+}
+
+impl ResourceUnit {
+    /// Identificador canónico para `/health` y registros.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ResourceHour => "resource-hour",
+        }
+    }
+}
+
+/// Clase de hardware para `ADR-023` (en milli-RH por hora `mRH/h`).
+///
+/// Las clases GPU se reservan para `ADR-024` (`iter-57`) una vez calibradas
+/// con mediciones reales `-ngl`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HardwareClass {
+    /// Coordinador ligero sin pesos residentes (`1,0 RH/h`).
+    Coordinator,
+    /// CPU + `8 GB` RAM (`1,5 RH/h`).
+    #[default]
+    Worker8GB,
+    /// `8 GB` RAM + `4 GB` VRAM (`2,0 RH/h`).
+    Worker8GBVram4,
+    /// `16 GB` RAM + `8 GB` VRAM (`3,0 RH/h`).
+    Worker16GBVram8,
+}
+
+impl HardwareClass {
+    /// Multiplicador base en `mRH/h` (`1_000 = 1,0 RH/h`).
+    #[must_use]
+    pub const fn rh_per_hour_mille(self) -> u32 {
+        match self {
+            Self::Coordinator => 1_000,
+            Self::Worker8GB => 1_500,
+            Self::Worker8GBVram4 => 2_000,
+            Self::Worker16GBVram8 => 3_000,
+        }
+    }
+
+    /// Nombre canónico para configuración TOML y `/health`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Coordinator => "coordinator",
+            Self::Worker8GB => "worker-8gb",
+            Self::Worker8GBVram4 => "worker-8gb-vram4",
+            Self::Worker16GBVram8 => "worker-16gb-vram8",
+        }
+    }
+
+    /// Parsea la clase desde texto (`coordinator`, `worker-8gb`,
+    /// `worker-8gb-vram4`, `worker-16gb-vram8`).
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "coordinator" => Some(Self::Coordinator),
+            "worker-8gb" => Some(Self::Worker8GB),
+            "worker-8gb-vram4" => Some(Self::Worker8GBVram4),
+            "worker-16gb-vram8" => Some(Self::Worker16GBVram8),
+            _ => None,
+        }
+    }
+}
+
+/// Especificación efectiva de hardware de un nodo (`ADR-023`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeHardware {
+    /// Clase base de memoria/cómputo.
+    pub class: HardwareClass,
+    /// Modificador `TEE_TierA` (`+20 %` por hardware escaso verificado, `S-10`).
+    pub tee_tier_a: bool,
+}
+
+impl NodeHardware {
+    /// Constructor `const`.
+    #[must_use]
+    pub const fn new(class: HardwareClass, tee_tier_a: bool) -> Self {
+        Self { class, tee_tier_a }
+    }
+
+    /// `mRH/h` efectivo tras aplicar el modificador `TEE_TierA` (`× 1_200 / 1_000`).
+    #[must_use]
+    pub const fn rh_per_hour_mille(self) -> u32 {
+        let base = self.class.rh_per_hour_mille();
+        if self.tee_tier_a {
+            base * TEE_TIER_A_MULT_MILLE / 1_000
+        } else {
+            base
+        }
+    }
+}
+
+/// Tarifa base `ADR-023`: `14_400 mCU/RH` (`14,4 CU/RH`, calibrada a `iter-27 T6`).
+pub const BASE_MCU_PER_RH: u64 = 14_400;
+/// Tasa de auditoría (`SUPUESTOS.md S-18`): `3 %` (`30‰`).
+pub const FEE_AUDIT_MILLE: u32 = 30;
+/// Fondo de redundancia/espejo (`SUPUESTOS.md S-31`): `2 %` (`20‰`).
+pub const FEE_MIRROR_MILLE: u32 = 20;
+/// Tasa total retenida antes de repartir al clúster (`5 %` = `50‰`).
+pub const TOTAL_FEE_MILLE: u32 = FEE_AUDIT_MILLE + FEE_MIRROR_MILLE;
+/// Bonus por defecto para el coordinador en clúster multi-worker (`+15 %`).
+pub const COORD_BONUS_MILLE: u32 = 150;
+/// Doble techo duro del bonus del coordinador (`≤ 25 %` peso y `≤ 25 %` del pool neto).
+pub const COORD_BONUS_CAP_MILLE: u32 = 250;
+/// Multiplicador por hardware `TEE_TierA` (`+20 %`, `SUPUESTOS.md S-10`).
+pub const TEE_TIER_A_MULT_MILLE: u32 = 1_200;
+
+/// Miembro participante de un clúster para reparto `ADR-023`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClusterMember {
+    /// Identificador del nodo.
+    pub node_id: u64,
+    /// Hardware efectivo aportado.
+    pub hw: NodeHardware,
+    /// Rol ejercido en la sesión.
+    pub rol: Rol,
+}
+
+/// Resultado contable exacto (sin inflación) de repartir `gross_milli` en un clúster.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterAllocation {
+    /// Cargo bruto al usuario (`mCU`).
+    pub gross_milli: u64,
+    /// Tasa de seguridad retenida (`τ_audit + τ_arranque`, `5 %`, `mCU`).
+    pub fee_milli: u64,
+    /// Pool neto distribuible (`gross_milli - fee_milli`, `mCU`).
+    pub net_pool_milli: u64,
+    /// Pares `(node_id, share_milli)` en el mismo orden que los miembros recibidos.
+    pub shares: Vec<(u64, u64)>,
+    /// Porción extra asignada al coordinador por orquestación (`0` si `N < 2` workers).
+    pub coord_bonus_milli: u64,
+    /// Polvo residual de truncamiento entero (`0 <= dust <= N`, destinado a `τ_arranque`).
+    pub dust_milli: u64,
+}
+
+/// Crédito bruto `ADR-023` en `mCU` derivado de tokens verificados (anti-gaming).
+///
+/// Nunca usa reloj de pared auto-reportado: `RH = T / ρ_ref(modelo, rol, hw)`.
+/// Devuelve `0` si `rho_ref_tok_h == 0` y satura a `u64::MAX` sin panic.
+#[must_use]
+pub fn cu_emitido_rh_milli(
+    tokens_verificados: u64,
+    rho_ref_tok_h: u64,
+    hw: NodeHardware,
+    rol: Rol,
+) -> u64 {
+    if rho_ref_tok_h == 0 {
+        return 0;
+    }
+    let num = u128::from(tokens_verificados)
+        .saturating_mul(u128::from(BASE_MCU_PER_RH))
+        .saturating_mul(u128::from(hw.rh_per_hour_mille()))
+        .saturating_mul(u128::from(rol.adr023_per_mille()));
+    let den = u128::from(rho_ref_tok_h).saturating_mul(1_000_000);
+    u64::try_from(num / den).unwrap_or(u64::MAX)
+}
+
+/// Consumo bruto `ADR-023` en `mCU` por fases de prefill y decode sobre `cluster_eff_rh_mille`.
+///
+/// Fail-closed: si una fase tiene `tokens > 0` y su `rho_ref` es `0`, devuelve
+/// `Err` en lugar de conceder inferencia gratuita.
+///
+/// # Errors
+/// Devuelve `String` si alguna fase activa (`tokens > 0`) tiene `rho_ref == 0`.
+pub fn cu_consumido_rh_milli(
+    tokens_prefill: u64,
+    rho_pp_tok_h: u64,
+    tokens_decode: u64,
+    rho_tg_tok_h: u64,
+    cluster_eff_rh_mille: u64,
+) -> Result<u64, String> {
+    let phase = |tokens: u64, rho: u64, label: &str| -> Result<u64, String> {
+        if tokens == 0 {
+            return Ok(0);
+        }
+        if rho == 0 {
+            return Err(format!("rho_ref_{label} debe ser > 0 cuando tokens > 0"));
+        }
+        let num = u128::from(tokens)
+            .saturating_mul(u128::from(BASE_MCU_PER_RH))
+            .saturating_mul(u128::from(cluster_eff_rh_mille));
+        let den = u128::from(rho).saturating_mul(1_000);
+        Ok(u64::try_from(num / den).unwrap_or(u64::MAX))
+    };
+    let pp = phase(tokens_prefill, rho_pp_tok_h, "prefill")?;
+    let tg = phase(tokens_decode, rho_tg_tok_h, "decode")?;
+    Ok(pp.saturating_add(tg))
+}
+
+/// Distribuye `gross_milli` entre los miembros de un clúster bajo `ADR-023`.
+///
+/// Garantías enteras (cero inflación):
+/// - Rechaza `node_id` duplicados (un mismo nodo físico no puede fingir ser
+///   `>= 2` workers para cobrar bonus ni múltiples participaciones).
+/// - `fee_milli = floor(gross_milli × TOTAL_FEE_MILLE / 1_000)`
+/// - `net_pool_milli = gross_milli - fee_milli`
+/// - Bonus de coordinador solo si hay exactamente 1 `Rol::Coordinator` y `>= 2` workers
+///   distintos, acotado a `min(bonus_mille, COORD_BONUS_CAP_MILLE)` y a `25 %` del `net_pool_milli`.
+/// - `Σ shares + dust_milli + fee_milli == gross_milli`.
+///
+/// # Errors
+/// Devuelve `String` si hay algún `node_id` duplicado en `members`.
+pub fn distribuir_cluster_cu(
+    gross_milli: u64,
+    members: &[ClusterMember],
+    bonus_mille: u32,
+) -> Result<ClusterAllocation, String> {
+    let mut seen_ids = std::collections::BTreeSet::new();
+    for m in members {
+        if !seen_ids.insert(m.node_id) {
+            return Err(format!(
+                "node_id duplicado en distribución de clúster: {}",
+                m.node_id
+            ));
+        }
+    }
+    let fee_milli =
+        u64::try_from(u128::from(gross_milli) * u128::from(TOTAL_FEE_MILLE) / 1_000).unwrap_or(0);
+    let net_pool_milli = gross_milli.saturating_sub(fee_milli);
+    let coord_count = members.iter().filter(|m| m.rol == Rol::Coordinator).count();
+    let worker_count = members.len().saturating_sub(coord_count);
+    let eligible_bonus = if coord_count == 1 && worker_count >= 2 {
+        bonus_mille.min(COORD_BONUS_CAP_MILLE)
+    } else {
+        0
+    };
+
+    let mut base_weights = Vec::with_capacity(members.len());
+    let mut eff_weights = Vec::with_capacity(members.len());
+    let mut w_sum: u128 = 0;
+    for m in members {
+        let base_w = u128::from(m.hw.rh_per_hour_mille())
+            .saturating_mul(u128::from(m.rol.adr023_per_mille()))
+            / 1_000;
+        let eff_w = if m.rol == Rol::Coordinator && eligible_bonus > 0 {
+            base_w.saturating_mul(u128::from(1_000_u32.saturating_add(eligible_bonus))) / 1_000
+        } else {
+            base_w
+        };
+        base_weights.push(base_w);
+        eff_weights.push(eff_w);
+        w_sum = w_sum.saturating_add(eff_w);
+    }
+
+    if w_sum == 0 {
+        return Ok(ClusterAllocation {
+            gross_milli,
+            fee_milli,
+            net_pool_milli,
+            shares: members.iter().map(|m| (m.node_id, 0)).collect(),
+            coord_bonus_milli: 0,
+            dust_milli: net_pool_milli,
+        });
+    }
+
+    let net_u128 = u128::from(net_pool_milli);
+    let max_bonus_milli =
+        u64::try_from(net_u128 * u128::from(COORD_BONUS_CAP_MILLE) / 1_000).unwrap_or(u64::MAX);
+    let mut shares = Vec::with_capacity(members.len());
+    let mut distributed = 0_u64;
+    let mut coord_bonus_milli = 0_u64;
+    for (idx, m) in members.iter().enumerate() {
+        let raw_share = u64::try_from(net_u128 * eff_weights[idx] / w_sum).unwrap_or(u64::MAX);
+        let share = if m.rol == Rol::Coordinator && eligible_bonus > 0 {
+            let base_share = u64::try_from(net_u128 * base_weights[idx] / w_sum).unwrap_or(0);
+            let bonus = raw_share.saturating_sub(base_share).min(max_bonus_milli);
+            coord_bonus_milli = bonus;
+            base_share.saturating_add(bonus)
+        } else {
+            raw_share
+        };
+        distributed = distributed.saturating_add(share);
+        shares.push((m.node_id, share));
+    }
+    let dust_milli = net_pool_milli.saturating_sub(distributed);
+    Ok(ClusterAllocation {
+        gross_milli,
+        fee_milli,
+        net_pool_milli,
+        shares,
+        coord_bonus_milli,
+        dust_milli,
+    })
 }
 
 /// Conversión aporte → crédito (§8.1) en mCU (1 CU = 1000 mCU).
@@ -137,6 +446,7 @@ impl CreditEntry {
             Rol::Prefill => 1,
             Rol::Frio => 2,
             Rol::Auditoria => 3,
+            Rol::Coordinator => 4,
         }));
         b.push(u8::from(es_consumo));
         b.extend_from_slice(&self.cu_milli.to_le_bytes());
@@ -275,8 +585,9 @@ impl Ewma {
     }
 
     /// Un paso de DECAY puro tras `dt_secs` sin evento: por cada vida media
-    /// completa el valor tiende a 0 a la mitad (aproximación entera por
-    /// mitades sucesivas + resto lineal; determinista, sin floats).
+    /// completa el valor cae a la mitad en `O(1)` (`>>`), más resto lineal
+    /// de la siguiente mitad (`rem / (2 * hl)` en `u128`, determinista y sin
+    /// bucles acotables por `DoS`).
     pub fn decaer(&mut self, dt_secs: u64, bajando: bool) {
         let hl = if bajando { self.hl_down } else { self.hl_up };
         if hl == 0 {
@@ -285,28 +596,35 @@ impl Ewma {
             }
             return;
         }
-        let mut restante = dt_secs;
-        while restante >= hl {
-            self.valor /= 2;
-            restante -= hl;
+        let shifts = (dt_secs / hl).min(32);
+        if shifts == 32 {
+            self.valor = 0;
+            return;
         }
+        self.valor >>= shifts;
+        let restante = dt_secs % hl;
         if restante > 0 {
-            // resto lineal: f = restante/hl de la siguiente mitad
-            let caida = u32::try_from(u64::from(self.valor) * restante / hl).unwrap_or(u32::MAX);
+            // Resto lineal de la siguiente mitad: valor * (restante / (2 * hl)).
+            let den = u128::from(hl) * 2;
+            let caida =
+                u32::try_from(u128::from(self.valor) * u128::from(restante) / den).unwrap_or(0);
             self.valor -= caida.min(self.valor);
         }
     }
 
-    /// Evento medido (no auto-reportado): mezcla el sample con el decay del
-    /// intervalo. `peso_evento` en per-mille (cuánto del nuevo valor es el
-    /// sample; 500 = 50 %).
+    /// Evento medido (no auto-reportado): mezcla el sample (acotado a
+    /// `0..=1_000`) con el decay del intervalo. `peso_evento` en per-mille
+    /// (`0..=1_000`; `500` = `50 %`).
     pub fn evento(&mut self, sample: u32, dt_secs: u64, peso_evento: u32) {
-        // el tiempo sin señal degrada hacia abajo (baja rápido)…
+        let sample = sample.min(1_000);
+        let peso_evento = peso_evento.min(1_000);
+        // El tiempo sin señal degrada hacia abajo (baja rápido).
         self.decaer(dt_secs, true);
-        // …y el evento mueve el valor; SUBIR usa la vida media lenta:
-        // mezcla conservadora — el avance hacia arriba se amortigua.
+        // Mezcla conservadora hacia arriba (amortiguada).
         if sample >= self.valor {
-            let avance = ((sample - self.valor) * peso_evento / 1000).max(1);
+            let delta = u64::from(sample - self.valor);
+            let avance =
+                u32::try_from((delta * u64::from(peso_evento) / 1_000).max(1)).unwrap_or(u32::MAX);
             self.valor += avance.min(sample - self.valor);
         } else {
             self.valor = sample; // una medición mala cae al valor medido
@@ -378,7 +696,7 @@ pub fn seleccionar_por_rol(
     semilla_cliente: &[u8],
 ) -> Vec<u64> {
     let umbral = match rol {
-        Rol::Decode | Rol::Auditoria => umbrales.decode,
+        Rol::Decode | Rol::Auditoria | Rol::Coordinator => umbrales.decode,
         Rol::Prefill => umbrales.prefill,
         Rol::Frio => umbrales.frio,
     };
@@ -534,5 +852,332 @@ mod tests {
         let mut p2 = Ewma::nueva(500, 0, 0);
         p2.decaer(0, false);
         assert_eq!(p2.valor, 500);
+    }
+
+    #[test]
+    fn test_resource_hour_prefill_breakeven() {
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        assert_eq!(ResourceUnit::ResourceHour.as_str(), "resource-hour");
+        // 1 h de prefill calibrado (iter-47: 72.000 tok/h) → 21.600 mCU brutos.
+        let gross = cu_emitido_rh_milli(72_000, 72_000, w8, Rol::Prefill);
+        assert_eq!(gross, 21_600);
+        let alloc = distribuir_cluster_cu(
+            gross,
+            &[ClusterMember {
+                node_id: 1,
+                hw: w8,
+                rol: Rol::Prefill,
+            }],
+            COORD_BONUS_MILLE,
+        )
+        .expect("distribución válida");
+        assert_eq!(alloc.fee_milli, 1_080);
+        assert_eq!(alloc.net_pool_milli, 20_520);
+        assert_eq!(alloc.shares, vec![(1, 20_520)]);
+        assert_eq!(alloc.coord_bonus_milli, 0);
+        assert_eq!(alloc.dust_milli, 0);
+    }
+
+    #[test]
+    fn test_resource_hour_decode_breakeven() {
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        // 1 h de prefill (iter-47: 72.000 tok/h) vs 1 h de decode (22.608 tok/h):
+        // ratio exacto 1:1 (vs 133,95× en iter-27 T6).
+        let pp = cu_emitido_rh_milli(72_000, 72_000, w8, Rol::Prefill);
+        let tg = cu_emitido_rh_milli(22_608, 22_608, w8, Rol::Decode);
+        assert_eq!(pp, 21_600);
+        assert_eq!(tg, 21_600);
+        assert_eq!(
+            pp, tg,
+            "Prefill y Decode deben empatar 1:1 por resource-hour"
+        );
+        // Consumo de un usuario por 1 h de fase prefill vs 1 h de fase decode.
+        let h_w8 = u64::from(w8.rh_per_hour_mille());
+        let cons_pp = cu_consumido_rh_milli(72_000, 72_000, 0, 22_608, h_w8).expect("pp");
+        let cons_tg = cu_consumido_rh_milli(0, 72_000, 22_608, 22_608, h_w8).expect("tg");
+        assert_eq!(cons_pp, 21_600);
+        assert_eq!(cons_tg, 21_600);
+        // Precio por 1.000 tokens: Decode es 3,18× más caro (no más barato).
+        let pp_1k = cu_consumido_rh_milli(1_000, 72_000, 0, 22_608, h_w8).expect("pp1k");
+        let tg_1k = cu_consumido_rh_milli(0, 72_000, 1_000, 22_608, h_w8).expect("tg1k");
+        assert_eq!(pp_1k, 300);
+        assert_eq!(tg_1k, 955);
+        assert!(tg_1k > pp_1k * 3);
+    }
+
+    #[test]
+    fn test_cluster_cu_distribution_proportional() {
+        let coord = NodeHardware::new(HardwareClass::Coordinator, false);
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        let w8v4 = NodeHardware::new(HardwareClass::Worker8GBVram4, false);
+        let w16v8 = NodeHardware::new(HardwareClass::Worker16GBVram8, false);
+
+        // ADR-023 Ejemplo 3: 8×8 GB + 1 Coordinador (13,0 RH/h → 187,200 CU brutos).
+        let mut members8 = vec![ClusterMember {
+            node_id: 0,
+            hw: coord,
+            rol: Rol::Coordinator,
+        }];
+        for id in 1..=8_u64 {
+            members8.push(ClusterMember {
+                node_id: id,
+                hw: w8,
+                rol: Rol::Decode,
+            });
+        }
+        let alloc8 = distribuir_cluster_cu(187_200, &members8, COORD_BONUS_MILLE).expect("alloc8");
+        assert_eq!(alloc8.fee_milli, 9_360);
+        assert_eq!(alloc8.net_pool_milli, 177_840);
+        assert_eq!(alloc8.shares[0], (0, 15_552));
+        for id in 1..=8_u64 {
+            let idx = usize::try_from(id).expect("índice");
+            assert_eq!(alloc8.shares[idx], (id, 20_285));
+        }
+        assert_eq!(alloc8.dust_milli, 8);
+        assert_eq!(alloc8.coord_bonus_milli, 2_029);
+
+        // ADR-023 Ejemplo 5 heterogéneo: Coord 1,0 + W8V4 2,0 + W16V8 3,0 = 6,0 RH.
+        let hetero = [
+            ClusterMember {
+                node_id: 10,
+                hw: coord,
+                rol: Rol::Coordinator,
+            },
+            ClusterMember {
+                node_id: 11,
+                hw: w8v4,
+                rol: Rol::Decode,
+            },
+            ClusterMember {
+                node_id: 12,
+                hw: w16v8,
+                rol: Rol::Decode,
+            },
+        ];
+        let alloc_h = distribuir_cluster_cu(86_400, &hetero, COORD_BONUS_MILLE).expect("hetero");
+        assert_eq!(
+            alloc_h.shares,
+            vec![(10, 15_348), (11, 26_692), (12, 40_039)]
+        );
+        assert_eq!(alloc_h.dust_milli, 1);
+    }
+
+    #[test]
+    fn test_cluster_cu_balance() {
+        let coord = NodeHardware::new(HardwareClass::Coordinator, false);
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        for n_workers in 1..=16_u64 {
+            let mut members = vec![ClusterMember {
+                node_id: 0,
+                hw: coord,
+                rol: Rol::Coordinator,
+            }];
+            for id in 1..=n_workers {
+                members.push(ClusterMember {
+                    node_id: id,
+                    hw: w8,
+                    rol: Rol::Decode,
+                });
+            }
+            let total_rh = 1_000_u64 + n_workers * 1_500_u64;
+            let gross = BASE_MCU_PER_RH * total_rh / 1_000;
+            let alloc = distribuir_cluster_cu(gross, &members, COORD_BONUS_MILLE).expect("alloc");
+            let sum_shares: u64 = alloc.shares.iter().map(|(_, s)| *s).sum();
+            assert_eq!(
+                sum_shares + alloc.dust_milli + alloc.fee_milli,
+                gross,
+                "ley de conservación exacta para N={n_workers}"
+            );
+            assert!(
+                sum_shares <= gross * u64::from(1_000 - TOTAL_FEE_MILLE) / 1_000,
+                "cero inflación para N={n_workers}"
+            );
+            assert!(
+                alloc.dust_milli <= members.len() as u64,
+                "dust acotado por N miembros para N={n_workers}"
+            );
+            if n_workers == 16 {
+                // ADR-023 Ejemplo 4: 16×8 GB M230B.
+                assert_eq!(gross, 360_000);
+                assert_eq!(alloc.net_pool_milli, 342_000);
+                assert_eq!(alloc.shares[0], (0, 15_638));
+                assert_eq!(alloc.shares[1], (1, 20_397));
+                assert_eq!(alloc.dust_milli, 10);
+            }
+        }
+    }
+
+    #[test]
+    fn test_single_node_penalty_vs_cluster() {
+        let coord = NodeHardware::new(HardwareClass::Coordinator, false);
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        // Single-node: sin bonus de coordinación incluso si pide bonus absurdo.
+        let solo_coord = distribuir_cluster_cu(
+            14_400,
+            &[ClusterMember {
+                node_id: 1,
+                hw: coord,
+                rol: Rol::Coordinator,
+            }],
+            9_999,
+        )
+        .expect("solo");
+        assert_eq!(solo_coord.coord_bonus_milli, 0);
+        // 1 coord + 1 solo worker (< 2 workers): tampoco hay bonus multi-worker.
+        let pair = distribuir_cluster_cu(
+            36_000,
+            &[
+                ClusterMember {
+                    node_id: 1,
+                    hw: coord,
+                    rol: Rol::Coordinator,
+                },
+                ClusterMember {
+                    node_id: 2,
+                    hw: w8,
+                    rol: Rol::Decode,
+                },
+            ],
+            COORD_BONUS_MILLE,
+        )
+        .expect("pair");
+        assert_eq!(pair.coord_bonus_milli, 0);
+        // Clúster real (>= 2 workers): bonus aplicado y acotado a 25 % si intentan inflarlo.
+        let trio = [
+            ClusterMember {
+                node_id: 1,
+                hw: coord,
+                rol: Rol::Coordinator,
+            },
+            ClusterMember {
+                node_id: 2,
+                hw: w8,
+                rol: Rol::Decode,
+            },
+            ClusterMember {
+                node_id: 3,
+                hw: w8,
+                rol: Rol::Decode,
+            },
+        ];
+        let normal = distribuir_cluster_cu(57_600, &trio, COORD_BONUS_MILLE).expect("normal");
+        assert_eq!(normal.shares[0], (1, 15_163));
+        assert!(normal.coord_bonus_milli > 0);
+        let inflated = distribuir_cluster_cu(57_600, &trio, 50_000).expect("inflated");
+        let capped = distribuir_cluster_cu(57_600, &trio, COORD_BONUS_CAP_MILLE).expect("capped");
+        assert_eq!(inflated, capped, "bonus debe quedar acotado a 25 %");
+        assert!(
+            inflated.coord_bonus_milli <= inflated.net_pool_milli * 250 / 1_000,
+            "techo duro sobre pool neto"
+        );
+    }
+
+    #[test]
+    fn test_resource_hour_zero_rho_and_overflow_safe() {
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        assert_eq!(cu_emitido_rh_milli(10_000, 0, w8, Rol::Decode), 0);
+        assert!(cu_consumido_rh_milli(10_000, 0, 0, 1_000, 1_500).is_err());
+        assert!(cu_consumido_rh_milli(0, 1_000, 10_000, 0, 1_500).is_err());
+        assert_eq!(cu_consumido_rh_milli(0, 0, 0, 0, 1_500), Ok(0));
+        assert_eq!(
+            cu_emitido_rh_milli(
+                u64::MAX,
+                1,
+                NodeHardware::new(HardwareClass::Worker16GBVram8, true),
+                Rol::Auditoria
+            ),
+            u64::MAX
+        );
+        // Sin miembros: todo va a dust, sin panic ni división por cero.
+        let empty = distribuir_cluster_cu(1_000, &[], COORD_BONUS_MILLE).expect("empty");
+        assert_eq!(empty.fee_milli, 50);
+        assert_eq!(empty.dust_milli, 950);
+        assert_eq!(empty.shares, Vec::<(u64, u64)>::new());
+    }
+
+    #[test]
+    fn test_cluster_rechaza_node_id_duplicado_y_ewma_fc14() {
+        let coord = NodeHardware::new(HardwareClass::Coordinator, false);
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        let dup = [
+            ClusterMember {
+                node_id: 7,
+                hw: coord,
+                rol: Rol::Coordinator,
+            },
+            ClusterMember {
+                node_id: 7,
+                hw: w8,
+                rol: Rol::Decode,
+            },
+            ClusterMember {
+                node_id: 8,
+                hw: w8,
+                rol: Rol::Decode,
+            },
+        ];
+        assert!(distribuir_cluster_cu(57_600, &dup, COORD_BONUS_MILLE).is_err());
+
+        // FC-14: monotonicidad en dt = hl - 1 vs dt = hl y terminación O(1) en u64::MAX.
+        let mut a = Ewma::nueva(1_000, 1_000, 1_000);
+        a.decaer(999, true);
+        let mut b = Ewma::nueva(1_000, 1_000, 1_000);
+        b.decaer(1_000, true);
+        assert_eq!(b.valor, 500);
+        assert!(
+            a.valor >= b.valor,
+            "dt=hl-1 ({}) no debe caer bajo dt=hl ({})",
+            a.valor,
+            b.valor
+        );
+        assert!(
+            a.valor <= 505,
+            "aproximación lineal de la mitad: {}",
+            a.valor
+        );
+        let mut c = Ewma::nueva(1_000, 1, 1);
+        c.decaer(u64::MAX, true);
+        assert_eq!(c.valor, 0);
+        c.evento(50_000, 0, 50_000);
+        assert!(c.valor <= 1_000);
+    }
+
+    #[test]
+    fn test_cluster_extreme_tee_bonus_cap() {
+        // ADR-023 Ejemplo 6: Coord TEE 3,6 RH + 2×Worker8GB 1,5 RH = 6,6 RH.
+        let coord_tee = NodeHardware::new(HardwareClass::Worker16GBVram8, true);
+        assert_eq!(coord_tee.rh_per_hour_mille(), 3_600);
+        let w8 = NodeHardware::new(HardwareClass::Worker8GB, false);
+        let alloc = distribuir_cluster_cu(
+            95_040,
+            &[
+                ClusterMember {
+                    node_id: 1,
+                    hw: coord_tee,
+                    rol: Rol::Coordinator,
+                },
+                ClusterMember {
+                    node_id: 2,
+                    hw: w8,
+                    rol: Rol::Decode,
+                },
+                ClusterMember {
+                    node_id: 3,
+                    hw: w8,
+                    rol: Rol::Decode,
+                },
+            ],
+            COORD_BONUS_MILLE,
+        )
+        .expect("extreme");
+        assert_eq!(alloc.net_pool_milli, 90_288);
+        assert_eq!(alloc.shares, vec![(1, 52_351), (2, 18_968), (3, 18_968)]);
+        assert_eq!(alloc.dust_milli, 1);
+        assert!(alloc.coord_bonus_milli <= alloc.net_pool_milli * 250 / 1_000);
+        assert_eq!(
+            HardwareClass::parse("worker-16gb-vram8"),
+            Some(HardwareClass::Worker16GBVram8)
+        );
+        assert_eq!(HardwareClass::parse("gpu-h100"), None);
     }
 }
