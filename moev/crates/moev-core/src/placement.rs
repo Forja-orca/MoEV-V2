@@ -456,11 +456,13 @@ impl PlacementPlan {
     }
 }
 
-/// Perfil de coste del nodo para el modelo de rendimiento (`iter-82`).
+/// Perfil de coste del nodo para el modelo de rendimiento (`iter-82`/`iter-83`).
 ///
-/// Los valores de `iter81_node` están calibrados con la medición real de
-/// `evidence/iter81-placement-real.log` (2× RTX 3060 12 GiB, Xeon E5-2680 v4,
-/// 224 GiB RAM); no son constantes universales.
+/// Hay dos perfiles calibrados en la misma máquina (2× RTX 3060 12 GiB, Xeon
+/// E5-2680 v4, 224 GiB RAM) y no son constantes universales:
+/// - `iter81_node`: Qwen3-30B-A3B `Q4_K_M` (`evidence/iter81-placement-real.log`).
+/// - `qwen4_iter82_node`: Qwen4-35B-A3B `Q3_K_XL` + tabla n-gram `Q8_0`
+///   (`evidence/iter82-qwen4-real.log`, recalibrado en `iter-83`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CostProfile {
     /// Tasa efectiva de cómputo GPU en mili-TFLOP/s (`1_000` = 1 TFLOP/s).
@@ -493,6 +495,70 @@ impl CostProfile {
             ram_bandwidth_mb_s: 40_323,
             cuda_context_ram_bytes: 1_610_612_736,
             gpu_baseline_vram_bytes: 1_419_771_904,
+        }
+    }
+
+    /// Perfil Qwen4-35B-A3B calibrado con las mediciones reales de `iter-82`.
+    ///
+    /// Modelo `Q3_K_XL` (18 772 705 568 B) + tabla n-gram `Q8_0`
+    /// (21 760 487 424 B de tensor), 2081 tokens de prefill, `--ple` y
+    /// `--lazy-mode on`, `llama-server` LM Studio 2.89.0 CUDA 13:
+    /// - `gpu_effective_tflops_milli = 4_786`: 24 GiB (todo en VRAM) midió
+    ///   2 943,68 ms con `active_params = 3 385 106 304`; el modelo predice
+    ///   2 943,76 ms (`2·params·2081 / 4,786 TFLOP/s`).
+    /// - `ram_bandwidth_mb_s = 13_517`: 12 GiB (`n_cpu_moe=17`, 5 953 814 528 B
+    ///   de expertos en RAM) midió 28 643,39 ms; tráfico de 387 184 001 024 B
+    ///   → 28 644,23 ms predichos (el campo es entero MB/s).
+    /// - `cuda_context_ram_bytes = 1,5 GiB` y `gpu_baseline_vram_bytes = 1 354 MiB`
+    ///   se mantienen de G1/G2.
+    ///
+    /// La tasa GPU baja respecto a `iter81_node` porque el modelo no modela las
+    /// capas híbridas de Qwen4, el fallback CPU de la conv depthwise, el reparto
+    /// multi-GPU ni la PLE perezosa; la tasa RAM es la efectiva de su tráfico.
+    #[must_use]
+    pub const fn qwen4_iter82_node() -> Self {
+        Self {
+            gpu_effective_tflops_milli: 4_786,
+            ram_bandwidth_mb_s: 13_517,
+            cuda_context_ram_bytes: 1_610_612_736,
+            gpu_baseline_vram_bytes: 1_419_771_904,
+        }
+    }
+
+    /// Nombre corto del perfil para informes y CLI.
+    ///
+    /// Solo asigna un nombre calibrado si **todos** los campos coinciden con un
+    /// perfil conocido; cualquier otra combinación es `custom` (evita que un
+    /// perfil con la misma GPU y otra RAM se etiquete como `qwen4_iter82`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        if self.gpu_effective_tflops_milli == 4_786
+            && self.ram_bandwidth_mb_s == 13_517
+            && self.cuda_context_ram_bytes == 1_610_612_736
+            && self.gpu_baseline_vram_bytes == 1_419_771_904
+        {
+            "qwen4_iter82"
+        } else if self.gpu_effective_tflops_milli == 10_110
+            && self.ram_bandwidth_mb_s == 40_323
+            && self.cuda_context_ram_bytes == 1_610_612_736
+            && self.gpu_baseline_vram_bytes == 1_419_771_904
+        {
+            "iter81"
+        } else {
+            "custom"
+        }
+    }
+
+    /// Elige el perfil calibrado según la arquitectura `GGUF`.
+    ///
+    /// `qwen4*` usa el perfil Qwen4 (`qwen4_iter82_node`); el resto conserva
+    /// el perfil de `iter-81` sin cambios.
+    #[must_use]
+    pub fn for_architecture(architecture: &str) -> Self {
+        if architecture.starts_with("qwen4") {
+            Self::qwen4_iter82_node()
+        } else {
+            Self::iter81_node()
         }
     }
 }
@@ -871,6 +937,125 @@ mod tests {
         );
         assert!(a.fits_ram_with_overhead);
         assert!(b.fits_ram_with_overhead);
+    }
+
+    fn qwen4_measured_plan(
+        n_cpu_moe: u16,
+        vram_gib: u64,
+        vram_planned_mib: u64,
+        ram_planned_mib: u64,
+    ) -> PlacementPlan {
+        const MIB: u64 = 1024 * 1024;
+        let mut layers = vec![LAYER_MEDIUM_DENSE_VRAM; 41];
+        layers[1] |= LAYER_MEDIUM_PLE_SSD;
+        for bits in layers.iter_mut().take(usize::from(n_cpu_moe)) {
+            *bits |= LAYER_MEDIUM_EXPERTS_RAM;
+        }
+        PlacementPlan {
+            model_id: "qwen4-35b-a3b".into(),
+            architecture: "qwen4exp".into(),
+            block_count: 41,
+            moe_layer_count: 41,
+            n_cpu_moe,
+            gpu_layers: 41,
+            ctx_tokens: 8192,
+            kv_bytes_per_token: 20_480,
+            ple_bytes_per_token: 2_176,
+            vram_budget_bytes: vram_gib * 1024 * MIB,
+            ram_budget_bytes: 128 * 1024 * MIB,
+            reserve_vram_bytes: 1024 * MIB,
+            dense_bytes: 2_065_534_464,
+            routed_expert_bytes: 15_246_295_040,
+            ple_table_bytes: 21_760_487_424,
+            embed_head_bytes: 1_434_296_320,
+            mtp_bytes: 7_151_616,
+            vram_planned_bytes: vram_planned_mib * MIB,
+            ram_planned_bytes: ram_planned_mib * MIB,
+            moe_cache_mib: if n_cpu_moe > 0 { 256 } else { 0 },
+            moe_cache_cpu_share_bps: 0,
+            lazy_ple: true,
+            layers,
+            sig: None,
+        }
+    }
+
+    /// Reproduce la medición real de Qwen4 de iter-82 con el perfil calibrado:
+    /// 24 GiB → 2 944 ms (medido 2 943,68); 12 GiB → 28 644 ms (medido
+    /// 28 643,39; el perfil entero de 13 517 MB/s redondea +0,6 ms). El perfil
+    /// de iter-81 sigue dando 1 394 / 9 602 ms para los mismos datos.
+    #[test]
+    fn coste_qwen4_iter82_24g_y_12g_reproducen_medicion_real() {
+        const MIB: u64 = 1024 * 1024;
+        let profile = CostProfile::qwen4_iter82_node();
+        let plan_24 = qwen4_measured_plan(0, 24, 17_693, 1_382);
+        let plan_12 = qwen4_measured_plan(17, 12, 12_271, 7_060);
+        let base = CostInputs {
+            prompt_tokens: 2081,
+            active_params: 3_385_106_304,
+            expert_count: 256,
+            expert_used_count: 8,
+            routed_offloaded_bytes: 0,
+            mmap_weights_bytes: 18_761_698_816,
+        };
+        let inputs_12 = CostInputs {
+            routed_offloaded_bytes: 5_953_814_528,
+            ..base
+        };
+        let e24 = estimate_cost(&plan_24, &base, &profile).expect("coste Qwen4 24 GiB");
+        assert_eq!(e24.gpu_compute_ms, 2_944);
+        assert_eq!(e24.ram_experts_ms, 0);
+        assert_eq!(e24.ttft_ms, 2_944);
+        assert_eq!(e24.bottleneck, CostBottleneck::GpuCompute);
+        assert_eq!(e24.expert_traffic_bytes, 0);
+        assert_eq!(e24.kv_total_bytes, 160 * MIB);
+        assert_eq!(e24.vram_with_baseline_bytes, (17_693 + 1_354) * MIB);
+        assert_eq!(
+            e24.ram_with_overhead_bytes,
+            1_382 * MIB + profile.cuda_context_ram_bytes + base.mmap_weights_bytes
+        );
+        assert!(e24.fits_vram_with_baseline);
+        assert!(e24.fits_ram_with_overhead);
+        let e12 = estimate_cost(&plan_12, &inputs_12, &profile).expect("coste Qwen4 12 GiB");
+        assert_eq!(e12.gpu_compute_ms, 2_944);
+        assert_eq!(e12.ram_experts_ms, 28_644);
+        assert_eq!(e12.ttft_ms, 28_644);
+        assert_eq!(e12.bottleneck, CostBottleneck::RamBandwidth);
+        assert_eq!(e12.expert_traffic_bytes, 387_184_001_024);
+        assert_eq!(e12.kv_total_bytes, 160 * MIB);
+        assert_eq!(e12.vram_with_baseline_bytes, (12_271 + 1_354) * MIB);
+        assert_eq!(
+            e12.ram_with_overhead_bytes,
+            7_060 * MIB + profile.cuda_context_ram_bytes + inputs_12.mmap_weights_bytes
+        );
+        assert!(!e12.fits_vram_with_baseline);
+        assert!(e12.fits_ram_with_overhead);
+        // El perfil anterior no se toca: mismos datos, predicciones de iter-82.
+        let old = CostProfile::iter81_node();
+        let old24 = estimate_cost(&plan_24, &base, &old).expect("coste Qwen4 24 GiB iter-81");
+        let old12 = estimate_cost(&plan_12, &inputs_12, &old).expect("coste Qwen4 12 GiB iter-81");
+        assert_eq!((old24.gpu_compute_ms, old24.ttft_ms), (1_394, 1_394));
+        assert_eq!((old12.gpu_compute_ms, old12.ram_experts_ms), (1_394, 9_602));
+        assert_eq!(old12.ttft_ms, 9_602);
+    }
+
+    #[test]
+    fn perfil_por_arquitectura_qwen4_vs_iter81() {
+        assert_eq!(
+            CostProfile::for_architecture("qwen4exp"),
+            CostProfile::qwen4_iter82_node()
+        );
+        assert_eq!(
+            CostProfile::for_architecture("qwen3moe"),
+            CostProfile::iter81_node()
+        );
+        assert_eq!(CostProfile::qwen4_iter82_node().as_str(), "qwen4_iter82");
+        assert_eq!(CostProfile::iter81_node().as_str(), "iter81");
+        let custom = CostProfile {
+            gpu_effective_tflops_milli: 4_786,
+            ram_bandwidth_mb_s: 40_323,
+            ..CostProfile::qwen4_iter82_node()
+        };
+        assert_eq!(custom.as_str(), "custom");
     }
 
     #[test]

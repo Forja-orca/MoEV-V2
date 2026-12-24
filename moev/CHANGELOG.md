@@ -11,6 +11,14 @@ iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 - README EN/ES: sección «la latencia de red no es un muro» y corrección **786 TFLOP** (no GFLOP) del prefill de 131k tokens (~262× el decode; ~196 s a 4 TFLOP/s agregados).
 - Evidencia: planes sobre GGUF reales (OLMoE-1B-7B, gpt-oss-20b, Qwen3-30B-A3B, MiniCPM5-15B-A2.5B) con 6 y 12 GiB; Qwen4-35B parte 1/2 rechazado (`evidence/iter80-placement-real.log`). PR #53 (`a381de6`), CI `51496477775` 6/6.
 
+## [iter-83] — perfil Qwen4 calibrado, voto por vista y relectura/investigación — 2026-12-24
+
+- `moev-core::placement`: `CostProfile::qwen4_iter82_node()` (GPU 4 786 mili-TFLOP/s, RAM efectiva 13 517 MB/s), `CostProfile::for_architecture()` (`qwen4*` → perfil Qwen4; resto → `iter81`), `as_str()` por igualdad completa (`custom` si no) y tests `coste_qwen4_iter82_24g_y_12g_reproducen_medicion_real`, `perfil_por_arquitectura_qwen4_vs_iter81`; `iter81_node` intacto (Plan A 23 591 ms / Plan B 1 252 ms).
+- Calibración Qwen4 (2081 tok, `Q3_K_XL` + `ngram-Q8_0`): 24 GiB pred 2 944 ms vs 2 943,68 medidos (+0,011 %); 12 GiB `n_cpu_moe=17` pred 28 644 ms vs 28 643,39 (+0,002 %). `moev-prefill::placement` añade `qwen4_real_summary()` y test `cost_inputs_qwen4_recalibrado_reproduce_ttft_medido`; la CLI imprime `cost_profile=...`.
+- `moev-consensus` (`MUT-C1`, ADR-030): `on_vote`/`on_proposal` pasan de prohibir cualquier bloque distinto a la misma altura a **un voto por vista** (bloque nuevo permitido en vista estrictamente superior sin QC a esa altura; equivocación en la misma vista rechazada); `high_qc` se adopta por rango `(altura, vista)`. Corrige halt de liveness tras view-change sin QC (HotStuff-2/DiemBFT/Aptos); test `on_vote_acepta_bloque_distinto_en_vista_superior_y_forma_qc`. `locked` por vista (`MUT-C2`) queda planeado.
+- Relectura/investigación: `AUDIT_ITER83.md` (14 hallazgos, fuentes primarias y plan MUT-L3/C1/C2/L4/E1/V1), `ADR-030`, addendum `iter-83` de `ADR-029`, `SUPUESTOS.md` S-85..S-87, `HARDWARE_REQUIREMENTS.md`/`OPERATOR_GUIDE.md`/`BLOQUEOS_EXTERNOS.md` (B-6: IQ2_S sigue PIN_PENDING; tabla n-gram = 2/2 compartido) y `ONPATH_VS_OFFPATH.md`. Simulación `scripts/sim_iter83_cost_profile.py` (cobertura de expertos 65× tráfico ingenuo, cota CPU ~204 GFLOP/s, PLE SSD 1,16–4,33 s, sensibilidad ±1 %).
+- Límites: calibración de dos puntos y un prompt; `ram_bandwidth` agrupa CPU+RAM; PLE SSD no modelada; TEE real, soak 24 h WAN, auditoría externa y HSM siguen siendo bloqueos externos.
+
 ## [iter-82] — modelo de coste del planner G1–G5, GGUF con signo, descarga y medición real Qwen4 PLE — 2026-12-24
 
 - `moev-core::placement`: `CostProfile` (`iter81_node`), `CostInputs`, `CostEstimate`, `CostBottleneck` y `estimate_cost`: `TTFT = max(GPU, RAM)` (G4), VRAM con baseline (G2), RAM con contexto CUDA (G1) y pesos `mmap` (G3), KV lineal expuesta (G5). `PLAN1` no cambia de formato ni de decisión.

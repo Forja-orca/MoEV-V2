@@ -548,10 +548,13 @@ fn on_qc_rechaza_voto_de_otra_altura() {
     assert!(c.state.high_qc.is_none());
 }
 
-/// iter-63 (P0): una réplica honesta que ya firmó B1(h=1) en v=0 NO puede
-/// firmar un bloque conflictivo B1'(h=1) en v=1 si no existe un `high_qc >= 1`.
+/// iter-63 (P0), corregido en iter-83 (`MUT-C1`): si la ronda v=0 no produjo
+/// QC, la réplica que firmó B1(h=1) SÍ puede firmar el bloque nuevo B1'(h=1)
+/// del líder de v=1 (regla por vista de HotStuff-2/DiemBFT/Aptos). Prohibirlo
+/// bloqueaba la liveness: 2f+1 votantes de la ronda fallida no podían certificar
+/// ninguna altura nueva. Dentro de la misma vista la equivocación sigue vetada.
 #[test]
-fn no_doble_propuesta_conflictiva_entre_vistas_sin_qc() {
+fn vista_superior_sin_qc_permite_bloque_nuevo_y_veta_equivocacion_en_vista() {
     let mut c = comite(NodeId(1));
     let genesis = c.state.install_genesis([0; HASH_LEN]);
     let b1 = Block {
@@ -580,12 +583,26 @@ fn no_doble_propuesta_conflictiva_entre_vistas_sin_qc() {
         payload_hash: [0x22; HASH_LEN],
         proposer: NodeId(1),
     };
+    let nuevo = c
+        .state
+        .on_proposal(&b1_fork)
+        .expect("vista superior sin QC permite el bloque nuevo del líder");
+    assert_eq!(nuevo.block, b1_fork.hash());
+    assert_eq!(nuevo.view, 1);
+    // El mismo líder no puede proponer un segundo bloque distinto en v=1.
+    let b1_fork2 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x23; HASH_LEN],
+        proposer: NodeId(1),
+    };
     assert_eq!(
-        c.state.on_proposal(&b1_fork),
+        c.state.on_proposal(&b1_fork2),
         Err(ConsensusError::BadHeight)
     );
-    // Re-proponer el MISMO B1 sigue siendo idempotente (liveness).
-    assert!(c.state.on_proposal(&b1).is_ok());
+    // Tras votar B1' en v=1, B1 (del líder anterior) se rechaza: no es el
+    // líder acordado de v=1 ni un bloque ya votado en esta vista.
+    assert_eq!(c.state.on_proposal(&b1), Err(ConsensusError::BadVoter));
 }
 
 /// iter-73 (`PR-P`, `MOEV-VOTE-2`): `Vote` liga criptográficamente `view`,
@@ -676,7 +693,7 @@ fn repropuesta_mismo_bloque_tras_view_change_alcanza_quorum_sin_deadlock() {
     }
     assert_eq!(c.state.view, 1);
 
-    // Equivocación a bloque distinto en v=1 sigue rechazada.
+    // La misma vista v=0 no admite un bloque distinto del mismo votante.
     let b1_fork = Block {
         height: 1,
         parent: genesis,
@@ -684,8 +701,11 @@ fn repropuesta_mismo_bloque_tras_view_change_alcanza_quorum_sin_deadlock() {
         proposer: NodeId(1),
     };
     c.state.blocks.insert(b1_fork.hash(), b1_fork.clone());
-    let equiv = Vote::sign_in_view(&b1_fork.hash(), 1, 1, NodeId(0), &c.keys[0]);
-    assert_eq!(c.state.on_vote(&equiv), Err(ConsensusError::BadVoter));
+    let equiv_misma_vista = Vote::sign_in_view(&b1_fork.hash(), 1, 0, NodeId(0), &c.keys[0]);
+    assert_eq!(
+        c.state.on_vote(&equiv_misma_vista),
+        Err(ConsensusError::BadVoter)
+    );
 
     // Re-votar el MISMO B1 en v=1 sí forma QC (sin deadlock).
     let v0_v1 = c.state.on_proposal(&b1).expect("repropuesta B1 en v1");
@@ -703,4 +723,51 @@ fn repropuesta_mismo_bloque_tras_view_change_alcanza_quorum_sin_deadlock() {
     assert!(qc.votes.iter().all(|v| v.view == 1));
     // Regresión de vista tras votar en v=1 sigue rechazada.
     assert_eq!(c.state.on_vote(&v0_v0), Err(ConsensusError::BadVoter));
+}
+
+/// iter-83 (`MUT-C1`): el receptor acepta el voto de un votante por un bloque
+/// distinto a la misma altura en una vista estrictamente superior (la ronda
+/// anterior no formó QC) y ese voto cuenta para el QC de la vista nueva.
+#[test]
+fn on_vote_acepta_bloque_distinto_en_vista_superior_y_forma_qc() {
+    let mut c = comite(NodeId(2));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let b_a = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x61; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let b_b = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x62; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    c.state.blocks.insert(b_a.hash(), b_a.clone());
+    c.state.blocks.insert(b_b.hash(), b_b.clone());
+    // Ronda v=0: dos votos por A (sin quórum 3/4).
+    for voter in 0..2_usize {
+        let v = Vote::sign_in_view(&b_a.hash(), 1, 0, NodeId(voter as u64), &c.keys[voter]);
+        assert!(c.state.on_vote(&v).expect("voto A v0").is_none());
+    }
+    // Ronda v=1: los mismos votantes cambian a B (permitido por vista).
+    let v0_b = Vote::sign_in_view(&b_b.hash(), 1, 1, NodeId(0), &c.keys[0]);
+    let v1_b = Vote::sign_in_view(&b_b.hash(), 1, 1, NodeId(1), &c.keys[1]);
+    assert!(c.state.on_vote(&v0_b).expect("voto B v1 de 0").is_none());
+    assert!(c.state.on_vote(&v1_b).expect("voto B v1 de 1").is_none());
+    let qc = c
+        .state
+        .on_vote(&Vote::sign_in_view(
+            &b_b.hash(),
+            1,
+            1,
+            NodeId(2),
+            &c.keys[2],
+        ))
+        .expect("voto B v1 de 2")
+        .expect("quórum 3/4 en v=1");
+    assert_eq!(qc.block, b_b.hash());
+    assert_eq!(qc.height, 1);
+    assert!(qc.votes.iter().all(|v| v.view == 1));
 }

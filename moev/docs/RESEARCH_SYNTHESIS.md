@@ -69,3 +69,32 @@ Lo que **sigue pendiente de ingeniería de producción en hardware real**:
 3. Hardware TEE real, soak continuo 24 h multi-host WAN (`R-27`), auditoría
    externa independiente, HSM físico (hoy Sigstore OIDC keyless en `release.yml`)
    y `R-29` (`curve25519-dalek` AVX-512 no compilado).
+
+## Addendum `iter-83` — offload MoE/PLE, voto por vista y economía de verificadores
+
+- **Offload y coste:** KTransformers (SOSP'25) confirma que con expertos en CPU el
+  prefill satura cómputo CPU (TTFT ~20 s a 8K en su configuración); MoE-Lightning
+  (ASPLOS'25) propone un *Hierarchical Roofline* con techos separados GPU/CPU/RAM/PCIe;
+  Apto (arXiv:2611.01859) mide **71 % de error** en el modelo predictivo de HybriMoE
+  y recomienda planificación dinámica. Para MoEV: el perfil Qwen4 de dos puntos es
+  local; `MUT-L4` debe separar `cpu_effective_tflops` y `ram_bandwidth` y modelar
+  reutilización `E[D(B)] = E·(1-(1-k/E)^B)` (en Qwen4 12 GiB el tráfico ingenuo
+  387 GB es 65× los 5,95 GB de una pasada). La PLE `--lazy-mode` (llama.cpp PR #27794,
+  #137, issue #28355) tiene coste de página material (34,8 µs/gather con readahead,
+  130 µs sin él; working set ~10,7 % de la tabla).
+- **Consenso:** HotStuff-2 (ePrint 2023/397), DiemBFT v4 y AptosBFT usan **un voto
+  por vista/ronda** y locks ordenados por la vista del QC; el guard por altura
+  provocó un halt real en NOVAI (4 872 view-changes). `MUT-C1` implementa la regla
+  correcta (`ADR-030`); `MUT-C2` (rango del lock) queda pendiente.
+- **Verificación y bajos recursos:** OIM (arXiv:2611.01865) propone «earnings as
+  collateral» sin stake inicial, auditoría post-hoc con aleatoriedad pública tras el
+  recibo, arranque en frío con auditoría intensiva y coste de auditoría constante por
+  trabajador/día; FlashProve-Next (arXiv:2611.33741) y Seal-Then-Sample
+  (arXiv:2609.27367) estratifican por coste/riesgo pero solo cubren chunks probados;
+  Hollow-LLM (arXiv:2607.28884) demuestra que una prueba de inferencia correcta no
+  prueba el esfuerzo declarado; VeriSample (arXiv:2612.32467) exige beacon externo
+  para la aleatoriedad. TAO/NAO (arXiv:2510.16028) y SamePath (arXiv:2612.11575)
+  atacan el no-determinismo entre hardware. Encaje en MoEV: el fondo del 3 %, `AUDC1`
+  y `AUCC1` ya existen; `MUT-E1` añade colateral de ganancias, bounty al delator y
+  muestreo estratificado; `MUT-V1` cubre tolerancia entre hardware. TEE real, soak
+  24 h WAN, auditoría externa y HSM siguen bloqueados fuera de este entorno.

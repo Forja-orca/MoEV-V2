@@ -1,0 +1,31 @@
+=== 1. Predicción vs medición real Qwen4 (2081 tokens) ===
+24 GiB: pred=2944 ms medido=2943.68 ms desvío=0.0108 %
+12 GiB: pred=28644 ms (ram=28644 ms) medido=28643.39 ms desvío=0.0021 %
+perfil iter81 sobre Qwen4: 24 GiB=1394 ms (×2.11); 12 GiB=9602 ms (×2.98)
+tráfico RAM ingenuo=387,184,001,024 B; GPU qwen4=4786 vs iter81=10110 (×2.11 más lento); RAM efectiva=13517 MB/s (×2.98 menor)
+
+=== 2. Cobertura esperada de expertos únicos por lote ===
+B=    1: E[expertos únicos]=  8.00/256 (  3.12 %)
+B=    8: E[expertos únicos]= 57.42/256 ( 22.43 %)
+B=   32: E[expertos únicos]=163.31/256 ( 63.79 %)
+B=  128: E[expertos únicos]=251.60/256 ( 98.28 %)
+B=  512: E[expertos únicos]=256.00/256 (100.00 %)
+B= 2081: E[expertos únicos]=256.00/256 (100.00 %)
+amplificación del tráfico ingenuo por token=65.03×; bytes de una pasada completa de expertos descargados=5,953,814,528 B (vs 387,184,001,024 B ingenuos, ×65.0)
+cota física por ubatch=512: 5 pasadas × 5,953,814,528 B = 29,769,072,640 B → 1.039 GB/s efectivos (muy por debajo de DRAM; el cuello real es CPU+RAM agrupados)
+
+=== 3. Cota CPU de las 17 capas con expertos en RAM (12 GiB) ===
+FLOPs prefill totales=14.089 TFLOP; fracción capas CPU=17/41=41.46 %; fracción bytes enrutados=39.05 %
+  cota CPU [capas]: 203.9 GFLOP/s efectivos si fuese solo CPU
+  cota CPU [routed]: 192.1 GFLOP/s efectivos si fuese solo CPU
+
+=== 4. Coste de la tabla PLE (SSD) en el prompt medido ===
+tabla PLE=21.76 GB (20752.4 MiB); lógico leído=4.53 MB (0.2081 % de la tabla)
+SSD pesimista por filas únicas: 1158.7 ms con readahead (34,8 µs), 4328.5 ms sin readahead (130 µs) vs TTFT medido 2944 ms (39.4 % / 147.0 %) → material y no modelado
+
+=== 5. Memoria y sensibilidad ===
+VRAM total 24 GiB pred=19047 MiB medido≈19060 MiB (+0.1 % vs medido); 12 GiB pred=13625 MiB tope=12288 MiB (fits=false; medido 12310)
+  ±1 % tasas (-1 %): GPU=2974 ms (+30), RAM=28933 ms (+289)
+  ±1 % tasas (+1 %): GPU=2915 ms (-29), RAM=28361 ms (-283)
+
+SIM_ITER83_COST_PASS

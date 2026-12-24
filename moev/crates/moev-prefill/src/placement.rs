@@ -1008,6 +1008,139 @@ mod tests {
         assert!(e12.ttft_ms > e24.ttft_ms);
     }
 
+    /// Resumen con los bytes reales de Qwen4-35B-A3B `Q3_K_XL` + `ngram-Q8_0`
+    /// (cabeceras leídas en iter-82): `active_params = 3 385 106 304`,
+    /// 41 capas `MoE`, 5 953 814 528 B en las primeras 17 capas.
+    fn qwen4_real_summary() -> ModelSummary {
+        let routed = vec![
+            291_504_128,
+            291_504_128,
+            318_767_104,
+            381_681_664,
+            346_030_080,
+            291_504_128,
+            373_293_056,
+            373_293_056,
+            373_293_056,
+            346_030_080,
+            373_293_056,
+            346_030_080,
+            346_030_080,
+            373_293_056,
+            373_293_056,
+            373_293_056,
+            381_681_664,
+            373_293_056,
+            373_293_056,
+            427_819_008,
+            373_293_056,
+            427_819_008,
+            373_293_056,
+            373_293_056,
+            373_293_056,
+            427_819_008,
+            373_293_056,
+            427_819_008,
+            373_293_056,
+            373_293_056,
+            373_293_056,
+            381_681_664,
+            427_819_008,
+            400_556_032,
+            346_030_080,
+            346_030_080,
+            373_293_056,
+            346_030_080,
+            346_030_080,
+            427_819_008,
+            452_984_832,
+        ];
+        let dense = vec![
+            50_541_312, 92_648_192, 50_541_312, 48_053_248, 50_541_312, 50_541_312, 50_541_312,
+            48_053_248, 50_541_312, 50_541_312, 50_541_312, 48_053_248, 50_541_312, 50_541_312,
+            50_541_312, 48_053_248, 50_541_312, 50_541_312, 50_541_312, 48_053_248, 50_541_312,
+            50_541_312, 50_541_312, 48_053_248, 50_541_312, 50_541_312, 50_541_312, 48_053_248,
+            50_541_312, 50_541_312, 50_541_312, 48_053_248, 50_541_312, 50_541_312, 50_541_312,
+            48_053_248, 50_541_312, 50_541_312, 50_541_312, 48_053_248, 26_655_744,
+        ];
+        ModelSummary {
+            model_name: "Qwen4 35B A3B".into(),
+            architecture: "qwen4exp".into(),
+            block_count: 41,
+            moe_layers: 41,
+            expert_count: 256,
+            expert_used_count: 8,
+            active_params: 3_385_106_304,
+            context_length: Some(1_048_576),
+            per_layer_routed: routed,
+            per_layer_dense: dense,
+            ple_table_bytes: 21_760_487_424,
+            ple_table_dims: Some(vec![128, 160_003_584]),
+            ple_table_type: Some(8),
+            ple_layers: vec![1],
+            embed_head_bytes: 1_434_296_320,
+            mtp_bytes: 7_151_616,
+            other_bytes: 8_421_376,
+            kv_bytes_per_token_f16: Some(20_480),
+            kv_bytes_per_token_q8_0: Some(10_880),
+            split_expected: 2,
+            split_seen: 2,
+            tensors_seen: 912,
+            tensors_expected: 912,
+        }
+    }
+
+    #[test]
+    fn cost_inputs_qwen4_recalibrado_reproduce_ttft_medido() {
+        let s = qwen4_real_summary();
+        let gib = 1024_u64 * MIB;
+        let budget = |vram_gib: u64| NodeBudget {
+            vram_bytes: vram_gib * gib,
+            ram_bytes: 128 * gib,
+            reserve_vram_bytes: 1024 * MIB,
+            ctx_tokens: 8192,
+            kv_bytes_per_token: 0,
+            moe_cache_cpu_share_bps: 0,
+        };
+        let profile = CostProfile::for_architecture(&s.architecture);
+        assert_eq!(profile, CostProfile::qwen4_iter82_node());
+        let plan_24 = plan_intranode("qwen4-35b-a3b", &s, &budget(24)).expect("plan 24 GiB");
+        let plan_12 = plan_intranode("qwen4-35b-a3b", &s, &budget(12)).expect("plan 12 GiB");
+        assert_eq!(plan_24.n_cpu_moe, 0);
+        assert_eq!(plan_12.n_cpu_moe, 17);
+        let inputs_24 = cost_inputs(&plan_24, &s, 2081);
+        let inputs_12 = cost_inputs(&plan_12, &s, 2081);
+        assert_eq!(inputs_24.active_params, 3_385_106_304);
+        assert_eq!(inputs_24.routed_offloaded_bytes, 0);
+        assert_eq!(inputs_12.routed_offloaded_bytes, 5_953_814_528);
+        assert_eq!(
+            inputs_24.mmap_weights_bytes, 18_761_698_816,
+            "todos los tensores menos la tabla PLE"
+        );
+        let e24 = estimate_cost(&plan_24, &inputs_24, &profile).expect("coste 24 GiB");
+        let e12 = estimate_cost(&plan_12, &inputs_12, &profile).expect("coste 12 GiB");
+        assert_eq!(
+            (e24.gpu_compute_ms, e24.ram_experts_ms, e24.ttft_ms),
+            (2_944, 0, 2_944)
+        );
+        assert_eq!(
+            (e12.gpu_compute_ms, e12.ram_experts_ms, e12.ttft_ms),
+            (2_944, 28_644, 28_644)
+        );
+        assert_eq!(e24.bottleneck, CostBottleneck::GpuCompute);
+        assert_eq!(e12.bottleneck, CostBottleneck::RamBandwidth);
+        assert_eq!(e12.expert_traffic_bytes, 387_184_001_024);
+        assert_eq!(e24.kv_total_bytes, 160 * MIB);
+        assert_eq!(e12.kv_total_bytes, 160 * MIB);
+        // Mismos datos con el perfil de iter-81: 1 394 ms y 9 602 ms (no se toca).
+        let old = CostProfile::iter81_node();
+        let old24 = estimate_cost(&plan_24, &inputs_24, &old).expect("coste 24 GiB iter-81");
+        let old12 = estimate_cost(&plan_12, &inputs_12, &old).expect("coste 12 GiB iter-81");
+        assert_eq!(old24.ttft_ms, 1_394);
+        assert_eq!(old12.ttft_ms, 9_602);
+        assert_eq!(old12.bottleneck, CostBottleneck::RamBandwidth);
+    }
+
     #[test]
     fn summarize_clasifica_tensores_y_detecta_split() {
         let tensor = |name: &str, dims: Vec<u64>, ty: u32, n: u64| GgufTensor {
