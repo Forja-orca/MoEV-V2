@@ -129,3 +129,29 @@ La relectura de `iter-85` encontró cuatro huecos en la economía de auditoría:
   en un parámetro de configuración del gateway.
 - `MUT-L4` (PLE SSD/Qwen4), `MUT-V1` (tolerancia hardware), B-4 (portátil
   4–6 GB + FFI) y los bloqueos externos siguen pendientes.
+
+## Addendum `iter-86` — cableado del colateral y bounties (`MUT-E2`)
+
+`iter-86` cierra el límite de persistencia/liquidación de este ADR con el
+nuevo [ADR-033](ADR-033-colateral-persistente-cols1-verdict-binding.md):
+
+- `COLS1` (`KIND_COLLATERAL_SLASH = 14`, 112 B fijos) persiste cada slash con
+  `challenge_id`, acusado, auditor, delator opcional, fracción, importe,
+  reparto y política; `decode_strict` valida cuadre exacto y la conservación
+  incluye el polvo de redondeo a quema.
+- El gateway acumula participantes desde `CLCR1` (`POST /v1/cluster/receipt`) y
+  reconstruye el libro al arrancar recorriendo `kind = 3` y `kind = 14` en
+  orden de append (`collateral_replay_records`).
+- `POST /v1/audit/verdict` exige binding `auditor_node_id ↔ pubkey` registrada
+  antes del dedup, desafío conocido y acusado coherente para
+  `FraudAttributed`; con claves configuradas un auditor registrado dispara un
+  único slash del 100 % por desafío (10 % auditor / 10 % delator / 80 % quema;
+  sin delator real 10/0/90). En modo abierto sin claves no se slashea.
+- `GET /v1/earnings/collateral/{node_id}` expone pendiente, retirable,
+  bounties y totales, y congela la liberación mientras hay un desafío abierto;
+  `CHALLENGE_TTL_SECS` pasa a 24 h para cubrir la ventana de veredicto.
+- `GET /v1/audit/status` y la respuesta de `/v1/audit/verdict` publican los
+  campos de colateral; el test ppm reduce a 200 muestras bajo `cfg!(miri)`.
+- Límites siguen: desafíos en memoria, confianza del auditor registrado sin
+  quórum de slash, delator autodeclarado, crash `AUDV1`→`COLS1` y ausencia de
+  endpoint de retiro; ver `ADR-033` y `docs/AUDIT_ITER86.md §7`.

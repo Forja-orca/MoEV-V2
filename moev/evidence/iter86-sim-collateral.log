@@ -1,0 +1,24 @@
+ITER86 SIM — colateral COLS1 cableado, bounty 10/10/80, binding y replay
+Modelo entero mCU; W=24 h (S-18); retirada Ethereum 256 epochs = 98304 s = 27.31 h
+Acumulación: nodo 7 pendiente=5000 mCU (3 lotes), nodo 12 retirable=4000 mCU
+Slash 100 %: 5000 = auditor 500 + delator 500 + quema 4000; conservación OK
+Redondeo: 1 mCU -> 0/0/1; sin delator: 5000 -> 500/0/4500 (10/0/90)
+Replay: 1 COLS1 aplicado, duplicado ignorado; estado reiniciado idéntico
+  auth poison            -> rechazo: pubkey no ligada a auditor_node_id
+  auth unregistered      -> rechazo: auditor_node_id no registrado
+  auth unknown_challenge -> rechazo: desafío desconocido
+  auth legit_valid       -> acepta sin slash
+  auth legit_fraud       -> acepta y slashea una vez
+  dedup: poison rechazado antes de insertar; auditor 3 real aceptado
+Carrera de retirada (recibo t=0, desafío 23,90 h, veredicto 24,20 h):
+  sin freeze: retira 5000 a 24,05 h; quote a 24,20 h = None (impune)
+  con freeze: retirada bloqueada hasta 47.90 h; slash 5000 a 24,20 h; conservación=True
+  ventana base 24 h vs retirada Ethereum 27.31 h; el freeze cubre la inclusión del veredicto tras el desafío
+Liquidez: honesto libera a 24 h; peor caso con desafío abierto 48 h (coste 0 sin disputa)
+  margen ventana base vs Ethereum: 3.31 h menos
+  peor caso con freeze vs Ethereum: 20.69 h más (sólo si hay desafío abierto)
+PRF ppm bajo Miri (p=0,5, banda ±15 %):
+  normal: 10000 hashes BLAKE3, esperado 5000, P(banda)=1.000000
+  Miri:   200 hashes BLAKE3, esperado 100, P(banda)=0.9661 (determinista por PRF; sin azar en el test)
+  reducción de trabajo PRF: 50× (10000 → 200 llamadas)
+SIM_ITER86_PASS

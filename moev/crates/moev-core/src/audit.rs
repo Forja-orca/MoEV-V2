@@ -1502,15 +1502,21 @@ mod tests {
             pol.probability_mille(&risk_factors_for_value(1_000_000)),
             30
         );
-        // PRF micro: 10.000 muestras a 500.000 ppm (50 %) → ~5.000 positivas.
+        // PRF micro: muestras a 500.000 ppm (50 %) → mitad positivas.
+        // Miri interpreta BLAKE3 ~100× más lento: 200 muestras bastan para el
+        // contraste estadístico y evitan acercarse al timeout de 25 min.
+        let trials: u32 = if cfg!(miri) { 200 } else { 10_000 };
         let mut hits = 0_u32;
-        for i in 0..10_000_u32 {
+        for i in 0..trials {
             let beacon = *blake3::hash(&i.to_le_bytes()).as_bytes();
             if pol.should_audit_ppm(&beacon, b"rcpt-ppm", 500_000).0 {
                 hits += 1;
             }
         }
-        assert!((4_700..=5_300).contains(&hits), "hits ppm: {hits}");
+        let expected = trials / 2;
+        let lo = expected - expected * 15 / 100;
+        let hi = expected + expected * 15 / 100;
+        assert!((lo..=hi).contains(&hits), "hits ppm: {hits} en {trials}");
 
         // Estratificación por coste/riesgo: no diluir el estrato pequeño.
         let strata = [

@@ -175,3 +175,39 @@ Lo que **sigue pendiente de ingeniería de producción en hardware real**:
   `receipt_audit_decision` y publica la política en `GET /v1/audit/status`.
   Persistencia/liquidación de colateral y bounty, `MUT-L4`, `MUT-V1`, B-4 y
   los bloqueos externos siguen pendientes (`docs/AUDIT_ITER85.md §7`).
+
+## Addendum `iter-86` — colateral `COLS1`, binding de auditor y congelación por desafío (`MUT-E2`)
+
+- **Retirada y ventana de impugnación:** Ethereum EIP-2982
+  (<https://eips.ethereum.org/EIPS/eip-2982>) y Launchpad
+  (<https://launchpad.ethereum.org/en/withdrawals>) fijan un retardo de retiro
+  de ~27,3 h (256 epochs) para que una prueba de slash pueda incluirse antes de
+  que el stake salga. «Optimizing Exit Queues for PoS» (arXiv:2406.05124,
+  <https://arxiv.org/abs/2406.05124>) muestra que un retardo fijo de 256 epochs
+  mantiene el stake slashable al optimizar colas. MoEV mantiene la ventana de
+  desafío de 24 h (`S-18`) y cierra el front-run del borde congelando la
+  retirada mientras hay un desafío abierto (hasta 24 h adicionales, peor caso
+  48 h; el honesto sin disputa libera a las 24 h).
+- **Miri y `cfg!(miri)`:** Ralf Jung (2022) y rust-lang/miri#1758
+  (<https://github.com/rust-lang/miri/issues/1758>) recomiendan reducir los
+  bucles de test bajo Miri, porque interpreta BLAKE3 ~100× más lento. MoEV usa
+  `trials = if cfg!(miri) { 200 } else { 10_000 }` (50× menos PRF) con banda
+  ±15 % sobre el 50 % esperado; el PRF es determinista y no cambia la lógica de
+  producción.
+- **Accountability y binding de identidad:** IA-CCF (USENIX NSDI 2022,
+  <https://www.usenix.org/conference/nsdi22/presentation/ramezani>) firma y
+  registra mensajes y gestiona claves por participante; sin ligar
+  `auditor_node_id` a su clave registrada, un tercero puede bloquear el dedup
+  del auditor real. Accountable Bulletin Boards (ePrint 2023/1869,
+  <https://eprint.iacr.org/2023/1869>) exige evidencia criptográfica
+  verificable que identifique al culpable: respalda exigir desafío conocido,
+  firma de auditor registrado y persistir `COLS1` (112 B) con reparto exacto.
+- **Encaje y límites:** `iter-86` implementa `registered_auditor_matches` antes
+  de `seen_verdicts`, `FraudAttributed` con desafío conocido, slash 100 %
+  10/10/80 (10/0/90 sin delator real), replay ordenado `CLCR1`/`COLS1`, dedup
+  por `challenge_id`, congelación por desafío y TTL de 24 h; simulación
+  `scripts/sim_iter86_collateral_wiring.py` (`SIM_ITER86_PASS`). Límites:
+  desafíos en memoria, auditor registrado sin quórum de slash, delator
+  autodeclarado, crash `AUDV1`→`COLS1` y ausencia de retiro de bounties
+  (`docs/AUDIT_ITER86.md §7`, `ADR-033`). `MUT-L4`, `MUT-V1`, B-4 y bloqueos
+  externos siguen pendientes.

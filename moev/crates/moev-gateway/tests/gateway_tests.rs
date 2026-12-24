@@ -4228,6 +4228,21 @@ async fn post_cluster_receipt_verifica_claves_rechaza_merkle_cero_y_replay() {
         .await
         .expect("res");
     assert_eq!(ok_res.status(), StatusCode::OK);
+    let ok_json = body_json(ok_res).await;
+    assert!(
+        ok_json["collateral_accrued_milli"].as_u64().unwrap_or(0) > 0,
+        "el recibo CLCR1 debe acumular colateral en memoria"
+    );
+    let col_res = router
+        .clone()
+        .oneshot(req_get("/v1/earnings/collateral/1", Some(&api_key)))
+        .await
+        .expect("colateral");
+    assert_eq!(col_res.status(), StatusCode::OK);
+    let col_json = body_json(col_res).await;
+    let col_pending = col_json["pending_milli"].as_u64().unwrap_or(0);
+    let col_withdrawable = col_json["withdrawable_milli"].as_u64().unwrap_or(0);
+    assert_eq!(col_pending + col_withdrawable, alloc.shares[1].1);
 
     // Replay del mismo `(cluster_id, session_id)` → 400.
     let replay_res = router
@@ -5226,4 +5241,517 @@ async fn iter79_correctness_exige_mayoria_estricta() {
         .await;
         assert_eq!(sv["audit_correctness_strict_majority"], true, "umbral {t}");
     }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::similar_names)]
+async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{AuditChallenge, AuditVerdict, VerdictKind, T_FRAUDE_SECS};
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, CollateralSlashRecord,
+        HardwareClass, NodeHardware, Rol,
+    };
+    use moev_core::storage::KIND_COLLATERAL_SLASH;
+    use moev_gateway::receipts::encode_hex;
+    const JSON_KIND_COLS: u64 = KIND_COLLATERAL_SLASH as u64;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-iter86-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("colateral.moevlog");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+
+    let quota = Arc::new(SessionLogQuota::open(&log_path, 1_000_000).expect("quota"));
+    // CLCR1 #1: coordinador 10, workers 7 (acusado) y 8, reciente (pendiente).
+    let c_hw = NodeHardware::new(HardwareClass::Coordinator, false);
+    let w_hw = NodeHardware::new(HardwareClass::Worker8GB, false);
+    let make_clcr = |coord: u64, workers: &[u64], gross: u64, ts: u64| {
+        let mut members = vec![ClusterMember {
+            node_id: coord,
+            hw: c_hw,
+            rol: Rol::Coordinator,
+        }];
+        for w in workers {
+            members.push(ClusterMember {
+                node_id: *w,
+                hw: w_hw,
+                rol: Rol::Decode,
+            });
+        }
+        let bonus = scaled_coord_bonus_mille(workers.len());
+        let alloc = distribuir_cluster_cu(gross, &members, bonus).expect("alloc");
+        let participants = members
+            .iter()
+            .zip(alloc.shares.iter())
+            .map(|(m, &(nid, share))| {
+                assert_eq!(m.node_id, nid);
+                (nid, m.hw, m.rol, share)
+            })
+            .collect::<Vec<_>>();
+        ClusterCreditRecord {
+            session_id: u128::from(ts),
+            cluster_id: [0x21; 32],
+            coordinator_id: coord,
+            gross_milli: alloc.gross_milli,
+            fee_milli: alloc.fee_milli,
+            net_pool_milli: alloc.net_pool_milli,
+            dust_milli: alloc.dust_milli,
+            coord_bonus_milli: alloc.coord_bonus_milli,
+            ts_secs: ts,
+            shards_merkle_root: [0x22; 32],
+            participants,
+        }
+    };
+    let rec_new = make_clcr(10, &[7, 8], 1_000_000, now - 50);
+    let bytes_new = rec_new.encode();
+    assert_eq!(
+        ClusterCreditRecord::decode_strict(&bytes_new).expect("CLCR1 nuevo"),
+        rec_new
+    );
+    let share_7 = rec_new
+        .participants
+        .iter()
+        .find(|p| p.0 == 7)
+        .expect("nodo 7")
+        .3;
+    assert!(share_7 > 0);
+    quota
+        .record_cluster_credit(&bytes_new)
+        .expect("persiste CLCR1");
+    // CLCR1 #2: maduro (> 24 h) para nodo 12 → retirable.
+    let rec_old = make_clcr(11, &[12, 13], 300_000, now - T_FRAUDE_SECS - 10);
+    let bytes_old = rec_old.encode();
+    assert!(ClusterCreditRecord::decode_strict(&bytes_old).is_ok());
+    let share_12 = rec_old
+        .participants
+        .iter()
+        .find(|p| p.0 == 12)
+        .expect("nodo 12")
+        .3;
+    quota
+        .record_cluster_credit(&bytes_old)
+        .expect("persiste CLCR1 viejo");
+
+    let k2 = SigningKey::from_bytes(&[0x52; 32]);
+    let k3 = SigningKey::from_bytes(&[0x53; 32]);
+    let challenger_key = SigningKey::from_bytes(&[0x59; 32]);
+    let rogue_key = SigningKey::from_bytes(&[0x5F; 32]);
+    let k2_hex = encode_hex(k2.verifying_key().as_bytes());
+    let k3_hex = encode_hex(k3.verifying_key().as_bytes());
+    let challenger_hex = encode_hex(challenger_key.verifying_key().as_bytes());
+    let rogue_hex = encode_hex(rogue_key.verifying_key().as_bytes());
+    let mut auditor_pks = std::collections::BTreeMap::new();
+    auditor_pks.insert(2_u64, k2_hex.clone());
+    auditor_pks.insert(3_u64, k3_hex.clone());
+    let cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path.clone(),
+        audit_auditor_pubkeys: auditor_pks,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    let (st, key) = session_state(cfg.clone(), &quota, 0x61);
+    let router = app(st);
+
+    let challenge_body = |ch: &AuditChallenge, pk_hex: &str| {
+        serde_json::json!({
+            "challenge_id_hex": encode_hex(&ch.challenge_id),
+            "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+            "accused_node_id": ch.accused_node_id,
+            "challenger_node_id": ch.challenger_node_id,
+            "receipt_ts_secs": ch.receipt_ts_secs,
+            "created_ts_secs": ch.created_ts_secs,
+            "pubkey_hex": pk_hex,
+            "sig_hex": encode_hex(&ch.sig),
+        })
+    };
+    let verdict_body = |v: &AuditVerdict, pk_hex: &str| {
+        serde_json::json!({
+            "challenge_id_hex": encode_hex(&v.challenge_id),
+            "accused_node_id": v.accused_node_id,
+            "auditor_node_id": v.auditor_node_id,
+            "kind": v.kind as u8,
+            "max_delta": v.max_delta,
+            "ts_secs": v.ts_secs,
+            "pubkey_hex": pk_hex,
+            "sig_hex": encode_hex(&v.sig),
+        })
+    };
+
+    // 1. FraudAttributed sin desafío conocido → 400 y sin slash.
+    let unknown = AuditVerdict::sign(
+        [0x99; 32],
+        7,
+        2,
+        VerdictKind::FraudAttributed,
+        100,
+        now,
+        &k2,
+    )
+    .expect("verdict unknown");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &key,
+                &verdict_body(&unknown, &k2_hex)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // 2. Desafío de fraude (acusado 7, delator 9) y desafío válido (acusado 8).
+    let ch_fraud = AuditChallenge::sign([0xAA; 32], 7, 9, now - 100, now, &challenger_key)
+        .expect("challenge fraude");
+    let ch_valid = AuditChallenge::sign([0xBB; 32], 8, 9, now - 100, now, &challenger_key)
+        .expect("challenge válido");
+    for ch in [&ch_fraud, &ch_valid] {
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(req_post(
+                    "/v1/audit/challenge",
+                    &key,
+                    &challenge_body(ch, &challenger_hex)
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+
+    // 3. Envenenamiento de dedup: clave rogue diciendo ser auditor 3 → 400;
+    // luego el auditor 3 real con su clave sí entra (no quedó bloqueado).
+    let poison = AuditVerdict::sign(
+        ch_valid.challenge_id,
+        8,
+        3,
+        VerdictKind::Valid,
+        0,
+        now,
+        &rogue_key,
+    )
+    .expect("verdict poison");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &key,
+                &verdict_body(&poison, &rogue_hex)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let unregistered = AuditVerdict::sign(
+        ch_valid.challenge_id,
+        8,
+        99,
+        VerdictKind::Valid,
+        0,
+        now,
+        &rogue_key,
+    )
+    .expect("verdict unregistered");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &key,
+                &verdict_body(&unregistered, &rogue_hex)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(quota.audit_event_count(), 0, "rechazos no persisten AUDV1");
+    let valid3 = AuditVerdict::sign(ch_valid.challenge_id, 8, 3, VerdictKind::Valid, 0, now, &k3)
+        .expect("verdict valid");
+    let valid_res = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key,
+            &verdict_body(&valid3, &k3_hex),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(valid_res.status(), StatusCode::OK);
+    let valid_json = body_json(valid_res).await;
+    assert_eq!(valid_json["collateral_slashed"], false, "Valid no slashea");
+    assert_eq!(valid_json["auditor_key_registered"], true);
+
+    // 4. FraudAttributed firmado por auditor 2 registrado → slash 100 % con
+    // reparto 10 % auditor / 10 % delator / 80 % quema y COLS1 persistido.
+    let fraud2 = AuditVerdict::sign(
+        ch_fraud.challenge_id,
+        7,
+        2,
+        VerdictKind::FraudAttributed,
+        100,
+        now,
+        &k2,
+    )
+    .expect("verdict fraud");
+    let fraud_res = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key,
+            &verdict_body(&fraud2, &k2_hex),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fraud_res.status(), StatusCode::OK);
+    let fj = body_json(fraud_res).await;
+    let expected_bounty = share_7 / 10;
+    assert_eq!(fj["collateral_slashed"], true);
+    assert_eq!(fj["collateral_slashed_milli"], share_7);
+    assert_eq!(fj["auditor_bounty_milli"], expected_bounty);
+    assert_eq!(fj["whistleblower_bounty_milli"], expected_bounty);
+    assert_eq!(
+        fj["burned_milli"],
+        share_7 - 2 * expected_bounty,
+        "conserve 100 % con polvo de redondeo a quema"
+    );
+    assert_eq!(fj["collateral_already_slashed"], false);
+    assert_eq!(fj["collateral_persisted_kind"], JSON_KIND_COLS);
+    assert_eq!(quota.collateral_slash_count(), 1);
+    let cols_raw = quota.collateral_slash_records();
+    let cols = CollateralSlashRecord::decode_strict(&cols_raw[0]).expect("COLS1");
+    assert_eq!(cols.accused_node_id, 7);
+    assert_eq!(cols.auditor_node_id, 2);
+    assert_eq!(cols.challenger_node_id, Some(9));
+    assert_eq!(cols.slashed_milli, share_7);
+    assert_eq!(cols.challenge_id, ch_fraud.challenge_id);
+
+    // 5. Consultas de colateral: acusado 7 a cero; bounties pagados;
+    // nodo 12 maduro retirable; nodo 10 aún pendiente; conservación global.
+    let col7 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/7", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let accrued_expected = rec_new
+        .participants
+        .iter()
+        .chain(rec_old.participants.iter())
+        .fold(0_u64, |acc, p| acc.saturating_add(p.3));
+    assert_eq!(col7["pending_milli"], 0);
+    assert_eq!(col7["slashed_total_milli"], share_7);
+    assert_eq!(col7["accrued_total_milli"], accrued_expected);
+    assert_eq!(col7["conserves"], true);
+    let col2 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/2", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col2["bounty_milli"], expected_bounty);
+    let col9 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/9", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col9["bounty_milli"], expected_bounty);
+    let col12 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/12", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col12["released_milli"], share_12);
+    assert_eq!(col12["withdrawable_milli"], share_12);
+    assert_eq!(col12["pending_milli"], 0);
+    // Congelación de retirada: desafío abierto contra nodo 13 (lote maduro)
+    // impide liberar hasta resolver; el pendiente sigue embargable.
+    let ch_frozen = AuditChallenge::sign([0xDD; 32], 13, 9, now - 100, now, &challenger_key)
+        .expect("challenge congelado");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/challenge",
+                &key,
+                &challenge_body(&ch_frozen, &challenger_hex)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let col13 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/13", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col13["release_frozen_by_challenge"], true);
+    assert_eq!(col13["released_milli"], 0);
+    assert_eq!(col13["withdrawable_milli"], 0);
+    let share_13 = rec_old
+        .participants
+        .iter()
+        .find(|p| p.0 == 13)
+        .expect("nodo 13")
+        .3;
+    assert_eq!(col13["pending_milli"], share_13);
+    let col10 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/10", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(col10["pending_milli"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(col10["withdrawable_milli"], 0);
+    let status = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status["collateral_conserves"], true);
+    assert_eq!(status["collateral_slashes_persisted"], 1);
+    assert_eq!(status["collateral_slash_kind"], JSON_KIND_COLS);
+    assert_eq!(status["collateral_slashed_total_milli"], share_7);
+    assert_eq!(status["collateral_fraud_slash_mille"], 1_000);
+    let invalid = router
+        .clone()
+        .oneshot(req_get("/v1/earnings/collateral/0", Some(&key)))
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    drop(router);
+
+    // CLCR1 tardío para el nodo 7 (ts antiguo) se apende DESPUÉS del COLS1:
+    // el replay debe respetar el orden del log (no slashear el lote tardío).
+    let late_rec = make_clcr(20, &[7, 21], 700_000, now - T_FRAUDE_SECS - 100);
+    let share_7_late = late_rec
+        .participants
+        .iter()
+        .find(|p| p.0 == 7)
+        .expect("nodo 7 tardío")
+        .3;
+    let late_total = late_rec
+        .participants
+        .iter()
+        .fold(0_u64, |acc, p| acc.saturating_add(p.3));
+    assert!(share_7_late > 0);
+    let late_bytes = late_rec.encode();
+    assert!(ClusterCreditRecord::decode_strict(&late_bytes).is_ok());
+    quota
+        .record_cluster_credit(&late_bytes)
+        .expect("persiste CLCR1 tardío");
+
+    // 6. Reinicio con el mismo SessionLog: replay de CLCR1+COLS1 y
+    // anti-doble-slash por challenge_id aunque otro auditor acuse de nuevo.
+    drop(quota);
+    let quota2 = Arc::new(SessionLogQuota::open(&log_path, 1_000_000).expect("reopen"));
+    assert_eq!(quota2.collateral_slash_count(), 1);
+    let (st2, key2) = session_state(cfg, &quota2, 0x62);
+    let router2 = app(st2);
+    let col7r = body_json(
+        router2
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/7", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col7r["pending_milli"], 0);
+    assert_eq!(col7r["withdrawable_milli"], share_7_late);
+    assert_eq!(col7r["slashed_total_milli"], share_7);
+    assert_eq!(col7r["accrued_total_milli"], accrued_expected + late_total);
+    assert_eq!(col7r["conserves"], true);
+    let status2 = body_json(
+        router2
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status2["collateral_slashes_persisted"], 1);
+    // Recrear el desafío en memoria (no se persiste) y acusar con auditor 3.
+    assert_eq!(
+        router2
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/challenge",
+                &key2,
+                &challenge_body(&ch_fraud, &challenger_hex)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let fraud3 = AuditVerdict::sign(
+        ch_fraud.challenge_id,
+        7,
+        3,
+        VerdictKind::FraudAttributed,
+        100,
+        now,
+        &k3,
+    )
+    .expect("verdict fraud 3");
+    let fraud3_res = router2
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key2,
+            &verdict_body(&fraud3, &k3_hex),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fraud3_res.status(), StatusCode::OK);
+    let f3 = body_json(fraud3_res).await;
+    assert_eq!(f3["collateral_slashed"], false);
+    assert_eq!(f3["collateral_already_slashed"], true);
+    assert_eq!(quota2.collateral_slash_count(), 1, "sin doble slash");
+    let col7r2 = body_json(
+        router2
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/7", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col7r2["pending_milli"], 0);
+    assert_eq!(col7r2["slashed_total_milli"], share_7);
+    assert_eq!(col7r2["conserves"], true);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
