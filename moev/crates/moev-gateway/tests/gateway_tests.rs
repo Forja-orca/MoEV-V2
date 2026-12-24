@@ -5819,3 +5819,218 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::similar_names)]
+async fn iter88_recovery_audv1_sin_cols1_al_reiniciar() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{
+        AuditChallenge, AuditChallengeRecord, AuditEventRecord, AuditVerdict, VerdictKind,
+    };
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, CollateralSlashRecord,
+        HardwareClass, NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-iter88-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("recovery.moevlog");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    let k2 = SigningKey::from_bytes(&[0xE2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xE3; 32]);
+    let k4 = SigningKey::from_bytes(&[0xE4; 32]);
+    let k9 = SigningKey::from_bytes(&[0xE9; 32]);
+    let pk2 = encode_hex(k2.verifying_key().as_bytes());
+    let pk4 = encode_hex(k4.verifying_key().as_bytes());
+    let cfg = || {
+        let mut c = GatewayConfig {
+            models: vec!["tiny".into(), "high".into()],
+            volatile_keys: true,
+            quota_mode: QuotaMode::SessionLog,
+            quota_log_path: log_path.clone(),
+            quota_initial_milli: 50_000_000,
+            rate_limit_per_min: 10_000,
+            audit_certificate_threshold: 2,
+            ..GatewayConfig::default()
+        };
+        c.audit_auditor_pubkeys.insert(2, pk2.clone());
+        c.audit_auditor_pubkeys.insert(4, pk4.clone());
+        c.validate().expect("config válida");
+        c
+    };
+
+    // 1) Estado previo al crash: CLCR1 + dos AUCH1 + dos AUDV1 FraudAttributed,
+    //    sin ningún COLS1. El de nodo 7 lo firma el auditor registrado 2; el de
+    //    nodo 8 lo firma el auditor no registrado 3 (no debe recuperarse).
+    let quota1 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota1"));
+    let c_hw = NodeHardware::new(HardwareClass::Coordinator, false);
+    let w_hw = NodeHardware::new(HardwareClass::Worker8GB, false);
+    let members = vec![
+        ClusterMember {
+            node_id: 10,
+            hw: c_hw,
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 7,
+            hw: w_hw,
+            rol: Rol::Decode,
+        },
+        ClusterMember {
+            node_id: 8,
+            hw: w_hw,
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(1_000_000, &members, scaled_coord_bonus_mille(2)).expect("alloc");
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+        .collect::<Vec<_>>();
+    let share_7 = participants.iter().find(|p| p.0 == 7).expect("nodo 7").3;
+    let share_8 = participants.iter().find(|p| p.0 == 8).expect("nodo 8").3;
+    let clcr = ClusterCreditRecord {
+        session_id: u128::from(now),
+        cluster_id: [0x31; 32],
+        coordinator_id: 10,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs: now - 50,
+        shards_merkle_root: [0x32; 32],
+        participants,
+    };
+    quota1.record_cluster_credit(&clcr.encode()).expect("CLCR1");
+    let persist_challenge = |quota: &SessionLogQuota, accused: u64, seed: u8| {
+        let ch =
+            AuditChallenge::sign([seed; 32], accused, 9, now - 50, now, &k9).expect("challenge");
+        let rec = AuditChallengeRecord {
+            challenge_id: ch.challenge_id,
+            receipt_hash: ch.receipt_hash,
+            accused_node_id: accused,
+            challenger_node_id: 9,
+            receipt_ts_secs: ch.receipt_ts_secs,
+            created_ts_secs: ch.created_ts_secs,
+            seen_at_secs: now,
+            challenger_pubkey: k9.verifying_key().to_bytes(),
+            sig: ch.sig,
+        };
+        quota.record_audit_challenge(&rec.encode()).expect("AUCH1");
+        ch
+    };
+    let ch7 = persist_challenge(&quota1, 7, 0x71);
+    let ch8 = persist_challenge(&quota1, 8, 0x81);
+    let persist_verdict = |quota: &SessionLogQuota,
+                           ch: &AuditChallenge,
+                           accused: u64,
+                           auditor: u64,
+                           key: &SigningKey| {
+        let v = AuditVerdict::sign(
+            ch.challenge_id,
+            accused,
+            auditor,
+            VerdictKind::FraudAttributed,
+            100,
+            now,
+            key,
+        )
+        .expect("verdict");
+        let rec = AuditEventRecord {
+            challenge_id: v.challenge_id,
+            accused_node_id: accused,
+            auditor_node_id: auditor,
+            kind: VerdictKind::FraudAttributed,
+            max_delta: v.max_delta,
+            ts_secs: v.ts_secs,
+            sig: v.sig,
+        };
+        quota.record_audit_event(&rec.encode()).expect("AUDV1");
+    };
+    persist_verdict(&quota1, &ch7, 7, 2, &k2);
+    persist_verdict(&quota1, &ch8, 8, 3, &k3);
+    assert_eq!(quota1.collateral_slash_count(), 0, "crash antes de COLS1");
+    drop(quota1);
+
+    // 2) Reinicio: el recovery crea COLS1 solo para el veredicto válido de
+    //    auditor registrado; el nodo 8 no se toca.
+    let quota2 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota2"));
+    let (st2, key2) = session_state(cfg(), &quota2, 0xB0);
+    let router2 = app(st2);
+    assert_eq!(quota2.collateral_slash_count(), 1, "un COLS1 recuperado");
+    let cols_raw = quota2.collateral_slash_records();
+    let cols = CollateralSlashRecord::decode_strict(cols_raw.last().expect("COLS1"))
+        .expect("decode COLS1");
+    assert_eq!(cols.challenge_id, ch7.challenge_id);
+    assert_eq!(cols.accused_node_id, 7);
+    assert_eq!(cols.auditor_node_id, 2);
+    assert_eq!(cols.challenger_node_id, Some(9));
+    assert_eq!(cols.slashed_milli, share_7);
+    let status2 = body_json(
+        router2
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status2["collateral_slashes_recovered"], 1);
+    assert_eq!(status2["collateral_slashes_persisted"], 1);
+    assert_eq!(status2["collateral_slashed_total_milli"], share_7);
+    assert_eq!(status2["collateral_conserves"], true);
+    let col7 = body_json(
+        router2
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/7", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col7["pending_milli"], 0);
+    assert_eq!(col7["slashed_total_milli"], share_7);
+    let col8 = body_json(
+        router2
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/8", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col8["pending_milli"], share_8);
+    assert_eq!(col8["withdrawable_milli"], 0);
+    let bounty_10 = share_7 * 100 / 1_000;
+    assert_eq!(status2["collateral_bounties_total_milli"], bounty_10 * 2);
+    assert_eq!(
+        status2["collateral_burned_total_milli"],
+        share_7 - bounty_10 * 2
+    );
+    drop(router2);
+    drop(quota2);
+
+    // 3) Segundo reinicio: idempotente, no crea otro COLS1 ni vuelve a contar.
+    let quota3 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota3"));
+    let (st3, key3) = session_state(cfg(), &quota3, 0xB1);
+    let router3 = app(st3);
+    assert_eq!(quota3.collateral_slash_count(), 1, "sin doble slash");
+    let status3 = body_json(
+        router3
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key3)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status3["collateral_slashes_recovered"], 0);
+    assert_eq!(status3["collateral_slashes_persisted"], 1);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

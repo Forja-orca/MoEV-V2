@@ -341,6 +341,9 @@ struct AuditReplayGuard {
     collateral: Mutex<moev_core::credit::EarningsCollateralLedger>,
     /// `challenge_id` ya slasheados en colateral (anti doble slash).
     collateral_slashes: Mutex<HashSet<[u8; 32]>>,
+    /// `COLS1` creados por recovery al arranque desde `AUDV1` sin slash
+    /// (`iter-88`): cierra el crash entre ambos appends.
+    collateral_slashes_recovered: AtomicU64,
     /// Serializa quote→persistencia→aplicación de `COLS1` entre awaits.
     collateral_write_lock: tokio::sync::Mutex<()>,
     /// Serializa check→persistencia `AUCH1`→alta en memoria de desafíos
@@ -492,6 +495,7 @@ impl AuditReplayGuard {
             recovered_correctness_payouts: AtomicU64::new(0),
             collateral: Mutex::new(collateral),
             collateral_slashes: Mutex::new(collateral_slashes),
+            collateral_slashes_recovered: AtomicU64::new(0),
             collateral_write_lock: tokio::sync::Mutex::new(()),
             challenge_write_lock: tokio::sync::Mutex::new(()),
         }
@@ -580,6 +584,11 @@ pub fn build_router(state: AppState) -> Router {
     let recovered_corr = recover_pending_correctness_payouts(state.quota.as_ref(), &audit_guard);
     if recovered_corr > 0 {
         eprintln!("recuperación correctness: {recovered_corr} AUPC1 creados al arrancar");
+    }
+    let recovered_slash =
+        recover_pending_collateral_slashes(state.quota.as_ref(), &audit_guard, &state.config);
+    if recovered_slash > 0 {
+        eprintln!("recuperación colateral: {recovered_slash} COLS1 creados al arrancar");
     }
     let shared = Arc::new(state);
     let protected = Router::new()
@@ -1208,6 +1217,12 @@ async fn get_audit_status(
         obj.insert(
             "collateral_slashes_persisted".into(),
             json!(st.quota.collateral_slash_count()),
+        );
+        obj.insert(
+            "collateral_slashes_recovered".into(),
+            json!(guard
+                .collateral_slashes_recovered
+                .load(std::sync::atomic::Ordering::Relaxed)),
         );
         obj.insert(
             "collateral_slash_kind".into(),
@@ -2025,6 +2040,145 @@ fn recover_pending_audit_payouts(quota: &dyn QuotaReader, guard: &AuditReplayGua
                 break;
             }
         }
+    }
+    recovered
+}
+
+/// Recovery al arranque del dual-write `AUDV1`→`COLS1` (`iter-88`):
+/// si un veredicto `FraudAttributed` de auditor registrado quedó persistido
+/// sin su `COLS1` (crash entre los dos appends), re-cotiza el slash contra el
+/// colateral hidratado y persiste `COLS1` una sola vez. La firma `AUDV1` se
+/// verifica contra la pubkey registrada; el retador sale de `AUCH1` si existe
+/// (si el desafío era sintético no persistido, se usa `None`: sin bounty de
+/// delator). Idempotente por `challenge_id`; sin claves configuradas no hace
+/// nada (modo abierto). Devuelve cuántos `COLS1` se crearon.
+#[allow(clippy::too_many_lines)]
+fn recover_pending_collateral_slashes(
+    quota: &dyn QuotaReader,
+    guard: &AuditReplayGuard,
+    cfg: &GatewayConfig,
+) -> usize {
+    if cfg.audit_auditor_pubkeys.is_empty() {
+        return 0;
+    }
+    let events: Vec<moev_core::audit::AuditEventRecord> = quota
+        .audit_event_records()
+        .iter()
+        .filter_map(|raw| moev_core::audit::AuditEventRecord::decode_strict(raw).ok())
+        .filter(|rec| rec.kind == moev_core::audit::VerdictKind::FraudAttributed)
+        .collect();
+    if events.is_empty() {
+        return 0;
+    }
+    let mut challenges: HashMap<[u8; 32], (u64, u64)> = HashMap::new();
+    for raw in quota.audit_challenge_records() {
+        if challenges.len() >= MAX_AUDIT_EVENTS {
+            break;
+        }
+        if let Ok(rec) = moev_core::audit::AuditChallengeRecord::decode_strict(&raw) {
+            challenges
+                .entry(rec.challenge_id)
+                .or_insert((rec.accused_node_id, rec.challenger_node_id));
+        }
+    }
+    let mut recovered = 0_usize;
+    for rec in events {
+        let already = guard
+            .collateral_slashes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&rec.challenge_id);
+        if already {
+            continue;
+        }
+        let Some(expected_hex) = cfg.audit_auditor_pubkeys.get(&rec.auditor_node_id) else {
+            continue;
+        };
+        let Some(pk_bytes) = crate::receipts::decode_hex::<32>(expected_hex) else {
+            continue;
+        };
+        let Ok(vk) = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes) else {
+            continue;
+        };
+        let verdict = moev_core::audit::AuditVerdict {
+            challenge_id: rec.challenge_id,
+            accused_node_id: rec.accused_node_id,
+            auditor_node_id: rec.auditor_node_id,
+            kind: rec.kind,
+            max_delta: rec.max_delta,
+            ts_secs: rec.ts_secs,
+            sig: rec.sig,
+        };
+        if verdict.verify(&vk).is_err() {
+            continue;
+        }
+        let whistleblower = challenges
+            .get(&rec.challenge_id)
+            .and_then(|&(accused, candidate)| {
+                if accused != rec.accused_node_id
+                    || candidate == moev_core::audit::SAMPLING_CHALLENGER_ID
+                    || candidate == rec.accused_node_id
+                    || candidate == rec.auditor_node_id
+                {
+                    None
+                } else {
+                    Some(candidate)
+                }
+            });
+        let quoted = {
+            let col = guard
+                .collateral
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            col.quote_slash(
+                rec.accused_node_id,
+                moev_core::credit::COLLATERAL_FRAUD_SLASH_MILLE,
+                rec.auditor_node_id,
+                whistleblower,
+                moev_core::audit::BountyPolicy::WHISTLEBLOWER,
+            )
+        };
+        let Ok(q) = quoted else {
+            continue;
+        };
+        let cols = moev_core::credit::CollateralSlashRecord {
+            challenge_id: rec.challenge_id,
+            accused_node_id: rec.accused_node_id,
+            auditor_node_id: rec.auditor_node_id,
+            challenger_node_id: whistleblower,
+            fraction_mille: moev_core::credit::COLLATERAL_FRAUD_SLASH_MILLE,
+            slashed_milli: q.slashed_milli,
+            auditor_reward_milli: q.auditor_reward_milli,
+            whistleblower_reward_milli: q.whistleblower_reward_milli,
+            burned_milli: q.burned_milli,
+            ts_secs: rec.ts_secs,
+            bounty: moev_core::audit::BountyPolicy::WHISTLEBLOWER,
+        };
+        let raw = cols.encode();
+        if let Err(e) = quota.record_collateral_slash(&raw) {
+            eprintln!("AVISO recuperación colateral: no se pudo persistir COLS1: {e}");
+            break;
+        }
+        let apply = {
+            let mut col = guard
+                .collateral
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            col.apply_recorded_slash(&cols)
+        };
+        if apply.is_err() {
+            eprintln!("AVISO recuperación colateral: COLS1 persistido no aplicable en memoria");
+            continue;
+        }
+        guard
+            .collateral_slashes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(rec.challenge_id);
+        guard
+            .collateral_slashes_recovered
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        recovered += 1;
     }
     recovered
 }
