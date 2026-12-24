@@ -11,7 +11,7 @@ default = []
 quic = ["dep:quinn", "dep:rustls", "dep:rustls-pki-types", "dep:getrandom", "dep:tokio"]
 
 [dependencies]
-prost = "0.13"
+prost = "0.14"
 quinn = { version = "0.11", optional = true }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std"] }
 rustls-pki-types = { version = "1", optional = true }
