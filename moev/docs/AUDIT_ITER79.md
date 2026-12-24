@@ -198,8 +198,10 @@ CI remoto: PR [#51](https://github.com/Forja-orca/MoEV-V2/pull/51), run
 `51475716964` **6/6 `success`** (gates, consensus, Windows MSVC, Miri,
 aarch64 QEMU, cargo-audit); merge squash `ecaaf2f` en `main`. El PR de
 documentación posterior registra este run y el merge en `LEDGER.md`.
-Run de ese PR de docs: pendiente (se añade en el registro posterior si
-procede).
+
+CI remoto del PR de documentación (`iter-79-docs-ledger`): run
+`51477995642` **6/6 `success`**; merge squash `main` registrado en
+`progress.md` de la raíz del workspace.
 
 No verificado en esta máquina: verificación de correctness con pesos
 reales/GPU, loop 24 h, WAN >2 máquinas, TEE real.
