@@ -2021,7 +2021,14 @@ async fn iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read() {
             .unwrap(),
     )
     .await;
-    let job = &work["jobs"][0];
+    // La petición de financiación también puede salir muestreada (su cu es
+    // 800_000 mCU): el test necesita el receipt de 40_000 mCU, no el primero.
+    let job = work["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .find(|j| j["receipt"]["cu_used_milli"] == 40_000)
+        .expect("job muestreado de 40_000 mCU");
     let receipt_hash =
         decode_hex::<32>(job["receipt_hash_hex"].as_str().expect("rh")).expect("hex rh");
     let receipt_ts = job["receipt_ts_secs"].as_u64().expect("ts");
@@ -5592,19 +5599,27 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
     // impide liberar hasta resolver; el pendiente sigue embargable.
     let ch_frozen = AuditChallenge::sign([0xDD; 32], 13, 9, now - 100, now, &challenger_key)
         .expect("challenge congelado");
-    assert_eq!(
-        router
-            .clone()
-            .oneshot(req_post(
-                "/v1/audit/challenge",
-                &key,
-                &challenge_body(&ch_frozen, &challenger_hex)
-            ))
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
+    let ch_frozen_res = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/challenge",
+            &key,
+            &challenge_body(&ch_frozen, &challenger_hex),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(ch_frozen_res.status(), StatusCode::OK);
+    let ch_frozen_json = body_json(ch_frozen_res).await;
+    assert_eq!(ch_frozen_json["challenge_persisted"], true);
+    assert_eq!(ch_frozen_json["persisted_kind"], 15);
+    assert_eq!(quota.audit_challenge_count(), 3, "AUCH1 de los 3 desafíos");
+    let auch_raw = quota.audit_challenge_records();
+    let auch_last =
+        moev_core::audit::AuditChallengeRecord::decode_strict(auch_raw.last().expect("AUCH1"))
+            .expect("decode AUCH1");
+    assert_eq!(auch_last.challenge_id, ch_frozen.challenge_id);
+    assert_eq!(auch_last.accused_node_id, 13);
+    assert_eq!(auch_last.seen_at_secs, now);
     let col13 = body_json(
         router
             .clone()
@@ -5646,6 +5661,15 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
     assert_eq!(status["collateral_slash_kind"], JSON_KIND_COLS);
     assert_eq!(status["collateral_slashed_total_milli"], share_7);
     assert_eq!(status["collateral_fraud_slash_mille"], 1_000);
+    assert_eq!(status["audit_challenges_persisted"], 3);
+    assert_eq!(status["audit_challenges_fresh"], 3);
+    assert_eq!(status["audit_challenge_kind"], 15);
+    assert_eq!(status["challenge_ttl_secs"], T_FRAUDE_SECS);
+    assert_eq!(status["challenge_freshness_rule"], "now - seen_at <= ttl");
+    assert_eq!(
+        status["collateral_release_rule"],
+        "now > accrued_ts + window_secs"
+    );
     let invalid = router
         .clone()
         .oneshot(req_get("/v1/earnings/collateral/0", Some(&key)))
@@ -5689,8 +5713,12 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
             .unwrap(),
     )
     .await;
-    assert_eq!(col7r["pending_milli"], 0);
-    assert_eq!(col7r["withdrawable_milli"], share_7_late);
+    // El CLCR1 tardío no fue slasheado (llegó después del COLS1), pero el
+    // desafío persistido contra el nodo 7 sigue fresco y congela su retirada
+    // hasta que expire el TTL; el lote queda pendiente y embargable.
+    assert_eq!(col7r["pending_milli"], share_7_late);
+    assert_eq!(col7r["withdrawable_milli"], 0);
+    assert_eq!(col7r["release_frozen_by_challenge"], true);
     assert_eq!(col7r["slashed_total_milli"], share_7);
     assert_eq!(col7r["accrued_total_milli"], accrued_expected + late_total);
     assert_eq!(col7r["conserves"], true);
@@ -5703,20 +5731,37 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
     )
     .await;
     assert_eq!(status2["collateral_slashes_persisted"], 1);
-    // Recrear el desafío en memoria (no se persiste) y acusar con auditor 3.
-    assert_eq!(
+    assert_eq!(status2["audit_challenges_persisted"], 3);
+    assert_eq!(status2["audit_challenges_fresh"], 3);
+    assert_eq!(status2["audit_challenge_kind"], 15);
+    // El desafío y la congelación del nodo 13 sobreviven al reinicio: el
+    // colateral maduro sigue retenido sin re-postear el desafío.
+    let col13r = body_json(
         router2
             .clone()
-            .oneshot(req_post(
-                "/v1/audit/challenge",
-                &key2,
-                &challenge_body(&ch_fraud, &challenger_hex)
-            ))
+            .oneshot(req_get("/v1/earnings/collateral/13", Some(&key2)))
             .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col13r["release_frozen_by_challenge"], true);
+    assert_eq!(col13r["released_milli"], 0);
+    assert_eq!(col13r["withdrawable_milli"], 0);
+    assert_eq!(col13r["pending_milli"], share_13);
+    // Re-postear el desafío persistido debe rechazarse como duplicado (dedup
+    // hidratada desde AUCH1), no recrearse en memoria.
+    let dup2 = router2
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/challenge",
+            &key2,
+            &challenge_body(&ch_fraud, &challenger_hex),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(dup2.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(quota2.audit_challenge_count(), 3, "sin AUCH1 duplicado");
+    // FraudAttributed directamente usando el desafío hidratado (sin re-post).
     let fraud3 = AuditVerdict::sign(
         ch_fraud.challenge_id,
         7,
@@ -5749,7 +5794,9 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
             .unwrap(),
     )
     .await;
-    assert_eq!(col7r2["pending_milli"], 0);
+    assert_eq!(col7r2["pending_milli"], share_7_late);
+    assert_eq!(col7r2["withdrawable_milli"], 0);
+    assert_eq!(col7r2["release_frozen_by_challenge"], true);
     assert_eq!(col7r2["slashed_total_milli"], share_7);
     assert_eq!(col7r2["conserves"], true);
 

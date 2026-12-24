@@ -1,0 +1,19 @@
+ITER87 SIM — persistencia AUCH1 (kind 15), frescura TTL y borde estricto
+Modelo entero; T_FRAUDE=86400 s (24 h); AUCH1=205 B firmado; kind=15
+AUCH1: roundtrip 205 B firmado OK; rechazadas magia/longitud/challenge_id/firma/pubkey/auto-desafío/ventana
+Reinicio: 1 AUCH1 persistido -> 1 hidratado; duplicado 400; freeze nodo 7 intacto; veredicto directo 200; nodo 13 libera 2500
+Desafío viejo (edad 86401 s > TTL): antiguo veredicto=200, freeze=True; nuevo veredicto=400, freeze=False; reinicio hidrata 0 y descarta 1
+Borde exacto t_receipt+24h=3086400: can_challenge=True; antiguo libera 6000 en igualdad, nuevo libera 0; desafío+veredicto aceptados en el borde; +1 s sigue congelado por desafío fresco; tras TTL libera 6000
+Rejilla de reinicios (un desafío con seen_at=t0; antes sin persistencia -> 0 siempre):
+  +     0 s -> hidratados=1 (esperado 1); antiguo=0; descartados=0
+  +  3600 s -> hidratados=1 (esperado 1); antiguo=0; descartados=0
+  + 43200 s -> hidratados=1 (esperado 1); antiguo=0; descartados=0
+  + 86400 s -> hidratados=1 (esperado 1); antiguo=0; descartados=0
+  + 86401 s -> hidratados=0 (esperado 0); antiguo=0; descartados=1
+  +172800 s -> hidratados=0 (esperado 0); antiguo=0; descartados=1
+  supervivencia con AUCH1: 4/6 (66 %); sin persistencia: 0/6
+Carrera de borde: slots vulnerables/ventana antiguo=1 (p≈0.00001157), nuevo=0 (p=0)
+Durabilidad: 1 append AUCH1 firmado (205 B) + sync_all antes del ACK por desafío; coste amortizado despreciable frente a inferencia (referencia externa: mediana 16 ms por sync total en arXiv:2608.17176, no medida aquí)
+Ventana base MoEV 24 h vs retirada Ethereum EIP-2982 27.31 h: 24 h < 27.31 h; el freeze por desafío abierto puede extender a 48 h
+Límite declarado: AUDV1→COLS1 sigue siendo dual-write; arXiv:2608.00501 prueba que la recuperación solo con el origen no puede cerrarlo sin evidencia del sink
+SIM_ITER87_PASS

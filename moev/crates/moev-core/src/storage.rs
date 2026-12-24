@@ -46,6 +46,8 @@ pub const KIND_AUDIT_TRACE: u8 = 12;
 pub const KIND_AUDIT_CORRECTNESS_PAYOUT: u8 = 13;
 /// Tipo de registro: slash de colateral de ganancias y bounties (`COLS1`, `iter-86`).
 pub const KIND_COLLATERAL_SLASH: u8 = 14;
+/// Tipo de registro: desafío de auditoría persistido (`AUCH1`, `iter-87`).
+pub const KIND_AUDIT_CHALLENGE: u8 = 15;
 
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]
