@@ -1,0 +1,48 @@
+== iter-84 · simulación física Bonsai + lock HotStuff-2 ==
+comando: python scripts/sim_iter84_bonsai_lock.py
+== A. Bonsai 2 9B Q2_0: memoria y disco ==
+ctx= 2048 kv= 0.25 GiB modelo=2.38 GiB cota_con_workspace=3.63 GiB cabe_4GiB=True cabe_6GiB=True
+ctx= 4096 kv= 0.50 GiB modelo=2.38 GiB cota_con_workspace=3.88 GiB cabe_4GiB=True cabe_6GiB=True
+ctx= 8192 kv= 1.00 GiB modelo=2.38 GiB cota_con_workspace=4.38 GiB cabe_4GiB=False cabe_6GiB=True
+ctx=32768 kv= 4.00 GiB modelo=2.38 GiB cota_con_workspace=7.38 GiB cabe_4GiB=False cabe_6GiB=False
+-- disco de bootstrap: cache + models --
+modelo_GB=2.557 dos_copias_antiguas_GB=5.113 umbral_antiguo_4GB_falla=True umbral_nuevo_standard_8GB_hardlink_ok=True
+-- decode: banda efectiva = bytes del modelo por token --
+hilos=2 ctx=2048 decode_tok_s=1.936 (n/ms=2.065) banda_efectiva_GB_s=4.95 ws_MiB=2679.9
+hilos=4 ctx=4096 decode_tok_s=3.420 (n/ms=3.472) banda_efectiva_GB_s=8.74 ws_MiB=3047.7
+hilos=8 ctx=4096 decode_tok_s=5.030 (n/ms=5.108) banda_efectiva_GB_s=12.86 ws_MiB=2896.6
+-- prefill: FLOPs = 2 * params * tokens --
+hilos=2 prompt_tokens=12 prompt_ms=5326.4 GPU_efectivos=40.3 GFLOP/s
+hilos=4 prompt_tokens=12 prompt_ms=2691.9 GPU_efectivos=79.8 GFLOP/s
+hilos=8 prompt_tokens=12 prompt_ms=1465.5 GPU_efectivos=146.6 GFLOP/s
+hilos=8 largo prompt_tokens=209 prompt_ms=22675.3 GPU_efectivos=165.0 GFLOP/s decode_tok_s=5.55
+== B. Convergencia de forks con QCs conflictivos a igual altura ==
+casos_vista_mayor=56 acepta_viejo=0 acepta_nuevo=56 HALTFIX=OK
+casos_vista_no_mayor=35 lock_intacto=True
+quorum=3/4 votos_viejo=2 progress_viejo=False votos_nuevo=4 progress_nuevo=True
+invariante_10000_qcs=True lock_final= ('B6', 6, 999)
+SIM_ITER84_PASS
+
+comando: python -O scripts/sim_iter84_bonsai_lock.py
+== A. Bonsai 2 9B Q2_0: memoria y disco ==
+ctx= 2048 kv= 0.25 GiB modelo=2.38 GiB cota_con_workspace=3.63 GiB cabe_4GiB=True cabe_6GiB=True
+ctx= 4096 kv= 0.50 GiB modelo=2.38 GiB cota_con_workspace=3.88 GiB cabe_4GiB=True cabe_6GiB=True
+ctx= 8192 kv= 1.00 GiB modelo=2.38 GiB cota_con_workspace=4.38 GiB cabe_4GiB=False cabe_6GiB=True
+ctx=32768 kv= 4.00 GiB modelo=2.38 GiB cota_con_workspace=7.38 GiB cabe_4GiB=False cabe_6GiB=False
+-- disco de bootstrap: cache + models --
+modelo_GB=2.557 dos_copias_antiguas_GB=5.113 umbral_antiguo_4GB_falla=True umbral_nuevo_standard_8GB_hardlink_ok=True
+-- decode: banda efectiva = bytes del modelo por token --
+hilos=2 ctx=2048 decode_tok_s=1.936 (n/ms=2.065) banda_efectiva_GB_s=4.95 ws_MiB=2679.9
+hilos=4 ctx=4096 decode_tok_s=3.420 (n/ms=3.472) banda_efectiva_GB_s=8.74 ws_MiB=3047.7
+hilos=8 ctx=4096 decode_tok_s=5.030 (n/ms=5.108) banda_efectiva_GB_s=12.86 ws_MiB=2896.6
+-- prefill: FLOPs = 2 * params * tokens --
+hilos=2 prompt_tokens=12 prompt_ms=5326.4 GPU_efectivos=40.3 GFLOP/s
+hilos=4 prompt_tokens=12 prompt_ms=2691.9 GPU_efectivos=79.8 GFLOP/s
+hilos=8 prompt_tokens=12 prompt_ms=1465.5 GPU_efectivos=146.6 GFLOP/s
+hilos=8 largo prompt_tokens=209 prompt_ms=22675.3 GPU_efectivos=165.0 GFLOP/s decode_tok_s=5.55
+== B. Convergencia de forks con QCs conflictivos a igual altura ==
+casos_vista_mayor=56 acepta_viejo=0 acepta_nuevo=56 HALTFIX=OK
+casos_vista_no_mayor=35 lock_intacto=True
+quorum=3/4 votos_viejo=2 progress_viejo=False votos_nuevo=4 progress_nuevo=True
+invariante_10000_qcs=True lock_final= ('B6', 6, 999)
+SIM_ITER84_PASS

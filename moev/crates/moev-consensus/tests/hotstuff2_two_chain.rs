@@ -4,7 +4,8 @@
 
 use ed25519_dalek::SigningKey;
 use moev_consensus::{
-    Block, CommitRule, ConsensusConfig, ConsensusError, HotStuffState, NodeId, Vote, HASH_LEN, QC,
+    Block, CommitRule, ConsensusConfig, ConsensusError, HotStuffState, LockedQC, NodeId, Vote,
+    HASH_LEN, QC,
 };
 use std::collections::BTreeMap;
 
@@ -80,7 +81,14 @@ fn hotstuff2_two_chain_requiere_dos_qcs_consecutivos() {
         c.states[0].committed_height, 0,
         "QC(b1)+QC(b2) comprometen abuelo (génesis, h=0), aún no b1"
     );
-    assert_eq!(c.states[0].locked, Some((h1, 1)));
+    assert_eq!(
+        c.states[0].locked,
+        Some(LockedQC {
+            hash: h1,
+            height: 1,
+            view: 0
+        })
+    );
 
     let b3 = Block {
         height: 3,
@@ -97,7 +105,14 @@ fn hotstuff2_two_chain_requiere_dos_qcs_consecutivos() {
         "QC(b2)+QC(b3) comprometen b1"
     );
     assert_eq!(c.states[0].committed.get(&1), Some(&h1));
-    assert_eq!(c.states[0].locked, Some((h2, 2)));
+    assert_eq!(
+        c.states[0].locked,
+        Some(LockedQC {
+            hash: h2,
+            height: 2,
+            view: 0
+        })
+    );
 }
 
 #[test]

@@ -10,7 +10,8 @@
 
 use ed25519_dalek::SigningKey;
 use moev_consensus::{
-    Block, CommitRule, ConsensusConfig, ConsensusError, HotStuffState, NodeId, Vote, HASH_LEN, QC,
+    Block, CommitRule, ConsensusConfig, ConsensusError, HotStuffState, LockedQC, NodeId, Vote,
+    HASH_LEN, QC,
 };
 use std::collections::BTreeMap;
 
@@ -49,6 +50,24 @@ fn comite(local: NodeId) -> Comite {
 impl Comite {
     fn vote_from(&self, voter: usize, block_hash: &[u8; HASH_LEN], height: u64) -> Vote {
         Vote::sign(block_hash, height, NodeId(voter as u64), &self.keys[voter])
+    }
+
+    fn qc_en_vista(&self, block_hash: &[u8; HASH_LEN], height: u64, view: u64) -> QC {
+        QC {
+            block: *block_hash,
+            height,
+            votes: (0..3_usize)
+                .map(|voter| {
+                    Vote::sign_in_view(
+                        block_hash,
+                        height,
+                        view,
+                        NodeId(voter as u64),
+                        &self.keys[voter],
+                    )
+                })
+                .collect(),
+        }
     }
 
     /// Lleva `block` (altura 1) hasta QC: propuesta local + votos 1..=2
@@ -770,4 +789,181 @@ fn on_vote_acepta_bloque_distinto_en_vista_superior_y_forma_qc() {
     assert_eq!(qc.block, b_b.hash());
     assert_eq!(qc.height, 1);
     assert!(qc.votes.iter().all(|v| v.view == 1));
+}
+
+/// iter-84 (`MUT-C2`, ADR-031): con dos QCs conflictivos a la misma altura
+/// cuyos padres difieren, el lock debe guardar la vista del QC que lo fijó y
+/// ser reemplazado por el QC de vista estrictamente mayor. Antes del fix el
+/// lock `(hash, altura)` se quedaba en el padre de la rama vieja y rechazaba
+/// la cadena del QC más reciente (halt de liveness tras view-change).
+#[test]
+fn qc_conflictivo_misma_altura_de_vista_mayor_reemplaza_lock_y_converge() {
+    let mut c = comite(NodeId(0));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    // Rama A (vista 0): A1(h1) y A2(h2) certificados; lock = A1(vista 0).
+    let a1 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x71; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let a2 = Block {
+        height: 2,
+        parent: a1.hash(),
+        payload_hash: [0x72; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let (a1h, a2h) = (a1.hash(), a2.hash());
+    c.state.blocks.insert(a1h, a1.clone());
+    c.state.blocks.insert(a2h, a2.clone());
+    c.state
+        .on_qc(&c.qc_en_vista(&a1h, 1, 0))
+        .expect("QC A1 vista 0");
+    c.state
+        .on_qc(&c.qc_en_vista(&a2h, 2, 0))
+        .expect("QC A2 vista 0");
+    assert_eq!(
+        c.state.locked,
+        Some(LockedQC {
+            hash: a1h,
+            height: 1,
+            view: 0
+        })
+    );
+    assert_eq!(c.state.committed_height, 0);
+
+    // Rama B conflictiva con QC(B2) en vista 1 (mayor): el lock debe pasar a
+    // B1 con vista 1, no quedarse anclado en A1.
+    let b1 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x73; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    let b2 = Block {
+        height: 2,
+        parent: b1.hash(),
+        payload_hash: [0x74; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    let (b1h, b2h) = (b1.hash(), b2.hash());
+    c.state.blocks.insert(b1h, b1.clone());
+    c.state.blocks.insert(b2h, b2.clone());
+    c.state
+        .on_qc(&c.qc_en_vista(&b2h, 2, 1))
+        .expect("QC B2 vista 1");
+    assert_eq!(
+        c.state.locked,
+        Some(LockedQC {
+            hash: b1h,
+            height: 1,
+            view: 1
+        })
+    );
+    assert_eq!(c.state.high_qc.as_ref().map(|q| q.block), Some(b2h));
+
+    // View-change a v=1 con líder 1: la propuesta B3 que extiende B2 pasa
+    // SafeNode y el QC(B3) compromete B1 (la rama B sustituye a la no
+    // comprometida A en altura 1).
+    let vcs: Vec<moev_consensus::ViewChange> = (0..3_usize)
+        .map(|i| {
+            let mut st = comite(NodeId(i as u64)).state;
+            st.install_genesis([0; HASH_LEN]);
+            st.sign_new_view(1, NodeId(1), &c.keys[i])
+        })
+        .collect();
+    for vc in &vcs {
+        c.state.apply_view_change(vc).expect("VC a v=1");
+    }
+    let b3 = Block {
+        height: 3,
+        parent: b2h,
+        payload_hash: [0x75; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    let voto = c
+        .state
+        .on_proposal(&b3)
+        .expect("B3 extiende el lock B1 actualizado");
+    assert_eq!(voto.block, b3.hash());
+    c.state
+        .on_qc(&c.qc_en_vista(&b3.hash(), 3, 1))
+        .expect("QC B3 vista 1");
+    assert_eq!(
+        c.state.locked,
+        Some(LockedQC {
+            hash: b2h,
+            height: 2,
+            view: 1
+        })
+    );
+    assert_eq!(c.state.committed_height, 1);
+    assert_eq!(c.state.committed.get(&1), Some(&b1h));
+}
+
+/// iter-84 (`MUT-C2`): un QC conflictivo a la misma altura con vista MENOR o
+/// IGUAL no reemplaza el lock de vista mayor; la cadena del fork viejo sigue
+/// vetada por `high_qc`/`locked`.
+#[test]
+fn qc_conflictivo_misma_altura_de_vista_menor_no_reemplaza_lock() {
+    let mut c = comite(NodeId(0));
+    let genesis = c.state.install_genesis([0; HASH_LEN]);
+    let a1 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x81; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    let a2 = Block {
+        height: 2,
+        parent: a1.hash(),
+        payload_hash: [0x82; HASH_LEN],
+        proposer: NodeId(0),
+    };
+    c.state.blocks.insert(a1.hash(), a1.clone());
+    c.state.blocks.insert(a2.hash(), a2.clone());
+    c.state
+        .on_qc(&c.qc_en_vista(&a1.hash(), 1, 2))
+        .expect("QC A1 vista 2");
+    c.state
+        .on_qc(&c.qc_en_vista(&a2.hash(), 2, 2))
+        .expect("QC A2 vista 2");
+    let lock_previo = c.state.locked;
+    assert_eq!(
+        lock_previo,
+        Some(LockedQC {
+            hash: a1.hash(),
+            height: 1,
+            view: 2
+        })
+    );
+
+    let b1 = Block {
+        height: 1,
+        parent: genesis,
+        payload_hash: [0x83; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    let b2 = Block {
+        height: 2,
+        parent: b1.hash(),
+        payload_hash: [0x84; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    c.state.blocks.insert(b1.hash(), b1.clone());
+    c.state.blocks.insert(b2.hash(), b2.clone());
+    c.state
+        .on_qc(&c.qc_en_vista(&b2.hash(), 2, 1))
+        .expect("QC B2 vista 1");
+    assert_eq!(c.state.locked, lock_previo, "vista 1 < lock vista 2");
+    let b3 = Block {
+        height: 3,
+        parent: b2.hash(),
+        payload_hash: [0x85; HASH_LEN],
+        proposer: NodeId(1),
+    };
+    assert_eq!(
+        c.state.on_proposal(&b3),
+        Err(ConsensusError::InvalidProposal)
+    );
 }

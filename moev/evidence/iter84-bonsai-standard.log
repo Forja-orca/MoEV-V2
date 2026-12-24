@@ -1,0 +1,69 @@
+== iter-84 · perfil standard Ternary-Bonsai-2-9B Q2_0 medido en CPU real ==
+fecha_utc: 2026-12-24T07:25:31Z
+host: 2x Intel Xeon E5-2680 v4 (28 nucleos fisicos / 56 hilos logicos), 223,9 GiB RAM
+runtime: LM Studio llama.cpp win-x86_64-avx2 2.89.0 (upstream b11556+), -ngl 0 (solo CPU)
+modelo: D:/moev-prueba-20261213/models/bonsai/Ternary-Bonsai-2-9B-Q2_0.gguf
+modelo_sha256: 1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d (coincide con bootstrap.sh)
+modelo_bytes: 2556640128
+repo: prism-ml/Ternary-Bonsai-2-9B-gguf; base Qwen3.5-9B; Q2_0 upstream
+
+-- t=4, -c 4096, --no-warmup --no-webui: carga 4,7 s --
+SERVER model_path=D:/moev-prueba-20261213/models/bonsai/Ternary-Bonsai-2-9B-Q2_0.gguf n_ctx=4096
+CASE=short prompt_n=12 prompt_ms=2691.9 prompt_per_second=4.5 predicted_n=64 predicted_ms=18435.3 predicted_per_second=3.42 wall_s=21.15
+
+    Id WS_MiB Private_MiB   CPU_s
+    -- ------ -----------   -----
+129672 3047,7      1186,4 1646,42
+
+
+-- determinismo greedy/seed=42 (2 ejecuciones /completion, 32 tokens): --
+CONTENT1= ':\n1. Event: "The user clicks on the \'Submit\' button."\n2. Event: "The user clicks on the end of the \''
+CONTENT_EQ= True
+TIMINGS1= {'prompt_n': 4, 'prompt_ms': 947.152, 'prompt_per_second': 4.223, 'predicted_n': 32, 'predicted_ms': 9165.171, 'predicted_per_second': 3.382}
+TIMINGS2= {'prompt_n': 4, 'prompt_ms': 942.728, 'prompt_per_second': 4.243, 'predicted_n': 32, 'predicted_ms': 9140.461, 'predicted_per_second': 3.392}
+-- chat sin thinking (enable_thinking=false), t=4, 31 tokens: --
+CHAT_FINISH=stop CHAT_TEXT='El cielo es azul debido a un fenómeno llamado dispersión de Rayleigh, donde la atmósfera dispersa más la luz azul que la roja.'
+CHAT_USAGE={'completion_tokens': 31, 'prompt_tokens': 25, 'total_tokens': 56, 'prompt_tokens_details': {'cached_tokens': 19}}
+CHAT_TIMINGS_PREDICTED_N=31 PREDICTED_PER_SECOND=3.463 PROMPT_N=6 PROMPT_MS=1432.2 CACHED=19
+-- chat por defecto SIN desactivar thinking (64 tokens): contenido final vacio, finish=length --
+CHAT_DEFAULT_THINKING: finish_reason=length content='' reasoning_content_no_vacio; recomendar chat_template_kwargs:{enable_thinking:false} o max_tokens amplio
+
+-- t=8, -c 4096, --no-warmup --no-webui: carga 4,6 s --
+SERVER model_path=D:/moev-prueba-20261213/models/bonsai/Ternary-Bonsai-2-9B-Q2_0.gguf n_ctx=4096
+CASE=short prompt_n=12 prompt_ms=1465.5 prompt_per_second=8.2 predicted_n=64 predicted_ms=12530.5 predicted_per_second=5.03 wall_s=14.00
+CASE=long_prefill prompt_n=209 prompt_ms=22675.3 prompt_per_second=9.2 predicted_n=16 predicted_ms=2702.6 predicted_per_second=5.55 wall_s=25.42
+CHAT_FINISH= stop
+CHAT_TEXT= El cielo es azul debido a un fenómeno llamado dispersión de Rayleigh, donde la atmósfera dispersa más la luz azul que la roja.
+CHAT_REASONING_CHARS= 0
+CHAT_USAGE= {'completion_tokens': 31, 'prompt_tokens': 25, 'total_tokens': 56, 'prompt_tokens_details': {'cached_tokens': 0}}
+CHAT_TIMINGS= {'prompt_n': 25, 'prompt_ms': 2823.036, 'prompt_per_second': 8.856, 'predicted_n': 31, 'predicted_ms': 5423.049, 'predicted_per_second': 5.532}
+
+    Id WS_MiB Private_MiB  CPU_s
+    -- ------ -----------  -----
+130580 2896,6      1079,8 329,75
+
+
+
+-- t=2, -c 2048, --no-warmup --no-webui (escalon minimo): --
+
+    Id WS_MiB Private_MiB CPU_s
+    -- ------ ----------- -----
+139304 2679,9       905,3 34,25
+
+
+T2_TIMINGS= {'prompt_n': 12, 'prompt_ms': 5326.425, 'prompt_per_second': 2.253, 'predicted_n': 16, 'predicted_ms': 7748.594, 'predicted_per_second': 1.936}
+T2_TEXT= '\n\n<think>\nThinking Process:\n\n1.  **Analyze the Request:**'
+
+== lectura ==
+- decode: 1,94 tok/s (2 hilos) · 3,38-3,46 tok/s (4 hilos) · 5,03-5,55 tok/s (8 hilos)
+- prefill: 2,25 tok/s (2 hilos) · 4,19-4,55 tok/s (4 hilos) · 8,2-9,2 tok/s (8 hilos): el cuello es CPU, no RAM
+- WS: 2 680 MiB (t=2, -c 2048) · 3 048 MiB (t=4, -c 4096) · 2 897 MiB (t=8, -c 4096)
+- la referencia externa ~6 tok/s solo se aproxima con 8 hilos (5,0-5,6); 4 hilos rinde ~3,4 y 2 hilos ~1,9
+- chat corto real (t=8): TTFT 2,82 s (25 tok), 31 tok en 5,42 s, respuesta correcta en espanol con enable_thinking=false
+- determinismo texto: 2/2 ejecuciones identicas con temperature=0, seed=42
+
+== limites honestos ==
+- host de 223,9 GiB RAM: no se probo en portatil de 4-6 GB ni bajo cgroup/Job Object; WS ~2,9 GB a -c 4096 sugiere 6 GB recomendable
+- no se ejecuto tests/acceptance/real-hardware.sh (requiere Linux, llama-cli y build-static del pin 7de1119); BONSAI_FFI_STANDARD_PASS no verificado en este host
+- runtime probado: llama.cpp avx2 2.89.0 de LM Studio (CPU, -ngl 0); no el binario construido por bootstrap
+- prefill lento (~9 tok/s a 8 hilos): prompts largos de miles de tokens tardan minutos; no sirve para chat de contexto largo en CPU modesta

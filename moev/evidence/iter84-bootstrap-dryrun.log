@@ -1,0 +1,19 @@
+== iter-84 · bootstrap --dry-run (Git Bash, sin descargar ni instalar) ==
+comando: MOEV_CACHE=/tmp/iter84-cache-dry bash bootstrap.sh --model standard --dry-run
+== MOEV BOOTSTRAP PLAN (dry-run — nada se descarga ni instala) ==
+rol:         donor
+perfil:      standard
+modelo:      Ternary-Bonsai-2-9B-Q2_0.gguf (2,56 GB (2.556.640.128 B))
+url:         https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/main/Ternary-Bonsai-2-9B-Q2_0.gguf
+sha256:      1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d
+directorio:  n/a (rol sin gateway)
+requisitos:  RAM >= 6 GB (equipo: 223.9 GB → OK) · disco >= 8 GB libres (equipo: cache 301.3 GB / repo 301.3 GB → OK)
+pasos:       P0 deps · P1 toolchain 1.100.1+miri · P2 cosign 2.4.1 · P3 llama.cpp 7de1119 · P3b estático FFI · P4 cargo tools · P5 DESCARGA DEL MODELO (aquí, tras verificar recursos) · P6 qemu-xtensa+libslirp · P7 tabla de hashes
+nota:        la verificación de recursos se repite EN P5 justo antes de la descarga real.
+
+comando: bash -n bootstrap.sh && bash -n tests/acceptance/real-hardware.sh
+SYNTAX_EXIT=0
+
+== límites ==
+- no se ejecutó bootstrap completo en este host Windows (requiere Linux, cmake, rustup y descargas); solo dry-run + sintaxis + revisión del bloque P5
+- la prueba de hardlink cache→models y los umbrales de disco se verificaron por lectura y simulación (5,113 GB con doble copia > 4 GB); no con un filesystem Linux real

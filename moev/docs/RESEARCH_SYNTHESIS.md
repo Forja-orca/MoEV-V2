@@ -98,3 +98,39 @@ Lo que **sigue pendiente de ingeniería de producción en hardware real**:
   y `AUCC1` ya existen; `MUT-E1` añade colateral de ganancias, bounty al delator y
   muestreo estratificado; `MUT-V1` cubre tolerancia entre hardware. TEE real, soak
   24 h WAN, auditoría externa y HSM siguen bloqueados fuera de este entorno.
+
+## Addendum `iter-84` — rango del lock, Bonsai en CPU y bootstrap frugal
+
+- **HotStuff-2 y lock:** el pseudocódigo del paper (ePrint 2023/397, «Vote and
+  commit») exige que el QC justificante `C_v'(B_{k-1})` esté rankeado **no por
+  debajo** del bloque bloqueado y actualiza el lock a `B_{k-1}` con ese QC. La
+  implementación de referencia `edgedlt/hotstuff2` (`context.go`) aplica
+  `lockedQC == nil || justifyQC.View > lockedQC.View || block.extends(lockedQC.Block)`
+  y solo reemplaza el lock si `qc.View() > lockedQC.View()`. DiemBFT
+  (`SafetyState.preferred_round`) y AptosBFT (`safety_rules.rs`) imponen que
+  la ronda del QC del padre sea `>= preferred_round`. MoEV implementa `MUT-C2`
+  con `LockedQC { hash, height, view }` (`ADR-031`); sin `justifyQC` explícito
+  en la propuesta, usa la vista del QC que dispara el lock.
+- **Ternary-Bonsai 2 9B (PrismML):** ficha oficial
+  <https://docs.prismml.com/models/bonsai-2-9b> (~8,95B parámetros de lenguaje,
+  32 bloques, atención híbrida 3:1, contexto 262.144 tok, Apache-2.0) y guía
+  <https://docs.prismml.com/run/llamacpp>: `Q2_0` (2,56 GB) corre en llama.cpp
+  upstream `b11556+`; el soporte Bonsai 2 se fusionó en ggml-org/llama.cpp#29600
+  (2026-10-11) y el pin `7de1119` de MoEV es del 2026-12-10. La guía advierte
+  que **siempre** hay que pasar `-c` explícito: `-c 0` reserva 262K tokens y
+  agota la RAM. Formatos y tamaños: <https://docs.prismml.com/download/formats>.
+- **Medición CPU propia (`iter-84`):** con el GGUF de 2.556.640.128 B y sha256
+  verificado, llama.cpp avx2 2.89.0 (`-ngl 0`, `-c 2048/4096`) dio 1,94 / ~3,4 /
+  5,0–5,55 tok/s decode y 2,25 / 4,2–4,6 / 8,2–9,2 tok/s prefill con 2/4/8
+  hilos; working set 2 680–3 048 MiB; carga 4,6–4,7 s. El chat con
+  `enable_thinking=false` respondió correcto en 31 tokens y 5,42 s (TTFT 2,82 s
+  con 8 hilos); con thinking por defecto y `max_tokens=64` el `content` quedó
+  vacío (`finish_reason=length`). La referencia ~6 tok/s solo se aproxima con 8
+  hilos; el prefill CPU es el cuello real para contexto largo. Un benchmark
+  comunitario con GPU de 6 GB (54,2 tok/s) no es comparable con CPU.
+- **Bootstrap frugal:** dos copias del modelo (caché + `models/`) suman
+  5,113 GB y no caben en el umbral anterior de 4 GB; `iter-84` usa hardlink,
+  exige ≥8 GB libres en caché y repo para `standard` y ≥6 GB para `tiny`, y
+  `real-hardware.sh` selecciona el GGUF exacto del perfil con `-c 2048`.
+  `B-4` queda **parcial**: falta probar en un portátil real de 4–6 GB y correr
+  el gate FFI `BONSAI_FFI_STANDARD_PASS` con el build-static Linux.

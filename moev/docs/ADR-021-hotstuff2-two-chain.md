@@ -35,7 +35,9 @@ con advertencia expresa de que **no es BFT completo bajo partición**.
   - `apply_qc_commit(qc)` solo compromete `grandparent` cuando `parent` está
     presente en `self.qcs` y las alturas son estrictamente consecutivas
     (`grandparent.height + 1 == parent.height && parent.height + 1 == block.height`).
-  - `self.locked` se actualiza a `(parent.hash(), parent.height)`.
+  - `self.locked` se actualiza al padre del bloque certificado. **Nota `iter-84`
+    (`ADR-031`, `MUT-C2`):** `locked` es ahora `LockedQC { hash, height, view }`
+    y, a igual altura, un QC de vista estrictamente mayor reemplaza el lock.
 - `OneChain` conserva exactamente el comportamiento de `ADR-020`.
 
 ## Consecuencias

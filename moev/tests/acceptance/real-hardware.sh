@@ -5,12 +5,13 @@
 #
 # Uso:
 #   bash tests/acceptance/real-hardware.sh --model tiny      (2-4 GB RAM; sandbox/CI)
-#   bash tests/acceptance/real-hardware.sh --model standard  (portátil ≥6 GB RAM; B-4/B-6)
+#   bash tests/acceptance/real-hardware.sh --model standard  (portátil ≥6 GB RAM; B-4 parcial)
 #   [--tokens N] [--skip-bootstrap]
 #
-# Qué verifica: bootstrap idempotente con guard de recursos → modelo presente →
-# comité FFI con modelo real bit a bit (solo tiny; el comité del perfil standard
-# llega con ISS-6) → generación de N tokens ×2 idéntica (determinismo intra-
+# Qué verifica: bootstrap idempotente con guard de recursos → modelo del perfil
+# presente (nombre exacto, no el primer *.gguf) → comité FFI con modelo real bit
+# a bit (tiny: Qwen+Bonsai proxy; standard: gate bonsai-9B o SKIP B-4) →
+# generación de N tokens ×2 idéntica con -c 2048 (determinismo intra-
 # máquina, llama-cli del pin) → scripts/moev status legible → resumen con
 # tok/s, RSS y VRAM. Salidas: ACCEPTANCE_<MODELO>_PASS / _SKIP (B-4) / FAIL.
 set -uo pipefail
@@ -28,6 +29,14 @@ while [ $# -gt 0 ]; do
         *) echo "uso: bash tests/acceptance/real-hardware.sh [--model tiny|standard] [--tokens N] [--skip-bootstrap]"; exit 1 ;;
     esac
 done
+
+# El perfil fija QUÉ GGUF debe existir: antes se tomaba el primer `models/*.gguf`
+# y, tras instalar dos perfiles, el test podía cargar el modelo equivocado.
+case "$MODELO" in
+    tiny) GGUF_ESPERADO="models/qwen2.5-0.5b-instruct-q2_k.gguf" ;;
+    standard) GGUF_ESPERADO="models/Ternary-Bonsai-2-9B-Q2_0.gguf" ;;
+    *) echo "uso: bash tests/acceptance/real-hardware.sh [--model tiny|standard] [--tokens N] [--skip-bootstrap]"; exit 1 ;;
+esac
 
 FALLOS=0
 PASO=0
@@ -64,11 +73,11 @@ rm -f "$BOOT_LOG"
 
 # ── paso 2: modelo presente ──
 paso "modelo del perfil en models/"
-GGUF=$(ls models/*.gguf 2>/dev/null | head -1)
-if [ -n "$GGUF" ]; then
+GGUF="$GGUF_ESPERADO"
+if [ -f "$GGUF" ]; then
     ok "modelo: $GGUF ($(du -h "$GGUF" | cut -f1), sha256 $(sha256sum "$GGUF" | cut -c1-16)…)"
 else
-    fail "no hay .gguf en models/ (bootstrap P5 no completó)"
+    fail "falta $GGUF en models/ para el perfil '$MODELO' (bootstrap P5 no completó)"
 fi
 
 # ── paso 3: comité FFI bit a bit (ISS-6 iter-22: tiny verifica Qwen + la RUTA
@@ -136,10 +145,10 @@ if [ -x "$LLAMA" ] && [ -n "$GGUF" ]; then
     OUT1=$(mktemp); OUT2=$(mktemp); TIME1=$(mktemp); TIME2=$(mktemp)
     run_llama() { # $1 = outfile, $2 = timefile
         if command -v /usr/bin/time >/dev/null 2>&1; then
-            /usr/bin/time -v "$LLAMA" -m "$GGUF" -p "MoEV acceptance test" -n "$TOKENS" -t 1 --temp 0 --seed 42 -ngl 0 \
+            /usr/bin/time -v "$LLAMA" -m "$GGUF" -p "MoEV acceptance test" -n "$TOKENS" -c 2048 -t 1 --temp 0 --seed 42 -ngl 0 \
                 > "$1" 2> "$2"
         else
-            "$LLAMA" -m "$GGUF" -p "MoEV acceptance test" -n "$TOKENS" -t 1 --temp 0 --seed 42 -ngl 0 \
+            "$LLAMA" -m "$GGUF" -p "MoEV acceptance test" -n "$TOKENS" -c 2048 -t 1 --temp 0 --seed 42 -ngl 0 \
                 > "$1" 2> "$2"
         fi
     }

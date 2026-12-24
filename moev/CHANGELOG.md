@@ -5,6 +5,13 @@ y de motor (v1.0.0-rc en F6). Desde `iter-18` el registro detallado de cada
 iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 [`evidence/`](evidence/); este `CHANGELOG.md` resume los hitos verificados.
 
+## [iter-84] — lock por vista (`MUT-C2`), Bonsai medido en CPU y bootstrap frugal — 2026-12-24
+
+- `moev-consensus` (`MUT-C2`, ADR-031): `LockedQC { hash, height, view }` sustituye el lock `(hash, altura)`; `apply_qc_commit` reemplaza el lock si el padre tiene más altura o, a igual altura, vista de QC estrictamente mayor. Corrige el halt de liveness con QCs conflictivos a igual altura (HotStuff-2 ePrint 2023/397; `SafeToVote` de referencia); tests `qc_conflictivo_misma_altura_de_vista_mayor_reemplaza_lock_y_converge`, `..._de_vista_menor_no_reemplaza_lock` y propiedad `prop_convergencia_forks_misma_altura` (256 casos).
+- Perfil `standard` medido en CPU real (`iter-84`, B-4 parcial): Ternary-Bonsai-2-9B Q2_0 (sha256 `1f884aa5…` verificado, 2.556.640.128 B) en llama.cpp avx2 2.89.0 `-ngl 0`: decode 1,94 / ~3,4 / 5,0–5,55 tok/s y prefill 2,25 / 4,2–4,6 / 8,2–9,2 tok/s con 2 / 4 / 8 hilos; WS 2 680–3 048 MiB; TTFT de chat corto 2,82 s y 31 tokens en 5,42 s con `enable_thinking=false`. Con thinking por defecto y `max_tokens=64` el `content` queda vacío; prefill lento y 6–8 GB recomendables. Falta probar en 4–6 GB real y el gate FFI `BONSAI_FFI_STANDARD_PASS`.
+- `bootstrap.sh`: `tiny` exige ≥6 GB, `standard` ≥8 GB y `high` ≥32 GB de disco libre, comprobado en caché y repo; el modelo se enlaza por hardlink desde la caché a `models/` (con dos copias 5,113 GB > 4 GB). `tests/acceptance/real-hardware.sh`: selecciona el GGUF exacto del perfil (antes el primero de `models/*.gguf`) y pasa `-c 2048` a `llama-cli`.
+- Docs/evidencia: `AUDIT_ITER84.md`, `ADR-031`, S-88..S-90, `HARDWARE_REQUIREMENTS.md`, `OPERATOR_GUIDE.md` (perfil standard CPU, `-c`, thinking), `BLOQUEOS_EXTERNOS.md` B-4 parcial, `ISSUES.md` §8.1 resuelto, `RESEARCH_SYNTHESIS.md` addendum, `SIMULATION_UNTRUSTED_WORLD.md §20`, READMEs `iter--84`; `scripts/sim_iter84_bonsai_lock.py` normal y `-O` → `SIM_ITER84_PASS`; logs `evidence/iter84-bonsai-standard.log`, `iter84-sim-bonsai-lock.log`, `iter84-bootstrap-dryrun.log`.
+
 ## [iter-80] — `PLAN1` intra-nodo y CLI `moev placement` — 2026-12-24
 
 - `moev-core::placement` (`PLAN1` binario estricto, `plan_hash` BLAKE3, firma Ed25519 opcional), `moev-prefill::gguf` (cabecera GGUF sin cargar pesos) y `moev-prefill::placement` (`summarize_model`, `plan_intranode`, `verify_plan`, `llama_server_args`); CLI `moev placement` (`inspect`/`plan`/`verify` en `moev-node::placement_cli`); falla cerrado ante split incompleto, `Qwen4` sin tabla `PLE` (`MissingPleTable`), modelo denso o `KV` desconocida.

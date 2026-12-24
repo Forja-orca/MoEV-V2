@@ -158,8 +158,7 @@ Mientras no exista ese run: lo VERIFICADO sigue siendo la medición local del
 paso (exit 0, 161 s, evidence/n1-cidebug-consensus.log). B2_BLOCKED_FINAL.
 
 === B-4 actualización iter-22 (T2): el gate del bonsai ya está CABLEADO al motor (ISS-6 cerrado) ===
-RAM medida hoy en el sandbox: $(grep MemAvailable /proc/meminfo | awk '{printf "%.1f", $2/1048576}') GB
-disponibles (< 6 GB) → el modelo de producción sigue sin descargarse aquí.
+RAM medida en el sandbox (iter-22): 2,2–2,9 GB disponibles (< 6 GB) → el modelo de producción no se descargó en ese sandbox.
 Lo que CAMBIÓ: el comité del perfil standard ya NO es SKIP intencional —
 moev-ffi lleva `BonsaiModel` (feature `bonsai`, pin upstream 7de1119…,
 dominio moev-bonsai-state-v1, guard de RAM) y real-hardware.sh paso 3
@@ -176,6 +175,23 @@ limpio). La RUTA FFI está verificada bit a bit con el proxy
 | coste        | 0 € · 2,56 GB de disco + ~6 GB RAM en el nodo |
 | tiempo       | descarga ~5-15 min; acceptance completo ~10 min |
 | responsable  | primer operador con portátil ≥6 GB RAM |
+
+=== B-4 actualización iter-84: Bonsai Q2_0 medido en CPU real (cierre PARCIAL) ===
+En este host real (no el sandbox): 2× Xeon E5-2680 v4, 223,9 GiB RAM,
+llama.cpp avx2 2.89.0 (LM Studio, `-ngl 0`) se descargaron **2.556.640.128 B**
+con sha256 **1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d**
+(coincide con el pin de bootstrap) y se midió el modelo
+(`evidence/iter84-bonsai-standard.log`): decode 1,94 / ~3,4 / 5,0–5,6 tok/s y
+prefill 2,25 / 4,2–4,6 / 8,2–9,2 tok/s con 2 / 4 / 8 hilos (`-c 2048/4096`);
+working set 2 680–3 048 MiB; carga 4,6–4,7 s; chat corto real correcto con
+`enable_thinking=false` (TTFT 2,82 s, 31 tok en 5,42 s). La referencia ~6 tok/s
+solo se acerca con 8 hilos. **Sigue abierto** probar en un portátil real de
+4-6 GB RAM y ejecutar el gate FFI `BONSAI_FFI_STANDARD_PASS` con el build-static
+Linux del pin (no ejecutado en este host Windows), y actualizar la evidencia
+`T2-iss6-bonsai.log` con el modelo real. No se afirma que 4 GB basten.
+También se corrigió el guard de disco de `bootstrap.sh`: `standard` exige ahora
+≥8 GB libres en caché y repo y enlaza por hardlink (el umbral 4 GB anterior no
+cubría 2,56 GB de caché + 2,56 GB de copia = 5,11 GB).
 
 === T4-A (iter-22 T4): bloqueo DEFINITIVO del sandbox — desbloqueo exacto de 5 pasos ===
 Causa exacta: la toolchain Rust Xtensa NO existe en el sandbox reciclado
@@ -320,7 +336,7 @@ N≈4.521 y por qué la federación lo evita — scripts/scaling_model.py R3).
 | B-1 | testfloat sigue sin espejo accesible (sin reintento: la attestation T4-A pasó a la ruta UART/QEMU) | sin cambio |
 | B-2 | B2_BLOCKED_FINAL (bloqueo de IDENTIDAD: registro web; red OK: codeberg HTTP 200 + ls-remote) | sin cambio; sigue a un comando de usuario |
 | B-3 | B3_PREPARADO (stage live HTTP 200 con filas iter-18..23; deploy público a un comando tras re-login) | sin cambio |
-| B-4 | B4_PREPARADO (gate del bonsai cableado al motor; pin 1f884aa5 en bootstrap; RAM sandbox < 6 GB) | sin cambio |
+| B-4 | PARCIAL iter-84: Bonsai medido en CPU real (1,9–5,6 tok/s según hilos, WS 2,68–3,05 GiB); falta 4-6 GB real y gate FFI standard | ver actualización iter-84 |
 | B-5 | RESUELTO POR DECISIÓN (ADR-015: contrato intra-máquina primario; FFI_CROSS_FAIL_STILL medido en iter-23 T1) | sin cambio — el contrato de determinismo por cluster (HANDOFF_CONTRACT §16) lo HEREDA como propiedad pública de cada cluster |
 | T4-A | T4A_PREPARADO (UART + puente host 6/6; 5 comandos exactos en evidence/T6-t4a-preparado.log) | sin cambio |
 | B-6 | PIN_PENDING solo IQ2_S (parte 2 específica ausente); tabla ngram 2/2 compartida y Q3_K_XL+ngram medido en `iter-82` | ver actualización iter-83 |
