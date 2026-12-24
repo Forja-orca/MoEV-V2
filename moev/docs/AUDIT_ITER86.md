@@ -14,6 +14,8 @@
   `FraudAttributed`, congelación de retirada mientras hay desafío abierto,
   endpoint `/v1/earnings/collateral/{node_id}`, campos de colateral en
   `/v1/audit/status` y `/v1/audit/verdict`, y test ppm optimizado bajo Miri.
+- **Entrega:** PR funcional #64 (`03189d9`), CI `51562380742` **6/6**
+  `success`, squash `a0b7077`; PR de docs/LEDGER #65.
 
 ## 1. Relectura fresca (errores y posibles mejoras)
 
@@ -179,8 +181,11 @@ sha256 `b2e4ce024bf49d39c31e0f2e33468c0c6c8dc0cdef5c522260d15475adfe9a73`):
 - `python -m py_compile scripts/sim_iter86_collateral_wiring.py` → 0;
   simulación normal y `-O` → `SIM_ITER86_PASS`.
 - `cargo +1.100.1 build --locked --release --workspace` → `BUILD=0`.
-- CI del PR funcional: pendiente de ejecución (se anota run y resultado 6/6 en
-  el PR de docs/ledger).
+- CI del PR funcional #64: run `51562380742` sobre `03189d9`, **6/6
+  `success`** (Miri 11m22s, gates 11m19s, aarch64 QEMU 11m42s, Windows MSVC
+  5m10s, consensus 1m13s, cargo-audit 18s); merge squash `a0b7077`.
+- PR de docs/LEDGER #65: CI y merge se anotan en `progress.md`,
+  `task_plan.md` y `findings.md` de la raíz al cerrar.
 
 ## 7. Límites declarados y siguiente
 
@@ -194,8 +199,9 @@ sha256 `b2e4ce024bf49d39c31e0f2e33468c0c6c8dc0cdef5c522260d15475adfe9a73`):
   reiniciar.
 - Sin endpoint de retiro de colateral/bounties; la exposición es de consulta
   y contabilidad.
-- La reducción 50× de PRF bajo Miri es una cota de trabajo; el tiempo real de
-  CI se anotará tras el run.
+- El run de CI del PR #64 midió Miri 11m22s (frente a 15m12s/21m33s de los
+  PR de `iter-85`), con 50× menos llamadas PRF en el test ppm; el tiempo
+  incluye el resto de la suite Miri y no aísla sólo el test.
 - `MUT-L4`, `MUT-V1`, B-4 y los bloqueos externos (TEE real, soak 24 h WAN,
   auditoría externa, HSM físico, multi-máquina real, P2P cifrado) siguen
   pendientes.
