@@ -206,8 +206,11 @@ con `python -O`) reproduce la aritmética entera de `estimate_cost` y verifica:
   `CONSENSUS_RELEASE_EXIT=0` (38 passed en 11 suites; 14 `adversarial_negative`
   y 5 `properties`), `PYCOMPILE_EXIT=0`, `SIM_EXIT=0`, `SIM_O_EXIT=0`,
   `BUILD_EXIT=0` (release).
-- CI de GitHub: el run del PR funcional y el merge se registran en `LEDGER.md`
-  y en el PR de docs de registro (política: no declarar 6/6 hasta verlo).
+- CI de GitHub del PR funcional #58: run `51526322391` sobre `bf9da61`, **6/6
+  `success`** (gates 11m26s, Miri 10m27s, Windows MSVC 3m55s, aarch64 QEMU
+  11m37s, consensus 1m19s, cargo-audit 19s); merge squash `3a175ab` en `main`
+  (2026-12-24T06:37:19Z). El PR de docs de registro y su CI se anotan en
+  `LEDGER.md` y en `progress.md` de la raíz.
 
 ## 7. Límites declarados y siguiente
 
