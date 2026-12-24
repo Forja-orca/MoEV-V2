@@ -941,11 +941,13 @@ async fn get_transparency_consistency(
 }
 
 /// `GET /v1/audit/status` — política `S-15`, eventos `AUDV1` y estado del fondo.
+#[allow(clippy::too_many_lines)]
 async fn get_audit_status(
     State(st): State<Arc<AppState>>,
     Extension(guard): Extension<Arc<AuditReplayGuard>>,
 ) -> Json<Value> {
     let pol = moev_core::audit::SamplingPolicy::default();
+    let oim = moev_core::audit::OimAuditParams::default();
     let count = st.quota.audit_event_count();
     let fund = audit_fund_ledger_from_quota(st.quota.as_ref());
     let mut body = json!({
@@ -982,6 +984,36 @@ async fn get_audit_status(
         "beacon_scope": st.beacon.snapshot().0,
     });
     if let Some(obj) = body.as_object_mut() {
+        obj.insert("risk_model".into(), json!("value_cu_high_value_v1"));
+        obj.insert(
+            "high_value_full_cu_milli".into(),
+            json!(moev_core::audit::HIGH_VALUE_FULL_CU_MILLI),
+        );
+        obj.insert("oim_gain_mille".into(), json!(oim.gain_mille));
+        obj.insert("oim_detection_mille".into(), json!(oim.detection_mille));
+        obj.insert("oim_safety_mille".into(), json!(oim.safety_mille));
+        obj.insert("oim_window_secs".into(), json!(oim.window_secs));
+        obj.insert(
+            "oim_steady_audits_per_day_milli".into(),
+            json!(oim.steady_audits_per_day_milli()),
+        );
+        obj.insert("oim_first_job_always_audited".into(), json!(true));
+        obj.insert(
+            "bounty_auditor_mille".into(),
+            json!(moev_core::audit::BountyPolicy::WHISTLEBLOWER.auditor_mille),
+        );
+        obj.insert(
+            "bounty_whistleblower_mille".into(),
+            json!(moev_core::audit::BountyPolicy::WHISTLEBLOWER.whistleblower_mille),
+        );
+        obj.insert(
+            "bounty_burned_mille".into(),
+            json!(moev_core::audit::BountyPolicy::WHISTLEBLOWER.burned_mille),
+        );
+        obj.insert(
+            "stratified_sampling".into(),
+            json!("cost_risk_largest_remainder_v1"),
+        );
         obj.insert(
             "audit_correctness_threshold".into(),
             json!(st.config.audit_certificate_threshold),
@@ -2694,10 +2726,15 @@ async fn get_correctness_certificate(
 /// Evalúa muestreo determinista `S-15` para un receipt recién emitido.
 fn receipt_audit_decision(receipt: &crate::receipts::SignedReceipt) -> (bool, u32) {
     let beacon = *blake3::hash(&receipt.canonical_bytes()).as_bytes();
+    // iter-85 (`MUT-E1`): el riesgo de valor (`high_value_mille`) se deriva del
+    // `cu_used_milli` del propio recibo, de forma estable y auditable. Los
+    // demás factores de S-15 (nodo nuevo, reputación, anomalía, crisis) exigen
+    // estado persistido por trabajador y no se simulan aquí.
+    let risk = moev_core::audit::risk_factors_for_value(receipt.cu_used_milli);
     moev_core::audit::SamplingPolicy::default().should_audit(
         &beacon,
         receipt.receipt_id.as_bytes(),
-        &moev_core::audit::RiskFactors::default(),
+        &risk,
     )
 }
 
@@ -3644,6 +3681,25 @@ mod tests {
             challenger_node_id: 2,
             created_ts_secs: seen_at,
         }
+    }
+
+    #[test]
+    fn receipt_audit_decision_pondera_valor_por_cu() {
+        let mk = |cu_used_milli: u64| crate::receipts::SignedReceipt {
+            receipt_id: "r-iter85".into(),
+            model: "tiny".into(),
+            prompt_hash_hex: "00".repeat(32),
+            completion_merkle_root_hex: "00".repeat(32),
+            token_count: 1,
+            cu_used_milli,
+            ts_secs: 1,
+            pubkey_hex: "00".repeat(32),
+            sig_hex: "00".repeat(64),
+        };
+        let (_, prob_low) = receipt_audit_decision(&mk(40_000));
+        let (_, prob_high) = receipt_audit_decision(&mk(900_000));
+        assert_eq!(prob_low, 20);
+        assert_eq!(prob_high, 29);
     }
 
     #[test]

@@ -1,0 +1,10 @@
+ITER85 LOCAL GATES — 2026-12-24 (host Windows, Git Bash; toolchain cargo +1.100.1; CARGO_TARGET_DIR=/d/cargo-target/moev-iter48)
+cargo +1.100.1 fmt --check -> FMT=0
+cargo +1.100.1 clippy --locked -p moev-core -p moev-gateway --all-targets -- -D warnings -W clippy::pedantic -W clippy::nursery -> CLIPPY=0
+cargo +1.100.1 test --locked -p moev-core --release -> CORE_TEST=0 (145 passed, 0 failed; lib 102 + 43 en suites de integración y doctests)
+cargo +1.100.1 test --locked -p moev-gateway --release -> GW_TEST=0 (108 passed, 0 failed; lib 29 + gateway_tests 79)
+python -m py_compile scripts/sim_iter85_oim_collateral.py -> PYCOMPILE=0
+python scripts/sim_iter85_oim_collateral.py -> SIM=0 (SIM_ITER85_PASS)
+python -O scripts/sim_iter85_oim_collateral.py -> SIM_O=0 (SIM_ITER85_PASS)
+cargo +1.100.1 build --locked --release --workspace -> BUILD=0
+Notas: clippy pedantic/nursery corrigió 3 docs comments largos, 1 redundant clone, 3 const fn y 2 too_many_lines; la simulación añadió resolución ppm (should_audit_ppm) porque a lambda=20.000/d la tasa OIM baja de 1‰. Los gates de CI (gates, consensus, Windows MSVC, Miri, aarch64 QEMU, cargo-audit) se registran en LEDGER.md al mergear los PR.

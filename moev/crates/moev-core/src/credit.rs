@@ -22,8 +22,10 @@
 //! comité (S > 600 per-mille y requisitos del plan); prefill/almacenamiento
 //! con umbrales menores (D-32: 400/300, calibración del operador pendiente).
 
+use crate::audit::{AuditError, BountyPolicy, T_FRAUDE_SECS};
 use blake3::Hasher;
 use ed25519_dalek::Signer;
+use std::collections::{BTreeMap, VecDeque};
 
 /// Peso del modelo en per-mille (§8.1): 8B → 0,4; 20B → 1,0; 230B → 8,0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1343,6 +1345,250 @@ impl AuditFundLedger {
     }
 }
 
+/// Lote de ganancias pendientes de un trabajador (`iter-85`, OIM
+/// `arXiv:2611.01865`): el pago queda en la ventana de confirmación de 24 h y
+/// sirve como colateral (`E`) antes de poder retirarse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EarningLot {
+    pub amount_milli: u64,
+    pub ts_secs: u64,
+}
+
+/// Resultado de un slash sobre ganancias pendientes (`EarningsCollateralLedger`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollateralSlash {
+    pub slashed_milli: u64,
+    pub auditor_reward_milli: u64,
+    pub whistleblower_reward_milli: u64,
+    pub burned_milli: u64,
+}
+
+/// Libro de ganancias pendientes como colateral («earnings as collateral»,
+/// `iter-85`, `MUT-E1`; OIM arXiv:2611.01865 §5).
+///
+/// Un trabajador sin capital acumula pagos en `lots`; mientras están dentro de
+/// la ventana `T_FRAUDE_SECS` son colateral embargable (`pending_milli`). Al
+/// cumplir la ventana pasan a `withdrawable` y dejan de ser colateral. Un
+/// fraude confirmado slashea una fracción de lo pendiente y reparte el importe
+/// entre auditor, delator opcional y quema, conservando el total:
+/// `accrued_total = pending + withdrawable + bounties + burned_total`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct EarningsCollateralLedger {
+    lots: BTreeMap<u64, VecDeque<EarningLot>>,
+    withdrawable: BTreeMap<u64, u64>,
+    bounties: BTreeMap<u64, u64>,
+    accrued_total_milli: u64,
+    burned_total_milli: u64,
+    slashed_total_milli: u64,
+}
+
+impl EarningsCollateralLedger {
+    /// acredita un pago pendiente (`amount_milli`) en `ts_secs`. Los lotes
+    /// con el mismo timestamp se fusionan para acotar memoria.
+    pub fn accrue(&mut self, node_id: u64, amount_milli: u64, ts_secs: u64) {
+        if amount_milli == 0 {
+            return;
+        }
+        let lots = self.lots.entry(node_id).or_default();
+        if let Some(last) = lots.back_mut() {
+            if last.ts_secs == ts_secs {
+                last.amount_milli = last.amount_milli.saturating_add(amount_milli);
+            } else {
+                lots.push_back(EarningLot {
+                    amount_milli,
+                    ts_secs,
+                });
+            }
+        } else {
+            lots.push_back(EarningLot {
+                amount_milli,
+                ts_secs,
+            });
+        }
+        self.accrued_total_milli = self.accrued_total_milli.saturating_add(amount_milli);
+    }
+
+    /// Colateral pendiente (embargable) del nodo: suma de sus lotes.
+    #[must_use]
+    pub fn pending_milli(&self, node_id: u64) -> u64 {
+        self.lots.get(&node_id).map_or(0, |lots| {
+            lots.iter()
+                .fold(0_u64, |acc, lot| acc.saturating_add(lot.amount_milli))
+        })
+    }
+
+    /// Ganancias ya fuera de la ventana y disponibles para retirar.
+    #[must_use]
+    pub fn withdrawable_milli(&self, node_id: u64) -> u64 {
+        self.withdrawable.get(&node_id).copied().unwrap_or(0)
+    }
+
+    /// Bounties acumulados por un auditor o delator (`mCU`).
+    #[must_use]
+    pub fn bounty_milli(&self, node_id: u64) -> u64 {
+        self.bounties.get(&node_id).copied().unwrap_or(0)
+    }
+
+    /// Mueve a `withdrawable` los lotes cuya ventana de confirmación
+    /// (`T_FRAUDE_SECS`) ya venció en `now_secs`. Devuelve lo liberado.
+    pub fn release_matured(&mut self, node_id: u64, now_secs: u64) -> u64 {
+        let mut released = 0_u64;
+        if let Some(lots) = self.lots.get_mut(&node_id) {
+            while let Some(front) = lots.front() {
+                if front.ts_secs.saturating_add(T_FRAUDE_SECS) > now_secs {
+                    break;
+                }
+                if let Some(lot) = lots.pop_front() {
+                    released = released.saturating_add(lot.amount_milli);
+                }
+            }
+        }
+        if released > 0 {
+            let entry = self.withdrawable.entry(node_id).or_insert(0);
+            *entry = entry.saturating_add(released);
+        }
+        released
+    }
+
+    /// Slashea `fraction_mille` de las ganancias pendientes del nodo por
+    /// fraude confirmado, empezando por los lotes más antiguos. `auditor` y
+    /// `challenger` deben ser disjuntos del acusado. El importe se reparte con
+    /// `BountyPolicy` y el polvo de redondeo va a quema; se conserva el total.
+    ///
+    /// # Errors
+    /// [`AuditError::BadBountyPolicy`], [`AuditError::NotDisjoint`] o
+    /// [`AuditError::InsufficientBond`] si no hay colateral pendiente.
+    pub fn slash_fraud(
+        &mut self,
+        node_id: u64,
+        fraction_mille: u32,
+        auditor_node_id: u64,
+        challenger_node_id: Option<u64>,
+        bounty: BountyPolicy,
+    ) -> Result<CollateralSlash, AuditError> {
+        if !bounty.conserves() {
+            return Err(AuditError::BadBountyPolicy);
+        }
+        if auditor_node_id == node_id {
+            return Err(AuditError::NotDisjoint(auditor_node_id));
+        }
+        if let Some(ch) = challenger_node_id {
+            if ch == node_id || ch == auditor_node_id {
+                return Err(AuditError::NotDisjoint(ch));
+            }
+        }
+        let pending = self.pending_milli(node_id);
+        if pending == 0 {
+            return Err(AuditError::InsufficientBond {
+                have_milli: 0,
+                needed_milli: 1,
+            });
+        }
+        let frac = fraction_mille.min(1_000);
+        let slashed = u64::try_from(u128::from(pending) * u128::from(frac) / 1_000)
+            .unwrap_or(pending)
+            .min(pending);
+        let share = |mille: u32| -> u64 {
+            u64::try_from(u128::from(slashed) * u128::from(mille.min(1_000)) / 1_000)
+                .unwrap_or(slashed)
+                .min(slashed)
+        };
+        let auditor_reward = share(bounty.auditor_mille);
+        let whistleblower_reward = if challenger_node_id.is_some() {
+            share(bounty.whistleblower_mille)
+        } else {
+            0
+        };
+        let burned = slashed
+            .saturating_sub(auditor_reward)
+            .saturating_sub(whistleblower_reward);
+        let mut to_remove = slashed;
+        if let Some(lots) = self.lots.get_mut(&node_id) {
+            while to_remove > 0 {
+                let Some(front) = lots.front_mut() else {
+                    break;
+                };
+                let take = front.amount_milli.min(to_remove);
+                front.amount_milli -= take;
+                to_remove -= take;
+                if front.amount_milli == 0 {
+                    lots.pop_front();
+                }
+            }
+        }
+        self.slashed_total_milli = self.slashed_total_milli.saturating_add(slashed);
+        self.burned_total_milli = self.burned_total_milli.saturating_add(burned);
+        let aud = self.bounties.entry(auditor_node_id).or_insert(0);
+        *aud = aud.saturating_add(auditor_reward);
+        if let Some(ch) = challenger_node_id {
+            let wb = self.bounties.entry(ch).or_insert(0);
+            *wb = wb.saturating_add(whistleblower_reward);
+        }
+        Ok(CollateralSlash {
+            slashed_milli: slashed,
+            auditor_reward_milli: auditor_reward,
+            whistleblower_reward_milli: whistleblower_reward,
+            burned_milli: burned,
+        })
+    }
+
+    /// Total acumulado en bounties (`mCU`).
+    #[must_use]
+    pub fn bounties_total_milli(&self) -> u64 {
+        self.bounties
+            .values()
+            .copied()
+            .fold(0_u64, u64::saturating_add)
+    }
+
+    /// Total pendiente en todos los nodos (`mCU`).
+    #[must_use]
+    pub fn pending_total_milli(&self) -> u64 {
+        self.lots
+            .values()
+            .flat_map(|lots| lots.iter())
+            .fold(0_u64, |acc, lot| acc.saturating_add(lot.amount_milli))
+    }
+
+    /// Total retirable en todos los nodos (`mCU`).
+    #[must_use]
+    pub fn withdrawable_total_milli(&self) -> u64 {
+        self.withdrawable
+            .values()
+            .copied()
+            .fold(0_u64, u64::saturating_add)
+    }
+
+    /// Cuadre de conservación: `accrued = pending + withdrawable + bounties + burned`.
+    #[must_use]
+    pub fn conserves(&self) -> bool {
+        self.accrued_total_milli
+            == self
+                .pending_total_milli()
+                .saturating_add(self.withdrawable_total_milli())
+                .saturating_add(self.bounties_total_milli())
+                .saturating_add(self.burned_total_milli)
+    }
+
+    /// Total acumulado histórico (`mCU`).
+    #[must_use]
+    pub const fn accrued_total_milli(&self) -> u64 {
+        self.accrued_total_milli
+    }
+
+    /// Total slasheado histórico (`mCU`).
+    #[must_use]
+    pub const fn slashed_total_milli(&self) -> u64 {
+        self.slashed_total_milli
+    }
+
+    /// Total quemado histórico (`mCU`).
+    #[must_use]
+    pub const fn burned_total_milli(&self) -> u64 {
+        self.burned_total_milli
+    }
+}
+
 /// Cabecera mágica de los registros de liquidación de auditoría (`AUPA1`).
 pub const AUDIT_PAYOUT_MAGIC: &[u8; 5] = b"AUPA1";
 /// Cabecera mágica de los registros de liquidación de correctness (`AUPC1`).
@@ -2425,6 +2671,92 @@ mod tests {
             capped: r1.capped,
         };
         assert!(empty.encode().is_err());
+    }
+}
+
+#[cfg(test)]
+mod collateral_tests {
+    use super::*;
+
+    #[test]
+    fn earnings_collateral_lotes_ventana_slash_y_conservacion() {
+        let mut l = EarningsCollateralLedger::default();
+        l.accrue(7, 1_000, 100);
+        l.accrue(7, 2_000, 100); // mismo ts → lote fusionado de 3.000
+        l.accrue(7, 4_000, 2_000);
+        assert_eq!(l.pending_milli(7), 7_000);
+        assert_eq!(l.release_matured(7, 100 + T_FRAUDE_SECS - 1), 0);
+        assert_eq!(l.release_matured(7, 100 + T_FRAUDE_SECS), 3_000);
+        assert_eq!(l.withdrawable_milli(7), 3_000);
+        assert_eq!(l.pending_milli(7), 4_000);
+
+        // Slash del 50 % de 4.000 = 2.000: 10 % auditor, 10 % delator, 80 % quema.
+        let out = l
+            .slash_fraud(7, 500, 99, Some(77), BountyPolicy::WHISTLEBLOWER)
+            .expect("slash");
+        assert_eq!(out.slashed_milli, 2_000);
+        assert_eq!(out.auditor_reward_milli, 200);
+        assert_eq!(out.whistleblower_reward_milli, 200);
+        assert_eq!(out.burned_milli, 1_600);
+        assert_eq!(l.pending_milli(7), 2_000);
+        assert_eq!(l.bounty_milli(99), 200);
+        assert_eq!(l.bounty_milli(77), 200);
+        assert_eq!(l.burned_total_milli(), 1_600);
+        assert_eq!(l.slashed_total_milli(), 2_000);
+        assert!(l.conserves());
+
+        // Sin delator, reparto legacy 20 % auditor / 80 % quema sobre 2.000.
+        let legacy = l
+            .slash_fraud(7, 1_000, 99, None, BountyPolicy::LEGACY)
+            .expect("legacy");
+        assert_eq!(legacy.slashed_milli, 2_000);
+        assert_eq!(legacy.auditor_reward_milli, 400);
+        assert_eq!(legacy.whistleblower_reward_milli, 0);
+        assert_eq!(legacy.burned_milli, 1_600);
+        assert_eq!(l.pending_milli(7), 0);
+        assert_eq!(l.bounty_milli(99), 600);
+        assert_eq!(l.burned_total_milli(), 3_200);
+        // El segundo slash consumió el lote pendiente restante: no hay nada
+        // más que liberar de la ventana anterior.
+        assert_eq!(l.release_matured(7, 2_000 + T_FRAUDE_SECS), 0);
+        assert_eq!(l.withdrawable_milli(7), 3_000);
+        l.accrue(7, 1_000, 5_000);
+        assert_eq!(l.pending_milli(7), 1_000);
+        assert_eq!(l.release_matured(7, 5_000 + T_FRAUDE_SECS), 1_000);
+        assert_eq!(l.withdrawable_milli(7), 4_000);
+        assert!(l.conserves());
+        assert_eq!(l.accrued_total_milli(), 8_000);
+
+        // Errores fail-closed: disjunción, política y ausencia de colateral.
+        assert_eq!(
+            l.slash_fraud(7, 1_000, 99, Some(7), BountyPolicy::WHISTLEBLOWER),
+            Err(AuditError::NotDisjoint(7))
+        );
+        assert_eq!(
+            l.slash_fraud(7, 1_000, 7, None, BountyPolicy::WHISTLEBLOWER),
+            Err(AuditError::NotDisjoint(7))
+        );
+        assert_eq!(
+            l.slash_fraud(
+                7,
+                1_000,
+                99,
+                None,
+                BountyPolicy {
+                    auditor_mille: 100,
+                    whistleblower_mille: 100,
+                    burned_mille: 700,
+                }
+            ),
+            Err(AuditError::BadBountyPolicy)
+        );
+        assert_eq!(
+            l.slash_fraud(8, 1_000, 99, None, BountyPolicy::LEGACY),
+            Err(AuditError::InsufficientBond {
+                have_milli: 0,
+                needed_milli: 1,
+            })
+        );
     }
 }
 

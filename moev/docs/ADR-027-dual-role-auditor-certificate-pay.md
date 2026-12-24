@@ -338,3 +338,35 @@ se hace en CI (límite 6 h/job).
 > `iter-76` (loop desatendido, liquidación automática y `GET` individual);
 > siguen vigentes los límites del addendum y que `moev daemon` no tiene
 > `--role`.
+
+## Addendum `iter-85` — colateral de ganancias, bounty al delator y muestreo estratificado (`MUT-E1`)
+
+`iter-85` (`ADR-032`) añade primitivas de economía de auditoría para
+contribuyentes sin recursos y mejora el muestreo:
+
+- **OIM (`arXiv:2611.01865 §5`):** `OimAuditParams` con `γ=1`, `d=0,9`,
+  `κ=2`, `W=24 h`; `p_ppm = ceil(1.000·κγ·r/(d·(B+E)))`, arranque en frío
+  `p_j = min{1, κγ/(d(j+B/r))}` con `E_j=j·r` y primera tarea auditada,
+  fianza mínima `B ≥ max(0,γ/d−1)·r` (112 mCU para `r=1 CU`), carga en régimen
+  `2,2222` auditorías/trabajador/día con `W=24 h` (`0,3175` con 7 días) y
+  factibilidad `f/d ≤ ε/γ`. `SamplingPolicy::should_audit_ppm` da resolución
+  `1e-6` (necesaria a `λ=20.000/d`, donde la tasa es 15,9 ppm).
+- **Bounty al delator:** `BountyPolicy::WHISTLEBLOWER` = 10 % auditor /
+  10 % delator / 80 % quema (`LEGACY` 20/0/80 se conserva por defecto en
+  `apply_verdict`); `apply_verdict_with_bounty` paga el bounty solo con
+  `FraudAttributed`, auditor registrado y delator disjunto. No crea fondo ni
+  emite CU.
+- **Colateral de ganancias:** `EarningsCollateralLedger` retiene cada pago
+  `T_FRAUDE_SECS` (24 h) como colateral embargable; `release_matured` lo
+  libera y `slash_fraud` slashea lo pendiente con reparto
+  auditor/delator/quema y conservación exacta.
+- **Muestreo:** `allocate_stratified_samples` garantiza ≥1 muestra por
+  estrato no vacío y reparte el resto por `count·coste·riesgo` con resto
+  mayor; `risk_factors_for_value(cu_used_milli)` deriva `high_value_mille`
+  (`40 CU → 20‰`, `900 CU → 29‰`) y el gateway lo usa en
+  `receipt_audit_decision`. `GET /v1/audit/status` publica la política.
+- **Límite:** `EarningsCollateralLedger` y el bounty aún no están cableados a
+  la persistencia ni a la liquidación de `/v1/audit/verdict`; el gateway solo
+  aplica el riesgo por valor y expone la política. Los demás factores `S-15`
+  (nodo nuevo, reputación, anomalía, crisis) requieren estado persistido por
+  trabajador y no se simulan. Ver `docs/AUDIT_ITER85.md §7`.
