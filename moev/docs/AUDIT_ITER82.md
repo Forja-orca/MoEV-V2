@@ -9,8 +9,8 @@
   RAM, KV variable) y tests que reproduzcan el Plan A (23,59 s) y el Plan B (1,25 s);
   (3) con el PLE descargado, medir Qwen4-35B-A3B completo y comparar predicción vs realidad.
 - **Resultado:** `PLAN1` sin cambios de formato; `estimate_cost` + CLI `--prompt-tokens`;
-  corrección de metadatos GGUF con signo; dos evidencias nuevas; descarga de Qwen4 en curso
-  y medición según §5.
+  corrección de metadatos GGUF con signo y shard PLE secundario; cuatro evidencias nuevas;
+  descarga de Qwen4 completada y medición real 24 GiB / 12 GiB contra la predicción (§5).
 
 ## 1. Relectura fresca (errores y premisas corregidas)
 
@@ -41,7 +41,8 @@
 - **Descarga:** `hf download` de la parte 1 Q3_K_XL (18,77 GB) y de `ngram/...-ngram-Q8_0.gguf`
   (21,76 GB) en paralelo, `--local-dir D:/moev-prueba-20261213/models/qwen4-q3kxl` (D: tiene
   528 GB libres; no se toca `D:\Models`). Tras el fallo de `hf://`, se relanzó con la
-  sintaxis `REPO ARCHIVO`. La red dio ~6–10 MB/s; `xet` no mejoró el caudal.
+  sintaxis `REPO ARCHIVO`. La red dio ~6–10 MB/s; `xet` no mejoró el caudal. Descarga
+  completada con tamaños exactos: Q3_K_XL 18 772 705 568 B y ngram-Q8_0 21 760 487 616 B.
 - **Modelo de coste (`ADR-029`, `S-78..S-81`):** funciones puras en `moev-core::placement`;
   `CostProfile::iter81_node()` = GPU 10 110 mili-TFLOP/s (12,66 TFLOP / 1,2523 s con
   3 041 865 728 params activos estimados por dimensiones), RAM 40 323 MB/s efectivos
@@ -96,16 +97,35 @@ sintética; el tráfico de peor caso no modela la reutilización de pesos dentro
 
 ## 5. Qwen4-35B-A3B: descarga y medición
 
-**Estado:** descarga en curso en paralelo de la parte 1 Q3_K_XL (18,77 GB) y de la tabla
-`ngram/...-ngram-Q8_0.gguf` (21,76 GB) en `D:/moev-prueba-20261213/models/qwen4-q3kxl`
-(`hf download REPO ARCHIVO`, ~6–10 MB/s; a la hora de cerrar este documento aún no ha
-terminado). **No hay medición real de Qwen4-35B-A3B todavía** y no se afirma ningún
-TTFT/tok/s suyo. Lo que sí está verificado: el planificador rechaza la parte 1/2 local
-con `IncompleteSplit { expected: 2, seen: 1, tensors_seen: 911, tensors_expected: 912 }`
-(`evidence/iter82-cost-model.log`) y, cuando la descarga termine, la CLI leerá `--ple` como
-segundo shard y emitirá el plan y los argumentos de `llama-server` (`--ple`, `--lazy-mode on`,
-`-ot per_layer_token_embd=CPU`). La medición se registrará en evidencia cuando exista log
-real del servidor.
+**Descarga completada (2026-12-24):** `Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf`
+(18 772 705 568 B) y `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf` (21 760 487 616 B) en
+`D:/moev-prueba-20261213/models/qwen4-q3kxl`. **Medición real:** `evidence/iter82-qwen4-real.log`
+(`50d4e0b5…41e9`, 15 211 B, 0 CR), `llama-server` LM Studio 2.89.0 (CUDA 13, commit
+`b4db4eb`) en `127.0.0.1:18099` con los args del plan; ambos servidores parados
+(`PORT_CLOSED`, GPU a baseline).
+
+| Corrida | Predicho | Medido | Desvío |
+| --- | --- | --- | --- |
+| 24 GiB (2 GPU, `n_cpu_moe=0`, PLE vía `--ple`/`--lazy-mode`) TTFT 2081 tok (ms) | 1 394 (GPU) | 2 943,7 (706,94 tok/s) | +111,2 % (×2,11) |
+| 24 GiB VRAM total / delta (MiB) | 19 047 / 17 693 | 19 060 / 17 384 tras carga | +0,1 % / −1,7 % |
+| 24 GiB RAM WS / privada tras medir (MiB) | 20 811 | 17 766,7 / 19 565,0 | −14,6 % / −6,0 % |
+| 24 GiB carga / decode short-long (tok/s) | — | 46 s; 6,35 / 36,97 | no modelado |
+| 12 GiB (1 GPU, `n_cpu_moe=17`, `moe-cache-mib=256`) TTFT 2081 tok (ms) | 9 602 (RAM) | 28 643,4 (72,65 tok/s) | +198,3 % (×2,98) |
+| 12 GiB VRAM total / delta (MiB) | 13 625 (`fits=false`) / 12 271 | 12 310 / 10 652 tras carga | −9,7 % / −13,2 % |
+| 12 GiB RAM WS / privada tras medir (MiB) | 26 489 | 16 413,4 / 13 923,4 | −38,0 % / −47,4 % |
+| 12 GiB carga / decode short-long (tok/s) | — | 25 s; 8,49 / 8,74 | no modelado |
+
+- El servidor aceptó `--ple` (= `--shard`), `--load-mode mmap`, `--lazy-mode on` y
+  `-ot per_layer_token_embd=CPU`; cargó 40 capas del transformer. `llama-server` ignora el
+  bloque MTP `blk.40` (31 avisos `unused tensor blk.40.* -- ignoring`) y manda la conv
+  depthwise de la capa 1 a CPU (`not supported, set to disabled`).
+- 12 GiB: tráfico implícito del modelo = 9,602 s × 40,323 GB/s = 387,2 GB; con 28,643 s
+  la tasa efectiva implícita es **13,52 GB/s** (33,5 % del perfil).
+- Lectura: el cuello se clasifica bien (`gpu_compute` a 24 GiB; `ram_bandwidth` a 12 GiB) y
+  los presupuestos de VRAM/RAM son conservadores o exactos (24 GiB total +0,1 %). El TTFT
+  se subestima ×2,11 / ×2,98: el perfil está calibrado con Qwen3-30B-A3B y no se transfiere
+  a Qwen4 (capas híbridas, fallback CPU de conv, reparto multi-GPU, PLE perezosa y decode
+  no modelados). **G4 confirmado cualitativamente; magnitud no validada para Qwen4.**
 
 ## 6. Verificación local
 
@@ -115,11 +135,16 @@ real del servidor.
 - `evidence/iter82-ram-bw.log` (`f47f1ebf…1dd54`, 1 210 B, 0 CR): salida de
   `scripts/bench_ram_bw.py` (3,28 / 17,11 GB/s `sum`, 22,62–27,45 GB/s `dot`, 9,11 GB/s
   `copy`).
+- `evidence/iter82-qwen4-real.log` (`50d4e0b5…41e9`, 15 211 B, 0 CR): planes 24/12 GiB,
+  ejecución real de `llama-server` con Qwen4-35B-A3B (parte 1 Q3_K_XL + ngram-Q8_0 como
+  `--ple`), memoria, `/completion` y comparación predicho/medido.
 - `evidence/iter82-gates.log` (`7375a91b…1fc9`, 1 114 B, 0 CR): `FMT_EXIT=0`, `CLIPPY_EXIT=0`
   (core+prefill+node, pedantic+nursery), `CORE_EXIT=0` (4 passed), `PREFILL_DEBUG_EXIT=0`
   y `PREFILL_RELEASE_EXIT=0` (26 passed cada uno), `NODE_EXIT=0` (3 passed, 1 filtered),
   `PYCOMPILE_EXIT=0`.
-- CI de GitHub del PR #56: se registra con el SHA/run finales en el PR de docs posterior.
+- CI de GitHub del PR #56: run `51512716092` sobre `6e11502`, **6/6** (gates 8m54s, Miri 9m32s,
+  Windows MSVC 6m0s, aarch64 QEMU 8m26s, consensus 1m34s, cargo-audit 20s); merge squash
+  `808d171` en `main`.
 
 ## 7. Límites declarados y siguiente
 
@@ -133,3 +158,7 @@ real del servidor.
   perfil, no un recibo de ejecución.
 - `scripts/measure_placement_llamaserver.py` no arranca el servidor: la ejecución de
   `llama-server` y la toma de memoria siguen siendo manuales.
+- El perfil `iter81_node` no es transferible a Qwen4: subestima el TTFT ×2,11 (24 GiB) y
+  ×2,98 (12 GiB) y sobreestima RAM (conservador). Recalibrar GPU/RAM por arquitectura o
+  modelar reutilización de expertos, capas híbridas, fallback CPU y PLE perezosa antes de
+  usar el TTFT de Qwen4 como predicción cuantitativa.

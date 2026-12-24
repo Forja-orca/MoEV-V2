@@ -103,7 +103,7 @@ Medición real de `PLAN1` con `llama-server` LM Studio 2.89.0 (CUDA 13, commit
 Lectura: `PLAN1` acierta la VRAM por bytes; para RAM añade margen al host
 (el plan no incluye buffers de cómputo/CUDA ni `mmap`). Con expertos en CPU
 (`-ncmoe`), el plan no predice tok/s: 12 GiB es modo degradado en esta máquina.
-Qwen4-35B-A3B (PLE en SSD) sigue sin parte 2/2 y sin medición.
+Qwen4-35B-A3B (PLE en SSD) quedó sin parte 2/2 en `iter-81`; se midió en `iter-82` (abajo).
 
 ### Modelo de coste G1–G5 sobre esta medición (`iter-82`)
 
@@ -126,8 +126,24 @@ El benchmark sintético de lectura de RAM (`scripts/bench_ram_bw.py`, Xeon E5-26
 arrays; la tasa efectiva de 40,3 GB/s es 1,5–1,8× la lectura sintética porque el tráfico de
 peor caso no modela la reutilización de expertos dentro de un lote (`S-79`).
 
-Qwen4-35B-A3B: descarga de la parte 1 Q3_K_XL y de la tabla n-gram Q8_0 en curso; sin
-medición real todavía (`AUDIT_ITER82.md §5`).
+### Perfil `high` — Qwen4-35B-A3B medido con tabla PLE en SSD (`iter-82`)
+
+`Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf` (18 772 705 568 B) +
+`ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf` (21 760 487 616 B) como `--ple` (`= --shard`),
+`--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU`, `llama-server` LM Studio
+2.89.0 CUDA 13, 2× RTX 3060 12 GiB, `-c 8192`, 2081 tokens. Log:
+`evidence/iter82-qwen4-real.log`.
+
+| Configuración | Predicho (`moev placement`) | Medido |
+| --- | --- | --- |
+| 2 GPUs 24 GiB, `n_cpu_moe=0` | TTFT 1 394 ms; VRAM total 19 047 MiB; RAM 20 811 MiB | TTFT 2 943,7 ms (×2,11); VRAM total 19 060 MiB (+0,1 %); RAM WS 17 766,7 / privada 19 565,0 MiB; decode 6,35–36,97 tok/s; carga 46 s |
+| 1 GPU 12 GiB, `n_cpu_moe=17`, `moe-cache-mib=256` | TTFT 9 602 ms; VRAM total 13 625 MiB (`fits=false`); RAM 26 489 MiB | TTFT 28 643,4 ms (×2,98); VRAM 12 310 MiB (cupo igual); RAM WS 16 413,4 / privada 13 923,4 MiB; decode 8,49–8,74 tok/s; carga 25 s |
+
+Lectura: cuello bien clasificado (`gpu_compute` a 24 GiB, `ram_bandwidth` a 12 GiB) y
+presupuestos de memoria conservadores o exactos; el TTFT del perfil (calibrado con
+Qwen3-30B-A3B) no se transfiere a Qwen4; el modelo no predice decode ni SSD/PLE.
+`llama-server` ignora el bloque MTP `blk.40` y manda la conv depthwise de capa 1 a CPU.
+La tabla PLE queda soportada por la CLI y el backend; el rendimiento de SSD no se aisló.
 
 ## Verificación de requisitos antes de descargar (bootstrap.sh)
 

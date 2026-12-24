@@ -1,6 +1,6 @@
 # ADR-029 — Modelo de coste del planner (G1–G5): RAM, baseline GPU, mmap y TTFT
 
-- **Estado:** aceptado (`iter-82`, 2026-12-24).
+- **Estado:** aceptado (`iter-82`, 2026-12-24); validado con Qwen3-30B-A3B y medido con Qwen4-35B-A3B (cuello y memoria se sostienen; TTFT no transferible sin recalibrar).
 - **Contexto:** la medición real de `iter-81` (`evidence/iter81-placement-real.log`) mostró que
   `PLAN1` acierta la VRAM por bytes, pero subestima la RAM del host y no predice el TTFT
   cuando hay expertos en CPU: con Qwen3-30B-A3B Q4_K_M en 2× RTX 3060 12 GiB, el Plan A
@@ -43,7 +43,21 @@
     reutilización de expertos en un lote (`S-79`).
   - `PLAN1` sigue siendo un compromiso de colocación, no un recibo de ejecución; el blow-up
     del TTFT solo se predice con el perfil de hardware y el tamaño de prompt dados.
+- **Validación Qwen4-35B-A3B (`evidence/iter82-qwen4-real.log`):** parte 1 Q3_K_XL +
+  `ngram-Q8_0` como `--ple` (`--lazy-mode on`, `-ot per_layer_token_embd=CPU`), 2081 tokens:
+  - 24 GiB (2 GPU, `n_cpu_moe=0`): cuello `gpu_compute`; TTFT 2 943,7 ms vs 1 394 ms
+    (+111,2 %); VRAM total 19 060 vs 19 047 MiB (+0,1 %); RAM privada 19 565 vs 20 811 MiB
+    (−6,0 %); decode 6,35–36,97 tok/s.
+  - 12 GiB (`n_cpu_moe=17`, `moe-cache-mib=256`): cuello `ram_bandwidth`; TTFT 28 643,4 ms
+    vs 9 602 ms (+198,3 %); tasa efectiva implícita 13,52 GB/s vs 40,323 GB/s; VRAM 12 310
+    vs 13 625 MiB (plan `fits=false`, cupo igual); RAM WS 16 413,4 y privada 13 923,4 vs
+    26 489 MiB; decode 8,49–8,74 tok/s.
+  - Conclusión: la dirección del cuello y los presupuestos de memoria se sostienen; el perfil
+    GPU/RAM de `iter81_node` está calibrado con Qwen3-30B-A3B y no da TTFT cuantitativo para
+    Qwen4 (capas híbridas, fallback CPU de conv, splits multi-GPU, PLE perezosa y decode no
+    modelados). Recalibrar por arquitectura antes de usar el TTFT de Qwen4 como predicción.
 - **Evidencia:** `evidence/iter82-cost-model.log`, `evidence/iter82-ram-bw.log`,
-  `evidence/iter81-placement-real.log`, tests `coste_iter81_plan_a_23_59_s_y_plan_b_1_25_s`,
-  `coste_rechaza_perfil_o_expertos_incoherentes`, `cost_inputs_y_estimacion_12gb_vs_24gb` y
-  `gguf_v3_lee_metadatos_tensores_y_tamanos`.
+  `evidence/iter82-qwen4-real.log`, `evidence/iter81-placement-real.log`, tests
+  `coste_iter81_plan_a_23_59_s_y_plan_b_1_25_s`, `coste_rechaza_perfil_o_expertos_incoherentes`,
+  `cost_inputs_y_estimacion_12gb_vs_24gb`, `gguf_v3_lee_metadatos_tensores_y_tamanos` y
+  `gguf_lee_shard_ple_secundario_sin_arquitectura`.

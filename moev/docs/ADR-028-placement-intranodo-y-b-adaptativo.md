@@ -43,4 +43,4 @@
   (`scripts/sim_iter81_b_adaptive.py`, `scripts/measure_placement_llamaserver.py`).
 - Costes/limitaciones: el plan sobreestima el rendimiento cuando hay offload a CPU y
   subestima la RAM del host; `MUT-L2` no mide `alpha` real de un draft; Qwen4-35B
-  (PLE/SSD) sigue sin parte 2/2 y sin medición.
+  (PLE/SSD) seguía sin parte 2/2 y sin medición en `iter-81` (medido en `iter-82`).
