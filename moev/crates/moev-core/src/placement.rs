@@ -472,7 +472,7 @@ pub fn hex_encode(bytes: &[u8]) -> String {
 /// utilidades que devuelven el error del núcleo).
 impl From<PlacementError> for CoreError {
     fn from(e: PlacementError) -> Self {
-        CoreError::BrokenChain(format!("placement: {e}"))
+        Self::BrokenChain(format!("placement: {e}"))
     }
 }
 

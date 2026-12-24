@@ -67,7 +67,7 @@ impl core::fmt::Display for GgufError {
 impl std::error::Error for GgufError {}
 
 /// Valor de metadato que el planificador necesita.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MetaValue {
     /// Entero sin signo.
     U64(u64),
@@ -120,7 +120,7 @@ pub struct GgufTensor {
 }
 
 /// Cabecera `GGUF` resuelta para el planificador.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GgufHeader {
     /// Versión del formato (2 o 3).
     pub version: u32,
@@ -165,42 +165,34 @@ pub struct GgufHeader {
 #[must_use]
 pub const fn ggml_type_layout(ty: u32) -> Option<(u64, u64)> {
     match ty {
-        0 => Some((1, 4)),      // F32
-        1 => Some((1, 2)),      // F16
-        2 => Some((32, 18)),    // Q4_0
-        3 => Some((32, 20)),    // Q4_1
-        6 => Some((32, 22)),    // Q5_0
-        7 => Some((32, 24)),    // Q5_1
-        8 => Some((32, 34)),    // Q8_0
-        9 => Some((32, 36)),    // Q8_1
-        10 => Some((256, 84)),  // Q2_K
-        11 => Some((256, 110)), // Q3_K
-        12 => Some((256, 144)), // Q4_K
-        13 => Some((256, 176)), // Q5_K
-        14 => Some((256, 210)), // Q6_K
-        15 => Some((256, 292)), // Q8_K
-        16 => Some((256, 66)),  // IQ2_XXS
-        17 => Some((256, 74)),  // IQ2_XS
-        18 => Some((256, 98)),  // IQ3_XXS
-        19 => Some((256, 50)),  // IQ1_S
-        20 => Some((32, 18)),   // IQ4_NL
-        21 => Some((256, 110)), // IQ3_S
-        22 => Some((256, 82)),  // IQ2_S
-        23 => Some((256, 136)), // IQ4_XS
-        24 => Some((1, 1)),     // I8
-        25 => Some((1, 2)),     // I16
-        26 => Some((1, 4)),     // I32
-        27 => Some((1, 8)),     // I64
-        28 => Some((1, 8)),     // F64
-        29 => Some((256, 56)),  // IQ1_M
-        30 => Some((1, 2)),     // BF16
-        34 => Some((256, 54)),  // TQ1_0
-        35 => Some((256, 66)),  // TQ2_0
-        39 => Some((32, 17)),   // MXFP4
-        40 => Some((64, 36)),   // NVFP4
-        41 => Some((128, 18)),  // Q1_0
-        42 => Some((64, 18)),   // Q2_0
-        43 => Some((1, 1)),     // F8_E4M3
+        0 | 26 => Some((1, 4)),      // F32, I32
+        1 | 25 | 30 => Some((1, 2)), // F16, I16, BF16
+        2 | 20 => Some((32, 18)),    // Q4_0, IQ4_NL
+        3 => Some((32, 20)),         // Q4_1
+        6 => Some((32, 22)),         // Q5_0
+        7 => Some((32, 24)),         // Q5_1
+        8 => Some((32, 34)),         // Q8_0
+        9 => Some((32, 36)),         // Q8_1
+        10 => Some((256, 84)),       // Q2_K
+        11 | 21 => Some((256, 110)), // Q3_K, IQ3_S
+        12 => Some((256, 144)),      // Q4_K
+        13 => Some((256, 176)),      // Q5_K
+        14 => Some((256, 210)),      // Q6_K
+        15 => Some((256, 292)),      // Q8_K
+        16 | 35 => Some((256, 66)),  // IQ2_XXS, TQ2_0
+        17 => Some((256, 74)),       // IQ2_XS
+        18 => Some((256, 98)),       // IQ3_XXS
+        19 => Some((256, 50)),       // IQ1_S
+        22 => Some((256, 82)),       // IQ2_S
+        23 => Some((256, 136)),      // IQ4_XS
+        24 | 43 => Some((1, 1)),     // I8, F8_E4M3
+        27 | 28 => Some((1, 8)),     // I64, F64
+        29 => Some((256, 56)),       // IQ1_M
+        34 => Some((256, 54)),       // TQ1_0
+        39 => Some((32, 17)),        // MXFP4
+        40 => Some((64, 36)),        // NVFP4
+        41 => Some((128, 18)),       // Q1_0
+        42 => Some((64, 18)),        // Q2_0
         _ => None,
     }
 }
@@ -208,6 +200,7 @@ pub const fn ggml_type_layout(ty: u32) -> Option<(u64, u64)> {
 /// Bytes por elemento (redondeado hacia arriba) de un tipo `ggml`; `None` si
 /// el tipo es desconocido.
 #[must_use]
+#[allow(clippy::cast_precision_loss)]
 pub fn ggml_bytes_per_element(ty: u32) -> Option<f64> {
     ggml_type_layout(ty).map(|(blck, size)| size as f64 / blck as f64)
 }

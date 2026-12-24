@@ -50,7 +50,7 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
             "--model" => o
                 .models
                 .push(PathBuf::from(it.next().ok_or("--model requiere ruta")?)),
-            "--id" => o.id = it.next().ok_or("--id requiere valor")?.clone(),
+            "--id" => o.id.clone_from(it.next().ok_or("--id requiere valor")?),
             "--vram-gib" => o.vram_gib = num("--vram-gib", it.next())?,
             "--ram-gib" => o.ram_gib = num("--ram-gib", it.next())?,
             "--reserve-mib" => o.reserve_mib = num("--reserve-mib", it.next())?,

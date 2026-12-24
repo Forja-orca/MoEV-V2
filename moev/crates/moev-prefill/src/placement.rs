@@ -13,7 +13,7 @@
 //! La decisión es determinista y produce un `PLAN1`
 //! (`moev_core::placement::PlacementPlan`) cuyo hash se puede recomputar.
 //! Límites: el modelo de coste de VRAM es una cota de bytes (sin medir
-//! fragmentación real ni el estado fijo DeltaNet, que debe ir en
+//! fragmentación real ni el estado fijo `DeltaNet`, que debe ir en
 //! `reserve_vram_bytes`); el plan no ejecuta el motor ni prueba recepción por
 //! capa.
 
@@ -332,15 +332,17 @@ pub fn summarize_model(headers: &[GgufHeader]) -> Result<ModelSummary, PlanError
     }
     let mut ple_layers = primary.ple_layers.clone();
     if ple_layers.is_empty() && ple_table_bytes > 0 {
-        ple_layers.push(if block_count > 1 { 1 } else { 0 });
+        ple_layers.push(u16::from(block_count > 1));
     }
     // KV: solo las capas de atención completa del modelo principal (sin MTP).
     let nextn = u16::try_from(primary.nextn_predict_layers).unwrap_or(0);
     let active_layers = usize::from(block_count.saturating_sub(nextn));
-    let full_attn_layers = match &primary.recurrent_layers {
-        Some(rec) => rec.iter().take(active_layers).filter(|r| !**r).count(),
-        None => active_layers,
-    };
+    let full_attn_layers = primary
+        .recurrent_layers
+        .as_ref()
+        .map_or(active_layers, |rec| {
+            rec.iter().take(active_layers).filter(|r| !**r).count()
+        });
     let (kv_f16, kv_q8) = match (
         primary.head_count_kv,
         primary.key_length,
@@ -573,7 +575,7 @@ pub fn plan_intranode(
     Ok(plan)
 }
 
-fn ram_check(need: u64, budget: u64) -> Result<(), PlanError> {
+const fn ram_check(need: u64, budget: u64) -> Result<(), PlanError> {
     if budget > 0 && need > budget {
         return Err(PlanError::InsufficientRam {
             need_bytes: need,
@@ -747,7 +749,7 @@ mod tests {
         assert!(p.lazy_ple);
         assert_eq!(p.ple_bytes_per_token, 2_176);
         assert_eq!(p.experts_ram_layers(), 0);
-        assert!(p.moe_cache_mib == 0);
+        assert_eq!(p.moe_cache_mib, 0);
         assert!(p.vram_planned_bytes <= budget.vram_bytes);
         assert_eq!(
             p.layers[1] & (LAYER_MEDIUM_DENSE_VRAM | LAYER_MEDIUM_PLE_SSD),
