@@ -1,0 +1,74 @@
+== iter-79 gates (UTC 2026-12-24T00:38:07Z) ==
+== cargo fmt --all --check
+FMT_EXIT=0
+== cargo check --locked -p moev-core --no-default-features
+    Checking moev-core v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.76s
+CORE_NODEFAULT_EXIT=0
+== cargo check --locked -p moev-node --no-default-features
+    Checking moev-node v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-node)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.31s
+NODE_NODEFAULT_EXIT=0
+== cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+    Checking moev-desktop v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-desktop)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.71s
+CLIPPY_WORKSPACE_EXIT=0
+== cargo test --locked -p moev-core -p moev-gateway -p moev-node -p moev-prefill --profile ci-debug
+test result: ok. 94 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.09s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.73s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 79 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.40s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+TESTS_EXIT=0
+SUITES=27 PASSED=272 FAILED=0
+test correctness::tests::correctness_aucc1_umbral_firmas_y_codec_estricto ... ok
+test credit::correctness_tests::liquidacion_correctness_doble_entrada_tope_y_aupc1 ... ok
+test iter79_correctness_exige_mayoria_estricta ... ok
+test iter79_recovery_aucc1_sin_aupc1_al_reiniciar ... ok
+test iter79_correctness_e2e_3_de_5_certifica_paga_y_negativos ... ok
+== python scripts
+VERIFY_PHYSICS_EXIT=0
+VERIFY_PHYSICS_PASS
+CALC_ONPATH_EXIT=0
+CALC_ONPATH_PASS
+SIM_RPC_EXIT=0
+wan_derp_120ms   tensor       1.0    175.0  20676.5   99.2    0.05 95251.7     6.13 cuello_red
+SIM_EXIT=0
+=== 17. Certificado de correctness AUCC1/AUPC1 y muestreo MCP (iter-79) ===
+correctness: cu=40,000 × 10 % × 3 verificadores = 12,000 mCU (4,000/verificador); integridad=8,000; fondo=4,000; retenido=24,000 conservado
+crisis correctness (deseo=200.000 > fondo=4,000): tope=4,000, capped=True, deuda=0
+chunks=33, malos=1, calls=1: P(detectar)=3.0 %
+chunks=33, malos=1, calls=5: P(detectar)=15.2 %
+chunks=33, malos=1, calls=10: P(detectar)=30.3 %
+chunks=33, malos=1, calls=33: P(detectar)=100.0 %
+chunks=33, malos=5, calls=1: P(detectar)=15.2 %
+chunks=33, malos=5, calls=5: P(detectar)=58.6 %
+chunks=33, malos=5, calls=10: P(detectar)=85.8 %
+chunks=33, malos=5, calls=33: P(detectar)=100.0 %
+
+SIMULATE_UNTRUSTED_WORLD_PASS
+SIMULATE_UNTRUSTED_WORLD_PASS
+SIM_O_EXIT=0
+SIMULATE_UNTRUSTED_WORLD_PASS

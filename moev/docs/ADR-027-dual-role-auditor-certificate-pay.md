@@ -241,6 +241,82 @@ multi-llamada (`MCP`).
   `≥ threshold` verificadores coluden, el pool no lo ve. TEE real = roadmap
   `iter-79+`.
 
+## Addendum `iter-79` — cableado `MCP`→gateway (`AUCT1`/`AUCV1`/`AUCC1`/`AUPC1`) y umbral default `3`
+
+`iter-79` cierra el P1 de la revisión de `iter-78` (la beta `MCP` no estaba
+cableada como servicio) sin fingir verificación con pesos reales ni TEE.
+
+### 1. Tipos y persistencia (`kind = 10..13`)
+
+- `AUCT1` (`kind = 12`, `KIND_AUDIT_TRACE`): traza `MCP` comprometida y
+  validada por el gateway (`trace_id`, `receipt_hash`, `receipt_ts_secs`,
+  `accused_node_id`, `chunk_tokens`, `calls`, `top_k`, `model_id`,
+  `created_ts_secs`, `claims[]`). El gateway **recalcula** `TraceCommitment`
+  (`from_claims`), valida geometría/`TOPLOC` y deriva `trace_id`; no acepta
+  una raíz opaca. Límites: `1024` chunks, `2 MiB` de blob, `10.000` trazas.
+- `AUCV1` (`kind = 11`, `KIND_AUDIT_CORRECTNESS_VERDICT`, 162 B): veredicto
+  firmado por verificador (`Valid`/`Mismatch`, `overlap_mille`,
+  `chunks_checked == sample_size`, `ts_secs`) atado a `trace_id`,
+  `receipt_hash` y acusado; disjunción obligatoria.
+- `AUCC1` (`kind = 10`, `KIND_AUDIT_CORRECTNESS_CERTIFICATE`, ≤ `10.545 B`):
+  certificado agregado con `≥ umbral` verificadores distintos `Valid` (firmas
+  Ed25519 estrictas, misma traza, `chunks_checked` y acusado);
+  `certificate_id = BLAKE3(encode())`; `GET
+  /v1/audit/correctness/certificate/{trace_id}` (auth, `ETag`, caché
+  inmutable).
+- `AUPC1` (`kind = 13`, `KIND_AUDIT_CORRECTNESS_PAYOUT`): liquidación de
+  correctness con el mismo fondo y tope duro que `AUPA1`, tasa
+  `CORRECTNESS_REWARD_MILLE = 100` (`10 %` del CU auditado por verificador),
+  dedup separado por `certificate_id` y `receipt_hash` (un receipt puede
+  cobrar integridad y correctness).
+
+### 2. Flujo y quórum
+
+- `POST /v1/audit/correctness/commit`: exige `audit_auditor_pubkeys` no vacío
+  y umbral con **mayoría estricta** (`threshold × 2 > claves autorizadas`),
+  receipt propio en memoria, `model_id` igual al del receipt, ventana de
+  fraude de 24 h, `calls` `1..=64`, `top_k` `1..=256`, `chunk_tokens`
+  `1..=32768`, claims consecutivos (`start = i·chunk_tokens`, no finales
+  llenos). Idempotente por `trace_id`.
+- La muestra la sirve el gateway: `GET
+  /v1/audit/correctness/sample/{trace_id}` (o `/work` con trazas sin
+  certificado dentro de 24 h, máx. 64) devuelve `calls` índices
+  `select_chunks(root, receipt_hash, calls, chunk_count)` con apertura RFC
+  6962 y `TOPLOC` JSON. El rico no elige la muestra.
+- `POST /v1/audit/correctness/verdict`: clave registrada para el
+  `auditor_node_id`, firma Ed25519 estricta, ventana de fraude en `ts_secs`,
+  `chunks_checked == sample_size`, `Valid ⇒ overlap_mille ≥ 750`
+  (`TopLocTolerance`), dedup `(trace_id, auditor_node_id)`; `Mismatch` se
+  persiste pero no suma ni paga; traza ya certificada → 400. Al alcanzar el
+  umbral, el gateway agrega `AUCC1`, lo persiste y liquida `AUPC1`.
+- **Umbral default `3`** (`AUDIT_CERT_DEFAULT_THRESHOLD`), configurable
+  `2..=64`; el operador puede fijar `2` si solo tiene dos auditores. Para
+  correctness el umbral debe ser mayoría estricta (`3-de-5`, no `5-de-5`: con
+  un verificador caído no habría certificado). `2-de-5` puede tener quórums
+  disjuntos (`2q − N > f` no se cumple con `N = 5, q = 2, f = 1`).
+- Recovery: `recover_pending_correctness_payouts` en `build_router`, on-read
+  en `GET …/correctness/certificate/{trace_id}` y replay de `AUCC1`; mismo
+  `settlement_lock` y `audit_fund_ledger_strict` (ahora también aplica
+  `AUPC1`); `/v1/audit/status` publica umbral, mayoría estricta, contadores
+  `audit_traces_persisted`, `audit_correctness_{verdicts,certificates,payouts}_persisted`,
+  `audit_correctness_payouts_recovered`, `audit_correctness_paid_total_milli`,
+  `auditor_correctness_balances_milli` y `audit_correctness_reward_per_mille`.
+- Contabilidad: `audit_fund_retained = remaining + paid_total +
+  paid_correctness_milli`; `paid_correctness_milli = Σ
+  correctness_balances_milli`; el fondo sigue siendo el `3 %` retenido y no
+  se emite CU nuevo.
+
+### 3. Límites de `AUCC1`
+
+`AUCC1` prueba que `≥ umbral` verificadores registrados re-ejecutaron la
+muestra determinista y sus huellas `TOPLOC` coincidieron dentro de
+tolerancia. **No** prueba decode/sampling, ni chunks no muestreados, ni la
+identidad del modelo sin confiar en receipt/pesos, ni Art. 14/seguro; con `≥
+umbral` verificadores coludidos no se detecta. TEE real se difiere a
+`iter-80` (sin hardware TEE en CI; `ADR-025` prohíbe simular atestación).
+Soak 24 h: wrapper `scripts/soak_24h.sh` entregado; la ejecución de 24 h no
+se hace en CI (límite 6 h/job).
+
 ## Consecuencias y límites honestos (`iter-76`)
 
 - No cambia la ruta on-path ni el consenso (`moev-consensus` intacto).

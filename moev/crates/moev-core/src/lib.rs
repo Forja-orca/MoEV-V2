@@ -15,6 +15,7 @@ pub mod audit;
 /// Clúster como unidad económica (`ADR-023`, `iter-56c`: `ClusterReceipt`, Merkle, `kind=3`).
 pub mod cluster;
 pub mod committee;
+pub mod correctness;
 /// Crédito de inferencia (CU) y asignación por perfil (Entregable 5, §8).
 pub mod credit;
 /// Beacon público `drand quicknet` (BLS12-381 RFC 9380 + codec `DRND1`, `PR-K`).

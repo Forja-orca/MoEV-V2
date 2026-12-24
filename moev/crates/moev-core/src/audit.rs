@@ -32,6 +32,9 @@ pub const AUDIT_RECORD_MAGIC: &[u8; 5] = b"AUDV1";
 pub const AUDIT_CERT_MAGIC: &[u8; 5] = b"AUDC1";
 /// Mínimo de auditores disjuntos para un certificado válido (`2-de-N` como mínimo).
 pub const AUDIT_CERT_MIN_AUDITORS: usize = 2;
+/// Umbral por defecto de certificados (`3-de-5`, mayoría estricta; `iter-79`).
+/// El operador puede fijar `2` si solo tiene dos auditores configurados.
+pub const AUDIT_CERT_DEFAULT_THRESHOLD: usize = 3;
 /// Máximo de veredictos admitidos en un certificado (cota `DoS` de decodificación).
 pub const MAX_CERT_VERDICTS: usize = 64;
 /// Tamaño fijo de un veredicto serializado en `AUDC1` (122 B).

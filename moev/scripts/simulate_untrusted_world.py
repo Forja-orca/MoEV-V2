@@ -2,7 +2,7 @@
 """Simulaciones matemáticas, físicas y adversariales para MoEV en un mundo no confiable.
 
 Deterministic, seeded, zero third-party deps, no `assert` statements (safe under `python -O`).
-Modela 16 dominios críticos verificados por las auditorías iter-63..78:
+Modela 17 dominios críticos verificados por las auditorías iter-63..79:
   1. Speculative decoding exacto (Leviathan et al. 2023) vs aproximación ingenua 1+k*alpha
      y ahorro de ancho de banda DISCO (KAIST, Oct 2026) sobre WAN heterogénea.
   2. Verificación híbrida TOPLOC (arXiv:2501.16007) + VeriLLM OHV (arXiv:2509.24257):
@@ -22,6 +22,10 @@ Modela 16 dominios críticos verificados por las auditorías iter-63..78:
   14-15. Economía y liquidación del fondo de auditoría (ADR-027, iter-76/77).
   16. Recovery `AUDC1`→`AUPA1` (crash entre appends, startup/on-read, idempotencia)
      y coste/validez del prefill multi-llamada (`MCP`, iter-78) con atención causal.
+  17. Certificado de correctness `AUCC1`/`AUPC1` (iter-79): umbral 3-de-5 con
+     mayoría estricta, pago 10 % del CU auditado por verificador `Valid`, tope
+     duro, doble entrada extendida y probabilidad hipergeométrica de detección
+     por muestreo determinista de chunks.
 """
 
 from __future__ import annotations
@@ -754,6 +758,83 @@ def sim_audit_recovery_and_multicall() -> None:
         check(p3 < p2 * 0.5, "3-de-5 reduce el riesgo de quórum malo >2×")
 
 
+def sim_correctness_certificate() -> None:
+    print("\n=== 17. Certificado de correctness AUCC1/AUPC1 y muestreo MCP (iter-79) ===")
+    # Modelo declarado (no es una medición). Mismos números que los tests Rust
+    # `iter79_correctness_e2e_3_de_5_certifica_paga_y_negativos` y
+    # `iter79_recovery_aucc1_sin_aupc1_al_reiniciar`.
+    gross = 800_000
+    retained = gross * 30 // 1_000  # 3 % de auditoría
+    check(retained == 24_000, "fondo de auditoría 24.000 mCU")
+
+    def settle(cu: int, n: int, fund: int) -> tuple[int, int, bool]:
+        per_des = cu * 100 // 1_000
+        des = per_des * n
+        total = min(des, fund)
+        per = total // n if n else 0
+        return per * n, per, total < des
+
+    cu = 40_000
+    chunks, calls, threshold, keys = 3, 2, 3, 5
+    check(threshold * 2 > keys, "umbral 3-de-5 = mayoría estricta")
+    sample = min(calls, chunks)
+    check(sample == 2, "muestra = 2 chunks de 3")
+    fund = retained
+    valid = 0
+    certs = 0
+    for _ in range(2):
+        valid += 1
+        if valid >= threshold:
+            certs += 1
+    check(valid == 2 and certs == 0, "2 veredictos Valid no alcanzan umbral 3")
+    # Un Mismatch no suma ni paga; el 3.er Valid certifica y liquida.
+    valid += 1
+    total_corr, per_corr, capped_corr = settle(cu, valid, fund)
+    fund -= total_corr
+    certs += 1
+    check(
+        certs == 1 and total_corr == 12_000 and per_corr == 4_000 and not capped_corr,
+        "AUPC1 3×4.000",
+    )
+    check(fund == 12_000, "fondo tras correctness")
+    # Un AUDC1 de integridad sobre el mismo receipt cobra aparte del mismo fondo.
+    total_int, per_int, capped_int = settle(cu, 2, fund)
+    fund -= total_int
+    check(total_int == 8_000 and per_int == 4_000 and not capped_int, "AUPA1 coexiste con AUPC1")
+    paid_total = total_corr + total_int
+    check(fund == 4_000 and fund + paid_total == retained, "doble entrada extendida conserva")
+    print(
+        f"correctness: cu={cu:,} × 10 % × {threshold} verificadores = {total_corr:,} mCU "
+        f"({per_corr:,}/verificador); integridad={total_int:,}; fondo={fund:,}; "
+        f"retenido={retained:,} conservado"
+    )
+    # Tope duro y sin deuda si el deseo supera el fondo (500.000 → 4 × 50.000).
+    total_cap, per_cap, capped = settle(500_000, 4, fund)
+    cap_fund = fund
+    check(capped and total_cap == cap_fund and per_cap == cap_fund // 4 and cap_fund >= 0, "tope duro correctness sin deuda")
+    print(
+        f"crisis correctness (deseo=200.000 > fondo={cap_fund:,}): tope={total_cap:,}, "
+        f"capped={capped}, deuda=0"
+    )
+
+    # Detección por muestreo determinista de chunks (hipergeométrica, sin reemplazo):
+    # el rico no elige la muestra; `select_chunks(root, receipt_hash, calls, n)`.
+    n_chunks = 33
+    for bad_chunks in (1, 5):
+        for c in (1, 5, 10, 33):
+            p_detect = 1.0 - math.comb(n_chunks - bad_chunks, c) / math.comb(n_chunks, c)
+            print(
+                f"chunks={n_chunks}, malos={bad_chunks}, calls={c}: "
+                f"P(detectar)={p_detect * 100:.1f} %"
+            )
+            if bad_chunks == 1:
+                check(abs(p_detect - c / n_chunks) < 1e-12, "1 malo: detección exacta c/33")
+    p1 = 1.0 - math.comb(28, 5) / math.comb(33, 5)
+    p2 = 1.0 - math.comb(28, 10) / math.comb(33, 10)
+    check(abs(p1 - 0.5859) < 0.001 and abs(p2 - 0.8582) < 0.001, "detección 5/33 y 10/33")
+    check(p1 < 0.6 and p2 < 0.9, "muestreo parcial no garantiza detección")
+
+
 def main() -> int:
     sim_speculative_and_disco()
     sim_toploc_verillm()
@@ -771,6 +852,7 @@ def main() -> int:
     sim_dual_role_audit_economics()
     sim_audit_fund_settlement()
     sim_audit_recovery_and_multicall()
+    sim_correctness_certificate()
     print("\nSIMULATE_UNTRUSTED_WORLD_PASS")
     return 0
 

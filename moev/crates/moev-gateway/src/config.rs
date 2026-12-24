@@ -222,7 +222,7 @@ impl Default for GatewayConfig {
             node_role: moev_core::role::NodeRole::Inference,
             node_id: 1,
             audit_auditor_pubkeys: std::collections::BTreeMap::new(),
-            audit_certificate_threshold: moev_core::audit::AUDIT_CERT_MIN_AUDITORS,
+            audit_certificate_threshold: moev_core::audit::AUDIT_CERT_DEFAULT_THRESHOLD,
             cluster_coordinator_pubkey: None,
             cluster_worker_pubkeys: std::collections::BTreeMap::new(),
             drand_relays: Vec::new(),

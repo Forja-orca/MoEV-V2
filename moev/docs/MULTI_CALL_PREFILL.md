@@ -82,3 +82,45 @@ Referencias de la iteración: `TopLoc` (arXiv:2501.16007), `VeriLLM`
 no es un término acuñado en la literatura indexada; el diseño `MCP` combina
 commit-before-challenge y verificación por re-ejecución de prefill con
 huellas tolerantes.
+
+## 6. Cableado al gateway (`iter-79`: `AUCT1`/`AUCV1`/`AUCC1`/`AUPC1`)
+
+La beta deja de ser solo librería: `moev-gateway` depende de `moev-prefill`
+y expone el ciclo completo.
+
+- **`AUCT1` (`kind = 12`)**: el rico envía `POST
+  /v1/audit/correctness/commit` con `receipt_hash_hex`, `model_id`,
+  `chunk_tokens`, `calls`, `top_k` y `claims[]` (cada uno con `index`,
+  `start`, `len`, `dim`, `entries[]` `TOPLOC` y `digest_hex`). El gateway
+  valida receipt/modelo/ventana, geometría (`start = i·chunk_tokens`,
+  no-finales llenos, último `1..=chunk_tokens`), `TOPLOC` autoconsistente,
+  recalcula `TraceCommitment::from_claims` y `trace_id`, y persiste el
+  registro binario estricto (límites `1024` chunks, `2 MiB` de blob,
+  `10.000` trazas). `POST` repetido es idempotente por `trace_id`.
+- **Muestra**: `GET /v1/audit/correctness/sample/{trace_id}` y `GET
+  /v1/audit/correctness/work` sirven `calls` índices deterministas
+  (`select_chunks`) con `ChunkOpening` (claim + `audit_path` RFC 6962) en
+  JSON; la muestra **no** la elige el rico.
+- **`AUCV1` (`kind = 11`)**: `POST /v1/audit/correctness/verdict` acepta
+  veredictos `Valid`/`Mismatch` firmados por claves registradas en
+  `audit_auditor_pubkeys`, con `overlap_mille`, `chunks_checked ==
+  sample_size`, ventana de fraude y dedup `(trace_id, auditor_node_id)`;
+  `Valid` exige `overlap_mille ≥ 750` (`TopLocTolerance`).
+- **`AUCC1` (`kind = 10`) + `AUPC1` (`kind = 13`)**: al llegar al umbral
+  (default `3`, mayoría estricta `threshold × 2 > claves`) el gateway agrega
+  el certificado, lo persiste y paga `10 %` del CU auditado por verificador
+  desde el mismo fondo del `3 %` con tope duro y dedup propio. `GET
+  /v1/audit/correctness/certificate/{trace_id}` devuelve `AUCC1` con `ETag` y
+  caché inmutable.
+- **Detección por muestreo** (hipergeométrica sin reemplazo, `n = 33`): con
+  1 chunk malo, `calls = 1/5/10` detecta `3,0 % / 15,2 % / 30,3 %` (exacto
+  `c/33`); con 5 malos, `15,2 % / 58,6 % / 85,8 %` (`calls = 33` → `100 %`).
+  El muestreo reduce coste, no garantiza detección.
+- **Límite vigente**: el E2E usa activaciones sintéticas; sigue sin medirse
+  re-ejecución con pesos reales/GPU ni detectarse colusión `≥ threshold`.
+
+Referencias añadidas en `iter-79`: `TensorCommitments` (arXiv:2602.12630),
+`Canonifier` (arXiv:2612.08359), `Towards Verifiable AI` (arXiv:2603.19025),
+`The Honest Quorum Problem` (arXiv:2607.16109), `TEE.Fail` (IEEE 2026),
+`DDRop` (ACM CCS 2026), `AFTUNE` (USENIX Security 2026), «Attested Code,
+Unattested Behavior» (COLM 2026), RFC 9334 (RATS).

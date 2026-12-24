@@ -214,3 +214,31 @@ Modelo declarado (no es una medición), mismos números que el test Rust
   `f = 0,2`, `P(quórum malo)` es `26,3 %` en `2-de-5` y `5,8 %` en `3-de-5`;
   con `f = 0,3`, `47,2 %` vs `16,3 %`. Refuerza recomendar `3-de-5` en
   producción (el default `2` del gateway se conserva por compatibilidad).
+
+## 17. Certificado de correctness `AUCC1`/`AUPC1` y muestreo `MCP` (`iter-79`)
+
+Modelo declarado (no es una medición), mismos números que los tests Rust
+`iter79_correctness_e2e_3_de_5_certifica_paga_y_negativos` y
+`iter79_recovery_aucc1_sin_aupc1_al_reiniciar` y el dominio 17 de
+`scripts/simulate_untrusted_world.py` (17 dominios).
+
+- **Pago correctness y coexistencia**: fondo `24.000 mCU` (bruto `800.000`,
+  fee `5 %`, auditoría `3 %`); `cu = 40.000 mCU`; 3 chunks, `calls = 2`
+  (muestra 2), umbral `3` de 5 con mayoría estricta (`3×2 > 5`). 2 veredictos
+  `Valid` → sin certificado; 3.º `Valid` → `AUCC1` + `AUPC1` `3 × 4.000 =
+  12.000 mCU` (`4.000` por verificador); un `AUDC1` de integridad sobre el
+  mismo receipt cobra aparte `2 × 4.000 = 8.000 mCU`; fondo restante `4.000`;
+  `retenido (24.000) = disponible (4.000) + integridad (8.000) + correctness
+  (12.000)` y `pagado correctness = Σ saldos correctness`.
+- **Tope duro sin deuda**: deseo `4 × 50.000 = 200.000 mCU` sobre fondo
+  `4.000` → pago `4.000`, `capped = True`, `deuda = 0`.
+- **Detección por muestreo determinista de chunks** (hipergeométrica sin
+  reemplazo, `n = 33` chunks; el rico no elige la muestra):
+  - 1 chunk malo: `calls = 1/5/10/33` → `3,0 % / 15,2 % / 30,3 % / 100,0 %`
+    (exacto `c/33`).
+  - 5 chunks malos: `calls = 1/5/10/33` → `15,2 % / 58,6 % / 85,8 % /
+    100,0 %`. El muestreo parcial **no** garantiza detección.
+- **Soak 24 h**: `scripts/soak_24h.sh` escribe checkpoint JSONL, log y
+  manifest (`full_24h` solo si exit 0 y `elapsed ≥ 86.400 s`); en esta
+  iteración solo se verifican `bash -n`, el rechazo sin API key (exit 2) y el
+  manifest de un smoke con error (exit 1, `full_24h = false`).

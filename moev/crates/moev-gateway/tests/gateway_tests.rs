@@ -1074,7 +1074,11 @@ fn iter76_rol_auditor_y_config_de_certificados_fail_closed() {
     assert_eq!(cfg.node_role, NodeRole::Auditor);
     assert!(!cfg.node_role.can_infer());
     assert!(cfg.node_role.can_audit());
-    assert_eq!(cfg.audit_certificate_threshold, 2);
+    assert_eq!(
+        cfg.audit_certificate_threshold,
+        moev_core::audit::AUDIT_CERT_DEFAULT_THRESHOLD
+    );
+    assert_eq!(cfg.audit_certificate_threshold, 3);
 
     // Rol auditor con backend_url: rechazado fail-closed.
     let err = GatewayConfig::load_from_str(
@@ -4241,4 +4245,985 @@ async fn post_cluster_receipt_verifica_claves_rechaza_merkle_cero_y_replay() {
     assert_eq!(replay_res.status(), StatusCode::BAD_REQUEST);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn cfg_correctness(
+    log_path: &std::path::Path,
+    threshold: Option<usize>,
+    keys: &[(u64, &ed25519_dalek::SigningKey)],
+) -> GatewayConfig {
+    let mut c = GatewayConfig {
+        models: vec!["tiny".into(), "high".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path.to_path_buf(),
+        quota_initial_milli: 50_000_000,
+        rate_limit_per_min: 10_000,
+        ..GatewayConfig::default()
+    };
+    if let Some(t) = threshold {
+        c.audit_certificate_threshold = t;
+    }
+    for (nid, k) in keys {
+        c.audit_auditor_pubkeys.insert(
+            *nid,
+            moev_gateway::receipts::encode_hex(k.verifying_key().as_bytes()),
+        );
+    }
+    c.validate().expect("config correctness válida");
+    c
+}
+
+/// Financia el fondo de auditoría (`CLCR1` vía `high` + `X-Cluster-Id`) y emite
+/// receipts `tiny` hasta que uno salga muestreado; devuelve `(receipt_hash_hex,
+/// receipt_ts_secs, cu_used_milli)` del primer trabajo de `/v1/audit/work`.
+async fn fund_audit_pool_y_mint_receipt(
+    router: &Router,
+    key: &str,
+    tag: &str,
+) -> (String, u64, u64) {
+    let funding = serde_json::json!({
+        "model": "high",
+        "messages": [{"role": "user", "content": format!("{tag}-fondo")}],
+        "max_tokens": 8,
+    });
+    let fres = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/chat/completions")
+                .header("authorization", format!("Bearer {key}"))
+                .header("content-type", "application/json")
+                .header("x-cluster-id", format!("cluster-{tag}"))
+                .body(Body::from(funding.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fres.status(), StatusCode::OK);
+    let mut sampled = false;
+    for i in 0..600 {
+        let body = serde_json::json!({
+            "model": "tiny",
+            "messages": [{"role": "user", "content": format!("{tag}-muestra-{i}")}],
+            "max_tokens": 8,
+        });
+        let res = router
+            .clone()
+            .oneshot(req_post("/v1/chat/completions", key, &body))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        if body_json(res).await["audit_sampled"] == true {
+            sampled = true;
+            break;
+        }
+    }
+    assert!(sampled, "debe salir un receipt muestreado en 600 intentos");
+    let work = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/work", Some(key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let job = &work["jobs"][0];
+    (
+        job["receipt_hash_hex"].as_str().expect("rh").to_string(),
+        job["receipt_ts_secs"].as_u64().expect("ts"),
+        job["receipt"]["cu_used_milli"].as_u64().expect("cu"),
+    )
+}
+
+fn correctness_claims_json(
+    claims: &[moev_prefill::multicall::ChunkClaim],
+) -> Vec<serde_json::Value> {
+    claims
+        .iter()
+        .map(|c| {
+            let entries: Vec<serde_json::Value> = c
+                .proof
+                .entries
+                .iter()
+                .map(|e| {
+                    serde_json::json!({
+                        "index": e.index,
+                        "sign": e.sign,
+                        "exp": e.exp,
+                        "mantissa_hi": e.mantissa_hi,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "index": c.index,
+                "start": c.start,
+                "len": c.len,
+                "dim": c.proof.dim,
+                "entries": entries,
+                "digest_hex": moev_gateway::receipts::encode_hex(&c.proof.digest),
+            })
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn correctness_verdict_json(
+    trace_id: [u8; 32],
+    receipt_hash: [u8; 32],
+    auditor_node_id: u64,
+    kind: moev_core::correctness::CorrectnessVerdictKind,
+    overlap_mille: u16,
+    chunks_checked: u16,
+    ts_secs: u64,
+    key: &ed25519_dalek::SigningKey,
+) -> serde_json::Value {
+    let v = moev_core::correctness::CorrectnessVerdict::sign(
+        trace_id,
+        receipt_hash,
+        1,
+        auditor_node_id,
+        kind,
+        overlap_mille,
+        chunks_checked,
+        ts_secs,
+        key,
+    )
+    .expect("firmar veredicto");
+    serde_json::json!({
+        "trace_id_hex": moev_gateway::receipts::encode_hex(&v.trace_id),
+        "auditor_node_id": v.auditor_node_id,
+        "kind": v.kind as u8,
+        "overlap_mille": v.overlap_mille,
+        "chunks_checked": v.chunks_checked,
+        "ts_secs": v.ts_secs,
+        "pubkey_hex": moev_gateway::receipts::encode_hex(key.verifying_key().as_bytes()),
+        "sig_hex": moev_gateway::receipts::encode_hex(&v.sig),
+    })
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn iter79_correctness_e2e_3_de_5_certifica_paga_y_negativos() {
+    use ed25519_dalek::{SigningKey, VerifyingKey};
+    use moev_core::correctness::{CorrectnessCertificate, CorrectnessVerdictKind};
+    use moev_core::toploc::{TopLocEntry, TopLocProof};
+    use moev_gateway::receipts::{decode_hex, decode_hex_vec, encode_hex};
+    use moev_prefill::multicall::{ChunkClaim, ChunkOpening, TraceCommitment};
+    use std::collections::BTreeMap;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-corr79-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("session.moevlog");
+    let k2 = SigningKey::from_bytes(&[0xB2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xB3; 32]);
+    let k4 = SigningKey::from_bytes(&[0xB4; 32]);
+    let k5 = SigningKey::from_bytes(&[0xB5; 32]);
+    let k6 = SigningKey::from_bytes(&[0xB6; 32]);
+    let k9 = SigningKey::from_bytes(&[0xB9; 32]);
+    let cfg = cfg_correctness(
+        &log_path,
+        None,
+        &[(2, &k2), (3, &k3), (4, &k4), (5, &k5), (6, &k6)],
+    );
+    assert_eq!(cfg.audit_certificate_threshold, 3, "default iter-79 = 3");
+    let quota = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota"));
+    let (st, key) = session_state(cfg, &quota, 0xB0);
+    let router = app(st);
+
+    // Estado inicial: umbral 3, mayoría estricta, contadores a cero.
+    let sv = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv["audit_correctness_threshold"], 3);
+    assert_eq!(sv["audit_correctness_strict_majority"], true);
+    assert_eq!(sv["audit_traces_persisted"], 0);
+    assert_eq!(sv["audit_correctness_certificates_persisted"], 0);
+    assert_eq!(sv["audit_correctness_reward_per_mille"], 100);
+    assert_eq!(sv["audit_correctness_certificate_kind"], 10);
+
+    let (receipt_hash_hex, receipt_ts, cu) =
+        fund_audit_pool_y_mint_receipt(&router, &key, "iter79").await;
+    assert_eq!(cu, 40_000);
+    let receipt_hash = decode_hex::<32>(&receipt_hash_hex).expect("rh");
+
+    let claims: Vec<ChunkClaim> = (0..3_u32)
+        .map(|i| {
+            let fi = f32::from(u8::try_from(i).expect("u8"));
+            let mut act = [0.1_f32; 8];
+            act[0] = 0.5 + fi;
+            act[7] = -1.0 - fi;
+            ChunkClaim::new(i, u64::from(i) * 8, 8, &act, 8)
+        })
+        .collect();
+    let commit = serde_json::json!({
+        "receipt_hash_hex": receipt_hash_hex,
+        "model_id": "tiny",
+        "chunk_tokens": 8,
+        "calls": 2,
+        "top_k": 8,
+        "claims": correctness_claims_json(&claims),
+    });
+    let cres = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/commit", &key, &commit))
+        .await
+        .unwrap();
+    assert_eq!(cres.status(), StatusCode::OK);
+    let cv = body_json(cres).await;
+    assert_eq!(cv["accepted"], true);
+    assert_eq!(cv["spec"], "AUCT1");
+    assert_eq!(cv["idempotent"], false);
+    assert_eq!(cv["sample_size"], 2);
+    assert_eq!(cv["persisted_kind"], 12);
+    assert_eq!(cv["threshold"], 3);
+    assert_eq!(cv["chunk_count"], 3);
+    assert_eq!(cv["transcript_tokens"], 24);
+    let trace_id_hex = cv["trace_id_hex"].as_str().expect("tid").to_string();
+    let trace_id = decode_hex::<32>(&trace_id_hex).expect("tid hex");
+    let sample_indices = cv["sample_indices"].as_array().expect("idx").clone();
+    assert_eq!(sample_indices.len(), 2);
+    assert!(sample_indices
+        .iter()
+        .all(|v| v.as_u64().is_some_and(|i| i < 3)));
+
+    // Idempotente por `trace_id`.
+    let cres2 = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/commit", &key, &commit))
+        .await
+        .unwrap();
+    assert_eq!(cres2.status(), StatusCode::OK);
+    let cv2 = body_json(cres2).await;
+    assert_eq!(cv2["idempotent"], true);
+    assert_eq!(cv2["trace_id_hex"], trace_id_hex);
+    assert_eq!(quota.audit_trace_count(), 1);
+
+    // Negativos de commit.
+    let mut layout = commit.clone();
+    layout["claims"][1]["start"] = serde_json::json!(9);
+    let mut digest = commit.clone();
+    digest["claims"][0]["digest_hex"] = serde_json::json!("0".repeat(64));
+    let mut unknown = commit.clone();
+    unknown["receipt_hash_hex"] = serde_json::json!("ab".repeat(32));
+    let mut model = commit.clone();
+    model["model_id"] = serde_json::json!("high");
+    let mut calls0 = commit.clone();
+    calls0["calls"] = serde_json::json!(0);
+    let mut topk = commit.clone();
+    topk["top_k"] = serde_json::json!(257);
+    for (name, b) in [
+        ("layout", layout),
+        ("digest", digest),
+        ("receipt", unknown),
+        ("model", model),
+        ("calls", calls0),
+        ("top_k", topk),
+    ] {
+        let r = router
+            .clone()
+            .oneshot(req_post("/v1/audit/correctness/commit", &key, &b))
+            .await
+            .unwrap();
+        assert_eq!(
+            r.status(),
+            StatusCode::BAD_REQUEST,
+            "commit negativo {name}"
+        );
+    }
+
+    // Muestra determinista y aperturas verificables localmente.
+    let sres = router
+        .clone()
+        .oneshot(req_get(
+            &format!("/v1/audit/correctness/sample/{trace_id_hex}"),
+            Some(&key),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(sres.status(), StatusCode::OK);
+    let sv = body_json(sres).await;
+    assert_eq!(sv["sample_size"], 2);
+    assert_eq!(
+        sv["sample_indices"],
+        serde_json::Value::Array(sample_indices.clone())
+    );
+    assert_eq!(sv["chunk_count"], 3);
+    assert_eq!(sv["transcript_tokens"], 24);
+    assert_eq!(sv["certified"], false);
+    let commitment = TraceCommitment::from_claims(&claims, 8).expect("compromiso");
+    assert_eq!(
+        encode_hex(&commitment.root),
+        sv["trace_root_hex"].as_str().expect("root")
+    );
+    let sample = sv["sample"].as_array().expect("sample").clone();
+    assert_eq!(sample.len(), 2);
+    for (opening_json, idx) in sample.iter().zip(sample_indices.iter()) {
+        assert_eq!(opening_json["index"], *idx);
+        let entries: Vec<TopLocEntry> = opening_json["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .map(|e| TopLocEntry {
+                index: u32::try_from(e["index"].as_u64().expect("i")).expect("u32"),
+                sign: u8::try_from(e["sign"].as_u64().expect("s")).expect("u8"),
+                exp: u8::try_from(e["exp"].as_u64().expect("e")).expect("u8"),
+                mantissa_hi: u8::try_from(e["mantissa_hi"].as_u64().expect("m")).expect("u8"),
+            })
+            .collect();
+        let audit_path: Vec<[u8; 32]> = opening_json["audit_path"]
+            .as_array()
+            .expect("path")
+            .iter()
+            .map(|h| decode_hex::<32>(h.as_str().expect("h")).expect("hex"))
+            .collect();
+        let claim = ChunkClaim {
+            index: u32::try_from(opening_json["index"].as_u64().expect("idx")).expect("u32"),
+            start: opening_json["start"].as_u64().expect("start"),
+            len: opening_json["len"].as_u64().expect("len"),
+            proof: TopLocProof {
+                dim: u32::try_from(opening_json["dim"].as_u64().expect("dim")).expect("u32"),
+                entries,
+                digest: decode_hex::<32>(opening_json["digest_hex"].as_str().expect("d"))
+                    .expect("hex"),
+            },
+        };
+        assert_eq!(
+            encode_hex(&claim.leaf_hash()),
+            opening_json["leaf_hash_hex"].as_str().expect("lh")
+        );
+        assert!(
+            ChunkOpening { claim, audit_path }.verify(&commitment),
+            "apertura {idx} verificable"
+        );
+    }
+    let work = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/correctness/work", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(work["count"], 1);
+    assert_eq!(work["jobs"][0]["trace_id_hex"], trace_id_hex);
+    assert_eq!(work["threshold"], 3);
+
+    // 1.º y 2.º Valid (< umbral 3): aún sin certificado ni pago.
+    let v2 = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        2,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        2,
+        receipt_ts,
+        &k2,
+    );
+    let vv = body_json(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v2))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(vv["correctness_certificate_persisted"], false);
+    assert_eq!(vv["valid_verdicts"], 1);
+    assert_eq!(vv["correctness_paid_total_milli"], 0);
+    let v3 = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        3,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        2,
+        receipt_ts,
+        &k3,
+    );
+    let vv = body_json(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v3))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(vv["valid_verdicts"], 2);
+    assert_eq!(vv["correctness_certificate_persisted"], false);
+    assert_eq!(quota.audit_correctness_certificate_count(), 0);
+    assert_eq!(quota.audit_correctness_payout_count(), 0);
+
+    // Negativos de veredicto.
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v2))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "duplicado");
+    let v9 = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        9,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        2,
+        receipt_ts,
+        &k9,
+    );
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v9))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "no registrado");
+    let mut wrong_pk = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        5,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        2,
+        receipt_ts,
+        &k5,
+    );
+    wrong_pk["pubkey_hex"] = serde_json::json!(encode_hex(k6.verifying_key().as_bytes()));
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &wrong_pk))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "pubkey ajena");
+    let mut bad_sig = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        5,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        2,
+        receipt_ts,
+        &k5,
+    );
+    let mut sig_hex = bad_sig["sig_hex"].as_str().expect("sig").to_string();
+    let flip = if sig_hex.starts_with('0') { "1" } else { "0" };
+    sig_hex.replace_range(0..1, flip);
+    bad_sig["sig_hex"] = serde_json::json!(sig_hex);
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &bad_sig))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "firma alterada");
+    let v5_chunks = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        5,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        1,
+        receipt_ts,
+        &k5,
+    );
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v5_chunks))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.status(),
+        StatusCode::BAD_REQUEST,
+        "chunks_checked incoherente"
+    );
+    let v5_overlap = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        5,
+        CorrectnessVerdictKind::Valid,
+        749,
+        2,
+        receipt_ts,
+        &k5,
+    );
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v5_overlap))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "overlap < 750");
+    let v5_old = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        5,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        2,
+        receipt_ts + 86_401,
+        &k5,
+    );
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v5_old))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "fuera de ventana");
+
+    // Mismatch del nodo 4: se persiste pero no suma ni certifica.
+    let v4_m = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        4,
+        CorrectnessVerdictKind::Mismatch,
+        0,
+        2,
+        receipt_ts,
+        &k4,
+    );
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v4_m))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let vv = body_json(r).await;
+    assert_eq!(vv["valid_verdicts"], 2);
+    assert_eq!(vv["correctness_certificate_persisted"], false);
+
+    // 3.º Valid (nodo 5): AUCC1 + AUPC1 3 × 4.000 = 12.000.
+    let v5 = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        5,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        2,
+        receipt_ts,
+        &k5,
+    );
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v5))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let vv = body_json(r).await;
+    assert_eq!(vv["valid_verdicts"], 3);
+    assert_eq!(vv["correctness_certificate_persisted"], true);
+    assert_eq!(vv["correctness_certificate_kind"], 10);
+    assert_eq!(vv["cu_auditado_milli"], 40_000);
+    assert_eq!(vv["correctness_paid_total_milli"], 12_000);
+    assert_eq!(vv["correctness_paid_per_verifier_milli"], 4_000);
+    assert_eq!(vv["correctness_pool_capped"], false);
+    assert_eq!(vv["correctness_settlement_applied"], true);
+    assert_eq!(vv["correctness_payout_kind"], 13);
+    let cert_id_hex = vv["correctness_certificate_id_hex"]
+        .as_str()
+        .expect("cert id")
+        .to_string();
+    // Traza ya certificada: veredictos posteriores se rechazan.
+    let v4 = correctness_verdict_json(
+        trace_id,
+        receipt_hash,
+        4,
+        CorrectnessVerdictKind::Valid,
+        1_000,
+        2,
+        receipt_ts,
+        &k4,
+    );
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/verdict", &key, &v4))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "traza ya certificada");
+
+    // GET certificado: ETag fuerte, caché inmutable, AUCC1 verificable 3-de-5.
+    let gres = router
+        .clone()
+        .oneshot(req_get(
+            &format!("/v1/audit/correctness/certificate/{trace_id_hex}"),
+            Some(&key),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(gres.status(), StatusCode::OK);
+    let etag = gres
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let cache = gres
+        .headers()
+        .get("cache-control")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    assert_eq!(etag, Some(format!("\"{cert_id_hex}\"")));
+    assert!(cache.unwrap_or_default().contains("immutable"));
+    let cert_body = body_json(gres).await;
+    assert_eq!(cert_body["spec"], "AUCC1");
+    assert_eq!(cert_body["auditors"], 3);
+    assert_eq!(cert_body["threshold"], 3);
+    assert_eq!(cert_body["persisted_kind"], 10);
+    assert_eq!(cert_body["sample_size"], 2);
+    assert_eq!(cert_body["verdicts"].as_array().map(Vec::len), Some(3));
+    let raw = decode_hex_vec(cert_body["certificate_hex"].as_str().expect("hex"), 20_000)
+        .expect("hex cert");
+    let cert = CorrectnessCertificate::decode_strict(&raw).expect("AUCC1 estricto");
+    assert_eq!(encode_hex(&cert.certificate_id()), cert_id_hex);
+    assert_eq!(cert.trace_id(), trace_id);
+    let mut keys: BTreeMap<u64, VerifyingKey> = BTreeMap::new();
+    for (nid, k) in [(2_u64, &k2), (3, &k3), (4, &k4), (5, &k5), (6, &k6)] {
+        keys.insert(nid, k.verifying_key());
+    }
+    assert_eq!(cert.verify(&keys, 3).expect("3-de-5"), 3);
+    assert_eq!(quota.audit_correctness_payout_records().len(), 1);
+    let pay = moev_core::credit::AuditPayoutRecord::decode_correctness_strict(
+        &quota.audit_correctness_payout_records()[0],
+    )
+    .expect("AUPC1 estricto");
+    assert_eq!(pay.certificate_id, cert.certificate_id());
+    assert_eq!(pay.receipt_hash, receipt_hash);
+    assert_eq!(pay.cu_auditado_milli, 40_000);
+    assert_eq!(pay.per_auditor_milli, 4_000);
+    assert_eq!(pay.total_milli, 12_000);
+    assert_eq!(pay.entries, vec![(2, 4_000), (3, 4_000), (5, 4_000)]);
+
+    // Work vacío tras certificar; 404 para trazas desconocidas.
+    let work2 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/correctness/work", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(work2["jobs"].as_array().map(Vec::len), Some(0));
+    let missing = "00".repeat(32);
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_get(
+                &format!("/v1/audit/correctness/sample/{missing}"),
+                Some(&key)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_get(
+                &format!("/v1/audit/correctness/certificate/{missing}"),
+                Some(&key)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // Estado final: doble entrada conservada (fondo 24.000 − 12.000 = 12.000).
+    let sv = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv["audit_traces_persisted"], 1);
+    assert_eq!(sv["audit_correctness_verdicts_persisted"], 4);
+    assert_eq!(sv["audit_correctness_certificates_persisted"], 1);
+    assert_eq!(sv["audit_correctness_payouts_persisted"], 1);
+    assert_eq!(sv["audit_correctness_paid_total_milli"], 12_000);
+    assert_eq!(sv["auditor_correctness_balances_milli"]["2"], 4_000);
+    assert_eq!(sv["auditor_correctness_balances_milli"]["3"], 4_000);
+    assert_eq!(sv["auditor_correctness_balances_milli"]["5"], 4_000);
+    assert_eq!(
+        sv["auditor_correctness_balances_milli"]["4"],
+        serde_json::Value::Null
+    );
+    assert_eq!(sv["audit_pool_remaining_milli"], 12_000);
+    assert_eq!(sv["audit_paid_total_milli"], 0);
+    assert_eq!(sv["audit_pool_retained_milli"], 24_000);
+    assert_eq!(sv["audit_pool_conserves"], true);
+    assert_eq!(sv["audit_pool_no_debt"], true);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn iter79_recovery_aucc1_sin_aupc1_al_reiniciar() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::correctness::{
+        correctness_trace_id, CorrectnessCertificate, CorrectnessVerdict, CorrectnessVerdictKind,
+    };
+    use moev_core::credit::AuditPayoutRecord;
+    use moev_gateway::correctness::CorrectnessTrace;
+    use moev_gateway::receipts::{decode_hex, encode_hex};
+    use moev_prefill::multicall::{ChunkClaim, TraceCommitment};
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-corrrec79-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("session.moevlog");
+    let k2 = SigningKey::from_bytes(&[0xC2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xC3; 32]);
+    let k4 = SigningKey::from_bytes(&[0xC4; 32]);
+    let cfg = || cfg_correctness(&log_path, None, &[(2, &k2), (3, &k3), (4, &k4)]);
+
+    let quota1 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota1"));
+    let (st1, key1) = session_state(cfg(), &quota1, 0xC0);
+    let router1 = app(st1);
+    let (receipt_hash_hex, receipt_ts, cu) =
+        fund_audit_pool_y_mint_receipt(&router1, &key1, "iter79rec").await;
+    assert_eq!(cu, 40_000);
+    let receipt_hash = decode_hex::<32>(&receipt_hash_hex).expect("rh");
+    let claims: Vec<ChunkClaim> = (0..3_u32)
+        .map(|i| {
+            let fi = f32::from(u8::try_from(i).expect("u8"));
+            let mut act = [0.2_f32; 8];
+            act[0] = 1.0 + fi;
+            ChunkClaim::new(i, u64::from(i) * 8, 8, &act, 8)
+        })
+        .collect();
+    let commitment = TraceCommitment::from_claims(&claims, 8).expect("compromiso");
+    let trace_id = correctness_trace_id(&receipt_hash, &commitment.root, 24, 8, 3, 2, 8, "tiny");
+    let trace = CorrectnessTrace {
+        trace_id,
+        receipt_hash,
+        receipt_ts_secs: receipt_ts,
+        accused_node_id: 1,
+        chunk_tokens: 8,
+        calls: 2,
+        top_k: 8,
+        model_id: "tiny".into(),
+        created_ts_secs: receipt_ts,
+        commitment,
+        claims,
+    };
+    quota1
+        .record_audit_trace(&trace.to_record())
+        .expect("AUCT1");
+    let cert = CorrectnessCertificate {
+        receipt_hash,
+        trace_root: trace.commitment.root,
+        transcript_tokens: 24,
+        chunk_tokens: 8,
+        chunk_count: 3,
+        calls: 2,
+        top_k: 8,
+        model_id: "tiny".into(),
+        accused_node_id: 1,
+        created_ts_secs: receipt_ts,
+        verdicts: vec![
+            CorrectnessVerdict::sign(
+                trace_id,
+                receipt_hash,
+                1,
+                2,
+                CorrectnessVerdictKind::Valid,
+                1_000,
+                2,
+                receipt_ts,
+                &k2,
+            )
+            .expect("v2"),
+            CorrectnessVerdict::sign(
+                trace_id,
+                receipt_hash,
+                1,
+                3,
+                CorrectnessVerdictKind::Valid,
+                1_000,
+                2,
+                receipt_ts,
+                &k3,
+            )
+            .expect("v3"),
+            CorrectnessVerdict::sign(
+                trace_id,
+                receipt_hash,
+                1,
+                4,
+                CorrectnessVerdictKind::Valid,
+                1_000,
+                2,
+                receipt_ts,
+                &k4,
+            )
+            .expect("v4"),
+        ],
+    };
+    // Crash: AUCC1 persistido sin AUPC1.
+    quota1
+        .record_audit_correctness_certificate(&cert.encode())
+        .expect("crash: AUCC1 sin AUPC1");
+    assert_eq!(quota1.audit_correctness_payout_records().len(), 0);
+    drop(router1);
+    drop(quota1);
+
+    // Reinicio: recovery al arranque liquida AUPC1 desde el receipt persistido.
+    let quota2 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota2"));
+    let (st2, key2) = session_state(cfg(), &quota2, 0xC1);
+    let router2 = app(st2);
+    assert_eq!(quota2.audit_correctness_payout_records().len(), 1);
+    let rec =
+        AuditPayoutRecord::decode_correctness_strict(&quota2.audit_correctness_payout_records()[0])
+            .expect("AUPC1 estricto");
+    assert_eq!(rec.certificate_id, cert.certificate_id());
+    assert_eq!(rec.receipt_hash, receipt_hash);
+    assert_eq!(rec.cu_auditado_milli, 40_000);
+    assert_eq!(rec.per_auditor_milli, 4_000);
+    assert_eq!(rec.total_milli, 12_000);
+    let sv2 = body_json(
+        router2
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv2["audit_correctness_payouts_persisted"], 1);
+    assert_eq!(sv2["audit_correctness_payouts_recovered"], 1);
+    assert_eq!(sv2["audit_correctness_paid_total_milli"], 12_000);
+    assert_eq!(sv2["audit_pool_remaining_milli"], 12_000);
+    assert_eq!(sv2["audit_pool_conserves"], true);
+    assert_eq!(sv2["audit_traces_persisted"], 1);
+    assert_eq!(sv2["audit_correctness_certificates_persisted"], 1);
+    // GET del certificado tras reinicio: sin doble pago; ETag estable.
+    let gres = router2
+        .clone()
+        .oneshot(req_get(
+            &format!(
+                "/v1/audit/correctness/certificate/{}",
+                encode_hex(&trace_id)
+            ),
+            Some(&key2),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(gres.status(), StatusCode::OK);
+    assert_eq!(quota2.audit_correctness_payout_records().len(), 1);
+    drop(router2);
+    drop(quota2);
+
+    // Segundo reinicio: idempotente, sin doble pago ni contador inflado.
+    let quota3 = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota3"));
+    let (st3, key3) = session_state(cfg(), &quota3, 0xC2);
+    let router3 = app(st3);
+    assert_eq!(quota3.audit_correctness_payout_records().len(), 1);
+    let sv3 = body_json(
+        router3
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key3)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv3["audit_correctness_payouts_persisted"], 1);
+    assert_eq!(sv3["audit_correctness_payouts_recovered"], 0);
+    assert_eq!(sv3["audit_correctness_paid_total_milli"], 12_000);
+    assert_eq!(sv3["audit_pool_remaining_milli"], 12_000);
+    assert_eq!(sv3["audit_pool_conserves"], true);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn iter79_correctness_exige_mayoria_estricta() {
+    use ed25519_dalek::SigningKey;
+    use moev_gateway::receipts::encode_hex;
+
+    let ks: Vec<SigningKey> = (0..5_u8)
+        .map(|i| SigningKey::from_bytes(&[0xD2 + i; 32]))
+        .collect();
+    let make = |threshold: usize| {
+        let mut c = GatewayConfig {
+            models: vec!["tiny".into()],
+            volatile_keys: true,
+            audit_certificate_threshold: threshold,
+            ..GatewayConfig::default()
+        };
+        for (i, k) in ks.iter().enumerate() {
+            c.audit_auditor_pubkeys.insert(
+                2 + u64::try_from(i).expect("u64"),
+                encode_hex(k.verifying_key().as_bytes()),
+            );
+        }
+        c.validate().expect("config válida");
+        c
+    };
+    let build = |cfg: GatewayConfig| {
+        let auth = Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap());
+        let key = auth.generate_and_store().unwrap();
+        let st = AppState {
+            auth,
+            config: Arc::new(cfg),
+            quota: Arc::new(VolatileQuota::new(1_000_000)),
+            backend: Arc::new(FakeBackend { tokens: 5 }),
+            limiter: Arc::new(RateLimiter::new(60)),
+            receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0xD0; 32])),
+            stream_sem: Arc::new(tokio::sync::Semaphore::new(
+                moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+            )),
+            metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+            beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
+        };
+        (st, key)
+    };
+    // 2-de-5 no es mayoría estricta: el estado lo declara y el commit → 400.
+    let (st, key) = build(make(2));
+    let router = app(st);
+    let sv = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(sv["audit_correctness_threshold"], 2);
+    assert_eq!(sv["audit_correctness_strict_majority"], false);
+    let body = serde_json::json!({
+        "receipt_hash_hex": "11".repeat(32),
+        "model_id": "tiny",
+        "chunk_tokens": 8,
+        "calls": 1,
+        "top_k": 1,
+        "claims": [],
+    });
+    let r = router
+        .clone()
+        .oneshot(req_post("/v1/audit/correctness/commit", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let msg = body_json(r).await["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(msg.contains("mayoría estricta"), "mensaje: {msg}");
+    // 3-de-5 y 5-de-5 sí son mayoría estricta.
+    for t in [3_usize, 5] {
+        let (st, key) = build(make(t));
+        let router = app(st);
+        let sv = body_json(
+            router
+                .clone()
+                .oneshot(req_get("/v1/audit/status", Some(&key)))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(sv["audit_correctness_strict_majority"], true, "umbral {t}");
+    }
 }
