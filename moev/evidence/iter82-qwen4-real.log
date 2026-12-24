@@ -1,0 +1,212 @@
+# iter-82 — Qwen4-35B-A3B real con tabla PLE en SSD (llama-server)
+# Fecha: 2026-12-24 (UTC). Hardware: 2x RTX 3060 12 GiB, Xeon E5-2680 v4 (14C/28T), 224 GiB RAM.
+# Backend: /c/Users/FoRJa/.lmstudio/extensions/backends/llama.cpp-win-x86_64-nvidia-cuda13-avx2-2.89.0
+#   con vendor CUDA13 (win-llama-cuda13-vendor-v1). Servidor en 127.0.0.1:18099; parado al final.
+# Ficheros (tamanos exactos de la API HF, descarga terminada):
+#   /d/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf = 18772705568 B
+#   /d/moev-prueba-20261213/models/qwen4-q3kxl/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf             = 21760487616 B
+#   (shard PLE = fichero 2/2: split.no=1, split.count=2, split.tensors.count=912,
+#    tensor per_layer_token_embd.weight [128, 160003584] Q8_0)
+# Nota: la medida usa 127.0.0.1 y no toca la demo (8080/8087). D:/Models solo se lee.
+
+## 1. Prediccion moev placement 24 GiB (ctx 8192, 2081 tokens)
+PLAN1 model_id=qwen4-35b-a3b arch=qwen4exp blocks=41 moe_layers=41
+gpu_layers=41 n_cpu_moe=0 moe_cache_mib=0
+vram_planned_mib=17693 ram_planned_mib=1382
+ttft_ms=1394 bottleneck=gpu_compute gpu_compute_ms=1394 ram_experts_ms=0
+vram_with_baseline_mib=19047 ram_with_overhead_mib=20811 kv_total_mib=160
+fits_vram_with_baseline=true fits_ram_with_overhead=true
+plan_hash=0cb807919a93a776eb1dd3ffb08c6d4338dacfd86a672a0b3202ad5382e870b2
+llama-server -m D:/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf --ple D:/moev-prueba-20261213/models/qwen4-q3kxl/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
+
+## 2. Ejecucion real 24 GiB (2 GPU, todo en VRAM, PLE en SSD via --ple/--lazy-mode)
+Comando: llama-server <args del plan> --host 127.0.0.1 --port 18099 (CUDA_VISIBLE_DEVICES=0,1)
+=== state before ===
+0, NVIDIA GeForce RTX 3060, 1133 MiB, 12288 MiB
+1, NVIDIA GeForce RTX 3060, 543 MiB, 12288 MiB
+=== plan Q3_K_XL + ngram-Q8_0 (24 GiB, ctx 8192, 2081 tok) ===
+=== plan IQ3_XXS + ngram-Q8_0 (24 GiB, ctx 8192, 2081 tok) ===
+=== args ===
+READY=1 LOAD_SECONDS=46
+=== state after load ===
+0, 9796 MiB, 12288 MiB
+Id                  : 69220
+WorkingSet64        : 18024632320
+PrivateMemorySize64 : 19925823488
+PeakWorkingSet64    : 18024632320
+=== measure ===
+SERVER model_path=D:/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf n_ctx=8192
+CASE=short prompt_n=12 prompt_ms=1202.6 prompt_per_second=10.0 predicted_n=64 predicted_ms=9925.8 predicted_per_second=6.35 wall_s=11.15
+CASE=long_prefill prompt_n=2081 prompt_ms=2943.7 prompt_per_second=706.9 predicted_n=16 predicted_ms=405.8 predicted_per_second=36.97 wall_s=3.43
+MEASURE_RC=0
+=== state after measure ===
+0, 9844 MiB, 12288 MiB
+Id                  : 69220
+WorkingSet64        : 18629701632
+PrivateMemorySize64 : 20515360768
+PeakWorkingSet64    : 18629701632
+=== server.log key lines ===
+=== stop server ===
+PORT_CLOSED
+0, 1099 MiB
+=== done ===
+
+## 3. Timing y avisos de llama-server 24 GiB (server.log)
+0.00.168.284 I srv  llama_server: initializing ...
+0.00.338.902 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.364.641 I srv    load_model: loading model 'D:/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf'
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+[30 avisos 'unused tensor blk.40.* ignoring' (bloque MTP)]
+0.43.545.383 W resolve_fused_ops: layer 1 is assigned to device CUDA0 but direct depthwise conv is assigned to device CPU (usually due to missing support)
+0.43.545.399 W resolve_fused_ops: direct depthwise conv not supported, set to disabled
+0.43.591.581 I cmn          init: llama threadpool init, n_threads = 28
+0.45.082.448 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 8192, kv_unified = 'true'
+0.45.128.206 I srv  server_run_i: model loaded
+0.45.130.354 I srv  server_on_li: listening on http://localhost:18099
+0.58.969.478 I slot print_timing: id  0 | task 0 | prompt eval time =    1202.62 ms /    12 tokens (  100.22 ms per token,     9.98 tokens per second)
+0.58.969.493 I slot print_timing: id  0 | task 0 |        eval time =    9925.76 ms /    64 tokens (  157.55 ms per token,     6.35 tokens per second)
+0.58.969.496 I slot print_timing: id  0 | task 0 |       total time =   11128.38 ms /    76 tokens
+0.58.969.498 I slot print_timing: id  0 | task 0 |    graphs reused =         63
+0.58.969.499 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+1.02.406.281 I slot print_timing: id  1 | task 66 | prompt eval time =    2943.68 ms /  2081 tokens (    1.41 ms per token,   706.94 tokens per second)
+1.02.406.302 I slot print_timing: id  1 | task 66 |        eval time =     405.75 ms /    16 tokens (   27.05 ms per token,    36.97 tokens per second)
+1.02.406.305 I slot print_timing: id  1 | task 66 |       total time =    3349.43 ms /  2097 tokens
+1.02.406.307 I slot print_timing: id  1 | task 66 |    graphs reused =         77
+1.02.406.309 I slot print_timing: id  1 | task 66 |   graph reallocs =          0    /     0        (same size) / (changed size)
+
+## 4. Prediccion moev placement 12 GiB (1 GPU, 17 capas MoE en CPU, PLE en SSD)
+PLAN1 model_id=qwen4-35b-a3b arch=qwen4exp blocks=41 moe_layers=41
+gpu_layers=41 n_cpu_moe=17 moe_cache_mib=256
+vram_planned_mib=12271 ram_planned_mib=7060
+ttft_ms=9602 bottleneck=ram_bandwidth gpu_compute_ms=1394 ram_experts_ms=9602
+vram_with_baseline_mib=13625 ram_with_overhead_mib=26489 kv_total_mib=160
+fits_vram_with_baseline=false fits_ram_with_overhead=true
+plan_hash=f776e6625f5887a144d06975350cd1338e59ed004187ab95bb61754ad2b3b312
+llama-server -m D:/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf --ple D:/moev-prueba-20261213/models/qwen4-q3kxl/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU -ncmoe 17 --moe-cache-mib 256 --moe-cache-cpu-share 0.0000
+
+## 5. Ejecucion real 12 GiB (CUDA_VISIBLE_DEVICES=0)
+Comando: llama-server <args del plan> --host 127.0.0.1 --port 18099
+=== state before (12 GiB, 1 GPU) ===
+0, NVIDIA GeForce RTX 3060, 1115 MiB, 12288 MiB
+1, NVIDIA GeForce RTX 3060, 543 MiB, 12288 MiB
+=== plan 12 GiB (1 GPU) ===
+=== args ===
+READY=1 LOAD_SECONDS=25
+=== state after load ===
+0, 11767 MiB, 12288 MiB
+Id                  : 63568
+WorkingSet64        : 13439033344
+PrivateMemorySize64 : 13930360832
+PeakWorkingSet64    : 13439033344
+=== measure ===
+SERVER model_path=D:/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf n_ctx=8192
+CASE=short prompt_n=12 prompt_ms=1537.2 prompt_per_second=7.8 predicted_n=64 predicted_ms=7421.6 predicted_per_second=8.49 wall_s=8.98
+CASE=long_prefill prompt_n=2081 prompt_ms=28643.4 prompt_per_second=72.7 predicted_n=16 predicted_ms=1715.6 predicted_per_second=8.74 wall_s=30.44
+MEASURE_RC=0
+=== state after measure ===
+0, 11874 MiB, 12288 MiB
+Id                  : 63568
+WorkingSet64        : 17210712064
+PrivateMemorySize64 : 14599790592
+PeakWorkingSet64    : 17210712064
+=== server-12g.log timing lines ===
+=== stop server ===
+PORT_CLOSED
+0, 851 MiB
+=== done 12g ===
+
+## 6. Timing de llama-server 12 GiB (server-12g.log)
+0.00.206.645 I srv  llama_server: initializing ...
+0.00.382.837 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.416.141 I srv    load_model: loading model 'D:/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf'
+0.19.492.526 W resolve_fused_ops: layer 1 is assigned to device CUDA0 but direct depthwise conv is assigned to device CPU (usually due to missing support)
+0.19.492.541 W resolve_fused_ops: direct depthwise conv not supported, set to disabled
+0.22.278.013 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 8192, kv_unified = 'true'
+0.22.291.673 I srv  server_run_i: model loaded
+0.22.291.899 I srv  server_on_li: listening on http://localhost:18099
+0.34.867.322 I slot print_timing: id  0 | task 0 | prompt eval time =    1537.19 ms /    12 tokens (  128.10 ms per token,     7.81 tokens per second)
+0.34.867.337 I slot print_timing: id  0 | task 0 |        eval time =    7421.61 ms /    64 tokens (  117.80 ms per token,     8.49 tokens per second)
+0.34.867.339 I slot print_timing: id  0 | task 0 |       total time =    8958.80 ms /    76 tokens
+0.34.867.341 I slot print_timing: id  0 | task 0 |    graphs reused =         63
+0.34.867.343 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.56.615.626 I slot print_timing: id  1 | task 66 | prompt processing, n_tokens =   1565, progress = 0.75, t =  21.67 s / 72.23 tokens per second
+1.02.966.304 I slot print_timing: id  1 | task 66 | prompt processing, n_tokens =   2077, progress = 1.00, t =  28.02 s / 74.13 tokens per second
+1.05.307.500 I slot print_timing: id  1 | task 66 | prompt eval time =   28643.39 ms /  2081 tokens (   13.76 ms per token,    72.65 tokens per second)
+1.05.307.516 I slot print_timing: id  1 | task 66 |        eval time =    1715.58 ms /    16 tokens (  114.37 ms per token,     8.74 tokens per second)
+1.05.307.518 I slot print_timing: id  1 | task 66 |       total time =   30358.97 ms /  2097 tokens
+1.05.307.520 I slot print_timing: id  1 | task 66 |    graphs reused =         77
+1.05.307.522 I slot print_timing: id  1 | task 66 |   graph reallocs =          2    /     0        (same size) / (changed size)
+
+## 7. Comparacion prediccion vs medido
+
+| Magnitud | Predicho | Medido | Desvio |
+| --- | --- | --- | --- |
+| 24 GiB: TTFT 2081 tok (ms) | 1394 (gpu_compute=1394) | 2943.7 (706.94 tok/s) | +111.2 % (x2.11) |
+| 24 GiB: VRAM delta llama (MiB) | 17693 | 17384 tras carga / 17458 tras medir | -1.7 % / -1.3 % |
+| 24 GiB: VRAM total usada (MiB) | 19047 (+ baseline 1354) | 19060 tras carga / 19134 tras medir | +0.1 % / +0.5 % |
+| 24 GiB: RAM WorkingSet (MiB) | 20811 (ram_with_overhead) | 17189.6 tras carga / 17766.7 tras medir | -17.4 % / -14.6 % |
+| 24 GiB: RAM privada (MiB) | 20811 (ram_with_overhead) | 19002.7 tras carga / 19565.0 tras medir | -8.7 % / -6.0 % |
+| 24 GiB: KV 8192 / 2081 tok | 160 MiB / 40 MiB | n_ctx_slot=8192 (sin cifra KV en log) | no medido |
+| 12 GiB: TTFT 2081 tok (ms) | 9602 (ram_experts=9602) | 28643.4 (72.65 tok/s) | +198.3 % (x2.98) |
+| 12 GiB: VRAM delta llama (MiB) | 12271 | 10652 tras carga | -13.2 % |
+| 12 GiB: VRAM total usada (MiB) | 13625 (+ baseline 1354; fits=false) | 12310 tras carga | -9.7 % |
+| 12 GiB: RAM WorkingSet (MiB) | 26489 (ram_with_overhead) | 12816.5 tras carga / 16413.4 tras medir | -51.6 % / -38.0 % |
+| 12 GiB: RAM privada (MiB) | 26489 (ram_with_overhead) | 13285.0 tras carga / 13923.4 tras medir | -49.8 % / -47.4 % |
+
+Derivados:
+- 24 GiB: baseline GPU antes = 1676 MiB (GPU0 1133 + GPU1 543); el perfil G2 usa 1354 MiB.
+- 24 GiB: decode short 64 tok = 9925.8 ms (6.35 tok/s); decode long 16 tok = 405.8 ms (36.97 tok/s).
+- 12 GiB: baseline GPU antes = 1658 MiB (GPU0 1115 + GPU1 543); GPU0 queda a 521 MiB libres tras carga.
+- 12 GiB: decode short 64 tok = 7421.6 ms (8.49 tok/s); decode long 16 tok = 1715.6 ms (8.74 tok/s).
+- 12 GiB: trafico implicito del modelo = 9.602 s x 40.323 GB/s = 387.2 GB; con 28.643 s la tasa efectiva implicita es 13.52 GB/s (33.5 % del perfil).
+- Carga: 46 s (24 GiB, 2 GPU, mmap) y 25 s (12 GiB, 1 GPU); 40 capas del transformer cargadas;
+  llama-server ignora el bloque MTP blk.40 (31 tensores 'unused tensor blk.40.* -- ignoring') y
+  marca 'layer 1 ... direct depthwise conv ... CPU / not supported, set to disabled'.
+- Ambos servidores se pararon: PORT_CLOSED y GPU de vuelta a ~baseline (24 GiB: 1099+543 MiB; 12 GiB: 851+543 MiB).
+
+## 8. Lectura
+- Qwen4-35B-A3B completo (parte 1 Q3_K_XL + tabla n-gram Q8_0 como fichero 2/2) se sirvio de verdad con
+  `--ple <ngram>` (= `--shard`), `--load-mode mmap --lazy-mode on` y `-ot per_layer_token_embd=CPU`.
+  Queda verificado que el backend LM Studio 2.89.0 acepta la arquitectura qwen4exp y la tabla PLE.
+- Clasificacion de cuello: correcta en las dos corridas (24 GiB: gpu_compute; 12 GiB: ram_bandwidth).
+- Presupuestos de VRAM: 24 GiB +0,1 % sobre total predicho (y -1,7 % sobre delta planificado); 12 GiB
+  conservador (-13,2 % sobre delta) y `fits_vram_with_baseline=false` pese a que el servidor arranco
+  (el plan reserva 1024 MiB de margen y aun asi el uso real cupo en 12 288 MiB).
+- Presupuestos de RAM: conservadores en ambas (WorkingSet y privada por debajo de ram_with_overhead).
+- TTFT: el perfil calibrado con Qwen3-30B-A3B en iter-81 NO se transfiere a Qwen4: subestima x2,1
+  con todo en VRAM y x3,0 con 17 capas MoE en CPU. El modelo tampoco modela el coste de las capas
+  hibridas de Qwen4 (conv/DeltaNet con fallback a CPU), los splits multi-GPU, ni la latencia de la
+  tabla PLE en SSD (--lazy-mode). El decode no se predice (short 6,35 y long 36,97 tok/s en 24 GiB;
+  8,49 y 8,74 tok/s en 12 GiB).
+- Conclusion: el planner acierta direccion de cuello y presupuestos de memoria; para Qwen4 hace falta
+  recalibrar GPU_compute y la tasa efectiva de RAM (o modelar reutilizacion de expertos y capas
+  hibridas) antes de usar sus TTFT como prediccion cuantitativa. G4 (cuello RAM) queda confirmado
+  cualitativamente; no se declara validada la magnitud para Qwen4.

@@ -162,7 +162,7 @@ cargo run -p moev-node -- saldo --data-dir ./datos-nodo
    `vram_planned_mib`/`ram_planned_mib`.
 4. Límites: el plan es cota de bytes (no modela CPU, RAM de host ni baseline de GPU);
    con expertos en CPU (`-ncmoe`) espera menos tok/s (medido: 5,05 vs 63,2 tok/s);
-   añade margen de RAM al presupuesto. Qwen4-35B requiere la parte 2/2 (`MissingPleTable`).
+   añade margen de RAM al presupuesto. Qwen4-35B requiere la tabla 2/2 (`--ple`; ver §7ter).
 
 ## 7ter · Modelo de coste del planner (G1–G5) y Qwen4 con `--ple` (`iter-82`)
 
@@ -180,9 +180,15 @@ cargo run -p moev-node -- saldo --data-dir ./datos-nodo
    `IncompleteSplit` (antes daba `MissingPleTable` por un fallo de lectura de `i32`).
    Lanza el servidor con la línea `llama-server ...` impresa (incluye `--ple`,
    `--lazy-mode on`, `-ot per_layer_token_embd=CPU`).
-4. Límites: el perfil de RAM es una tasa efectiva calibrada (40,3 GB/s; el benchmark
-   sintético da 22,6–27,5 GB/s); G3 (mmap) es cota conservadora en planes con expertos en
-   CPU; `PLAN1` no modela ancho de banda de SSD para la tabla PLE.
+4. Medido en real con Qwen4-35B-A3B Q3_K_XL + ngram-Q8_0 (`evidence/iter82-qwen4-real.log`):
+   24 GiB (2 GPU) → TTFT 2 943,7 ms vs 1 394 predicho (×2,11), VRAM total 19 060 vs 19 047 MiB,
+   RAM privada 19 565 vs 20 811 MiB; 12 GiB (`n_cpu_moe=17`) → TTFT 28 643,4 ms vs 9 602
+   (×2,98), VRAM 12 310 vs 13 625 MiB (el plan marcó `fits=false` y aun así cupo). El cuello
+   se clasifica bien; el TTFT del perfil no es cuantitativo para Qwen4.
+5. Límites: el perfil de RAM es una tasa efectiva calibrada con Qwen3 (40,3 GB/s; el benchmark
+   sintético da 22,6–27,5 GB/s; en Qwen4 12 GiB la tasa implícita fue 13,52 GB/s); G3 (mmap) es
+   cota conservadora en planes con expertos en CPU; `PLAN1` no modela ancho de banda de SSD
+   para la tabla PLE, capas híbridas, fallback CPU de conv, splits multi-GPU ni decode.
 
 ## 8 · Guía histórica iter-14 (release candidate) — sigue vigente donde aplica
 
