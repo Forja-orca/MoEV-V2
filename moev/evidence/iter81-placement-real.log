@@ -1,0 +1,100 @@
+# iter-81 — medición real de placement (PLAN1 ejecutado con llama-server CUDA)
+# Fecha: 2026-12-24 (UTC). Hardware: 2× NVIDIA GeForce RTX 3060 12 GiB (12288 MiB),
+# driver 621.40 (CUDA UMD 13.5), Xeon E5-2680 v4 (28 hilos), ~224 GiB RAM, Windows.
+# Servidor: llama.cpp backend LM Studio 2.89.0 (nvidia-cuda13-avx2), commit b4db4eb,
+# `llama-server --version`: version 1.2.0-dev (build 1, commit b4db4eb).
+# DLLs: vendor/win-llama-cuda13-vendor-v1 en PATH. El binario pinado 7de1119 es CPU-only
+# (`--list-devices` → none); esta es la primera ejecución real con CUDA en esta máquina.
+# Modelo: D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf (arch qwen3moe,
+# 48 bloques, 48 capas MoE, 128 expertos, 8 usados). Qwen4-35B-A3B sigue sin parte 2/2.
+# No se tocó la demo viva (8080/8087); puerto de prueba 127.0.0.1:18099.
+
+## Config A — 1 GPU (12 GiB), plan con expertos en RAM
+$ moev placement --model D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf \
+    --id qwen3-30b-a3b --vram-gib 12 --ram-gib 32 --reserve-mib 1024 --ctx 8192
+PLAN1 model_id=qwen3-30b-a3b arch=qwen3moe blocks=48 moe_layers=48
+gpu_layers=48 n_cpu_moe=20 moe_cache_mib=128
+vram_planned_mib=12225 ram_planned_mib=7385
+plan_hash=0f84d02d89fd925d7d25676cbf919fc8c8ed7588788b45dafa2d75b7c7710125
+llama-server -m D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap -ncmoe 20 --moe-cache-mib 128 --moe-cache-cpu-share 0.0000
+exit=0
+
+# Ejecución real: mismos argumentos del plan + --host 127.0.0.1 --port 18099,
+# CUDA_VISIBLE_DEVICES=0 (una RTX 3060; presupuesto 12 GiB).
+# nvidia-smi antes de cargar: GPU0 1354 MiB / GPU1 429 MiB (baseline de escritorio).
+# Carga del modelo: 50,66 s (log: load_model 0.307 s → model loaded 50.656 s).
+# nvidia-smi tras cargar: GPU0 11593 MiB; delta proceso = 10239 MiB.
+SERVER model_path=D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf n_ctx=8192
+CASE=short prompt_n=14 prompt_ms=1341.7 prompt_per_second=10.4 predicted_n=64 predicted_ms=12380.1 predicted_per_second=5.09 wall_s=13.75
+CASE=long_prefill prompt_n=2081 prompt_ms=23590.9 prompt_per_second=88.2 predicted_n=16 predicted_ms=2977.6 predicted_per_second=5.04 wall_s=26.61
+# nvidia-smi tras medir: GPU0 11621 MiB (delta proceso = 10267 MiB); GPU1 429 MiB.
+# Memoria del proceso (PowerShell Get-Process llama-server):
+#   WorkingSet64=18534383616 B (17.26 GiB; incluye el fichero mmap de 18,5 GB)
+#   PrivateMemorySize64=13412831232 B (12,49 GiB = 12790 MiB)
+#   PeakWorkingSet64=18534383616 B
+log: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+
+## Config B — 2 GPUs (24 GiB), plan sin offload
+$ moev placement --model D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf \
+    --id qwen3-30b-a3b --vram-gib 24 --ram-gib 32 --reserve-mib 1024 --ctx 8192
+PLAN1 model_id=qwen3-30b-a3b arch=qwen3moe blocks=48 moe_layers=48
+gpu_layers=48 n_cpu_moe=0 moe_cache_mib=0
+vram_planned_mib=19072 ram_planned_mib=410
+plan_hash=bf6b23c283c558c123cc7568bb5a5d605a8ddee6aae18c4db97dd8721283c2a9
+llama-server -m D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap
+exit=0
+
+# Ejecución real: mismos argumentos del plan + --host 127.0.0.1 --port 18099,
+# sin CUDA_VISIBLE_DEVICES (las dos RTX 3060; presupuesto 24 GiB).
+# nvidia-smi antes de cargar: GPU0 900 MiB / GPU1 429 MiB.
+# Carga del modelo: 22,3 s (log: load_model 0.305 s → model loaded 22.317 s).
+# nvidia-smi tras cargar: GPU0 10552 MiB / GPU1 9587 MiB (total 20139; delta = 18810 MiB).
+SERVER model_path=D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf n_ctx=8192
+CASE=short prompt_n=14 prompt_ms=513.2 prompt_per_second=27.3 predicted_n=64 predicted_ms=979.3 predicted_per_second=64.33 wall_s=1.52
+CASE=long_prefill prompt_n=2081 prompt_ms=1252.3 prompt_per_second=1661.7 predicted_n=16 predicted_ms=240.6 predicted_per_second=62.35 wall_s=1.54
+# nvidia-smi tras medir: GPU0 10598 MiB / GPU1 9611 MiB (total 20209; delta = 18880 MiB).
+# Memoria del proceso (PowerShell Get-Process llama-server):
+#   WorkingSet64=19256889344 B (17.93 GiB; incluye mmap)
+#   PrivateMemorySize64=20867702784 B (19,43 GiB = 19901 MiB)
+#   PeakWorkingSet64=19256889344 B
+
+## Predicciones falsables (P1) y veredicto
+
+FLOPs de prefill (2081 tokens, 3,3B activos): 2 × 3,3e9 × 2081 = 13,73 TFLOP.
+Referencia S-3 (MATH_ONPATH): GPU 2700 GFLOPS → T_ref = 13,73 / 2,7 = 5,086 s;
+criterio P1: medido ≤ 2 × T_ref = 10,17 s.
+Pico RTX 3060 FP16 ≈ 12,74 TFLOP/s (referencia de contexto, no del criterio).
+
+| Magnitud | Plan | Medido | Desvío | Criterio | Veredicto |
+|---|---|---|---|---|---|
+| A: VRAM delta proceso (MiB) | 12225 | 10267 | -16,0 % | ≤ plan +5 % | PASS |
+| A: VRAM total GPU0 (MiB) | 12225 | 11621 | -4,9 % | ≤ plan +5 % | PASS |
+| A: RAM privada (MiB) | 7385 | 12790 | +73,2 % | ≤ plan +5 % | FAIL |
+| A: WorkingSet (MiB) | 7385 | 17684 | +139,5 % | — (incluye mmap 18,5 GB) | n/a |
+| A: TTFT 2081 tok (ms) | 5086 (T_ref) | 23591 | 4,64× T_ref | ≤ 2× T_ref (10,17 s) | FAIL |
+| A: decode (tok/s) | — | 5,04–5,09 | — | — | medido |
+| B: VRAM delta proceso (MiB) | 19072 | 18880 | -1,0 % | ≤ plan +5 % | PASS |
+| B: VRAM total 2 GPUs (MiB) | 19072 | 20209 | +6,0 % | ≤ plan +5 % (20026) | FAIL (baseline 1329 MiB de escritorio no contabilizado) |
+| B: RAM privada (MiB) | 410 | 19901 | +4753 % | ≤ plan +5 % | FAIL |
+| B: TTFT 2081 tok (ms) | 5086 (T_ref) | 1252 | 0,246× T_ref | ≤ 2× T_ref | PASS |
+| B: decode (tok/s) | — | 62,35–64,33 | — | — | medido |
+
+Rendimiento efectivo de prefill: A = 13,73 TFLOP / 23,59 s = 0,58 TFLOP/s;
+B = 13,73 TFLOP / 1,252 s = 10,97 TFLOP/s (86 % del pico FP16 de 2× RTX 3060).
+
+## Hallazgos
+1. La colocación de VRAM del plan es correcta por bytes: el delta real del proceso
+   (pesos + KV + buffers) queda por debajo de `vram_planned_mib` en A y B (-16 %, -1 %).
+2. El plan NO predice el rendimiento: con `-ncmoe 20` (20 de 48 capas con expertos
+   en CPU) el prefill cae 18,8× (88 vs 1662 tok/s) y el decode 12,6× (5,05 vs 63,2 tok/s)
+   frente a las dos GPUs. El modelo de coste de bytes no incluye el coste de CPU.
+3. El plan subestima la RAM anfitriona: `ram_planned_mib` (7,4 GiB en A, 410 MiB en B)
+   no incluye buffers de cómputo, memoria fijada de CUDA ni el WorkingSet del mmap
+   (12,5–19,4 GiB privados medidos). Un presupuesto de RAM real necesita margen del host.
+4. El total de `nvidia-smi` incluye el baseline de escritorio (1,3 GiB); el plan debe
+   restarlo del presupuesto o el operador debe añadirlo a `--reserve-mib`.
+5. P1 TTFT: PASS solo cuando todo cabe en VRAM (B); FAIL cuando el plan descarga
+   expertos a CPU (A). La tesis "MoE partido entre VRAM y RAM" funciona (carga y responde),
+   pero en esta máquina de 2×RTX 3060 el umbral práctico es 24 GiB de VRAM, no 12 GiB.
+6. Límite: Qwen4-35B-A3B (PLE en SSD) no se pudo medir: falta el shard 2/2 y el
+   binario CUDA de LM Studio 2.89.0 no ejercita `--lazy-mode`/PLE aquí.

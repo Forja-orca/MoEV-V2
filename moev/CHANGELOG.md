@@ -5,6 +5,21 @@ y de motor (v1.0.0-rc en F6). Desde `iter-18` el registro detallado de cada
 iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 [`evidence/`](evidence/); este `CHANGELOG.md` resume los hitos verificados.
 
+## [iter-80] — `PLAN1` intra-nodo y CLI `moev placement` — 2026-12-24
+
+- `moev-core::placement` (`PLAN1` binario estricto, `plan_hash` BLAKE3, firma Ed25519 opcional), `moev-prefill::gguf` (cabecera GGUF sin cargar pesos) y `moev-prefill::placement` (`summarize_model`, `plan_intranode`, `verify_plan`, `llama_server_args`); CLI `moev placement` (`inspect`/`plan`/`verify` en `moev-node::placement_cli`); falla cerrado ante split incompleto, `Qwen4` sin tabla `PLE` (`MissingPleTable`), modelo denso o `KV` desconocida.
+- README EN/ES: sección «la latencia de red no es un muro» y corrección **786 TFLOP** (no GFLOP) del prefill de 131k tokens (~262× el decode; ~196 s a 4 TFLOP/s agregados).
+- Evidencia: planes sobre GGUF reales (OLMoE-1B-7B, gpt-oss-20b, Qwen3-30B-A3B, MiniCPM5-15B-A2.5B) con 6 y 12 GiB; Qwen4-35B parte 1/2 rechazado (`evidence/iter80-placement-real.log`). PR #53 (`a381de6`), CI `51496477775` 6/6.
+
+## [iter-81] — `MUT-L2` (b adaptativo con alpha EMA) y medición real de `PLAN1` con CUDA — 2026-12-24
+
+- **`moev-prefill::adaptive` (`MUT-L2`)**: `AlphaTracker` (dos EMAs, razón de medias `E[aceptados]/(E[aceptados]+E[rechazo])`, decaimiento 985 per-mille, truncado entero), `AdaptiveBScheduler` con `b_eff = leviathan_block_mille(k, alpha_ema)` (latencia y `K_max`), simulación determinista `simulate_adaptive_decode`.
+- **Resultado MUT-L2**: la fórmula lineal `1+k·alpha` de la semilla **FALLA** (11,7–54,7 % de error > 10 %); Leviathan exacto **PASA** (0,2–2,7 % con semillas canónicas; 122/128 casos ≤ 10 % en 32 semillas; media 2,3–5,1 %). Script `scripts/sim_iter81_b_adaptive.py`; tests Rust (4).
+- **Medición real** (`scripts/measure_placement_llamaserver.py`, Qwen3-30B-A3B Q4_K_M, `llama-server` LM Studio 2.89.0 CUDA 13, 2× RTX 3060 12 GiB): plan A (12 GiB, `-ncmoe 20`, caché 128 MiB) → VRAM delta 10 267 MiB ≤ plan 12 225 PASS; decode 5,04–5,09 tok/s; prefill 88,2 tok/s (TTFT 23,59 s, FAIL vs 2×5,09 s). Plan B (24 GiB, `n_cpu_moe=0`) → VRAM delta 18 880 ≤ plan 19 072 PASS; decode 62,35–64,33 tok/s; prefill 1661,7 tok/s (TTFT 1,25 s, PASS; 10,97 TFLOP/s efectivos). RAM privada 12 790 / 19 901 MiB >> plan 7 385 / 410 MiB (FAIL): faltan buffers de host en el plan.
+- **Simulación**: dominio 18 (`sim_mut_l2_adaptive_b`), 18 dominios normal y `-O` → `SIMULATE_UNTRUSTED_WORLD_PASS`.
+- **Docs**: `AUDIT_ITER81.md`, `ADR-028`, `SUPUESTOS.md` S-73..S-77, `HARDWARE_REQUIREMENTS.md`, `OPERATOR_GUIDE.md §7bis`, `ONPATH_VS_OFFPATH.md`, `SIMULATION_UNTRUSTED_WORLD.md §18`, `LEDGER.md`, READMEs badge `iter--81`.
+- **Límites**: MUT-L2 simula `alpha` Bernoulli constante (no mide `alpha` real de un draft); el plan no modela CPU ni RAM de host; Qwen4-35B (PLE/SSD) sigue sin parte 2/2; la medición es de un `llama-server` lanzado a mano, no del gateway.
+
 ## [iter-79] — Cableado `MCP`→gateway (`AUCT1`/`AUCV1`/`AUCC1`/`AUPC1`), umbral default `3` y soak 24 h — 2026-12-24
 
 - **Bloque A (`P1`) — correctness operativa**: `moev-core::correctness` (`CorrectnessVerdict` `AUCV1` `kind = 11` 162 B, `CorrectnessCertificate` `AUCC1` `kind = 10` ≤ 10.545 B, `correctness_trace_id`, límites, verificación de firmas/umbral/geometría); `AUCT1` (`kind = 12`) en `moev-gateway::correctness` (codec estricto, validación de `TraceCommitReq` contra receipt/modelo/ventana, geometría y `TOPLOC`, raíz Merkle recalculada por el gateway); `moev-gateway` depende de `moev-prefill`. Endpoints: `POST /v1/audit/correctness/commit`, `GET /v1/audit/correctness/sample/{trace_id}`, `GET /v1/audit/correctness/work`, `POST /v1/audit/correctness/verdict`, `GET /v1/audit/correctness/certificate/{trace_id}` (`ETag`, caché inmutable). Muestra determinista `select_chunks(root, receipt_hash, calls, n)` servida por el gateway con aperturas RFC 6962; `Valid` exige `overlap_mille ≥ 750`, `chunks_checked == sample_size`, clave registrada, ventana de fraude y dedup; al llegar al umbral se agrega `AUCC1` y se liquida `AUPC1` (`kind = 13`).

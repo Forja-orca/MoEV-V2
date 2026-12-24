@@ -1,4 +1,4 @@
-# Simulación determinista del mundo no confiable — MoEV (`iter-63`–`iter-74`)
+# Simulación determinista del mundo no confiable — MoEV (`iter-63`–`iter-81`)
 
 Resultados exactos y reproducibles generados por
 [`scripts/simulate_untrusted_world.py`](../scripts/simulate_untrusted_world.py)
@@ -242,3 +242,28 @@ Modelo declarado (no es una medición), mismos números que los tests Rust
   manifest (`full_24h` solo si exit 0 y `elapsed ≥ 86.400 s`); en esta
   iteración solo se verifican `bash -n`, el rechazo sin API key (exit 2) y el
   manifest de un smoke con error (exit 1, `full_24h = false`).
+
+## 18. `MUT-L2`: bloque especulativo adaptativo (`iter-81`)
+
+- Parámetros: `k = 4`, `1000` tokens, `alpha` Bernoulli constante en
+  `{0,3, 0,5, 0,7, 0,9}`, semillas canónicas `0x81A000 + i`, PRNG
+  `splitmix64`, EMA de `alpha` con decaimiento `985` per-mille y truncado
+  entero; estimador razón de medias `E[aceptados]/(E[aceptados]+E[rechazo])`.
+- `E[b]` exacto (Leviathan): `1,425 / 1,938 / 2,773 / 4,095`; lineal
+  `1+k·alpha`: `2,2 / 3,0 / 3,8 / 4,6`.
+- Medido (1000 tokens, 1 semilla canónica por `alpha`):
+  - `alpha = 0,3`: 718 rondas, `alpha_ema = 0,289`, `b_med = 1,39`,
+    `b_levi = 1,40` (0,7 % PASS), `b_lin = 2,16` (54,7 % FAIL).
+  - `alpha = 0,5`: 526 rondas, `alpha_ema = 0,481`, `b_med = 1,91`,
+    `b_levi = 1,88` (1,5 % PASS), `b_lin = 2,92` (53,4 % FAIL).
+  - `alpha = 0,7`: 378 rondas, `alpha_ema = 0,690`, `b_med = 2,65`,
+    `b_levi = 2,72` (2,7 % PASS), `b_lin = 3,76` (41,9 % FAIL).
+  - `alpha = 0,9`: 242 rondas, `alpha_ema = 0,906`, `b_med = 4,14`,
+    `b_levi = 4,14` (0,2 % PASS), `b_lin = 4,62` (11,7 % FAIL).
+- Robustez (32 semillas por `alpha`, error de `b_levi(alpha_ema)` frente a
+  `E[b](alpha_true)`): media `3,6 / 3,9 / 5,1 / 2,3 %`; 122/128 casos
+  ≤ 10 % (6 casos de `alpha` 0,3–0,7 llegan a 11,2–13,5 % por ruido de
+  muestra finita).
+- Veredicto: la fórmula lineal de la semilla **FALLA** (> 10 % en los 4
+  `alpha`); Leviathan exacto **PASA** (≤ 10 %). El modelo se revisa; no se
+  maquilla. El detalle reproducible está en `evidence/iter81-b-adaptive.log`.
