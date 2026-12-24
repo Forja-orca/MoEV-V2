@@ -240,10 +240,12 @@ pub const MAX_AUDIT_EVENTS: usize = 10_000;
 /// Ventana máxima de reloj adelantado admitida en desafíos (segundos).
 const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
 
-/// TTL de un desafío registrado en memoria (segundos): al expirar se poda en
-/// la siguiente inserción, de modo que el mapa no crece sin límite ni queda
-/// bloqueado en `Overloaded` (auditoría iter-74).
-const CHALLENGE_TTL_SECS: u64 = 3_600;
+/// TTL de un desafío registrado en memoria (segundos): igual a la ventana de
+///fraude (`24 h`) para que un veredicto `FraudAttributed` dentro de ventana
+/// encuentre el desafío y para congelar la retirada del acusado mientras se
+/// resuelve. Al expirar se poda en la siguiente inserción; el mapa sigue
+/// acotado por `MAX_AUDIT_EVENTS` y `Overloaded` (iter-74, iter-86).
+const CHALLENGE_TTL_SECS: u64 = moev_core::audit::T_FRAUDE_SECS;
 
 /// Desafío registrado en memoria (metadatos para auto-agregar `AUDC1` y
 /// anti-replay; `iter-77`).
@@ -311,9 +313,17 @@ struct AuditReplayGuard {
     paid_correctness_certificates: Mutex<HashSet<[u8; 32]>>,
     /// `AUPC1` creados por recovery (arranque, on-read o replay).
     recovered_correctness_payouts: AtomicU64,
+    /// Libro de ganancias pendientes como colateral (`iter-85`, `MUT-E1`),
+    /// hidratado desde `CLCR1` (`kind = 3`) y `COLS1` (`kind = 14`).
+    collateral: Mutex<moev_core::credit::EarningsCollateralLedger>,
+    /// `challenge_id` ya slasheados en colateral (anti doble slash).
+    collateral_slashes: Mutex<HashSet<[u8; 32]>>,
+    /// Serializa quote→persistencia→aplicación de `COLS1` entre awaits.
+    collateral_write_lock: tokio::sync::Mutex<()>,
 }
 
 impl AuditReplayGuard {
+    #[allow(clippy::too_many_lines)]
     fn from_quota(quota: &dyn QuotaReader) -> Self {
         let mut seen_verdicts = HashSet::new();
         let mut valid_verdicts: ValidVerdictsByChallenge = std::collections::HashMap::new();
@@ -397,6 +407,27 @@ impl AuditReplayGuard {
                 paid_correctness_certificates.insert(rec.certificate_id);
             }
         }
+        let mut collateral = moev_core::credit::EarningsCollateralLedger::default();
+        let mut collateral_slashes = HashSet::new();
+        for (kind, raw) in quota.collateral_replay_records() {
+            match kind {
+                moev_core::storage::KIND_CLUSTER_CREDIT => {
+                    if let Ok(rec) = moev_core::cluster::ClusterCreditRecord::decode_strict(&raw) {
+                        for (nid, _, _, share) in &rec.participants {
+                            collateral.accrue(*nid, *share, rec.ts_secs);
+                        }
+                    }
+                }
+                moev_core::storage::KIND_COLLATERAL_SLASH => {
+                    if let Ok(rec) = moev_core::credit::CollateralSlashRecord::decode_strict(&raw) {
+                        if collateral_slashes.insert(rec.challenge_id) {
+                            let _ = collateral.apply_recorded_slash(&rec);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         Self {
             seen_challenges: Mutex::new(HashMap::new()),
             seen_verdicts: Mutex::new(seen_verdicts),
@@ -414,6 +445,9 @@ impl AuditReplayGuard {
             valid_correctness_verdicts: Mutex::new(valid_correctness_verdicts),
             paid_correctness_certificates: Mutex::new(paid_correctness_certificates),
             recovered_correctness_payouts: AtomicU64::new(0),
+            collateral: Mutex::new(collateral),
+            collateral_slashes: Mutex::new(collateral_slashes),
+            collateral_write_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -509,6 +543,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/audit/challenge", post(post_audit_challenge))
         .route("/v1/audit/verdict", post(post_audit_verdict))
         .route("/v1/audit/work", get(get_audit_work))
+        .route(
+            "/v1/earnings/collateral/{node_id}",
+            get(get_earnings_collateral),
+        )
         .route("/v1/audit/certificate", post(post_audit_certificate))
         .route(
             "/v1/audit/certificate/{receipt_hash}",
@@ -808,7 +846,8 @@ async fn post_cluster_receipt(
             ));
         }
     }
-    let encoded = rcpt.to_credit_record().encode();
+    let credit_rec = rcpt.to_credit_record();
+    let encoded = credit_rec.encode();
     let quota_bg = Arc::clone(&st.quota);
     let write_res = tokio::task::spawn_blocking(move || quota_bg.record_cluster_credit(&encoded))
         .await
@@ -823,12 +862,26 @@ async fn post_cluster_receipt(
             .remove(&cluster_key);
         return Err(e);
     }
+    {
+        let mut col = guard
+            .collateral
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (nid, _, _, share) in &credit_rec.participants {
+            col.accrue(*nid, *share, credit_rec.ts_secs);
+        }
+    }
+    let collateral_accrued = credit_rec
+        .participants
+        .iter()
+        .fold(0_u64, |acc, (_, _, _, s)| acc.saturating_add(*s));
     Ok(Json(json!({
         "accepted": true,
         "cluster_id_hex": req.cluster_id_hex,
         "session_id": rcpt.session_id,
         "shards_merkle_root_hex": req.shards_merkle_root_hex,
         "persisted_kind": moev_core::storage::KIND_CLUSTER_CREDIT,
+        "collateral_accrued_milli": collateral_accrued,
     })))
 }
 
@@ -950,6 +1003,29 @@ async fn get_audit_status(
     let oim = moev_core::audit::OimAuditParams::default();
     let count = st.quota.audit_event_count();
     let fund = audit_fund_ledger_from_quota(st.quota.as_ref());
+    let (
+        collateral_pending_milli,
+        collateral_withdrawable_milli,
+        collateral_bounties_milli,
+        collateral_burned_milli,
+        collateral_accrued_milli,
+        collateral_slashed_milli,
+        collateral_conserves,
+    ) = {
+        let col = guard
+            .collateral
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (
+            col.pending_total_milli(),
+            col.withdrawable_total_milli(),
+            col.bounties_total_milli(),
+            col.burned_total_milli(),
+            col.accrued_total_milli(),
+            col.slashed_total_milli(),
+            col.conserves(),
+        )
+    };
     let mut body = json!({
         "spec": "S-15/S-18/S-28/S-29/S-31",
         "p0_mille": pol.p0_mille,
@@ -1058,8 +1134,115 @@ async fn get_audit_status(
             "audit_correctness_certificate_kind".into(),
             json!(moev_core::storage::KIND_AUDIT_CORRECTNESS_CERTIFICATE),
         );
+        obj.insert(
+            "collateral_pending_total_milli".into(),
+            json!(collateral_pending_milli),
+        );
+        obj.insert(
+            "collateral_withdrawable_total_milli".into(),
+            json!(collateral_withdrawable_milli),
+        );
+        obj.insert(
+            "collateral_bounties_total_milli".into(),
+            json!(collateral_bounties_milli),
+        );
+        obj.insert(
+            "collateral_burned_total_milli".into(),
+            json!(collateral_burned_milli),
+        );
+        obj.insert(
+            "collateral_accrued_total_milli".into(),
+            json!(collateral_accrued_milli),
+        );
+        obj.insert(
+            "collateral_slashed_total_milli".into(),
+            json!(collateral_slashed_milli),
+        );
+        obj.insert("collateral_conserves".into(), json!(collateral_conserves));
+        obj.insert(
+            "collateral_slashes_persisted".into(),
+            json!(st.quota.collateral_slash_count()),
+        );
+        obj.insert(
+            "collateral_slash_kind".into(),
+            json!(moev_core::storage::KIND_COLLATERAL_SLASH),
+        );
+        obj.insert(
+            "collateral_fraud_slash_mille".into(),
+            json!(moev_core::credit::COLLATERAL_FRAUD_SLASH_MILLE),
+        );
+        obj.insert("collateral_bounty_policy".into(), json!("whistleblower"));
+        obj.insert(
+            "collateral_window_secs".into(),
+            json!(moev_core::audit::T_FRAUDE_SECS),
+        );
     }
     Json(body)
+}
+
+/// `true` si el nodo acusado tiene un desafío abierto (visto hace <= 24 h):
+/// su colateral madurado no se libera hasta que la ventana de resolución
+/// cierra, evitando el front-run de retirada entre desafío y veredicto.
+fn challenge_freeze_open(guard: &AuditReplayGuard, node_id: u64, now: u64) -> bool {
+    let chs = guard
+        .seen_challenges
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    chs.values().any(|e| {
+        e.accused_node_id == node_id && now.saturating_sub(e.seen_at) <= CHALLENGE_TTL_SECS
+    })
+}
+
+/// `GET /v1/earnings/collateral/{node_id}` — estado del colateral de
+/// ganancias del trabajador: pendiente embargable, retirable tras 24 h,
+/// bounties y totales del libro (`iter-86`). Si hay un desafío abierto contra
+/// el nodo, la retirada queda congelada (`release_frozen_by_challenge`).
+async fn get_earnings_collateral(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    Path(node_id): Path<u64>,
+) -> Result<Json<Value>, GatewayError> {
+    if node_id == 0 || node_id == moev_core::audit::SAMPLING_CHALLENGER_ID {
+        return Err(GatewayError::InvalidRequest(
+            "node_id reservado o inválido".into(),
+        ));
+    }
+    let now = unix_now();
+    let frozen = challenge_freeze_open(&guard, node_id, now);
+    let mut col = guard
+        .collateral
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let released = if frozen {
+        0
+    } else {
+        col.release_matured(node_id, now)
+    };
+    let pending = col.pending_milli(node_id);
+    let withdrawable = col.withdrawable_milli(node_id);
+    let bounty = col.bounty_milli(node_id);
+    let body = json!({
+        "node_id": node_id,
+        "pending_milli": pending,
+        "withdrawable_milli": withdrawable,
+        "released_milli": released,
+        "release_frozen_by_challenge": frozen,
+        "bounty_milli": bounty,
+        "window_secs": moev_core::audit::T_FRAUDE_SECS,
+        "fraud_slash_mille": moev_core::credit::COLLATERAL_FRAUD_SLASH_MILLE,
+        "bounty_policy": "whistleblower",
+        "accrued_total_milli": col.accrued_total_milli(),
+        "slashed_total_milli": col.slashed_total_milli(),
+        "burned_total_milli": col.burned_total_milli(),
+        "pending_total_milli": col.pending_total_milli(),
+        "withdrawable_total_milli": col.withdrawable_total_milli(),
+        "bounties_total_milli": col.bounties_total_milli(),
+        "conserves": col.conserves(),
+        "persisted_kind": moev_core::storage::KIND_COLLATERAL_SLASH,
+        "gateway_node_id": st.config.node_id,
+    });
+    drop(col);
+    Ok(Json(body))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1219,6 +1402,8 @@ async fn post_audit_verdict(
     let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
         .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
     let registered = check_auditor_pubkey_policy(&st.config, &req.pubkey_hex)?;
+    let auditor_key_registered =
+        registered_auditor_matches(&st.config, req.auditor_node_id, &pk_bytes)?;
     let kind = moev_core::audit::VerdictKind::from_u8(req.kind)
         .ok_or_else(|| GatewayError::InvalidRequest("kind de veredicto inválido (0..=2)".into()))?;
     let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes)
@@ -1243,6 +1428,32 @@ async fn post_audit_verdict(
     verdict
         .verify(&vk)
         .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    let challenge_entry = {
+        let chs = guard
+            .seen_challenges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        chs.get(&challenge_id).cloned()
+    };
+    if kind == moev_core::audit::VerdictKind::FraudAttributed {
+        let Some(entry) = challenge_entry.as_ref() else {
+            return Err(GatewayError::InvalidRequest(
+                "FraudAttributed exige un desafío conocido (POST /v1/audit/challenge o /v1/audit/work)"
+                    .into(),
+            ));
+        };
+        if entry.accused_node_id != req.accused_node_id {
+            return Err(GatewayError::InvalidRequest(
+                "acusado del veredicto no coincide con el desafío".into(),
+            ));
+        }
+    } else if let Some(entry) = challenge_entry.as_ref() {
+        if entry.accused_node_id != req.accused_node_id {
+            return Err(GatewayError::InvalidRequest(
+                "acusado del veredicto no coincide con el desafío".into(),
+            ));
+        }
+    }
     let key = (challenge_id, req.auditor_node_id);
     {
         let mut seen = guard
@@ -1281,6 +1492,92 @@ async fn post_audit_verdict(
         seen.remove(&key);
         return Err(err);
     }
+    let mut collateral_slashed = false;
+    let mut collateral_slashed_milli = 0_u64;
+    let mut collateral_already_slashed = false;
+    let mut auditor_bounty_milli = 0_u64;
+    let mut whistleblower_bounty_milli = 0_u64;
+    let mut collateral_burned_milli = 0_u64;
+    if kind == moev_core::audit::VerdictKind::FraudAttributed && auditor_key_registered {
+        let _write_guard = guard.collateral_write_lock.lock().await;
+        let already = guard
+            .collateral_slashes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&challenge_id);
+        if already {
+            collateral_already_slashed = true;
+        } else if let Some(entry) = challenge_entry.as_ref() {
+            let challenger = if entry.challenger_node_id == moev_core::audit::SAMPLING_CHALLENGER_ID
+                || entry.challenger_node_id == req.accused_node_id
+                || entry.challenger_node_id == req.auditor_node_id
+            {
+                None
+            } else {
+                Some(entry.challenger_node_id)
+            };
+            let quote = {
+                let col = guard
+                    .collateral
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                col.quote_slash(
+                    req.accused_node_id,
+                    moev_core::credit::COLLATERAL_FRAUD_SLASH_MILLE,
+                    req.auditor_node_id,
+                    challenger,
+                    moev_core::audit::BountyPolicy::WHISTLEBLOWER,
+                )
+            };
+            match quote {
+                Ok(q) => {
+                    let rec = moev_core::credit::CollateralSlashRecord {
+                        challenge_id,
+                        accused_node_id: req.accused_node_id,
+                        auditor_node_id: req.auditor_node_id,
+                        challenger_node_id: challenger,
+                        fraction_mille: moev_core::credit::COLLATERAL_FRAUD_SLASH_MILLE,
+                        slashed_milli: q.slashed_milli,
+                        auditor_reward_milli: q.auditor_reward_milli,
+                        whistleblower_reward_milli: q.whistleblower_reward_milli,
+                        burned_milli: q.burned_milli,
+                        ts_secs: req.ts_secs,
+                        bounty: moev_core::audit::BountyPolicy::WHISTLEBLOWER,
+                    };
+                    let raw = rec.encode();
+                    let quota_bg = Arc::clone(&st.quota);
+                    let write_res =
+                        tokio::task::spawn_blocking(move || quota_bg.record_collateral_slash(&raw))
+                            .await
+                            .map_err(|e| {
+                                GatewayError::Storage(format!("worker de colateral abortó: {e}"))
+                            })?;
+                    write_res?;
+                    {
+                        let mut col = guard
+                            .collateral
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        col.apply_recorded_slash(&rec).map_err(|e| {
+                            GatewayError::Storage(format!("COLS1 no aplicable: {e}"))
+                        })?;
+                    }
+                    guard
+                        .collateral_slashes
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(challenge_id);
+                    collateral_slashed = true;
+                    collateral_slashed_milli = q.slashed_milli;
+                    auditor_bounty_milli = q.auditor_reward_milli;
+                    whistleblower_bounty_milli = q.whistleblower_reward_milli;
+                    collateral_burned_milli = q.burned_milli;
+                }
+                Err(moev_core::audit::AuditError::InsufficientBond { .. }) => {}
+                Err(e) => return Err(GatewayError::InvalidRequest(e.to_string())),
+            }
+        }
+    }
     let mut certificate_persisted = false;
     let mut certificate_id_hex: Option<String> = None;
     let mut audit_paid_total_milli = 0_u64;
@@ -1316,6 +1613,15 @@ async fn post_audit_verdict(
         "certificate_persisted": certificate_persisted,
         "certificate_id_hex": certificate_id_hex,
         "audit_paid_total_milli": audit_paid_total_milli,
+        "auditor_key_registered": auditor_key_registered,
+        "collateral_slashed": collateral_slashed,
+        "collateral_slashed_milli": collateral_slashed_milli,
+        "collateral_already_slashed": collateral_already_slashed,
+        "auditor_bounty_milli": auditor_bounty_milli,
+        "whistleblower_bounty_milli": whistleblower_bounty_milli,
+        "burned_milli": collateral_burned_milli,
+        "collateral_persisted_kind": moev_core::storage::KIND_COLLATERAL_SLASH,
+        "collateral_bounty_policy": "whistleblower",
     })))
 }
 
@@ -1342,6 +1648,33 @@ fn configured_auditor_keys(
         keys.insert(nid, vk);
     }
     Ok(keys)
+}
+
+/// Comprueba que `node_id` esté registrado en `audit_auditor_pubkeys` y que
+/// `pk_bytes` sea su clave. Si el mapa está vacío devuelve `Ok(false)` (modo
+/// abierto histórico: no se slashea colateral ni se construyen certificados).
+fn registered_auditor_matches(
+    cfg: &GatewayConfig,
+    node_id: u64,
+    pk_bytes: &[u8; 32],
+) -> Result<bool, GatewayError> {
+    if cfg.audit_auditor_pubkeys.is_empty() {
+        return Ok(false);
+    }
+    let Some(expected_hex) = cfg.audit_auditor_pubkeys.get(&node_id) else {
+        return Err(GatewayError::InvalidRequest(format!(
+            "auditor_node_id {node_id} no registrado en audit_auditor_pubkeys"
+        )));
+    };
+    let expected = crate::receipts::decode_hex::<32>(expected_hex).ok_or_else(|| {
+        GatewayError::Config(format!("audit_auditor_pubkeys[{node_id}] inválida"))
+    })?;
+    if &expected != pk_bytes {
+        return Err(GatewayError::InvalidRequest(
+            "pubkey_hex no corresponde al auditor_node_id registrado".into(),
+        ));
+    }
+    Ok(true)
 }
 
 /// Resultado de persistir un `AUDC1` nuevo y liquidar su recompensa.
@@ -3704,17 +4037,21 @@ mod tests {
 
     #[test]
     fn seen_challenges_poda_expirados_y_conserva_vigentes() {
+        let ttl = CHALLENGE_TTL_SECS;
+        assert_eq!(ttl, moev_core::audit::T_FRAUDE_SECS);
         let mut map = std::collections::HashMap::new();
         map.insert([0x11_u8; 32], challenge_entry(100));
         map.insert([0x22_u8; 32], challenge_entry(1_000));
-        // now = 3_701: el primero tiene 3_601 s (> TTL) y se poda; el segundo
-        // tiene 2_701 s y se conserva como antirreplay.
-        prune_seen_challenges(&mut map, 3_701, CHALLENGE_TTL_SECS);
+        // now = 101 + ttl: el primero tiene ttl + 1 s (> TTL) y se poda; el
+        // segundo tiene ttl - 899 s y se conserva como antirreplay.
+        prune_seen_challenges(&mut map, 101 + ttl, ttl);
         assert!(!map.contains_key(&[0x11_u8; 32]));
         assert!(map.contains_key(&[0x22_u8; 32]));
-        // Justo en el borde (3_600 s) sigue vigente.
+        // Justo en el borde (ttl s) sigue vigente; un segundo más se poda.
         map.insert([0x33_u8; 32], challenge_entry(100));
-        prune_seen_challenges(&mut map, 3_700, CHALLENGE_TTL_SECS);
+        prune_seen_challenges(&mut map, 100 + ttl, ttl);
         assert!(map.contains_key(&[0x33_u8; 32]));
+        prune_seen_challenges(&mut map, 101 + ttl, ttl);
+        assert!(!map.contains_key(&[0x33_u8; 32]));
     }
 }

@@ -1450,16 +1450,14 @@ impl EarningsCollateralLedger {
         released
     }
 
-    /// Slashea `fraction_mille` de las ganancias pendientes del nodo por
-    /// fraude confirmado, empezando por los lotes más antiguos. `auditor` y
-    /// `challenger` deben ser disjuntos del acusado. El importe se reparte con
-    /// `BountyPolicy` y el polvo de redondeo va a quema; se conserva el total.
+    /// Calcula sin mutar el libro el reparto de un slash de `fraction_mille`
+    /// sobre las ganancias pendientes del nodo.
     ///
     /// # Errors
     /// [`AuditError::BadBountyPolicy`], [`AuditError::NotDisjoint`] o
     /// [`AuditError::InsufficientBond`] si no hay colateral pendiente.
-    pub fn slash_fraud(
-        &mut self,
+    pub fn quote_slash(
+        &self,
         node_id: u64,
         fraction_mille: u32,
         auditor_node_id: u64,
@@ -1502,8 +1500,75 @@ impl EarningsCollateralLedger {
         let burned = slashed
             .saturating_sub(auditor_reward)
             .saturating_sub(whistleblower_reward);
-        let mut to_remove = slashed;
-        if let Some(lots) = self.lots.get_mut(&node_id) {
+        Ok(CollateralSlash {
+            slashed_milli: slashed,
+            auditor_reward_milli: auditor_reward,
+            whistleblower_reward_milli: whistleblower_reward,
+            burned_milli: burned,
+        })
+    }
+
+    /// Slashea `fraction_mille` de las ganancias pendientes del nodo por
+    /// fraude confirmado, empezando por los lotes más antiguos. `auditor` y
+    /// `challenger` deben ser disjuntos del acusado. El importe se reparte con
+    /// `BountyPolicy` y el polvo de redondeo va a quema; se conserva el total.
+    ///
+    /// # Errors
+    /// [`AuditError::BadBountyPolicy`], [`AuditError::NotDisjoint`] o
+    /// [`AuditError::InsufficientBond`] si no hay colateral pendiente.
+    pub fn slash_fraud(
+        &mut self,
+        node_id: u64,
+        fraction_mille: u32,
+        auditor_node_id: u64,
+        challenger_node_id: Option<u64>,
+        bounty: BountyPolicy,
+    ) -> Result<CollateralSlash, AuditError> {
+        let quoted = self.quote_slash(
+            node_id,
+            fraction_mille,
+            auditor_node_id,
+            challenger_node_id,
+            bounty,
+        )?;
+        self.apply_recorded_slash(&CollateralSlashRecord {
+            challenge_id: [0_u8; 32],
+            accused_node_id: node_id,
+            auditor_node_id,
+            challenger_node_id,
+            fraction_mille: fraction_mille.min(1_000),
+            slashed_milli: quoted.slashed_milli,
+            auditor_reward_milli: quoted.auditor_reward_milli,
+            whistleblower_reward_milli: quoted.whistleblower_reward_milli,
+            burned_milli: quoted.burned_milli,
+            ts_secs: 0,
+            bounty,
+        })?;
+        Ok(quoted)
+    }
+
+    /// Aplica un slash ya calculado y persistido (`COLS1`), quitando
+    /// exactamente `slashed_milli` de los lotes más antiguos. No recalcula la
+    /// fracción: el replay debe reproducir el mismo importe que el original.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`], [`AuditError::NotDisjoint`] o
+    /// [`AuditError::InsufficientBond`] si el registro no cuadra o no hay
+    /// pendiente suficiente para aplicar.
+    pub fn apply_recorded_slash(
+        &mut self,
+        rec: &CollateralSlashRecord,
+    ) -> Result<CollateralSlash, AuditError> {
+        rec.validate()?;
+        let pending = self.pending_milli(rec.accused_node_id);
+        if pending < rec.slashed_milli {
+            return Err(AuditError::InsufficientBond {
+                have_milli: pending,
+                needed_milli: rec.slashed_milli,
+            });
+        }
+        let mut to_remove = rec.slashed_milli;
+        if let Some(lots) = self.lots.get_mut(&rec.accused_node_id) {
             while to_remove > 0 {
                 let Some(front) = lots.front_mut() else {
                     break;
@@ -1516,19 +1581,19 @@ impl EarningsCollateralLedger {
                 }
             }
         }
-        self.slashed_total_milli = self.slashed_total_milli.saturating_add(slashed);
-        self.burned_total_milli = self.burned_total_milli.saturating_add(burned);
-        let aud = self.bounties.entry(auditor_node_id).or_insert(0);
-        *aud = aud.saturating_add(auditor_reward);
-        if let Some(ch) = challenger_node_id {
+        self.slashed_total_milli = self.slashed_total_milli.saturating_add(rec.slashed_milli);
+        self.burned_total_milli = self.burned_total_milli.saturating_add(rec.burned_milli);
+        let aud = self.bounties.entry(rec.auditor_node_id).or_insert(0);
+        *aud = aud.saturating_add(rec.auditor_reward_milli);
+        if let Some(ch) = rec.challenger_node_id {
             let wb = self.bounties.entry(ch).or_insert(0);
-            *wb = wb.saturating_add(whistleblower_reward);
+            *wb = wb.saturating_add(rec.whistleblower_reward_milli);
         }
         Ok(CollateralSlash {
-            slashed_milli: slashed,
-            auditor_reward_milli: auditor_reward,
-            whistleblower_reward_milli: whistleblower_reward,
-            burned_milli: burned,
+            slashed_milli: rec.slashed_milli,
+            auditor_reward_milli: rec.auditor_reward_milli,
+            whistleblower_reward_milli: rec.whistleblower_reward_milli,
+            burned_milli: rec.burned_milli,
         })
     }
 
@@ -1591,6 +1656,159 @@ impl EarningsCollateralLedger {
 
 /// Cabecera mágica de los registros de liquidación de auditoría (`AUPA1`).
 pub const AUDIT_PAYOUT_MAGIC: &[u8; 5] = b"AUPA1";
+/// Cabecera mágica de los registros de slash de colateral (`COLS1`).
+pub const COLLATERAL_SLASH_MAGIC: &[u8; 5] = b"COLS1";
+/// Tamaño fijo de un registro `COLS1` (`5 + 32 + 8×2 + 1 + 8 + 4 + 8×4 + 8 + 2×3`).
+pub const COLLATERAL_SLASH_BYTES: usize = 112;
+/// Fracción de ganancias pendientes que se slashea por fraude confirmado.
+pub const COLLATERAL_FRAUD_SLASH_MILLE: u32 = 1_000;
+
+/// Registro canónico `COLS1` (`SessionLog kind = 14`, `KIND_COLLATERAL_SLASH`).
+///
+/// Deja evidencia reproducible de un slash de colateral de ganancias: qué
+/// desafío lo motivó, quién auditó, quién delató (si hubo testigo), qué
+/// fracción/importe se slasheó, el reparto exacto y la política usada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollateralSlashRecord {
+    pub challenge_id: [u8; 32],
+    pub accused_node_id: u64,
+    pub auditor_node_id: u64,
+    pub challenger_node_id: Option<u64>,
+    pub fraction_mille: u32,
+    pub slashed_milli: u64,
+    pub auditor_reward_milli: u64,
+    pub whistleblower_reward_milli: u64,
+    pub burned_milli: u64,
+    pub ts_secs: u64,
+    pub bounty: BountyPolicy,
+}
+
+impl CollateralSlashRecord {
+    fn validate(&self) -> Result<(), AuditError> {
+        if self.fraction_mille == 0 || self.fraction_mille > 1_000 {
+            return Err(AuditError::BadRecord("COLS1 fraction_mille inválida"));
+        }
+        if self.slashed_milli == 0 {
+            return Err(AuditError::BadRecord("COLS1 slashed_milli debe ser > 0"));
+        }
+        if !self.bounty.conserves() {
+            return Err(AuditError::BadBountyPolicy);
+        }
+        if self.auditor_node_id == self.accused_node_id {
+            return Err(AuditError::NotDisjoint(self.auditor_node_id));
+        }
+        if let Some(ch) = self.challenger_node_id {
+            if ch == self.accused_node_id || ch == self.auditor_node_id {
+                return Err(AuditError::NotDisjoint(ch));
+            }
+        }
+        let share = |mille: u32| -> u64 {
+            u64::try_from(u128::from(self.slashed_milli) * u128::from(mille) / 1_000)
+                .unwrap_or(self.slashed_milli)
+                .min(self.slashed_milli)
+        };
+        let expected_aud = share(self.bounty.auditor_mille);
+        let expected_whis = if self.challenger_node_id.is_some() {
+            share(self.bounty.whistleblower_mille)
+        } else {
+            0
+        };
+        let expected_burn = self
+            .slashed_milli
+            .saturating_sub(expected_aud)
+            .saturating_sub(expected_whis);
+        if self.auditor_reward_milli != expected_aud
+            || self.whistleblower_reward_milli != expected_whis
+            || self.burned_milli != expected_burn
+        {
+            return Err(AuditError::BadRecord("COLS1 reparto no cuadra"));
+        }
+        Ok(())
+    }
+
+    /// Serializa `COLS1` en 112 bytes canónicos little-endian.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(COLLATERAL_SLASH_BYTES);
+        b.extend_from_slice(COLLATERAL_SLASH_MAGIC);
+        b.extend_from_slice(&self.challenge_id);
+        b.extend_from_slice(&self.accused_node_id.to_le_bytes());
+        b.extend_from_slice(&self.auditor_node_id.to_le_bytes());
+        b.push(u8::from(self.challenger_node_id.is_some()));
+        b.extend_from_slice(&self.challenger_node_id.unwrap_or(0).to_le_bytes());
+        b.extend_from_slice(&self.fraction_mille.to_le_bytes());
+        b.extend_from_slice(&self.slashed_milli.to_le_bytes());
+        b.extend_from_slice(&self.auditor_reward_milli.to_le_bytes());
+        b.extend_from_slice(&self.whistleblower_reward_milli.to_le_bytes());
+        b.extend_from_slice(&self.burned_milli.to_le_bytes());
+        b.extend_from_slice(&self.ts_secs.to_le_bytes());
+        let pol = |v: u32| u16::try_from(v.min(1_000)).unwrap_or(1_000);
+        b.extend_from_slice(&pol(self.bounty.auditor_mille).to_le_bytes());
+        b.extend_from_slice(&pol(self.bounty.whistleblower_mille).to_le_bytes());
+        b.extend_from_slice(&pol(self.bounty.burned_mille).to_le_bytes());
+        b
+    }
+
+    /// Decodifica `COLS1` de forma estricta (longitud, magia, bandera, política
+    /// y cuadre exacto del reparto).
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] o [`AuditError::BadBountyPolicy`].
+    pub fn decode_strict(buf: &[u8]) -> Result<Self, AuditError> {
+        if buf.len() != COLLATERAL_SLASH_BYTES {
+            return Err(AuditError::BadRecord("COLS1 longitud inválida"));
+        }
+        if &buf[..5] != COLLATERAL_SLASH_MAGIC {
+            return Err(AuditError::BadRecord("magia != COLS1"));
+        }
+        let u64_at = |off: usize| -> Result<u64, AuditError> {
+            let arr: [u8; 8] = buf[off..off + 8]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("COLS1 truncado"))?;
+            Ok(u64::from_le_bytes(arr))
+        };
+        let u32_at = |off: usize| -> Result<u32, AuditError> {
+            let arr: [u8; 4] = buf[off..off + 4]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("COLS1 truncado"))?;
+            Ok(u32::from_le_bytes(arr))
+        };
+        let u16_at = |off: usize| -> Result<u16, AuditError> {
+            let arr: [u8; 2] = buf[off..off + 2]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("COLS1 truncado"))?;
+            Ok(u16::from_le_bytes(arr))
+        };
+        let mut challenge_id = [0_u8; 32];
+        challenge_id.copy_from_slice(&buf[5..37]);
+        let has_challenger = buf[53];
+        let challenger_node_id = match has_challenger {
+            0 => None,
+            1 => Some(u64_at(54)?),
+            _ => return Err(AuditError::BadRecord("COLS1 bandera challenger inválida")),
+        };
+        let bounty = BountyPolicy {
+            auditor_mille: u32::from(u16_at(106)?),
+            whistleblower_mille: u32::from(u16_at(108)?),
+            burned_mille: u32::from(u16_at(110)?),
+        };
+        let rec = Self {
+            challenge_id,
+            accused_node_id: u64_at(37)?,
+            auditor_node_id: u64_at(45)?,
+            challenger_node_id,
+            fraction_mille: u32_at(62)?,
+            slashed_milli: u64_at(66)?,
+            auditor_reward_milli: u64_at(74)?,
+            whistleblower_reward_milli: u64_at(82)?,
+            burned_milli: u64_at(90)?,
+            ts_secs: u64_at(98)?,
+            bounty,
+        };
+        rec.validate()?;
+        Ok(rec)
+    }
+}
 /// Cabecera mágica de los registros de liquidación de correctness (`AUPC1`).
 pub const AUDIT_CORRECTNESS_PAYOUT_MAGIC: &[u8; 5] = b"AUPC1";
 /// Tamaño de cabecera fija `AUPA1` (sin entradas): `5 + 32 + 32 + 8×3 + 1 + 2`.
@@ -2838,5 +3056,100 @@ mod correctness_tests {
             !l.settle_correctness_certificate([0xC6; 32], [0x15; 32], 40_000, &[7, 7])
                 .applied
         );
+    }
+}
+
+#[cfg(test)]
+mod collateral_record_tests {
+    use super::*;
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn collateral_slash_record_roundtrip_replay_y_estricto() {
+        let mut l = EarningsCollateralLedger::default();
+        l.accrue(7, 10_000, 100);
+        l.accrue(7, 20_000, 200);
+        let quoted = l
+            .quote_slash(7, 500, 2, Some(3), BountyPolicy::WHISTLEBLOWER)
+            .expect("quote");
+        assert_eq!(quoted.slashed_milli, 15_000);
+        assert_eq!(quoted.auditor_reward_milli, 1_500);
+        assert_eq!(quoted.whistleblower_reward_milli, 1_500);
+        assert_eq!(quoted.burned_milli, 12_000);
+        assert_eq!(l.pending_milli(7), 30_000, "quote no muta");
+        let rec = CollateralSlashRecord {
+            challenge_id: [0x77; 32],
+            accused_node_id: 7,
+            auditor_node_id: 2,
+            challenger_node_id: Some(3),
+            fraction_mille: 500,
+            slashed_milli: quoted.slashed_milli,
+            auditor_reward_milli: quoted.auditor_reward_milli,
+            whistleblower_reward_milli: quoted.whistleblower_reward_milli,
+            burned_milli: quoted.burned_milli,
+            ts_secs: 300,
+            bounty: BountyPolicy::WHISTLEBLOWER,
+        };
+        let bytes = rec.encode();
+        assert_eq!(bytes.len(), COLLATERAL_SLASH_BYTES);
+        let decoded = CollateralSlashRecord::decode_strict(&bytes).expect("COLS1");
+        assert_eq!(decoded, rec);
+        // Magia, longitud, bandera, reparto o política alterados se rechazan.
+        let mut bad = bytes.clone();
+        bad[0] = b'X';
+        assert!(CollateralSlashRecord::decode_strict(&bad).is_err());
+        assert!(
+            CollateralSlashRecord::decode_strict(&bytes[..COLLATERAL_SLASH_BYTES - 1]).is_err()
+        );
+        let mut bad = bytes.clone();
+        bad[53] = 2;
+        assert!(CollateralSlashRecord::decode_strict(&bad).is_err());
+        let mut bad = bytes.clone();
+        bad[74] ^= 1;
+        assert!(CollateralSlashRecord::decode_strict(&bad).is_err());
+        let mut bad = bytes;
+        bad[106..108].copy_from_slice(&500_u16.to_le_bytes());
+        assert!(CollateralSlashRecord::decode_strict(&bad).is_err());
+        // Replay fiel: apply_recorded_slash == slash_fraud en libros gemelos.
+        let mut l2 = l.clone();
+        let mut l3 = l.clone();
+        let out2 = l2.apply_recorded_slash(&decoded).expect("apply");
+        let out3 = l3
+            .slash_fraud(7, 500, 2, Some(3), BountyPolicy::WHISTLEBLOWER)
+            .expect("slash");
+        assert_eq!(out2, out3);
+        assert_eq!(l2, l3);
+        assert_eq!(l2.pending_milli(7), 15_000);
+        assert_eq!(l2.bounty_milli(2), 1_500);
+        assert_eq!(l2.bounty_milli(3), 1_500);
+        assert_eq!(l2.burned_total_milli(), 12_000);
+        assert_eq!(l2.accrued_total_milli(), 30_000);
+        assert!(l2.conserves());
+        // Sin testigo, el 10 % de delator va a quema (auditor 10 %, quema 90 %).
+        let mut l4 = EarningsCollateralLedger::default();
+        l4.accrue(7, 10_000, 100);
+        let mut no_w = rec;
+        no_w.challenger_node_id = None;
+        no_w.auditor_reward_milli = 1_500;
+        no_w.whistleblower_reward_milli = 0;
+        no_w.burned_milli = 13_500;
+        // slashed_milli=15.000 no cabe en 10.000 → InsufficientBond.
+        assert!(matches!(
+            l4.apply_recorded_slash(&no_w),
+            Err(AuditError::InsufficientBond { .. })
+        ));
+        // Registro inválido: slashed 0 o delator = acusado.
+        let mut zero = rec;
+        zero.slashed_milli = 0;
+        assert!(matches!(
+            l4.apply_recorded_slash(&zero),
+            Err(AuditError::BadRecord(_))
+        ));
+        let mut same = rec;
+        same.challenger_node_id = Some(7);
+        assert!(matches!(
+            l4.apply_recorded_slash(&same),
+            Err(AuditError::NotDisjoint(7))
+        ));
     }
 }

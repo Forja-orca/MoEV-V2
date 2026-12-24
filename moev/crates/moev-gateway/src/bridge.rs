@@ -187,6 +187,30 @@ pub trait QuotaReader: Send + Sync {
         self.audit_payout_records().len()
     }
 
+    /// Persiste un slash de colateral de ganancias (`kind = 14`, `COLS1`,
+    /// `iter-86`). Default: no-op.
+    fn record_collateral_slash(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 14` (`COLS1`) persistidos en el ledger.
+    fn collateral_slash_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de slashes de colateral `kind = 14`.
+    fn collateral_slash_count(&self) -> usize {
+        self.collateral_slash_records().len()
+    }
+
+    /// Registros `CLCR1` (`kind = 3`) y `COLS1` (`kind = 14`) en orden de
+    /// append del `SessionLog`, para que el replay reproduzca exactamente el
+    /// libro de colateral aunque un recibo llegue tarde. Default: vacío.
+    fn collateral_replay_records(&self) -> Vec<(u8, Vec<u8>)> {
+        Vec::new()
+    }
+
     /// Persiste una traza `MCP` comprometida (`kind = 12`, `AUCT1`, `iter-79`).
     fn record_audit_trace(&self, payload: &[u8]) -> Result<(), GatewayError> {
         let _ = payload;
@@ -856,6 +880,40 @@ impl QuotaReader for SessionLogQuota {
             .iter()
             .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_PAYOUT)
             .count()
+    }
+
+    fn record_collateral_slash(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_COLLATERAL_SLASH, payload)?;
+        Ok(())
+    }
+
+    fn collateral_slash_records(&self) -> Vec<Vec<u8>> {
+        self.records_of(moev_core::storage::KIND_COLLATERAL_SLASH)
+    }
+
+    fn collateral_slash_count(&self) -> usize {
+        self.count_of(moev_core::storage::KIND_COLLATERAL_SLASH)
+    }
+
+    fn collateral_replay_records(&self) -> Vec<(u8, Vec<u8>)> {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .records()
+            .iter()
+            .filter(|r| {
+                r.kind == moev_core::storage::KIND_CLUSTER_CREDIT
+                    || r.kind == moev_core::storage::KIND_COLLATERAL_SLASH
+            })
+            .map(|r| (r.kind, r.payload.clone()))
+            .collect()
     }
 
     fn record_audit_trace(&self, payload: &[u8]) -> Result<(), GatewayError> {

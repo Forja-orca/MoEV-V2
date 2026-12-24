@@ -346,3 +346,34 @@ seguro con `-O`; salida normal y `-O`: `SIM_ITER85_PASS`):
   per-mille la redondeaba a 1‰ (63× de sobre-auditoría) → `should_audit_ppm`.
 - Evidencia: `evidence/iter85-sim-oim.log`; límites en `AUDIT_ITER85.md §7` y
   `ADR-032`.
+
+## 22. Colateral `COLS1`, binding de auditor y congelación por desafío (`iter-86`, `MUT-E2`)
+
+Script `scripts/sim_iter86_collateral_wiring.py` (modelo entero en mCU,
+determinista, sin dependencias, seguro con `-O`; salida normal y `-O`:
+`SIM_ITER86_PASS`):
+
+- **Acumulación y maduración:** nodo 7 con 3 lotes (`1.200+2.300+1.500 =
+  5.000 mCU`); lote maduro del nodo 12 (`4.000 mCU`) pasa a retirable;
+  conservación exacta tras acumular y liberar.
+- **Slash y reparto:** slash 100 % de 5.000 → auditor 500 + delator 500 +
+  quema 4.000; sin delator real 500/0/4.500; polvo `1 mCU → 0/0/1`; no toca
+  retirables ajenos; `accrued = pending + withdrawable + bounties + burned`.
+- **Replay idempotente:** un `COLS1` aplicado; segundo registro con el mismo
+  `challenge_id` ignorado; estado reiniciado idéntico; registro alterado
+  rechazado.
+- **Matriz de autenticación:** poison (clave rogue↔auditor 3) rechazado antes
+  de dedup y auditor 3 real aceptado; auditor 99 no registrado rechazado;
+  `FraudAttributed` sin desafío rechazado; `Valid` sin slash; `FraudAttributed`
+  registrado con desafío slashea.
+- **Carrera de retirada y Ethereum:** recibo `t=0`, desafío `23,90 h`,
+  retirada `24,05 h`, veredicto `24,20 h`. Sin congelación, retira 5.000 y el
+  slash no encuentra pendiente (`null`, impune); con congelación, la retirada
+  sigue bloqueada hasta `47,90 h` y el veredicto slashea 5.000. Ventana base
+  24 h; retirada Ethereum `256 epochs = 98.304 s = 27,31 h` (EIP-2982); peor
+  caso con desafío abierto 48 h (coste 0 para el honesto sin disputa).
+- **PRF ppm bajo Miri:** 10.000 hashes BLAKE3 (esperado 5.000, P(banda ±15 %)
+  ≈ 1) → 200 hashes (esperado 100, P(banda)=0,9661 bajo azar; PRF determinista
+  en el test de Rust); reducción de trabajo **50×**.
+- Evidencia: `evidence/iter86-sim-collateral.log`; límites en
+  `docs/AUDIT_ITER86.md §7` y `ADR-033`.
