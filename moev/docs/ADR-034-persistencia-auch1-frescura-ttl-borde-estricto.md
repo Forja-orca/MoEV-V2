@@ -94,3 +94,16 @@ desafío si el mapa no se había podado, y la ventana de desafío inclusiva
   (portátil 4–6 GB + FFI `BONSAI_FFI_STANDARD_PASS`) y los bloqueos externos
   (TEE real, soak 24 h WAN, auditoría externa, HSM físico, multi-máquina real,
   P2P cifrado) siguen pendientes.
+
+## Addendum `iter-88` — recovery `AUDV1`→`COLS1`
+
+`iter-88` levanta el límite de crash entre `AUDV1` y `COLS1` del addendum
+anterior: al arrancar, `recover_pending_collateral_slashes` lee `AUDV1`
+`FraudAttributed` sin `COLS1`, verifica la firma con la pubkey registrada del
+auditor, resuelve el retador desde `AUCH1` (aunque el desafío ya no esté
+fresco; `None` si no hay `AUCH1`), re-cotiza el slash del 100 % y persiste
+`COLS1` una sola vez. `collateral_slashes_recovered` se publica en
+`/v1/audit/status`. Los límites de frescura y liberación estricta de `AUCH1`
+se conservan; el importe se re-cotiza (no hay outbox con importe fijado), y
+los límites de `SessionLog` CRC-32, auditor sin quórum, delator autodeclarado y
+retiro siguen abiertos. Ver `ADR-035` y `docs/AUDIT_ITER88.md §7`.

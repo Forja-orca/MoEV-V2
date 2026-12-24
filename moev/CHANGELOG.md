@@ -5,6 +5,14 @@ y de motor (v1.0.0-rc en F6). Desde `iter-18` el registro detallado de cada
 iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 [`evidence/`](evidence/); este `CHANGELOG.md` resume los hitos verificados.
 
+## [iter-88] — recovery idempotente `AUDV1`→`COLS1` al arrancar — 2026-12-24
+
+- `moev-gateway` (`MUT-E4`, `ADR-035`): `recover_pending_collateral_slashes(quota, guard, cfg)` en `build_router` escanea `AUDV1` (`kind = 4`) `FraudAttributed` sin `COLS1`, exige auditor registrado y firma Ed25519 válida, resuelve retador desde `AUCH1` (`None` si no hay o es incoherente/muestreador/acusado/auditor), re-cotiza slash 100 % con `BountyPolicy::WHISTLEBLOWER`, persiste `COLS1` (`kind = 14`) con `ts_secs` del veredicto y aplica `apply_recorded_slash`; idempotente por `challenge_id`; sin claves no slashea.
+- Observabilidad: `collateral_slashes_recovered: AtomicU64` publicado en `/v1/audit/status` y aviso en stderr con los `COLS1` recuperados al arrancar.
+- Test E2E `iter88_recovery_audv1_sin_cols1_al_reiniciar`: 1 `COLS1` recuperado (500 auditor + 500 delator + 4.000 quema), auditor no registrado ignorado, nodo acusado slasheado y otro nodo intacto, segundo reinicio idempotente (0 recuperados, 1 persistido).
+- Simulación `scripts/sim_iter88_recovery_slash.py` normal y `-O` → `SIM_ITER88_PASS` (`evidence/iter88-sim-recovery.log`, 11 líneas LF, 0 CR): recovery, idempotencia, pérdida antigua 5000·p, sin `AUCH1` 10/0/90, ventanas pre/entre/post, coste 20 000 decodes lineales.
+- Docs/evidencia: `AUDIT_ITER88.md`, `ADR-035`, addendum `ADR-034`, S-102..S-104, `RESEARCH_SYNTHESIS` addendum, `SIMULATION_UNTRUSTED_WORLD §24`, READMEs `iter--88`, `evidence/iter88-gates.log` (30 líneas LF, 0 CR; fmt/clippy 0, core 147 passed, gateway 112 passed, sim normal/`-O` PASS, build 0). Límites: re-cotización al reinicio (sin outbox con importe fijado), desafío sintético sin `AUCH1` 10/0/90, `SessionLog` CRC-32 no tamper-proof, recovery síncrono O(n), auditor sin quórum de slash, delator autodeclarado y sin retiro de colateral/bounties.
+
 ## [iter-87] — desafíos persistidos `AUCH1`, frescura TTL y borde estricto de liberación — 2026-12-24
 
 - `moev-core` (`MUT-E3a/b`, ADR-034): `KIND_AUDIT_CHALLENGE = 15`; `AUCH1` (`AUDIT_CHALLENGE_BYTES = 205`: magia 5 + `challenge_id` 32 + `receipt_hash` 32 + acusado/retador/receipt_ts/created_ts/seen_at `5×8` + pubkey 32 + firma 64) con `encode`/`decode_strict`/`validate` (canónico, disjunción, ventana y firma Ed25519 estricta); `FraudWindow::can_release_bond` estricto (`>`); `EarningsCollateralLedger::release_matured` libera solo con `now > ts + 24 h`; tests `auch1_desafio_persistido_roundtrip_estricto_y_borde` y bordes de colateral/fianza.

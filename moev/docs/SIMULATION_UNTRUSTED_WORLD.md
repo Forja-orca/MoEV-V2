@@ -412,3 +412,27 @@ determinista, sin dependencias, seguro con `-O`; salida normal y `-O`:
   que la recuperación solo-origen no puede cerrarlo sin evidencia del sink.
 - Evidencia: `evidence/iter87-sim-challenge.log`; límites en
   `docs/AUDIT_ITER87.md §7` y `ADR-034`.
+
+## 24. Recovery `AUDV1`→`COLS1` al arrancar (`iter-88`, `MUT-E4`)
+
+Script `scripts/sim_iter88_recovery_slash.py` (modelo entero mCU,
+determinista, sin dependencias, seguro con `-O`; salida normal y `-O`:
+`SIM_ITER88_PASS`; `evidence/iter88-sim-recovery.log`, 11 líneas LF, 0 CR,
+809 B):
+
+- **Recovery:** 1 `COLS1` (500 auditor + 500 delator + 4 000 quema) desde
+  `AUDV1` `FraudAttributed` sin `COLS1`; se ignoran auditor no registrado,
+  firma inválida y `Valid`; conservación exacta.
+- **Idempotencia:** segundo arranque con `COLS1` presente → 0 nuevos,
+  pendiente 0.
+- **Sin recovery:** pendiente 5 000 mCU impune; pérdida esperada
+  `5000·p_crash` por crash.
+- **Sin `AUCH1`:** 500/0/4 500 (no inventa delator).
+- **Ventanas:** pre-`AUDV1` recovery=0; entre `AUDV1` y `COLS1` recovery=1;
+  post-`COLS1` recovery=0.
+- **Coste:** 20 000 decodes lineales (10 000 `AUDV1` + 10 000 `AUCH1`), 0 I/O
+  extra si no hay huecos; un append por hueco.
+- **Límite:** re-cotización al reinicio; un outbox con importe fijado sería
+  el siguiente paso; `SessionLog` CRC-32 no es tamper-proof.
+- Evidencia: `evidence/iter88-sim-recovery.log`; límites en
+  `docs/AUDIT_ITER88.md §7` y `ADR-035`.

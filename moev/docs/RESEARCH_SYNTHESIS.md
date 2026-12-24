@@ -269,3 +269,39 @@ Lo que **sigue pendiente de ingeniería de producción en hardware real**:
   CRC-32 no tamper-proof, auditor sin quórum de slash, delator autodeclarado,
   crash `AUDV1`→`COLS1`, sin retiro de colateral/bounties, `MUT-L4`, `MUT-V1`,
   B-4 y bloqueos externos (`docs/AUDIT_ITER87.md §7`, `ADR-034`).
+
+## Addendum `iter-88` — recovery del dual-write `AUDV1`→`COLS1`
+
+- **Dual-write y límite de recuperación:** arXiv:2608.00501 (Andreakis, 2026,
+  <https://arxiv.org/abs/2608.00501>) muestra que con el mismo estado durable
+  del origen y distinto sink la recuperación solo-origen no decide si el
+  efecto se aplicó; lee el sink o registra una intención en el mismo commit.
+  `iter-88` lee `COLS1` como evidencia del sink y, si falta, re-ejecuta el
+  efecto desde `AUDV1` de forma idempotente (redo).
+- **Transactional Outbox** (C. Richardson, microservices.io,
+  <https://microservices.io/patterns/data/transactional-outbox.html>):
+  escribir la intención del efecto en la misma transacción local que el
+  evento de negocio y aplicar el efecto con un relay idempotente. En MoEV un
+  `kind` de outbox con el importe cotizado en el veredicto eliminaría la
+  re-cotización del recovery (limitación declarada en `AUDIT_ITER88.md §7`).
+- **Idempotent Consumer** (microservices.io,
+  <https://microservices.io/patterns/messaging/idempotent-consumer.html>):
+  deduplicar por `challenge_id` persistido evita doble slash al reintentar el
+  recovery; el segundo reinicio del E2E lo verifica.
+- **ARIES** (Mohan, Haderle, Lindsay, Pirahesh, Schwarz, ACM TODS 17(1),
+  1992, DOI `10.1145/128765.128770`): análisis, redo y undo sobre WAL con
+  operaciones redo idempotentes. El recovery de `iter-88` es un redo
+  idempotente al arranque; `SessionLog` con CRC-32 es el WAL local.
+- **RocksDB crash-recovery**
+  (<https://rocksdb.org/blog/2022/10/05/lost-buffered-write-recovery.html>):
+  probar la recuperación perdiendo escrituras buffered en cada punto del
+  pipeline. MoEV aún no hace inyección de crash/torn-write; el E2E simula el
+  crash omitiendo `COLS1` y reiniciando con el mismo log.
+- **Optimism/Arbitrum:** la resolución de disputas separa ventana de desafío,
+  madurez y retiro; el coste de liquidez protege la evidencia frente a
+  crashes y colas. `iter-88` cierra el hueco de crash del slash; el freeze
+  por desafío y la frescura TTL de `iter-87` se conservan.
+- **Límites:** re-cotización al reinicio (sin outbox), desafío sintético sin
+  `AUCH1` (10/0/90), `SessionLog` CRC-32 no tamper-proof, auditor sin quórum
+  de slash, delator autodeclarado, sin retiro de colateral/bounties, `MUT-L4`,
+  `MUT-V1`, B-4 y bloqueos externos (`docs/AUDIT_ITER88.md §7`, `ADR-035`).
