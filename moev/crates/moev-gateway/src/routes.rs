@@ -9,6 +9,7 @@ use crate::auth::{self, AuthService, KeyId, KeyStore, VolatileKeyStore};
 use crate::backend::{ChatMessage, ChatRequest, InferenceBackend, LlamaServerBackend, StreamChunk};
 use crate::bridge::{QuotaReader, SessionLogQuota, VolatileQuota};
 use crate::config::{GatewayConfig, ModelClass, QuotaMode};
+use crate::correctness::{CorrectnessTrace, TraceCommitReq};
 use crate::error::GatewayError;
 use crate::ratelimit::RateLimiter;
 use crate::receipts::ReceiptSigner;
@@ -24,6 +25,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use moev_core::correctness::{CorrectnessCertificate, CorrectnessVerdict, CorrectnessVerdictKind};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -294,6 +296,21 @@ struct AuditReplayGuard {
     paid_certificates: Mutex<HashSet<[u8; 32]>>,
     /// `AUPA1` creados por recovery (arranque, on-read o replay de `AUDC1`).
     recovered_payouts: AtomicU64,
+    /// Trazas `MCP` (`AUCT1`, `kind = 12`) por `trace_id` (`iter-79`).
+    correctness_traces: Mutex<HashMap<[u8; 32], CorrectnessTrace>>,
+    /// `trace_id → AUCC1` canónico persistido (`kind = 10`, inmutable).
+    correctness_certificates_by_trace: Mutex<HashMap<[u8; 32], Vec<u8>>>,
+    /// `certificate_id` de `AUCC1` vistos (anti-replay).
+    seen_correctness_certificates: Mutex<HashSet<[u8; 32]>>,
+    /// Veredictos de correctness vistos `(trace_id, auditor_node_id)`.
+    seen_correctness_verdicts: Mutex<HashSet<([u8; 32], u64)>>,
+    /// Veredictos `Valid` de correctness por `trace_id`.
+    valid_correctness_verdicts:
+        Mutex<HashMap<[u8; 32], std::collections::BTreeMap<u64, CorrectnessVerdict>>>,
+    /// `certificate_id` de correctness ya pagados (`AUPC1`).
+    paid_correctness_certificates: Mutex<HashSet<[u8; 32]>>,
+    /// `AUPC1` creados por recovery (arranque, on-read o replay).
+    recovered_correctness_payouts: AtomicU64,
 }
 
 impl AuditReplayGuard {
@@ -340,6 +357,46 @@ impl AuditReplayGuard {
                 paid_certificates.insert(rec.certificate_id);
             }
         }
+        let mut correctness_traces = HashMap::new();
+        for raw in quota.audit_trace_records() {
+            if let Ok(trace) = CorrectnessTrace::from_record_strict(&raw) {
+                if correctness_traces.len() >= crate::correctness::MAX_CORRECTNESS_TRACES {
+                    break;
+                }
+                correctness_traces.insert(trace.trace_id, trace);
+            }
+        }
+        let mut seen_correctness_verdicts = HashSet::new();
+        let mut valid_correctness_verdicts: HashMap<
+            [u8; 32],
+            std::collections::BTreeMap<u64, CorrectnessVerdict>,
+        > = HashMap::new();
+        for raw in quota.audit_correctness_verdict_records() {
+            if let Ok(rec) = CorrectnessVerdict::decode_record_strict(&raw) {
+                seen_correctness_verdicts.insert((rec.trace_id, rec.auditor_node_id));
+                if rec.kind == CorrectnessVerdictKind::Valid {
+                    valid_correctness_verdicts
+                        .entry(rec.trace_id)
+                        .or_default()
+                        .entry(rec.auditor_node_id)
+                        .or_insert(rec);
+                }
+            }
+        }
+        let mut seen_correctness_certificates = HashSet::new();
+        let mut correctness_certificates_by_trace = HashMap::new();
+        for raw in quota.audit_correctness_certificate_records() {
+            if let Ok(cert) = CorrectnessCertificate::decode_strict(&raw) {
+                seen_correctness_certificates.insert(cert.certificate_id());
+                correctness_certificates_by_trace.insert(cert.trace_id(), raw);
+            }
+        }
+        let mut paid_correctness_certificates = HashSet::new();
+        for raw in quota.audit_correctness_payout_records() {
+            if let Ok(rec) = moev_core::credit::AuditPayoutRecord::decode_correctness_strict(&raw) {
+                paid_correctness_certificates.insert(rec.certificate_id);
+            }
+        }
         Self {
             seen_challenges: Mutex::new(HashMap::new()),
             seen_verdicts: Mutex::new(seen_verdicts),
@@ -350,6 +407,13 @@ impl AuditReplayGuard {
             settlement_lock: Mutex::new(()),
             paid_certificates: Mutex::new(paid_certificates),
             recovered_payouts: AtomicU64::new(0),
+            correctness_traces: Mutex::new(correctness_traces),
+            correctness_certificates_by_trace: Mutex::new(correctness_certificates_by_trace),
+            seen_correctness_certificates: Mutex::new(seen_correctness_certificates),
+            seen_correctness_verdicts: Mutex::new(seen_correctness_verdicts),
+            valid_correctness_verdicts: Mutex::new(valid_correctness_verdicts),
+            paid_correctness_certificates: Mutex::new(paid_correctness_certificates),
+            recovered_correctness_payouts: AtomicU64::new(0),
         }
     }
 
@@ -373,6 +437,29 @@ impl AuditReplayGuard {
 
     fn recovered_count(&self) -> u64 {
         self.recovered_payouts.load(Ordering::Relaxed)
+    }
+
+    fn is_correctness_paid(&self, cert_id: &[u8; 32]) -> bool {
+        self.paid_correctness_certificates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(cert_id)
+    }
+
+    fn mark_correctness_paid(&self, cert_id: [u8; 32]) {
+        self.paid_correctness_certificates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(cert_id);
+    }
+
+    fn note_recovered_correctness_payout(&self) {
+        self.recovered_correctness_payouts
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn recovered_correctness_count(&self) -> u64 {
+        self.recovered_correctness_payouts.load(Ordering::Relaxed)
     }
 }
 
@@ -410,6 +497,10 @@ pub fn build_router(state: AppState) -> Router {
     if recovered > 0 {
         eprintln!("recuperación auditoría: {recovered} AUPA1 creados al arrancar");
     }
+    let recovered_corr = recover_pending_correctness_payouts(state.quota.as_ref(), &audit_guard);
+    if recovered_corr > 0 {
+        eprintln!("recuperación correctness: {recovered_corr} AUPC1 creados al arrancar");
+    }
     let shared = Arc::new(state);
     let protected = Router::new()
         .route("/v1/models", get(models))
@@ -422,6 +513,23 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/v1/audit/certificate/{receipt_hash}",
             get(get_audit_certificate),
+        )
+        .route(
+            "/v1/audit/correctness/commit",
+            post(post_correctness_commit),
+        )
+        .route(
+            "/v1/audit/correctness/sample/{trace_id}",
+            get(get_correctness_sample),
+        )
+        .route("/v1/audit/correctness/work", get(get_correctness_work))
+        .route(
+            "/v1/audit/correctness/verdict",
+            post(post_correctness_verdict),
+        )
+        .route(
+            "/v1/audit/correctness/certificate/{trace_id}",
+            get(get_correctness_certificate),
         )
         .route("/v1/cluster/receipt", post(post_cluster_receipt))
         .route("/v1/receipts/{id}", get(get_receipt))
@@ -840,7 +948,7 @@ async fn get_audit_status(
     let pol = moev_core::audit::SamplingPolicy::default();
     let count = st.quota.audit_event_count();
     let fund = audit_fund_ledger_from_quota(st.quota.as_ref());
-    Json(json!({
+    let mut body = json!({
         "spec": "S-15/S-18/S-28/S-29/S-31",
         "p0_mille": pol.p0_mille,
         "p_min_mille": pol.p_min_mille,
@@ -872,7 +980,54 @@ async fn get_audit_status(
         "audit_pool_conserves": fund.conserves(),
         "audit_pool_no_debt": true,
         "beacon_scope": st.beacon.snapshot().0,
-    }))
+    });
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert(
+            "audit_correctness_threshold".into(),
+            json!(st.config.audit_certificate_threshold),
+        );
+        obj.insert(
+            "audit_correctness_strict_majority".into(),
+            json!(correctness_majority_ok(&st.config)),
+        );
+        obj.insert(
+            "audit_traces_persisted".into(),
+            json!(st.quota.audit_trace_count()),
+        );
+        obj.insert(
+            "audit_correctness_verdicts_persisted".into(),
+            json!(st.quota.audit_correctness_verdict_count()),
+        );
+        obj.insert(
+            "audit_correctness_certificates_persisted".into(),
+            json!(st.quota.audit_correctness_certificate_count()),
+        );
+        obj.insert(
+            "audit_correctness_payouts_persisted".into(),
+            json!(st.quota.audit_correctness_payout_count()),
+        );
+        obj.insert(
+            "audit_correctness_payouts_recovered".into(),
+            json!(guard.recovered_correctness_count()),
+        );
+        obj.insert(
+            "audit_correctness_paid_total_milli".into(),
+            json!(fund.paid_correctness_milli),
+        );
+        obj.insert(
+            "auditor_correctness_balances_milli".into(),
+            json!(fund.correctness_balances_milli),
+        );
+        obj.insert(
+            "audit_correctness_reward_per_mille".into(),
+            json!(moev_core::credit::CORRECTNESS_REWARD_MILLE),
+        );
+        obj.insert(
+            "audit_correctness_certificate_kind".into(),
+            json!(moev_core::storage::KIND_AUDIT_CORRECTNESS_CERTIFICATE),
+        );
+    }
+    Json(body)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1177,6 +1332,11 @@ fn audit_fund_ledger_from_quota(quota: &dyn QuotaReader) -> moev_core::credit::A
             let _ = rec.apply_to(&mut ledger);
         }
     }
+    for raw in quota.audit_correctness_payout_records() {
+        if let Ok(rec) = moev_core::credit::AuditPayoutRecord::decode_correctness_strict(&raw) {
+            let _ = rec.apply_correctness_to(&mut ledger);
+        }
+    }
     ledger
 }
 
@@ -1198,6 +1358,12 @@ fn audit_fund_ledger_strict(
             .map_err(|e| GatewayError::Storage(format!("AUPA1 ilegible: {e}")))?;
         rec.apply_to(&mut ledger)
             .map_err(|e| GatewayError::Storage(format!("AUPA1 incoherente: {e}")))?;
+    }
+    for raw in quota.audit_correctness_payout_records() {
+        let rec = moev_core::credit::AuditPayoutRecord::decode_correctness_strict(&raw)
+            .map_err(|e| GatewayError::Storage(format!("AUPC1 ilegible: {e}")))?;
+        rec.apply_correctness_to(&mut ledger)
+            .map_err(|e| GatewayError::Storage(format!("AUPC1 incoherente: {e}")))?;
     }
     Ok(ledger)
 }
@@ -1392,6 +1558,249 @@ fn recover_pending_audit_payouts(quota: &dyn QuotaReader, guard: &AuditReplayGua
         }
     }
     recovered
+}
+
+/// `true` si hay al menos una clave de verificador y el umbral es mayoría
+/// estricta (`threshold × 2 > claves autorizadas`, `iter-79`).
+fn correctness_majority_ok(cfg: &GatewayConfig) -> bool {
+    let n = cfg.audit_auditor_pubkeys.len();
+    n > 0 && cfg.audit_certificate_threshold.saturating_mul(2) > n
+}
+
+/// Liquida y persiste `AUPC1` (`kind = 13`) bajo `settlement_lock`
+/// (`iter-79`). Mismo fondo de auditoría y tope duro que `AUPA1`, con
+/// deduplicación separada por `certificate_id`/`receipt_hash`.
+fn settle_correctness_certificate_locked(
+    quota: &dyn QuotaReader,
+    guard: &AuditReplayGuard,
+    cert: &CorrectnessCertificate,
+    cu_auditado_milli: u64,
+) -> Result<moev_core::credit::AuditSettlement, GatewayError> {
+    let certificate_id = cert.certificate_id();
+    let receipt_hash = cert.receipt_hash;
+    let verifier_ids: Vec<u64> = cert.verdicts.iter().map(|v| v.auditor_node_id).collect();
+    let _lock = guard
+        .settlement_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut ledger = audit_fund_ledger_strict(quota)?;
+    let outcome = ledger.settle_correctness_certificate(
+        certificate_id,
+        receipt_hash,
+        cu_auditado_milli,
+        &verifier_ids,
+    );
+    if outcome.applied {
+        let rec = moev_core::credit::AuditPayoutRecord::from_settlement(
+            certificate_id,
+            receipt_hash,
+            cu_auditado_milli,
+            outcome.payout,
+            &verifier_ids,
+        );
+        let encoded = rec
+            .encode_correctness()
+            .map_err(|e| GatewayError::Storage(format!("AUPC1 inválido: {e}")))?;
+        quota.record_audit_correctness_payout(&encoded)?;
+        guard.mark_correctness_paid(certificate_id);
+    }
+    Ok(outcome)
+}
+
+/// Liquida un `AUCC1` ya persistido (cuenta en el mismo libro de doble
+/// entrada que `AUPA1`, con tope duro y sin deuda). `Ok(None)` si el receipt
+/// no está en memoria ni persistido.
+async fn settle_correctness_after_certificate(
+    st: &Arc<AppState>,
+    guard: &Arc<AuditReplayGuard>,
+    cert: &CorrectnessCertificate,
+) -> Result<Option<(u64, moev_core::credit::AuditSettlement)>, GatewayError> {
+    let receipt_cu = st
+        .receipts
+        .find_by_receipt_hash(&cert.receipt_hash)
+        .map(|r| r.cu_used_milli);
+    let cert_bg = cert.clone();
+    let quota_bg = Arc::clone(&st.quota);
+    let guard_bg = Arc::clone(guard);
+    let result = tokio::task::spawn_blocking(
+        move || -> Result<Option<(u64, moev_core::credit::AuditSettlement)>, GatewayError> {
+            let cu_auditado_milli = match receipt_cu {
+                Some(cu) => Some(cu),
+                None => persisted_receipt_cu_map(quota_bg.as_ref())
+                    .get(&cert_bg.receipt_hash)
+                    .copied(),
+            };
+            let Some(cu_auditado_milli) = cu_auditado_milli else {
+                return Ok(None);
+            };
+            let outcome = settle_correctness_certificate_locked(
+                quota_bg.as_ref(),
+                guard_bg.as_ref(),
+                &cert_bg,
+                cu_auditado_milli,
+            )?;
+            Ok(Some((cu_auditado_milli, outcome)))
+        },
+    )
+    .await
+    .map_err(|e| {
+        GatewayError::Storage(format!("worker de liquidación correctness abortó: {e}"))
+    })??;
+    Ok(result)
+}
+
+/// Recovery on-read/replay de `AUCC1` → `AUPC1` (idempotente; `true` si creó
+/// el `AUPC1` en esta llamada, `iter-79`).
+async fn recover_correctness_payout(
+    st: &Arc<AppState>,
+    guard: &Arc<AuditReplayGuard>,
+    cert: &CorrectnessCertificate,
+) -> Result<bool, GatewayError> {
+    let cert_id = cert.certificate_id();
+    if guard.is_correctness_paid(&cert_id) {
+        return Ok(false);
+    }
+    let Some((_, outcome)) = settle_correctness_after_certificate(st, guard, cert).await? else {
+        return Ok(false);
+    };
+    if outcome.applied {
+        guard.note_recovered_correctness_payout();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Recovery al arranque de `AUCC1` (`kind = 10`) frente a `AUPC1`
+/// (`kind = 13`). Idempotente; omite sin deuda los certificados sin receipt.
+fn recover_pending_correctness_payouts(quota: &dyn QuotaReader, guard: &AuditReplayGuard) -> usize {
+    let certs: Vec<CorrectnessCertificate> = quota
+        .audit_correctness_certificate_records()
+        .iter()
+        .filter_map(|raw| CorrectnessCertificate::decode_strict(raw).ok())
+        .collect();
+    if certs.is_empty() {
+        return 0;
+    }
+    let receipt_map = persisted_receipt_cu_map(quota);
+    let mut ledger = match audit_fund_ledger_strict(quota) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("AVISO recuperación correctness: libro ilegible: {e}");
+            return 0;
+        }
+    };
+    let _lock = guard
+        .settlement_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut recovered = 0_usize;
+    for cert in certs {
+        let cert_id = cert.certificate_id();
+        if guard.is_correctness_paid(&cert_id) {
+            continue;
+        }
+        let Some(&cu_auditado_milli) = receipt_map.get(&cert.receipt_hash) else {
+            eprintln!(
+                "AVISO recuperación correctness: AUCC1 {} sin receipt retenido; pago omitido (sin deuda)",
+                crate::receipts::encode_hex(&cert_id)
+            );
+            continue;
+        };
+        let verifier_ids: Vec<u64> = cert.verdicts.iter().map(|v| v.auditor_node_id).collect();
+        let outcome = ledger.settle_correctness_certificate(
+            cert_id,
+            cert.receipt_hash,
+            cu_auditado_milli,
+            &verifier_ids,
+        );
+        if !outcome.applied {
+            continue;
+        }
+        let rec = moev_core::credit::AuditPayoutRecord::from_settlement(
+            cert_id,
+            cert.receipt_hash,
+            cu_auditado_milli,
+            outcome.payout,
+            &verifier_ids,
+        );
+        let Ok(encoded) = rec.encode_correctness() else {
+            eprintln!("AVISO recuperación correctness: AUPC1 inválido");
+            break;
+        };
+        match quota.record_audit_correctness_payout(&encoded) {
+            Ok(()) => {
+                guard.mark_correctness_paid(cert_id);
+                guard.note_recovered_correctness_payout();
+                recovered += 1;
+            }
+            Err(e) => {
+                eprintln!("AVISO recuperación correctness: no se pudo persistir AUPC1: {e}");
+                break;
+            }
+        }
+    }
+    recovered
+}
+
+/// Persiste un `AUCC1` nuevo (`kind = 10`), lo cachea por `trace_id` y liquida
+/// su recompensa (`AUPC1`, `kind = 13`). `Ok(None)` si el `certificate_id`
+/// ya existía (replay).
+async fn persist_correctness_certificate_if_new(
+    st: &Arc<AppState>,
+    guard: &Arc<AuditReplayGuard>,
+    cert: &CorrectnessCertificate,
+) -> Result<Option<(u64, Option<moev_core::credit::AuditSettlement>)>, GatewayError> {
+    let cert_id = cert.certificate_id();
+    let canonical = cert.encode();
+    let already_seen = {
+        let mut seen = guard
+            .seen_correctness_certificates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if seen.contains(&cert_id) {
+            true
+        } else {
+            if seen.len() >= MAX_AUDIT_EVENTS
+                || st.quota.audit_correctness_certificate_count() >= MAX_AUDIT_EVENTS
+            {
+                return Err(GatewayError::Overloaded);
+            }
+            seen.insert(cert_id);
+            false
+        }
+    };
+    if already_seen {
+        if let Err(err) = recover_correctness_payout(st, guard, cert).await {
+            eprintln!("AVISO recuperación AUPC1 en replay de AUCC1: {err}");
+        }
+        return Ok(None);
+    }
+    let quota_bg = Arc::clone(&st.quota);
+    let canonical_bg = canonical.clone();
+    let write_res = tokio::task::spawn_blocking(move || {
+        quota_bg.record_audit_correctness_certificate(&canonical_bg)
+    })
+    .await
+    .map_err(|e| GatewayError::Storage(format!("worker de AUCC1 abortó: {e}")))?;
+    if let Err(err) = write_res {
+        guard
+            .seen_correctness_certificates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&cert_id);
+        return Err(err);
+    }
+    guard
+        .correctness_certificates_by_trace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(cert.trace_id(), canonical);
+    let settlement = settle_correctness_after_certificate(st, guard, cert).await?;
+    Ok(Some(match settlement {
+        Some((cu, s)) => (cu, Some(s)),
+        None => (0, None),
+    }))
 }
 
 /// Persiste un `AUDC1` ya verificado si su `certificate_id` es nuevo, guarda
@@ -1729,6 +2138,557 @@ async fn post_audit_certificate(
         "audit_settlement_applied": persisted.settlement.is_some_and(|s| s.applied),
         "audit_payout_kind": moev_core::storage::KIND_AUDIT_PAYOUT,
     })))
+}
+
+/// `POST /v1/audit/correctness/commit` — el rico compromete una traza `MCP`
+/// (`iter-79`): el gateway recalcula la raíz Merkle de los claims, valida
+/// geometría y `TOPLOC`, ata la traza a un receipt propio dentro de la
+/// ventana de fraude, exige umbral con **mayoría estricta** de las claves
+/// autorizadas y persiste `AUCT1` (`kind = 12`). Idempotente por `trace_id`.
+async fn post_correctness_commit(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    OpenAiJson(req): OpenAiJson<TraceCommitReq>,
+) -> Result<Json<Value>, GatewayError> {
+    let keys = configured_auditor_keys(&st.config)?;
+    if keys.is_empty() {
+        return Err(GatewayError::InvalidRequest(
+            "sin audit_auditor_pubkeys configuradas: no se pueden emitir certificados de correctness"
+                .into(),
+        ));
+    }
+    let threshold = st.config.audit_certificate_threshold;
+    if !correctness_majority_ok(&st.config) {
+        return Err(GatewayError::InvalidRequest(format!(
+            "umbral {threshold} no es mayoría estricta de {} claves autorizadas: reduzca el umbral o registre más verificadores",
+            keys.len()
+        )));
+    }
+    let receipt_hash = crate::receipts::decode_hex::<32>(&req.receipt_hash_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("receipt_hash_hex inválido".into()))?;
+    let receipt = st
+        .receipts
+        .find_by_receipt_hash(&receipt_hash)
+        .ok_or_else(|| {
+            GatewayError::InvalidRequest(
+                "receipt desconocido: no está retenido en este gateway".into(),
+            )
+        })?;
+    let now = unix_now();
+    let trace = crate::correctness::trace_from_commit(
+        &req,
+        receipt_hash,
+        &receipt.model,
+        receipt.ts_secs,
+        st.config.node_id,
+        now,
+    )
+    .map_err(|e| GatewayError::InvalidRequest(format!("traza rechazada: {e}")))?;
+    let trace_id = trace.trace_id;
+    let canonical = trace.to_record();
+    let (idempotent, sample_indices) = {
+        let mut traces = guard
+            .correctness_traces
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(existing) = traces.get(&trace_id) {
+            let indices = existing
+                .sample_indices()
+                .map_err(|e| GatewayError::Storage(format!("AUCT1 incoherente: {e}")))?;
+            (true, indices)
+        } else {
+            if traces.len() >= crate::correctness::MAX_CORRECTNESS_TRACES
+                || st.quota.audit_trace_count() >= crate::correctness::MAX_CORRECTNESS_TRACES
+            {
+                return Err(GatewayError::Overloaded);
+            }
+            let indices = trace
+                .sample_indices()
+                .map_err(|e| GatewayError::InvalidRequest(format!("traza rechazada: {e}")))?;
+            traces.insert(trace_id, trace.clone());
+            (false, indices)
+        }
+    };
+    if !idempotent {
+        let quota_bg = Arc::clone(&st.quota);
+        let write_res =
+            tokio::task::spawn_blocking(move || quota_bg.record_audit_trace(&canonical))
+                .await
+                .map_err(|e| GatewayError::Storage(format!("worker de AUCT1 abortó: {e}")))?;
+        if let Err(err) = write_res {
+            guard
+                .correctness_traces
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&trace_id);
+            return Err(err);
+        }
+    }
+    Ok(Json(json!({
+        "accepted": true,
+        "spec": "AUCT1",
+        "idempotent": idempotent,
+        "trace_id_hex": crate::receipts::encode_hex(&trace_id),
+        "receipt_hash_hex": crate::receipts::encode_hex(&receipt_hash),
+        "accused_node_id": trace.accused_node_id,
+        "model_id": trace.model_id,
+        "chunk_tokens": trace.chunk_tokens,
+        "transcript_tokens": trace.commitment.transcript_tokens,
+        "chunk_count": trace.commitment.chunk_count,
+        "calls": trace.calls,
+        "top_k": trace.top_k,
+        "sample_size": trace.sample_size(),
+        "sample_indices": sample_indices,
+        "threshold": threshold,
+        "strict_majority": true,
+        "receipt_ts_secs": trace.receipt_ts_secs,
+        "created_ts_secs": trace.created_ts_secs,
+        "persisted_kind": moev_core::storage::KIND_AUDIT_TRACE,
+    })))
+}
+
+/// `GET /v1/audit/correctness/sample/{trace_id}` — muestra determinista de un
+/// verificador: `calls` chunks con apertura RFC 6962 y `TOPLOC` (`iter-79`).
+async fn get_correctness_sample(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    Path(trace_id_hex): Path<String>,
+) -> Result<Json<Value>, GatewayError> {
+    let Some(trace_id) = crate::receipts::decode_hex::<32>(&trace_id_hex) else {
+        return Err(GatewayError::NotFound(format!(
+            "traza de correctness {trace_id_hex}"
+        )));
+    };
+    let trace = guard
+        .correctness_traces
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&trace_id)
+        .cloned()
+        .ok_or_else(|| GatewayError::NotFound(format!("traza de correctness {trace_id_hex}")))?;
+    let indices = trace
+        .sample_indices()
+        .map_err(|e| GatewayError::Storage(format!("AUCT1 incoherente: {e}")))?;
+    let openings = trace
+        .sample_openings()
+        .map_err(|e| GatewayError::Storage(format!("AUCT1 incoherente: {e}")))?;
+    let sample: Vec<Value> = openings
+        .iter()
+        .map(crate::correctness::opening_to_json)
+        .collect();
+    let cert_raw = guard
+        .correctness_certificates_by_trace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&trace_id)
+        .cloned();
+    let cert_id_hex = cert_raw.as_deref().and_then(|raw| {
+        CorrectnessCertificate::decode_strict(raw)
+            .ok()
+            .map(|c| crate::receipts::encode_hex(&c.certificate_id()))
+    });
+    let tol = moev_core::toploc::TopLocTolerance::default();
+    Ok(Json(json!({
+        "spec": "AUCT1/sample",
+        "trace_id_hex": crate::receipts::encode_hex(&trace_id),
+        "receipt_hash_hex": crate::receipts::encode_hex(&trace.receipt_hash),
+        "accused_node_id": trace.accused_node_id,
+        "model_id": trace.model_id,
+        "chunk_tokens": trace.chunk_tokens,
+        "transcript_tokens": trace.commitment.transcript_tokens,
+        "chunk_count": trace.commitment.chunk_count,
+        "calls": trace.calls,
+        "top_k": trace.top_k,
+        "sample_size": trace.sample_size(),
+        "trace_root_hex": crate::receipts::encode_hex(&trace.commitment.root),
+        "sample_indices": indices,
+        "sample": sample,
+        "threshold": st.config.audit_certificate_threshold,
+        "min_overlap_mille": tol.min_overlap_mille,
+        "max_exp_delta": tol.max_exp_delta,
+        "max_mantissa_delta": tol.max_mantissa_delta,
+        "certified": cert_raw.is_some(),
+        "certificate_id_hex": cert_id_hex,
+        "created_ts_secs": trace.created_ts_secs,
+        "receipt_ts_secs": trace.receipt_ts_secs,
+    })))
+}
+
+/// `GET /v1/audit/correctness/work` — trazas `AUCT1` sin certificado dentro de
+/// la ventana de fraude de 24 h (máx. 64) para el loop desatendido (`iter-79`).
+async fn get_correctness_work(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+) -> Json<Value> {
+    let now = unix_now();
+    let jobs = {
+        let traces = guard
+            .correctness_traces
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let certs = guard
+            .correctness_certificates_by_trace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut pending: Vec<&CorrectnessTrace> = traces
+            .values()
+            .filter(|t| !certs.contains_key(&t.trace_id))
+            .filter(|t| moev_core::audit::FraudWindow::can_challenge(t.receipt_ts_secs, now))
+            .collect();
+        pending.sort_by_key(|t| (t.created_ts_secs, t.trace_id));
+        let mut jobs = Vec::new();
+        for trace in pending {
+            if jobs.len() >= MAX_WORK_JOBS {
+                break;
+            }
+            let Ok(indices) = trace.sample_indices() else {
+                continue;
+            };
+            jobs.push(json!({
+                "trace_id_hex": crate::receipts::encode_hex(&trace.trace_id),
+                "receipt_hash_hex": crate::receipts::encode_hex(&trace.receipt_hash),
+                "accused_node_id": trace.accused_node_id,
+                "model_id": trace.model_id,
+                "chunk_tokens": trace.chunk_tokens,
+                "transcript_tokens": trace.commitment.transcript_tokens,
+                "chunk_count": trace.commitment.chunk_count,
+                "calls": trace.calls,
+                "top_k": trace.top_k,
+                "sample_size": trace.sample_size(),
+                "sample_indices": indices,
+                "created_ts_secs": trace.created_ts_secs,
+                "receipt_ts_secs": trace.receipt_ts_secs,
+            }));
+        }
+        jobs
+    };
+    Json(json!({
+        "node_id": st.config.node_id,
+        "count": jobs.len(),
+        "max_jobs": MAX_WORK_JOBS,
+        "threshold": st.config.audit_certificate_threshold,
+        "correctness_reward_per_mille": moev_core::credit::CORRECTNESS_REWARD_MILLE,
+        "sample_policy": "select_chunks(root, receipt_hash, calls, chunk_count)",
+        "jobs": jobs,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorrectnessVerdictReq {
+    trace_id_hex: String,
+    auditor_node_id: u64,
+    kind: u8,
+    overlap_mille: u16,
+    chunks_checked: u16,
+    ts_secs: u64,
+    pubkey_hex: String,
+    sig_hex: String,
+}
+
+/// `POST /v1/audit/correctness/verdict` — verifica un veredicto `AUCV1`
+/// (`kind = 11`) de un verificador registrado, lo deduplica por
+/// `(trace_id, auditor_node_id)`, lo persiste y, al alcanzar el umbral
+/// (mayoría estricta), agrega `AUCC1` (`kind = 10`) y liquida `AUPC1`
+/// (`kind = 13`, `iter-79`).
+#[allow(clippy::too_many_lines)]
+async fn post_correctness_verdict(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    OpenAiJson(req): OpenAiJson<CorrectnessVerdictReq>,
+) -> Result<Json<Value>, GatewayError> {
+    let keys = configured_auditor_keys(&st.config)?;
+    if keys.is_empty() {
+        return Err(GatewayError::InvalidRequest(
+            "sin audit_auditor_pubkeys configuradas: el nodo no puede agregar veredictos de correctness"
+                .into(),
+        ));
+    }
+    let trace_id = crate::receipts::decode_hex::<32>(&req.trace_id_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("trace_id_hex inválido".into()))?;
+    let pk_bytes = crate::receipts::decode_hex::<32>(&req.pubkey_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("pubkey_hex inválido".into()))?;
+    let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
+    let Some(vk) = keys.get(&req.auditor_node_id) else {
+        return Err(GatewayError::InvalidRequest(
+            "auditor_node_id no registrado en audit_auditor_pubkeys".into(),
+        ));
+    };
+    if vk.to_bytes() != pk_bytes {
+        return Err(GatewayError::InvalidRequest(
+            "pubkey_hex no coincide con la registrada para auditor_node_id".into(),
+        ));
+    }
+    let Some(kind) = CorrectnessVerdictKind::from_u8(req.kind) else {
+        return Err(GatewayError::InvalidRequest(
+            "kind de correctness inválido (0=Valid, 1=Mismatch)".into(),
+        ));
+    };
+    let trace = guard
+        .correctness_traces
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&trace_id)
+        .cloned()
+        .ok_or_else(|| {
+            GatewayError::NotFound(format!("traza de correctness {}", req.trace_id_hex))
+        })?;
+    if guard
+        .correctness_certificates_by_trace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains_key(&trace_id)
+    {
+        return Err(GatewayError::InvalidRequest(
+            "la traza ya tiene certificado AUCC1".into(),
+        ));
+    }
+    let now = unix_now();
+    if req.ts_secs > now.saturating_add(MAX_CHALLENGE_FUTURE_SKEW_SECS)
+        || !moev_core::audit::FraudWindow::can_challenge(trace.receipt_ts_secs, req.ts_secs)
+    {
+        return Err(GatewayError::InvalidRequest(
+            "ventana de fraude o marca de tiempo del veredicto inválida".into(),
+        ));
+    }
+    if req.chunks_checked != trace.sample_size() {
+        return Err(GatewayError::InvalidRequest(format!(
+            "chunks_checked {} != sample_size {}",
+            req.chunks_checked,
+            trace.sample_size()
+        )));
+    }
+    let tol = moev_core::toploc::TopLocTolerance::default();
+    if kind == CorrectnessVerdictKind::Valid && u32::from(req.overlap_mille) < tol.min_overlap_mille
+    {
+        return Err(GatewayError::InvalidRequest(format!(
+            "veredicto Valid con overlap_mille {} < {}",
+            req.overlap_mille, tol.min_overlap_mille
+        )));
+    }
+    let verdict = CorrectnessVerdict {
+        trace_id,
+        receipt_hash: trace.receipt_hash,
+        accused_node_id: trace.accused_node_id,
+        auditor_node_id: req.auditor_node_id,
+        kind,
+        overlap_mille: req.overlap_mille,
+        chunks_checked: req.chunks_checked,
+        ts_secs: req.ts_secs,
+        sig,
+    };
+    verdict.verify(vk).map_err(|e| {
+        GatewayError::InvalidRequest(format!("veredicto de correctness rechazado: {e}"))
+    })?;
+    let duplicate = {
+        let mut seen = guard
+            .seen_correctness_verdicts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if seen.contains(&(trace_id, req.auditor_node_id)) {
+            true
+        } else {
+            if seen.len() >= MAX_AUDIT_EVENTS
+                || st.quota.audit_correctness_verdict_count() >= MAX_AUDIT_EVENTS
+            {
+                return Err(GatewayError::Overloaded);
+            }
+            seen.insert((trace_id, req.auditor_node_id));
+            false
+        }
+    };
+    if duplicate {
+        return Err(GatewayError::InvalidRequest(
+            "veredicto de correctness duplicado para esta traza y verificador".into(),
+        ));
+    }
+    let canonical = verdict.encode_record();
+    let quota_bg = Arc::clone(&st.quota);
+    let write_res =
+        tokio::task::spawn_blocking(move || quota_bg.record_audit_correctness_verdict(&canonical))
+            .await
+            .map_err(|e| GatewayError::Storage(format!("worker de AUCV1 abortó: {e}")))?;
+    if let Err(err) = write_res {
+        guard
+            .seen_correctness_verdicts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&(trace_id, req.auditor_node_id));
+        return Err(err);
+    }
+    if kind == CorrectnessVerdictKind::Valid {
+        let mut valid = guard
+            .valid_correctness_verdicts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        valid
+            .entry(trace_id)
+            .or_default()
+            .entry(req.auditor_node_id)
+            .or_insert_with(|| verdict.clone());
+    }
+    let valid_count = guard
+        .valid_correctness_verdicts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&trace_id)
+        .map_or(0, std::collections::BTreeMap::len);
+    let threshold = st.config.audit_certificate_threshold;
+    let mut cert_payload: Option<(
+        CorrectnessCertificate,
+        u64,
+        Option<moev_core::credit::AuditSettlement>,
+    )> = None;
+    if kind == CorrectnessVerdictKind::Valid
+        && correctness_majority_ok(&st.config)
+        && valid_count >= threshold.max(moev_core::audit::AUDIT_CERT_MIN_AUDITORS)
+    {
+        let chosen: Vec<CorrectnessVerdict> = guard
+            .valid_correctness_verdicts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&trace_id)
+            .map_or_else(Vec::new, |m| m.values().cloned().collect());
+        let cert = CorrectnessCertificate {
+            receipt_hash: trace.receipt_hash,
+            trace_root: trace.commitment.root,
+            transcript_tokens: trace.commitment.transcript_tokens,
+            chunk_tokens: trace.chunk_tokens,
+            chunk_count: trace.commitment.chunk_count,
+            calls: trace.calls,
+            top_k: trace.top_k,
+            model_id: trace.model_id.clone(),
+            accused_node_id: trace.accused_node_id,
+            created_ts_secs: now,
+            verdicts: chosen,
+        };
+        if cert.verify(&keys, threshold).is_ok() {
+            if let Some((cu, settlement)) =
+                persist_correctness_certificate_if_new(&st, &guard, &cert).await?
+            {
+                cert_payload = Some((cert, cu, settlement));
+            }
+        }
+    }
+    let (cert_id_hex, paid_total, paid_per, capped, settlement_applied, cu_auditado) =
+        match &cert_payload {
+            Some((cert, cu, Some(s))) => (
+                Some(crate::receipts::encode_hex(&cert.certificate_id())),
+                s.payout.total_milli,
+                s.payout.per_auditor_milli,
+                s.payout.capped,
+                s.applied,
+                *cu,
+            ),
+            Some((cert, cu, None)) => (
+                Some(crate::receipts::encode_hex(&cert.certificate_id())),
+                0,
+                0,
+                false,
+                false,
+                *cu,
+            ),
+            None => (None, 0, 0, false, false, 0),
+        };
+    Ok(Json(json!({
+        "accepted": true,
+        "trace_id_hex": crate::receipts::encode_hex(&trace_id),
+        "auditor_node_id": req.auditor_node_id,
+        "kind": req.kind,
+        "chunks_checked": req.chunks_checked,
+        "overlap_mille": req.overlap_mille,
+        "persisted_kind": moev_core::storage::KIND_AUDIT_CORRECTNESS_VERDICT,
+        "valid_verdicts": valid_count,
+        "threshold": threshold,
+        "correctness_certificate_persisted": cert_payload.is_some(),
+        "correctness_certificate_id_hex": cert_id_hex,
+        "correctness_certificate_kind":
+            moev_core::storage::KIND_AUDIT_CORRECTNESS_CERTIFICATE,
+        "cu_auditado_milli": cu_auditado,
+        "correctness_paid_total_milli": paid_total,
+        "correctness_paid_per_verifier_milli": paid_per,
+        "correctness_pool_capped": capped,
+        "correctness_settlement_applied": settlement_applied,
+        "correctness_payout_kind": moev_core::storage::KIND_AUDIT_CORRECTNESS_PAYOUT,
+    })))
+}
+
+/// `GET /v1/audit/correctness/certificate/{trace_id}` — devuelve el `AUCC1`
+/// canónico persistido con `ETag` fuerte y caché inmutable; ejecuta recovery
+/// on-read de `AUPC1` si faltaba el pago (`iter-79`).
+async fn get_correctness_certificate(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    Path(trace_id_hex): Path<String>,
+) -> Result<Response, GatewayError> {
+    let Some(trace_id) = crate::receipts::decode_hex::<32>(&trace_id_hex) else {
+        return Err(GatewayError::NotFound(format!(
+            "certificado de correctness para {trace_id_hex}"
+        )));
+    };
+    let Some(raw) = guard
+        .correctness_certificates_by_trace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&trace_id)
+        .cloned()
+    else {
+        return Err(GatewayError::NotFound(format!(
+            "certificado de correctness para {trace_id_hex}"
+        )));
+    };
+    let cert = CorrectnessCertificate::decode_strict(&raw)
+        .map_err(|e| GatewayError::Storage(format!("AUCC1 persistido ilegible: {e}")))?;
+    if let Err(err) = recover_correctness_payout(&st, &guard, &cert).await {
+        eprintln!("AVISO recuperación AUPC1 en GET de certificado de correctness: {err}");
+    }
+    let cert_id_hex = crate::receipts::encode_hex(&cert.certificate_id());
+    let verdicts: Vec<Value> = cert
+        .verdicts
+        .iter()
+        .map(|v| {
+            json!({
+                "auditor_node_id": v.auditor_node_id,
+                "kind": v.kind as u8,
+                "overlap_mille": v.overlap_mille,
+                "chunks_checked": v.chunks_checked,
+                "ts_secs": v.ts_secs,
+                "sig_hex": crate::receipts::encode_hex(&v.sig),
+            })
+        })
+        .collect();
+    let body = json!({
+        "spec": "AUCC1",
+        "trace_id_hex": crate::receipts::encode_hex(&trace_id),
+        "receipt_hash_hex": crate::receipts::encode_hex(&cert.receipt_hash),
+        "trace_root_hex": crate::receipts::encode_hex(&cert.trace_root),
+        "certificate_id_hex": cert_id_hex,
+        "model_id": cert.model_id,
+        "accused_node_id": cert.accused_node_id,
+        "transcript_tokens": cert.transcript_tokens,
+        "chunk_tokens": cert.chunk_tokens,
+        "chunk_count": cert.chunk_count,
+        "calls": cert.calls,
+        "top_k": cert.top_k,
+        "sample_size": cert.sample_size(),
+        "created_ts_secs": cert.created_ts_secs,
+        "auditors": cert.verdicts.len(),
+        "threshold": st.config.audit_certificate_threshold,
+        "verdicts": verdicts,
+        "certificate_hex": crate::receipts::encode_hex(&raw),
+        "persisted_kind": moev_core::storage::KIND_AUDIT_CORRECTNESS_CERTIFICATE,
+    });
+    let mut resp = Json(body).into_response();
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    if let Ok(etag) = HeaderValue::from_str(&format!("\"{cert_id_hex}\"")) {
+        headers.insert(header::ETAG, etag);
+    }
+    Ok(resp)
 }
 
 /// Evalúa muestreo determinista `S-15` para un receipt recién emitido.

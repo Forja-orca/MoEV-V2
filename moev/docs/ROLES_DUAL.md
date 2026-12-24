@@ -179,12 +179,16 @@ correctitud. Para Art. 14/seguro el rico necesita re-ejecución verificable
 (pool `MCP` o TEE) u otro control; `AUDC1` no debe venderse como «prueba de
 que el output es correcto».
 
-**Umbral de auditores:** `audit_certificate_threshold` es configurable
-(`2..=64`), default `2`. Para producción con 5 auditores se recomienda
-**3-de-5** (mayoría estricta): con fracción maliciosa `f = 0,2`, la
-probabilidad de quórum malo baja de `26,3 %` (2-de-5) a `5,8 %` (3-de-5); con
-`f = 0,3`, de `47,2 %` a `16,3 %`. `2-de-5` solo tolera 1 fallo/colusión y
-requiere 2; el default 2 se conserva por compatibilidad.
+**Umbral de auditores (`iter-79`):** `audit_certificate_threshold` es
+configurable (`2..=64`), **default `3`** (`AUDIT_CERT_DEFAULT_THRESHOLD`).
+Para producción con 5 auditores es **3-de-5** (mayoría estricta): con
+fracción maliciosa `f = 0,2`, la probabilidad de quórum malo baja de
+`26,3 %` (2-de-5) a `5,8 %` (3-de-5); con `f = 0,3`, de `47,2 %` a `16,3 %`.
+Si el operador solo tiene 2 auditores activos, puede fijar `2`
+explícitamente (`2-de-2` es mayoría estricta y sigue siendo válido para
+`AUDC1`); para **correctness** el umbral debe ser mayoría estricta de las
+claves autorizadas (`threshold × 2 > claves`), de modo que `2-de-5` se
+rechaza en `POST /v1/audit/correctness/commit`.
 
 ## Recovery `AUDC1` → `AUPA1` (`iter-78`)
 
@@ -208,20 +212,53 @@ el pago no se pierde: es **reconciliable e idempotente**.
 - **Sin receipt en ningún sitio**: no se inventa CU; el pago queda en 0 sin
   deuda (se registra aviso y el certificado sigue siendo consultable).
 
+## Correctness certificada `AUCC1` (`iter-79`)
+
+La beta `MCP` ya está cableada al gateway. Un rico con receipt propio
+compromete una traza (`POST /v1/audit/correctness/commit`: el gateway
+recalcula la raíz Merkle de los `ChunkClaim` y deriva `trace_id`; persiste
+`AUCT1`, `kind = 12`). Los verificadores pobres piden trabajo o muestra
+(`GET /v1/audit/correctness/work` | `/sample/{trace_id}`): reciben `calls`
+chunks deterministas (`select_chunks(root, receipt_hash, calls, n)`) con su
+apertura RFC 6962 y `TOPLOC`, re-ejecutan esos chunks de prefill con sus
+shards de pesos y firman `AUCV1` (`kind = 11`, `kind`: `0 = Valid`, `1 =
+Mismatch`, `overlap_mille ≥ 750` para `Valid`, `chunks_checked ==
+sample_size`). El gateway exige clave registrada, firma Ed25519 estricta,
+ventana de fraude de 24 h y dedup `(trace_id, auditor_node_id)`. Al alcanzar
+el umbral **con mayoría estricta** (`3-de-5` por defecto) agrega `AUCC1`
+(`kind = 10`), lo persiste, lo expone en `GET
+/v1/audit/correctness/certificate/{trace_id}` (auth, `ETag`, caché inmutable)
+y liquida `AUPC1` (`kind = 13`, `10 %` del CU auditado por verificador
+`Valid`, mismo fondo del `3 %` con tope duro y sin deuda, dedup propio por
+`certificate_id`/`receipt_hash`). `Mismatch` se persiste pero no suma ni
+paga; una traza ya certificada rechaza veredictos nuevos.
+
+**Qué añade `AUCC1` sobre `AUDC1`:** evidencia técnica de que `≥ umbral`
+verificadores independientes re-ejecutaron la muestra determinista del
+transcript y sus huellas de activaciones coincidieron dentro de tolerancia.
+**Qué no prueba:** decode/sampling, chunks no muestreados, identidad del
+modelo sin confiar en receipt/pesos, Art. 14/seguro ni exactitud global;
+con `≥ umbral` verificadores coludidos no lo detecta. El muestreo parcial
+tampoco garantiza detección: con 33 chunks y 5 malos, `calls = 5` detecta
+`58,6 %` y `calls = 10` detecta `85,8 %` (hipergeométrica, el rico no elige
+la muestra). TEE real sigue en `iter-80`.
+
 ## Límites actuales (honestos)
 
 - El loop `moev auditor start` verifica integridad (firma, hash de hoja,
   inclusión en el log de transparencia): no recomputa tokens del modelo (el
   nodo pobre no tiene pesos). Los receipts sin prueba de inclusión o con
   ventana vencida se marcan `MismatchUnattributed` o se saltan.
-- **Correctness**: la beta de prefill multi-llamada (`moev-prefill::multicall`)
-  implementa compromiso Merkle de chunks con huellas `TOPLOC`, reto
-  determinista, apertura, comparación tolerante, recuento `3-de-5` y modelo de
-  coste; se prueba con el ejecutor Ring-Attention TCP sobre tensores
-  sintéticos. **No** está cableada aún a receipts/`AUDC1` ni medida con pesos
-  reales: a 128k, 5 llamadas cuestan `4,61 h` causales a `1 TFLOP/s` (71,6 %
-  atención) y el pool necesita shards de pesos (≈ `2,42 GB/nodo` para
-  `gpt-oss-20b` MXFP4 en 5 nodos). TEE real sigue en roadmap (`iter-79+`).
+- **Correctness**: el E2E de `AUCC1` usa activaciones sintéticas y
+  autoverificación `TOPLOC`; **no** se midió re-ejecución con pesos
+  reales/GPU. A 128k, 5 llamadas cuestan `4,61 h` causales a `1 TFLOP/s`
+  (71,6 % atención) y el pool necesita shards de pesos (≈ `2,42 GB/nodo`
+  para `gpt-oss-20b` MXFP4 en 5 nodos). `TOPLOC` no ve decoding especulativo
+  barato ni colusión `≥ threshold`. TEE real en `iter-80`.
+- **Soak 24 h**: `scripts/soak_24h.sh` está listo (checkpoint, log, manifest
+  con `full_24h`), pero no se ejecutó un loop de 24 h en esta máquina.
+  `AUCT1`/`AUCV1`/`AUCC1`/`AUPC1` son appends no transaccionales;
+  reconciliados por recovery idempotente al arrancar/on-read.
 - El descubrimiento es polling HTTP al gateway rico (`/v1/audit/work`); aún no
   hay registro en DHT ni empuje por canal.
 - `AUDC1` y `AUPA1` son dos appends (no una transacción); el recovery los

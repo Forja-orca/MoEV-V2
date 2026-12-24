@@ -187,6 +187,70 @@ pub trait QuotaReader: Send + Sync {
         self.audit_payout_records().len()
     }
 
+    /// Persiste una traza `MCP` comprometida (`kind = 12`, `AUCT1`, `iter-79`).
+    fn record_audit_trace(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 12` (`AUCT1`) persistidos en el ledger.
+    fn audit_trace_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de trazas `kind = 12`.
+    fn audit_trace_count(&self) -> usize {
+        self.audit_trace_records().len()
+    }
+
+    /// Persiste un veredicto de correctness (`kind = 11`, `AUCV1`).
+    fn record_audit_correctness_verdict(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 11` (`AUCV1`).
+    fn audit_correctness_verdict_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de veredictos `kind = 11`.
+    fn audit_correctness_verdict_count(&self) -> usize {
+        self.audit_correctness_verdict_records().len()
+    }
+
+    /// Persiste un certificado de correctness (`kind = 10`, `AUCC1`).
+    fn record_audit_correctness_certificate(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 10` (`AUCC1`).
+    fn audit_correctness_certificate_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de certificados `kind = 10`.
+    fn audit_correctness_certificate_count(&self) -> usize {
+        self.audit_correctness_certificate_records().len()
+    }
+
+    /// Persiste una liquidación de correctness (`kind = 13`, `AUPC1`).
+    fn record_audit_correctness_payout(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 13` (`AUPC1`).
+    fn audit_correctness_payout_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de liquidaciones `kind = 13`.
+    fn audit_correctness_payout_count(&self) -> usize {
+        self.audit_correctness_payout_records().len()
+    }
+
     /// `true` si el log de transparencia `RFC-6962-BLAKE3` (`R-28`) persiste
     /// en disco con marca alta monotónica anti-rollback (`.hwm`).
     fn is_transparency_persisted(&self) -> bool {
@@ -404,6 +468,27 @@ struct EstadoLog {
 }
 
 impl SessionLogQuota {
+    fn records_of(&self, kind: u8) -> Vec<Vec<u8>> {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .records()
+            .iter()
+            .filter(|r| r.kind == kind)
+            .map(|r| r.payload.clone())
+            .collect()
+    }
+
+    fn count_of(&self, kind: u8) -> usize {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log.records().iter().filter(|r| r.kind == kind).count()
+    }
+
     /// Abre (o crea) el ledger en `path` y reconstruye el saldo.
     ///
     /// Si el ledger es NUEVO (o existe pero aún no tiene ningún registro de
@@ -771,6 +856,80 @@ impl QuotaReader for SessionLogQuota {
             .iter()
             .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_PAYOUT)
             .count()
+    }
+
+    fn record_audit_trace(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_AUDIT_TRACE, payload)?;
+        Ok(())
+    }
+
+    fn audit_trace_records(&self) -> Vec<Vec<u8>> {
+        self.records_of(moev_core::storage::KIND_AUDIT_TRACE)
+    }
+
+    fn audit_trace_count(&self) -> usize {
+        self.count_of(moev_core::storage::KIND_AUDIT_TRACE)
+    }
+
+    fn record_audit_correctness_verdict(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_AUDIT_CORRECTNESS_VERDICT, payload)?;
+        Ok(())
+    }
+
+    fn audit_correctness_verdict_records(&self) -> Vec<Vec<u8>> {
+        self.records_of(moev_core::storage::KIND_AUDIT_CORRECTNESS_VERDICT)
+    }
+
+    fn audit_correctness_verdict_count(&self) -> usize {
+        self.count_of(moev_core::storage::KIND_AUDIT_CORRECTNESS_VERDICT)
+    }
+
+    fn record_audit_correctness_certificate(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log.append(
+            moev_core::storage::KIND_AUDIT_CORRECTNESS_CERTIFICATE,
+            payload,
+        )?;
+        Ok(())
+    }
+
+    fn audit_correctness_certificate_records(&self) -> Vec<Vec<u8>> {
+        self.records_of(moev_core::storage::KIND_AUDIT_CORRECTNESS_CERTIFICATE)
+    }
+
+    fn audit_correctness_certificate_count(&self) -> usize {
+        self.count_of(moev_core::storage::KIND_AUDIT_CORRECTNESS_CERTIFICATE)
+    }
+
+    fn record_audit_correctness_payout(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_AUDIT_CORRECTNESS_PAYOUT, payload)?;
+        Ok(())
+    }
+
+    fn audit_correctness_payout_records(&self) -> Vec<Vec<u8>> {
+        self.records_of(moev_core::storage::KIND_AUDIT_CORRECTNESS_PAYOUT)
+    }
+
+    fn audit_correctness_payout_count(&self) -> usize {
+        self.count_of(moev_core::storage::KIND_AUDIT_CORRECTNESS_PAYOUT)
     }
 
     fn is_transparency_persisted(&self) -> bool {

@@ -182,3 +182,26 @@ addendum `iter-78`): MoEV certifica **integridad/no repudio** del receipt
 (útil como evidencia técnica de Art. 12), **no correctness** (Art. 14/seguro)
 mientras no haya re-ejecución `MCP` cableada o TEE real. `cu_used_milli` es
 declarado por el rico; el auditor no lo valida sin re-ejecución.
+
+## 7. Certificado de correctness `AUCC1` y quórum (`iter-79`)
+
+Literatura consultada para el cableado `MCP`→gateway:
+
+| Trabajo | Aporte relevante | Límite para MoEV |
+| --- | --- | --- |
+| **TensorCommitments** (arXiv:2602.12630) | Compromisos Merkle sobre activaciones/tensores | Commit no prueba correctitud por sí solo; hace falta apertura + re-ejecución. |
+| **Canonifier** (arXiv:2612.08359) | Unison BFT, matching `f+1` | Con `N=5`, `2-de-5` puede tener quórums disjuntos; `3-de-5` es el mínimo con intersección frente a `f=1`. |
+| **The Honest Quorum Problem** (arXiv:2607.16109) | `q > f + e_δ`; intersección `2q − N > f` | Un umbral que no es mayoría estricta no garantiza al menos un verificador honesto en cada quórum. |
+| **Towards Verifiable AI** (arXiv:2603.19025) | Marco de verificación de inferencia | Sin verificador con modelo/pesos no hay correctness; el muestreo es estadístico. |
+| **Seal, Then Sample** (arXiv:2609.27367) | Commit-before-challenge + apertura selectiva | Garantiza consistencia de lo comprometido, no de lo no muestreado. |
+| **TEE.Fail** (IEEE 2026), **DDRop** (ACM CCS 2026), **AFTUNE** (USENIX Security 2026), «Attested Code, Unattested Behavior» (COLM 2026) | Ataques físicos/atestación y brecha atestación↔comportamiento | La atestación mide TCB/código, no pesos ni correctness; sin hardware no se simula (`ADR-025`). |
+| **RFC 9334 (RATS)** | Nonce/frescura y evidencia ligada a la carga | Requisito de diseño para el TEE real de `iter-80`. |
+| **EU AI Act** Art. 12/14/15 | Logs, supervisión humana, exactitud/robustez | `AUCC1` es evidencia técnica de correctitud **muestral**; no sustituye Art. 14/15 ni una certificación global. |
+
+Posicionamiento `iter-79` (fijado en `docs/ROLES_DUAL.md`, `ADR-027` addendum
+y `docs/AUDIT_ITER79.md`): `AUDC1` certifica integridad/no repudio; `AUCC1`
+añade evidencia técnica de correctitud **muestral** (chunks deterministas
+re-ejecutados por `≥ umbral` verificadores registrados con `TOPLOC` tolerante,
+mayoría estricta `3-de-5` por defecto). Ninguno de los dos cubre decode,
+chunks no muestreados, identidad del modelo sin confiar en pesos, colusión
+`≥ umbral`, Art. 14 ni Art. 15. El TEE real queda para `iter-80`.

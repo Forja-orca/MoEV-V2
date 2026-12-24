@@ -36,6 +36,14 @@ pub const KIND_DRAND_BEACON: u8 = 7;
 pub const KIND_AUDIT_CERTIFICATE: u8 = 8;
 /// Tipo de registro: liquidación de recompensa de auditoría (`AUPA1`, `ADR-027`, `iter-77`).
 pub const KIND_AUDIT_PAYOUT: u8 = 9;
+/// Tipo de registro: certificado agregado de correctness (`AUCC1`, `iter-79`).
+pub const KIND_AUDIT_CORRECTNESS_CERTIFICATE: u8 = 10;
+/// Tipo de registro: veredicto de correctness (`AUCV1`, `iter-79`).
+pub const KIND_AUDIT_CORRECTNESS_VERDICT: u8 = 11;
+/// Tipo de registro: compromiso de traza `MCP` (`AUCT1`, `iter-79`).
+pub const KIND_AUDIT_TRACE: u8 = 12;
+/// Tipo de registro: liquidación de recompensa de correctness (`AUPC1`, `iter-79`).
+pub const KIND_AUDIT_CORRECTNESS_PAYOUT: u8 = 13;
 
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]

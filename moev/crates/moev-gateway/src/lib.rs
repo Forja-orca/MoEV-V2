@@ -51,6 +51,7 @@ pub mod beacon;
 pub mod bridge;
 pub mod chat_template;
 pub mod config;
+pub mod correctness;
 pub mod error;
 pub mod harmony;
 pub mod metrics;
