@@ -377,3 +377,38 @@ determinista, sin dependencias, seguro con `-O`; salida normal y `-O`:
   en el test de Rust); reducción de trabajo **50×**.
 - Evidencia: `evidence/iter86-sim-collateral.log`; límites en
   `docs/AUDIT_ITER86.md §7` y `ADR-033`.
+
+## 23. Desafíos persistidos `AUCH1`, frescura TTL y borde estricto (`iter-87`, `MUT-E3`)
+
+Script `scripts/sim_iter87_challenge_persistence.py` (modelo entero,
+determinista, sin dependencias, seguro con `-O`; salida normal y `-O`:
+`SIM_ITER87_PASS`; `evidence/iter87-sim-challenge.log`, 19 líneas LF, 0 CR,
+1 897 B):
+
+- **Codec firmado:** `AUCH1` de 205 B (5 magia + 32 challenge + 32 receipt +
+  5×8 campos + 32 pubkey + 64 firma) hace roundtrip; se rechazan magia,
+  longitud, `challenge_id` no canónico, firma, pubkey, auto-desafío y desafío
+  fuera de ventana.
+- **Reinicio:** 1 `AUCH1` persistido → 1 hidratado; duplicado 400 sin segundo
+  append; freeze del nodo 7 intacto; veredicto `FraudAttributed` directo con
+  el desafío hidratado → 200; nodo 13 con lote maduro libera 2 500 mCU.
+- **Desafío viejo:** a 86 401 s, la lógica antigua aceptaba veredicto (200) y
+  congelaba; la nueva rechaza (400, `freeze=False`); el reinicio hidrata 0 y
+  descarta 1.
+- **Borde exacto:** en `t_receipt + 24 h`, `can_challenge=True`; el modelo
+  antiguo libera 6 000 mCU en igualdad, el nuevo libera 0; desafío y veredicto
+  se aceptan en el borde; +1 s sigue congelado por desafío fresco; al expirar
+  el TTL del desafío se liberan 6 000 mCU y se conserva el total.
+- **Rejilla de reinicios:** hidrata 1 a +0, +3 600, +43 200 y +86 400 s;
+  hidrata 0 y descarta 1 a +86 401 y +172 800 s; 4/6 (66 %) frente a 0/6 sin
+  persistencia (la rejilla incluye offsets > TTL).
+- **Carrera de borde:** 1 slot vulnerable por ventana de 86 401 s con la regla
+  antigua (`p ≈ 1,157×10⁻⁵`), 0 con la estricta.
+- **Durabilidad y Ethereum:** 1 append + `sync_all` por desafío aceptado
+  (referencia externa 16 ms mediana por sync total en arXiv:2608.17176, no
+  medida aquí); ventana MoEV 24 h < retirada EIP-2982 27,31 h; freeze por
+  desafío abierto puede llegar a 48 h.
+- **Límite:** `AUDV1`→`COLS1` sigue siendo dual-write; arXiv:2608.00501 prueba
+  que la recuperación solo-origen no puede cerrarlo sin evidencia del sink.
+- Evidencia: `evidence/iter87-sim-challenge.log`; límites en
+  `docs/AUDIT_ITER87.md §7` y `ADR-034`.

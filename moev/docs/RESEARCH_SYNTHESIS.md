@@ -211,3 +211,61 @@ Lo que **sigue pendiente de ingeniería de producción en hardware real**:
   autodeclarado, crash `AUDV1`→`COLS1` y ausencia de retiro de bounties
   (`docs/AUDIT_ITER86.md §7`, `ADR-033`). `MUT-L4`, `MUT-V1`, B-4 y bloqueos
   externos siguen pendientes.
+
+## Addendum `iter-87` — persistencia `AUCH1`, evidencia durable y borde estricto
+
+- **Retirada y ventana de impugnación:** EIP-2982
+  (<https://eips.ethereum.org/EIPS/eip-2982>) justifica las ~27 h de espera
+  tras la cola de salida para que «si un validador se comportó mal haya tiempo
+  de detectarlo y slashearlo incluso si la cola está casi vacía», además de
+  dar tiempo a desafíos de proof-of-custody; Launchpad
+  (<https://launchpad.ethereum.org/en/withdrawals>) concreta 256 epochs
+  (~27,3 h) y arXiv:2406.05124 formaliza que retirar rápido sin retardo rompe
+  la accountability. En Optimism fault proofs
+  (<https://github.com/ethereum-optimism/optimism/blob/develop/docs/public-docs/op-stack/fault-proofs/reference.mdx>)
+  el `challengePeriodSeconds` (24 h en `PreimageOracle`) está separado de
+  `proofMaturityDelaySeconds` (7 d) y `withdrawalDelaySeconds` (3.5 d); BoLD
+  (<https://docs.arbitrum.io/how-arbitrum-works/bold/bold-technical-deep-dive>)
+  garantiza resolución en ventana fija. Lección para MoEV: la ventana de
+  desafío es inclusiva en su borde (`FraudWindow::can_challenge`), así que la
+  liberación debe ser estricta (`now > ts + 24 h`) tanto en colateral como en
+  fianza; en el borde aún se puede desafiar y no se libera.
+- **Acknowledgment point y durabilidad:** «The Acknowledgment Point Is the
+  System» (arXiv:2608.17176, <https://arxiv.org/abs/2608.17176>, v2
+  2026-10-05) muestra que reconocer una decisión antes de una escritura durable
+  no garantiza que la evidencia sobreviva a un crash; su recibo declara si la
+  frontera de sincronización se completó. Mide 27 193 req/s buffered (141,9 µs)
+  frente a ~242 req/s con full sync (16,0 ms) en Apple M4, 4 hilos y prompts
+  de 2 KiB: es un trade-off real, no gratis. MoEV persiste `AUCH1` (205 B
+  firmados) con `SessionLog::append` (`sync_all`) antes del ACK y de insertar
+  en memoria; el coste aplica solo a desafíos, evento raro, y la respuesta
+  declara `challenge_persisted`, `persisted_kind = 15` y `seen_at`. No se midió
+  latencia local ni el recibo está firmado por el gateway.
+- **Dual-write:** «Machine-Checked Dual-Write Recovery from a Commit Log»
+  (arXiv:2608.00501, <https://arxiv.org/abs/2608.00501>) prueba la cota de
+  información: con el mismo estado durable del origen y distinto registro de
+  aceptación del sink, cualquier recuperación solo-origen duplica o pierde. Por
+  eso el crash `AUDV1`→`COLS1` sigue declarado como límite: falta leer
+  `COLS1` o usar outbox/reconcile. Para `AUCH1` no hay dual-write si el proceso
+  cae tras el append y antes del alta en memoria: el reinicio lo hidrata.
+- **Accountability y memoria persistida:** Accountable Bulletin Boards (Graf,
+  Küsters, Rausch et al., ePrint 2023/1869, IEEE CSF 2024,
+  <https://eprint.iacr.org/2023/1869>) define el bulletin board como canal de
+  broadcast con memoria y exige evidencia verificable; `Fabric* BB` es el
+  primer BB accountable probado en UC sin componentes confiables. IA-CCF
+  (USENIX NSDI 2022, arXiv:2105.13116,
+  <https://www.usenix.org/conference/nsdi22/presentation/shamis>) firma y
+  registra mensajes y gestiona claves por participante con un sub-ledger de
+  gobernanza. En MoEV el gateway sigue siendo operador confiable (no es un BB
+  distribuido), pero `AUCH1` guarda pubkey + firma Ed25519 del retador para que
+  el replay sea verificable; el sub-ledger/rotación de claves queda pendiente.
+  RocksDB (<https://rocksdb.org/blog/2022/10/05/lost-buffered-write-recovery.html>)
+  recuerda verificar recuperación sin huecos perdiendo escrituras buffered; el
+  test de inyección de crash/torn-write de `AUCH1` queda como siguiente paso.
+- **Encaje y límites:** `iter-87` implementa `AUCH1` (`kind = 15`), hidratación
+  fresca, frescura en veredicto/freeze/certificado, liberación estricta en
+  colateral y fianza, observabilidad y simulación `SIM_ITER87_PASS`. Siguen
+  abiertos: desafíos sintéticos de `/v1/audit/work` no persistidos, `SessionLog`
+  CRC-32 no tamper-proof, auditor sin quórum de slash, delator autodeclarado,
+  crash `AUDV1`→`COLS1`, sin retiro de colateral/bounties, `MUT-L4`, `MUT-V1`,
+  B-4 y bloqueos externos (`docs/AUDIT_ITER87.md §7`, `ADR-034`).
