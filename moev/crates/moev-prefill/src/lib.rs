@@ -56,8 +56,8 @@ pub use multicall::{
     DEFAULT_MCP_THRESHOLD, DEFAULT_MCP_TOP_K, DEFAULT_MCP_VERIFIERS,
 };
 pub use placement::{
-    llama_server_args, plan_intranode, summarize_model, verify_plan, ModelSummary, NodeBudget,
-    PlanError, MIB, MOE_CACHE_STEP_MIB, PLE_ROWS_PER_TOKEN,
+    cost_inputs, llama_server_args, plan_intranode, summarize_model, verify_plan, ModelSummary,
+    NodeBudget, PlanError, MIB, MOE_CACHE_STEP_MIB, PLE_ROWS_PER_TOKEN,
 };
 pub use ring::{RingPlan, DEFAULT_D_KV, DEFAULT_D_MODEL, DEFAULT_LAYERS, DEFAULT_P_ACTIVE};
 pub use sched::{assign_lpt, NodeClass, NodeSpec};

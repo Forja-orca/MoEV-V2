@@ -19,7 +19,7 @@
 
 use crate::gguf::{ggml_tensor_bytes, GgufError, GgufHeader};
 use moev_core::placement::{
-    PlacementError, PlacementPlan, LAYER_MEDIUM_DENSE_VRAM, LAYER_MEDIUM_EXPERTS_RAM,
+    CostInputs, PlacementError, PlacementPlan, LAYER_MEDIUM_DENSE_VRAM, LAYER_MEDIUM_EXPERTS_RAM,
     LAYER_MEDIUM_PLE_SSD, PLACEMENT_BPS_DENOM,
 };
 use std::collections::BTreeSet;
@@ -48,6 +48,9 @@ pub struct ModelSummary {
     pub expert_count: u32,
     /// Expertos activos por token (`expert_used_count`).
     pub expert_used_count: u32,
+    /// Parámetros activos estimados por token (densos + expertos activos +
+    /// cabeza de salida; sin embedding de token ni tabla `PLE`).
+    pub active_params: u64,
     /// `context_length` declarado.
     pub context_length: Option<u32>,
     /// Bytes de expertos enrutados por bloque (`len = block_count`).
@@ -101,6 +104,16 @@ impl ModelSummary {
             .iter()
             .copied()
             .fold(0_u64, u64::saturating_add)
+    }
+
+    /// Bytes de pesos mapeados con `mmap` (todo menos la tabla `PLE` perezosa).
+    #[must_use]
+    pub fn mmap_weights_bytes(&self) -> u64 {
+        self.dense_total_bytes()
+            .saturating_add(self.routed_experts_total_bytes())
+            .saturating_add(self.embed_head_bytes)
+            .saturating_add(self.mtp_bytes)
+            .saturating_add(self.other_bytes)
     }
 
     /// Bytes de tabla `PLE` leídos por token (`16` filas × `ne[0]` × tipo).
@@ -255,10 +268,14 @@ fn block_index(name: &str) -> Option<usize> {
 pub fn summarize_model(headers: &[GgufHeader]) -> Result<ModelSummary, PlanError> {
     let primary = headers
         .iter()
-        .find(|h| h.split.is_none_or(|s| s.no == 0))
-        .or_else(|| headers.first())
+        .find(|h| !h.architecture.is_empty() && h.split.is_none_or(|s| s.no == 0))
+        .or_else(|| headers.iter().find(|h| !h.architecture.is_empty()))
         .ok_or(PlanError::EmptyModel)?;
     for h in headers {
+        // Shard secundario solo-PLE: sin arquitectura ni block_count propios.
+        if h.architecture.is_empty() && h.block_count == 0 {
+            continue;
+        }
         if h.architecture != primary.architecture || h.block_count != primary.block_count {
             return Err(PlanError::Inconsistent(
                 "shards con arquitectura o block_count distintos",
@@ -275,11 +292,15 @@ pub fn summarize_model(headers: &[GgufHeader]) -> Result<ModelSummary, PlanError
     let mut embed_head_bytes = 0_u64;
     let mut mtp_bytes = 0_u64;
     let mut other_bytes = 0_u64;
+    let mut dense_elems = 0_u64;
+    let mut routed_elems = 0_u64;
+    let mut output_elems = 0_u64;
     let mut tensors_seen = 0_usize;
     for h in headers {
         tensors_seen += h.tensors.len();
         for t in &h.tensors {
             let name = t.name.as_str();
+            let elems = t.dims.iter().copied().fold(1_u64, u64::saturating_mul);
             if name.contains("per_layer_token_embd") {
                 ple_table_bytes = ple_table_bytes.saturating_add(t.n_bytes);
                 ple_table_dims = Some(t.dims.clone());
@@ -291,13 +312,19 @@ pub fn summarize_model(headers: &[GgufHeader]) -> Result<ModelSummary, PlanError
                     mtp_bytes = mtp_bytes.saturating_add(t.n_bytes);
                 } else if name.contains("shexp") {
                     per_layer_dense[layer] = per_layer_dense[layer].saturating_add(t.n_bytes);
+                    dense_elems = dense_elems.saturating_add(elems);
                 } else if name.contains("_exps.") || name.ends_with("_exps.weight") {
                     per_layer_routed[layer] = per_layer_routed[layer].saturating_add(t.n_bytes);
+                    routed_elems = routed_elems.saturating_add(elems);
                 } else {
                     per_layer_dense[layer] = per_layer_dense[layer].saturating_add(t.n_bytes);
+                    dense_elems = dense_elems.saturating_add(elems);
                 }
             } else if name.starts_with("token_embd") || name == "output.weight" {
                 embed_head_bytes = embed_head_bytes.saturating_add(t.n_bytes);
+                if name == "output.weight" {
+                    output_elems = output_elems.saturating_add(elems);
+                }
             } else {
                 other_bytes = other_bytes.saturating_add(t.n_bytes);
             }
@@ -358,6 +385,18 @@ pub fn summarize_model(headers: &[GgufHeader]) -> Result<ModelSummary, PlanError
         }
         _ => (None, None),
     };
+    let active_routed_elems = if primary.expert_count == 0 {
+        0_u64
+    } else {
+        u64::try_from(
+            u128::from(routed_elems) * u128::from(primary.expert_used_count)
+                / u128::from(primary.expert_count),
+        )
+        .unwrap_or(u64::MAX)
+    };
+    let active_params = dense_elems
+        .saturating_add(active_routed_elems)
+        .saturating_add(output_elems);
     Ok(ModelSummary {
         model_name: primary.name.clone(),
         architecture: primary.architecture.clone(),
@@ -365,6 +404,7 @@ pub fn summarize_model(headers: &[GgufHeader]) -> Result<ModelSummary, PlanError
         moe_layers,
         expert_count: primary.expert_count,
         expert_used_count: primary.expert_used_count,
+        active_params,
         context_length: primary.context_length,
         per_layer_routed,
         per_layer_dense,
@@ -646,6 +686,27 @@ pub fn llama_server_args(
     Ok(args)
 }
 
+/// Construye las entradas del modelo de coste (`iter-82`) desde el plan y el
+/// resumen: expertos en RAM según `layers`, parámetros activos y bytes `mmap`.
+#[must_use]
+pub fn cost_inputs(plan: &PlacementPlan, summary: &ModelSummary, prompt_tokens: u32) -> CostInputs {
+    let routed_offloaded_bytes = plan
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(_, bits)| **bits & LAYER_MEDIUM_EXPERTS_RAM != 0)
+        .map(|(i, _)| summary.per_layer_routed.get(i).copied().unwrap_or(0))
+        .fold(0_u64, u64::saturating_add);
+    CostInputs {
+        prompt_tokens,
+        active_params: summary.active_params,
+        expert_count: summary.expert_count,
+        expert_used_count: summary.expert_used_count,
+        routed_offloaded_bytes,
+        mmap_weights_bytes: summary.mmap_weights_bytes(),
+    }
+}
+
 /// Verifica un plan declarado recomputándolo desde el modelo y el presupuesto.
 ///
 /// # Errors
@@ -670,11 +731,13 @@ mod tests {
     #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 
     use super::{
-        llama_server_args, plan_intranode, summarize_model, verify_plan, ModelSummary, NodeBudget,
-        PlanError, MIB, PLE_ROWS_PER_TOKEN,
+        cost_inputs, llama_server_args, plan_intranode, summarize_model, verify_plan, ModelSummary,
+        NodeBudget, PlanError, MIB, PLE_ROWS_PER_TOKEN,
     };
     use crate::gguf::{GgufHeader, GgufSplit, GgufTensor};
-    use moev_core::placement::{LAYER_MEDIUM_DENSE_VRAM, LAYER_MEDIUM_PLE_SSD};
+    use moev_core::placement::{
+        estimate_cost, CostBottleneck, CostProfile, LAYER_MEDIUM_DENSE_VRAM, LAYER_MEDIUM_PLE_SSD,
+    };
 
     fn qwen4_like_summary(split_expected: u32, split_seen: u32) -> ModelSummary {
         let blocks = 41_usize;
@@ -691,6 +754,7 @@ mod tests {
             moe_layers: 40,
             expert_count: 256,
             expert_used_count: 8,
+            active_params: 3_000_000_000,
             context_length: Some(1_048_576),
             per_layer_routed: routed,
             per_layer_dense: dense,
@@ -895,6 +959,56 @@ mod tests {
     }
 
     #[test]
+    fn cost_inputs_y_estimacion_12gb_vs_24gb() {
+        let s = qwen4_like_summary(1, 1);
+        let gib = 1024_u64 * MIB;
+        let budget_24 = NodeBudget {
+            vram_bytes: 24 * gib,
+            ram_bytes: 200 * gib,
+            reserve_vram_bytes: 2 * gib,
+            ctx_tokens: 32_768,
+            kv_bytes_per_token: 0,
+            moe_cache_cpu_share_bps: 0,
+        };
+        let plan_24 = plan_intranode("qwen4-35b-a3b", &s, &budget_24).expect("plan 24 GB");
+        let inputs_24 = cost_inputs(&plan_24, &s, 512);
+        assert_eq!(inputs_24.routed_offloaded_bytes, 0);
+        assert_eq!(inputs_24.active_params, 3_000_000_000);
+        assert_eq!(inputs_24.mmap_weights_bytes, s.mmap_weights_bytes());
+        let profile = CostProfile::iter81_node();
+        let e24 = estimate_cost(&plan_24, &inputs_24, &profile).expect("coste 24 GB");
+        assert_eq!(e24.ram_experts_ms, 0);
+        assert_eq!(e24.ttft_ms, e24.gpu_compute_ms);
+        assert_eq!(e24.bottleneck, CostBottleneck::GpuCompute);
+        // G5: 32 768 tokens × 20 480 B = 640 MiB.
+        assert_eq!(e24.kv_total_bytes, 640 * MIB);
+        assert_eq!(
+            e24.vram_with_baseline_bytes,
+            plan_24.vram_planned_bytes + profile.gpu_baseline_vram_bytes
+        );
+        assert_eq!(
+            e24.ram_with_overhead_bytes,
+            plan_24.ram_planned_bytes + profile.cuda_context_ram_bytes + s.mmap_weights_bytes()
+        );
+        // Con 12 GiB hay expertos en RAM y el prefill de 512 tokens pasa a RAM.
+        let budget_12 = NodeBudget {
+            vram_bytes: 12 * gib,
+            ram_bytes: 200 * gib,
+            reserve_vram_bytes: 512 * MIB,
+            ctx_tokens: 32_768,
+            kv_bytes_per_token: 0,
+            moe_cache_cpu_share_bps: 0,
+        };
+        let plan_12 = plan_intranode("qwen4-35b-a3b", &s, &budget_12).expect("plan 12 GB");
+        let inputs_12 = cost_inputs(&plan_12, &s, 512);
+        assert!(inputs_12.routed_offloaded_bytes > 0);
+        let e12 = estimate_cost(&plan_12, &inputs_12, &profile).expect("coste 12 GB");
+        assert!(e12.ram_experts_ms > e12.gpu_compute_ms);
+        assert_eq!(e12.bottleneck, CostBottleneck::RamBandwidth);
+        assert!(e12.ttft_ms > e24.ttft_ms);
+    }
+
+    #[test]
     fn summarize_clasifica_tensores_y_detecta_split() {
         let tensor = |name: &str, dims: Vec<u64>, ty: u32, n: u64| GgufTensor {
             name: name.into(),
@@ -936,7 +1050,7 @@ mod tests {
                 tensors_count: 9,
             }),
         };
-        let s = summarize_model(&[h]).expect("resumen");
+        let s = summarize_model(std::slice::from_ref(&h)).expect("resumen");
         assert_eq!(s.block_count, 2);
         assert_eq!(s.moe_layers, 1);
         assert_eq!(s.per_layer_routed, vec![150, 0]);
@@ -948,6 +1062,33 @@ mod tests {
         assert_eq!(s.split_seen, 1);
         assert_eq!(s.tensors_seen, 8);
         assert_eq!(s.tensors_expected, 9);
+        // Con un shard secundario PLE (sin arquitectura/block_count) el split se completa.
+        let mut ple_shard = h.clone();
+        ple_shard.architecture = String::new();
+        ple_shard.name = "ple-shard".into();
+        ple_shard.block_count = 0;
+        ple_shard.expert_count = 0;
+        ple_shard.expert_used_count = 0;
+        ple_shard.tensors = vec![tensor(
+            "per_layer_token_embd.weight",
+            vec![128, 160_003_584],
+            8,
+            21_760_487_616,
+        )];
+        ple_shard.split = Some(GgufSplit {
+            no: 1,
+            count: 2,
+            tensors_count: 9,
+        });
+        let full = summarize_model(&[h, ple_shard]).expect("primario + PLE");
+        assert_eq!(full.tensors_seen, 9);
+        assert_eq!(full.tensors_expected, 9);
+        assert_eq!(full.split_seen, 2);
+        assert_eq!(full.ple_table_bytes, 21_760_487_616);
+        assert_eq!(full.architecture, "qwen4exp");
+        assert_eq!(full.block_count, 2);
+        // Activos: dense 2 + routed 2×8/256 (0) + output 1 = 3.
+        assert_eq!(s.active_params, 3);
         // 2 bloques, 1 capa de atención completa (la 2.ª es recurrente) × 2 kv × 512 × 2 B.
         assert_eq!(s.kv_bytes_per_token_f16, Some(2_048));
         assert_eq!(s.kv_bytes_per_token_q8_0, Some(32 * 34));

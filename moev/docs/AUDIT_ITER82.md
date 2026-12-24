@@ -1,0 +1,135 @@
+# AUDIT_ITER82.md — modelo de coste del planner (G1–G5), GGUF con signo y Qwen4 PLE
+
+- **Base:** `main` en `3651de9` (PR #55, docs de `iter-81`; PR #54 `6841ff9`, CI `51499898330`
+  6/6; PR #53 `a381de6`, CI `51496477775` 6/6).
+- **Entrada:** instrucción del operador: (1) lanzar la descarga de
+  `Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf` y de la tabla PLE que falta;
+  (2) mientras descarga, implementar en `moev-core::placement` el modelo de coste del planner
+  con los gaps G1–G5 de `iter-81` (contexto CUDA, baseline GPU, `mmap`, ancho de banda de
+  RAM, KV variable) y tests que reproduzcan el Plan A (23,59 s) y el Plan B (1,25 s);
+  (3) con el PLE descargado, medir Qwen4-35B-A3B completo y comparar predicción vs realidad.
+- **Resultado:** `PLAN1` sin cambios de formato; `estimate_cost` + CLI `--prompt-tokens`;
+  corrección de metadatos GGUF con signo; dos evidencias nuevas; descarga de Qwen4 en curso
+  y medición según §5.
+
+## 1. Relectura fresca (errores y premisas corregidas)
+
+| # | Hallazgo | Archivo / fuente | Severidad |
+| --- | --- | --- | --- |
+| 1 | `hf download hf://REPO/ARCHIVO` **falla** en huggingface_hub 1.24: `repo_id must be namespace/repo_name`; la sintaxis correcta es `hf download REPO ARCHIVO --local-dir DIR` | CLI `hf` 1.24.0 | P1 operativo |
+| 2 | `read_gguf_header` saltaba los metadatos enteros con signo (tipos 1, 3, 5, 6). `split.tensors.count` de ISTA Qwen4 es `i32` (tipo 5): el split se perdía y Qwen4 parte 1/2 devolvía `MissingPleTable` tras pasar el chequeo de split | `moev-prefill/src/gguf.rs` | P1 fail-closed |
+| 3 | La CLI no leía la cabecera de `--ple` al resumir el modelo (solo la pasaba a `llama-server`): con la tabla como segundo shard el plan seguía fallando por split incompleto | `moev-node/src/placement_cli.rs` | P1 para Qwen4 |
+| 4 | G5: `PLAN1` **ya** modela la KV linealmente (`kv_bytes_per_token × ctx_tokens`). Para Qwen3-30B-A3B f16 (98 304 B/token) son 768 MiB a 8192 y 12 288 MiB a 131 072; las cifras de la semilla (0,56 GiB a 8k, 1,1 GiB a 131k) no corresponden al modelo | `moev-prefill/src/placement.rs`, `evidence/iter82-cost-model.log` | premisa rechazada |
+| 5 | G3: el `mmap` observado en `iter-81` es el WorkingSet de **todo** el GGUF (17,26–17,93 GiB; fichero 18,5 GB), no 6–8 GiB; la RAM privada fue 12,49 GiB (A) y 19,43 GiB (B) | `evidence/iter81-placement-real.log` | premisa corregida |
+| 6 | G4: la fórmula literal `expert_bytes / RAM_bandwidth` no reproduce 23,59 s (7,31 GB / 25 GB/s = 0,29 s). Falta multiplicar por tokens y fracción de expertos activos: `tráfico = tokens × expertos_activos × bytes_offloaded / expert_count` = 951,25 GB en el Plan A | cálculo `iter-82` | P1 de modelo |
+| 7 | G1 y G2 no estaban en el plan: baseline GPU medido 1 354 MiB (GPU0 antes del Plan A); contexto CUDA de host = 1,5 GiB (supuesto) | `evidence/iter81-placement-real.log` | P1 de modelo |
+| 8 | La semilla decía que la tabla PLE es «idéntica IQ4_NL en todos los quants» y citaba `benthecarman/...`: la API de HF no tiene ese repo (404); ISTA publica la tabla como BF16 (40,96 GB) o Q8_0 (21,76 GB) y sirve para todos sus builds; IQ4_NL (11,52 GB) es la de Unsloth UD y PTQ1_0 (4,48 GB) la de paulccg Engram | API HF de los 4 repos (consultada 2026-12-24) | corrección de fuentes |
+| 9 | La cabecera de `ngram/...-ngram-Q8_0.gguf` no trae `general.architecture` ni `block_count`: solo `split.no=1`, `split.count=2`, `split.tensors.count=912` y el tensor `per_layer_token_embd.weight` `[128, 160003584]` Q8_0 (21 760 487 424 B). `read_gguf_header` fallaba con `MissingMeta("general.architecture")` al leer `--ple` | cabecera del `.incomplete` de n-gram; `moev-prefill/src/gguf.rs` | P1 para Qwen4 |
+
+## 2. Investigación y decisiones
+
+- **Fuentes HF (API `?blobs=true`):**
+  - `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`: 8 builds `-00001-of-00002.gguf`
+    (Q3_K_XL = 18 772 705 568 B) + `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`
+    (21 760 487 616 B) y `-ngram-BF16.gguf` (40 960 917 696 B). El README dice que cada
+    build es un fichero 1/2 y que el segundo fichero es la tabla n-gram, la misma para
+    todos, almacenada como fichero 2/2; `--ple RUTA` la carga directamente.
+  - `unsloth/Qwen4-35B-A3B-GGUF`: parte 2 de los UD = 11 520 258 240 B (tabla IQ4_NL,
+    10,73 GiB); Q8_0 parte 2 = 21 760 487 616 B; BF16 parte 3 = 40 960 917 696 B.
+  - `paulccg/Qwen4-35B-A3B-Engram-GGUF`: tabla PTQ1_0 = 4 480 100 544 B (4,17 GiB).
+  - `benthecarman/Qwen4-35B-A3B-uncensored-GGUF`: no existe en la API (error).
+- **Descarga:** `hf download` de la parte 1 Q3_K_XL (18,77 GB) y de `ngram/...-ngram-Q8_0.gguf`
+  (21,76 GB) en paralelo, `--local-dir D:/moev-prueba-20261213/models/qwen4-q3kxl` (D: tiene
+  528 GB libres; no se toca `D:\Models`). Tras el fallo de `hf://`, se relanzó con la
+  sintaxis `REPO ARCHIVO`. La red dio ~6–10 MB/s; `xet` no mejoró el caudal.
+- **Modelo de coste (`ADR-029`, `S-78..S-81`):** funciones puras en `moev-core::placement`;
+  `CostProfile::iter81_node()` = GPU 10 110 mili-TFLOP/s (12,66 TFLOP / 1,2523 s con
+  3 041 865 728 params activos estimados por dimensiones), RAM 40 323 MB/s efectivos
+  (951,25 GB / 23,5909 s), contexto CUDA 1,5 GiB, baseline GPU 1 354 MiB. `G5` se expone
+  como `kv_total_bytes`; el plan ya la incluía.
+- **Metadatos con signo (`S-82`):** `read_gguf_header` convierte i8/i16/i32/i64 ≥ 0 a
+  `MetaValue::U64`; test sintético con `split.no/count/tensors.count` como `i32`.
+- **Shard PLE secundario:** si `split.no > 0`, `read_gguf_header` admite ausencia de
+  `general.architecture` (cadena vacía) y `block_count` (0); `summarize_model` salta esos
+  shards en la comprobación de coherencia y elige como primario el shard con arquitectura.
+  Tests `gguf_lee_shard_ple_secundario_sin_arquitectura` y caso PLE en
+  `summarize_clasifica_tensores_y_detecta_split`. Con la cabecera real de la tabla en
+  descarga, la CLI ya emite plan Qwen4: `blocks=41 moe_layers=41 n_cpu_moe=0`,
+  `vram_planned_mib=14608 ram_planned_mib=1382 ttft_ms=1394 kv_total_mib=160` (Qwen4
+  híbrido: 20 480 B de KV por token; 24 GiB y 2081 tokens).
+
+## 3. Implementación
+
+- `crates/moev-core/src/placement.rs`: `CostProfile`, `CostInputs`, `CostBottleneck`,
+  `CostEstimate`, `estimate_cost` (división redondeada, saturación, validación de perfil y
+  expertos), 2 tests nuevos.
+- `crates/moev-prefill/src/placement.rs`: `ModelSummary.active_params`,
+  `mmap_weights_bytes()`, `cost_inputs(plan, summary, prompt_tokens)`; `active_params` se
+  estima en `summarize_model` con las dimensiones de los tensores (dense + routed ×
+  used/count + `output.weight`; sin `token_embd` ni tabla PLE); test
+  `cost_inputs_y_estimacion_12gb_vs_24gb` y assert en el test de resumen.
+- `crates/moev-prefill/src/gguf.rs`: lectura de tipos 1, 3, 5, 6; shard secundario sin
+  arquitectura/`block_count`; tests con claves `split.*` i32 y shard PLE mínimo.
+- `crates/moev-node/src/placement_cli.rs`: `--prompt-tokens` (default 512), lectura de la
+  cabecera `--ple`, líneas de coste en la salida; tests de parseo.
+- `scripts/bench_ram_bw.py`: benchmark sintético de lectura (`sum` paralelo, `dot`, `copy`).
+
+## 4. Resultados contra la medición real de `iter-81`
+
+`evidence/iter82-cost-model.log` (release, Qwen3-30B-A3B Q4_K_M, `-c 8192`, 2081 tokens):
+
+| Magnitud | Predicho | Medido `iter-81` | Desvío | Lectura |
+| --- | --- | --- | --- | --- |
+| A: TTFT 2081 tok (ms) | 23 591 | 23 590,9 | +0,00 % | cuello RAM (`ram_experts_ms=23591`) |
+| B: TTFT 2081 tok (ms) | 1 252 | 1 252,3 | −0,02 % | cuello GPU (`gpu_compute_ms=1252`) |
+| A: VRAM total con baseline (MiB) | 13 579 | 11 621 | +16,8 % | conservador (el plan ya sobreestima el delta) |
+| B: VRAM total con baseline (MiB) | 20 426 | 20 209 | +1,1 % | PASS (sin G2 daba +6,0 %) |
+| A: RAM con sobrecoste (MiB) | 26 612 | 12 790 | +108 % | cota conservadora (mmap completo) |
+| B: RAM con sobrecoste (MiB) | 19 637 | 19 901 | −1,3 % | PASS |
+| KV a 8192 / 131 072 (MiB) | 768 / 12 288 | ya en el plan | — | G5 ya modelada |
+
+Benchmark de RAM (`evidence/iter82-ram-bw.log`, `scripts/bench_ram_bw.py`): 3,28 GB/s
+(1 hilo, `sum`), 17,11 GB/s (28 hilos, `sum`), 22,62–27,45 GB/s (`dot` de dos arrays),
+9,11 GB/s (`copy` lectura+escritura). La tasa efectiva de 40,323 GB/s es 1,5–1,8× la lectura
+sintética; el tráfico de peor caso no modela la reutilización de pesos dentro de un lote
+(`S-79`). G5 queda verificada y la premisa de la semilla se rechaza.
+
+## 5. Qwen4-35B-A3B: descarga y medición
+
+**Estado:** descarga en curso en paralelo de la parte 1 Q3_K_XL (18,77 GB) y de la tabla
+`ngram/...-ngram-Q8_0.gguf` (21,76 GB) en `D:/moev-prueba-20261213/models/qwen4-q3kxl`
+(`hf download REPO ARCHIVO`, ~6–10 MB/s; a la hora de cerrar este documento aún no ha
+terminado). **No hay medición real de Qwen4-35B-A3B todavía** y no se afirma ningún
+TTFT/tok/s suyo. Lo que sí está verificado: el planificador rechaza la parte 1/2 local
+con `IncompleteSplit { expected: 2, seen: 1, tensors_seen: 911, tensors_expected: 912 }`
+(`evidence/iter82-cost-model.log`) y, cuando la descarga termine, la CLI leerá `--ple` como
+segundo shard y emitirá el plan y los argumentos de `llama-server` (`--ple`, `--lazy-mode on`,
+`-ot per_layer_token_embd=CPU`). La medición se registrará en evidencia cuando exista log
+real del servidor.
+
+## 6. Verificación local
+
+- `evidence/iter82-cost-model.log` (`21c47f30…258c`, 5 856 B, 0 CR): planes A/B/KV de
+  Qwen3-30B-A3B con el binario release, salida de error de Qwen4 parte 1/2 y tabla
+  comparativa contra `iter-81`.
+- `evidence/iter82-ram-bw.log` (`f47f1ebf…1dd54`, 1 210 B, 0 CR): salida de
+  `scripts/bench_ram_bw.py` (3,28 / 17,11 GB/s `sum`, 22,62–27,45 GB/s `dot`, 9,11 GB/s
+  `copy`).
+- `evidence/iter82-gates.log` (`7375a91b…1fc9`, 1 114 B, 0 CR): `FMT_EXIT=0`, `CLIPPY_EXIT=0`
+  (core+prefill+node, pedantic+nursery), `CORE_EXIT=0` (4 passed), `PREFILL_DEBUG_EXIT=0`
+  y `PREFILL_RELEASE_EXIT=0` (26 passed cada uno), `NODE_EXIT=0` (3 passed, 1 filtered),
+  `PYCOMPILE_EXIT=0`.
+- CI de GitHub del PR #56: se registra con el SHA/run finales en el PR de docs posterior.
+
+## 7. Límites declarados y siguiente
+
+- El perfil de coste está calibrado con `iter-81` en esta máquina; no es universal. La tasa
+  de RAM es efectiva, no una medida física aislada; el benchmark sintético es de lectura
+  secuencial, no del acceso aleatorio a expertos.
+- G3 (`mmap` de todos los pesos) y G2 en el Plan A son cotas conservadoras; el modelo no
+  modela la cola de decode, el ancho de banda del SSD para la tabla PLE ni la contención
+  de otros procesos.
+- `PLAN1` no cambia de formato ni de decisión; `estimate_cost` es una predicción con
+  perfil, no un recibo de ejecución.
+- `scripts/measure_placement_llamaserver.py` no arranca el servidor: la ejecución de
+  `llama-server` y la toma de memoria siguen siendo manuales.

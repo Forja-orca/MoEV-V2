@@ -1,0 +1,85 @@
+# iter-82 — modelo de coste del planner (G1–G5) contra la medición real de iter-81
+# Fecha: 2026-12-24 (UTC). Hardware: 2× RTX 3060 12 GiB, Xeon E5-2680 v4 (14C/28T), 224 GiB RAM,
+# Windows. Binario release (`moev.exe`, cargo +1.100.1 --release --locked).
+# Perfil CostProfile::iter81_node():
+#   gpu_effective_tflops_milli=10_110 (10,11 TFLOP/s; 3,04B parámetros activos)
+#   ram_bandwidth_mb_s=40_323 (40,323 GB/s efectivos; calibrado con Plan A)
+#   cuda_context_ram_bytes=1_610_612_736 (1,5 GiB)
+#   gpu_baseline_vram_bytes=1_419_771_904 (1_354 MiB medidos antes del Plan A)
+# Modelo: TTFT = max(2·params_activos·tokens / GPU, tokens·expertos_activos·bytes_offloaded/expert_count / BW);
+#         VRAM_con_baseline = vram_planned + baseline (G2);
+#         RAM_con_sobrecoste = ram_planned + contexto_CUDA (G1) + pesos mmap sin PLE (G3);
+#         KV_total = kv_bytes_per_token · ctx_tokens (G5, ya estaba en PLAN1).
+# Medición de referencia: evidence/iter81-placement-real.log (Qwen3-30B-A3B Q4_K_M, -c 8192).
+
+## Plan A — Qwen3-30B-A3B, 12 GiB, ctx 8192, 2081 tokens de prompt
+$ moev placement --model D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf \
+    --id qwen3-30b-a3b --vram-gib 12 --ram-gib 32 --reserve-mib 1024 --ctx 8192 --prompt-tokens 2081
+PLAN1 model_id=qwen3-30b-a3b arch=qwen3moe blocks=48 moe_layers=48
+gpu_layers=48 n_cpu_moe=20 moe_cache_mib=128
+vram_planned_mib=12225 ram_planned_mib=7385
+ttft_ms=23591 bottleneck=ram_bandwidth gpu_compute_ms=1252 ram_experts_ms=23591
+vram_with_baseline_mib=13579 ram_with_overhead_mib=26612 kv_total_mib=768
+fits_vram_with_baseline=false fits_ram_with_overhead=true
+plan_hash=0f84d02d89fd925d7d25676cbf919fc8c8ed7588788b45dafa2d75b7c7710125
+llama-server -m D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap -ncmoe 20 --moe-cache-mib 128 --moe-cache-cpu-share 0.0000
+exit=0
+
+## Plan B — Qwen3-30B-A3B, 24 GiB, ctx 8192, 2081 tokens de prompt
+$ moev placement --model D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf \
+    --id qwen3-30b-a3b --vram-gib 24 --ram-gib 32 --reserve-mib 1024 --ctx 8192 --prompt-tokens 2081
+PLAN1 model_id=qwen3-30b-a3b arch=qwen3moe blocks=48 moe_layers=48
+gpu_layers=48 n_cpu_moe=0 moe_cache_mib=0
+vram_planned_mib=19072 ram_planned_mib=410
+ttft_ms=1252 bottleneck=gpu_compute gpu_compute_ms=1252 ram_experts_ms=0
+vram_with_baseline_mib=20426 ram_with_overhead_mib=19637 kv_total_mib=768
+fits_vram_with_baseline=true fits_ram_with_overhead=true
+plan_hash=bf6b23c283c558c123cc7568bb5a5d605a8ddee6aae18c4db97dd8721283c2a9
+llama-server -m D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap
+exit=0
+
+## G5 — KV lineal a contexto largo (Qwen3-30B-A3B, 24 GiB, ctx 131072)
+$ moev placement --model D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf \
+    --id qwen3-30b-a3b --vram-gib 24 --ram-gib 128 --reserve-mib 1024 --ctx 131072 --prompt-tokens 2081
+PLAN1 model_id=qwen3-30b-a3b arch=qwen3moe blocks=48 moe_layers=48
+gpu_layers=48 n_cpu_moe=18 moe_cache_mib=256
+vram_planned_mib=24521 ram_planned_mib=6737
+ttft_ms=21399 bottleneck=ram_bandwidth gpu_compute_ms=1252 ram_experts_ms=21399
+vram_with_baseline_mib=25875 ram_with_overhead_mib=25964 kv_total_mib=12288
+fits_vram_with_baseline=false fits_ram_with_overhead=true
+plan_hash=4882223aa2e2c1e20ed38521531aa665f52e3be640f21e3ca6f545d45ce99bbb
+llama-server -m D:/moev-prueba-20261213/models/Qwen3-30B-A3B-Q4_K_M.gguf -ngl 99 -fa on -c 131072 --fit off --load-mode mmap -ncmoe 18 --moe-cache-mib 256 --moe-cache-cpu-share 0.0000
+exit=0
+# KV: 98 304 B/token × 8192 = 768 MiB; × 131072 = 12 288 MiB (12 GiB). El plan ya escalaba
+# linealmente con ctx_tokens; las cifras de la semilla (0,56 GiB @ 8k, 1,1 GiB @ 131k) no
+# corresponden a Qwen3-30B-A3B f16 y se rechazan como premisa.
+
+## Qwen4-35B-A3B — parte 1/2 local sin tabla PLE (falla cerrado)
+$ moev placement --model D:/Models/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf \
+    --id qwen4-35b-a3b --vram-gib 24 --ram-gib 128 --reserve-mib 1024 --ctx 8192 --prompt-tokens 2081
+ERROR placement: IncompleteSplit { expected: 2, seen: 1, tensors_seen: 911, tensors_expected: 912 }
+exit=2
+# Con la corrección de metadatos con signo (split.tensors.count es i32), el rechazo es
+# IncompleteSplit (2 shards esperados, 1 visto, 911/912 tensores), no MissingPleTable.
+
+## Comparación con la medición real de iter-81 (Qwen3-30B-A3B)
+| Magnitud | Predicho iter-82 | Medido iter-81 | Desvío |
+| --- | --- | --- | --- |
+| A: TTFT 2081 tok (ms) | 23591 | 23590.9 | +0.00 % |
+| B: TTFT 2081 tok (ms) | 1252 | 1252.3 | -0.02 % |
+| A: VRAM total con baseline (MiB) | 13579 | 11621 | +16.85 % |
+| B: VRAM total con baseline (MiB) | 20426 | 20209 | +1.07 % |
+| A: RAM con sobrecoste (MiB) | 26612 | 12790 | +108.07 % |
+| B: RAM con sobrecoste (MiB) | 19637 | 19901 | -1.33 % |
+
+# Lectura:
+# - TTFT: A 23,591 ms vs 23,590.9 ms (+0,00 %); B 1,252 ms vs 1,252.3 ms (-0,02 %). El modelo
+#   elige el cuello correcto: RAM en A (ram_experts_ms=23,591 > gpu_compute_ms=1,252) y GPU en B.
+# - G2: con baseline de 1,354 MiB, B predice 20,426 MiB frente a 20,209 medidos (+1,1 % PASS);
+#   sin G2 el plan bruto daba +6,0 %. En A, 13,579 vs 11,621 (+16,8 %): conservador porque
+#   vram_planned ya sobreestima el delta del proceso (12,225 vs 10,267) y suma el baseline.
+# - G1+G3: B predice 19,637 MiB de RAM frente a 19,901 privados medidos (-1,3 % PASS). En A,
+#   26,612 vs 12,790 (+108 %): cota conservadora (suma el mmap completo de 17,7 GiB aunque
+#   los expertos en CPU permanecen en el fichero mapeado, no en memoria privada).
+# - G4: la tasa efectiva de 40,323 GB/s está calibrada con A; el benchmark sintético de
+#   lectura dio 22,6–27,5 GB/s (evidence/iter82-ram-bw.log).

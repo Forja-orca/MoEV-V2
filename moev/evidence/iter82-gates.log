@@ -1,0 +1,24 @@
+# iter-82 — gates locales
+# Fecha: 2026-12-24 (UTC). Toolchain: cargo +1.100.1; CARGO_TARGET_DIR=/d/cargo-target/moev-iter48; --locked.
+$ cargo +1.100.1 fmt --all -- --check
+FMT_EXIT=0
+$ cargo +1.100.1 clippy -p moev-core -p moev-prefill -p moev-node --all-targets --locked -- -D warnings -W clippy::pedantic -W clippy::nursery
+CLIPPY_EXIT=0
+$ cargo +1.100.1 test -p moev-core placement:: --lib --locked
+CORE_EXIT=0  # 4 passed, 0 failed (94 filtered)
+$ cargo +1.100.1 test -p moev-prefill --lib --locked
+PREFILL_DEBUG_EXIT=0  # 26 passed, 0 failed (coste x2, metadatos con signo, shard PLE sin arquitectura)
+$ cargo +1.100.1 test -p moev-node placement_cli --lib --locked
+NODE_EXIT=0  # 3 passed, 0 failed (1 filtered)
+$ cargo +1.100.1 test -p moev-prefill --lib --locked --release
+PREFILL_RELEASE_EXIT=0  # 26 passed, 0 failed
+$ python -m py_compile scripts/bench_ram_bw.py scripts/measure_placement_llamaserver.py scripts/sim_iter81_b_adaptive.py
+PYCOMPILE_EXIT=0
+# Resumen de salidas (exit codes):
+FMT_EXIT=0
+CLIPPY_EXIT=0
+CORE_EXIT=0
+PREFILL_DEBUG_EXIT=0
+NODE_EXIT=0
+PYCOMPILE_EXIT=0
+PREFILL_RELEASE_EXIT=0

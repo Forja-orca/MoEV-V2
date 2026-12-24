@@ -298,11 +298,31 @@ fn skip_value(r: &mut impl Read, ty: u32) -> Result<(), GgufError> {
     Ok(())
 }
 
+fn signed_to_meta(v: i64) -> MetaValue {
+    u64::try_from(v).map_or(MetaValue::Other, MetaValue::U64)
+}
+
 fn read_meta_value(r: &mut impl Read, ty: u32) -> Result<MetaValue, GgufError> {
     match ty {
         0 => Ok(MetaValue::U64(u64::from(rd_u8(r)?))),
+        1 => Ok(signed_to_meta(i64::from(i8::from_le_bytes([rd_u8(r)?])))),
         2 => Ok(MetaValue::U64(u64::from(rd_u16(r)?))),
+        3 => {
+            let mut b = [0_u8; 2];
+            read_exact(r, &mut b)?;
+            Ok(signed_to_meta(i64::from(i16::from_le_bytes(b))))
+        }
         4 => Ok(MetaValue::U64(u64::from(rd_u32(r)?))),
+        5 => {
+            let mut b = [0_u8; 4];
+            read_exact(r, &mut b)?;
+            Ok(signed_to_meta(i64::from(i32::from_le_bytes(b))))
+        }
+        6 => {
+            let mut b = [0_u8; 8];
+            read_exact(r, &mut b)?;
+            Ok(signed_to_meta(i64::from_le_bytes(b)))
+        }
         10 => Ok(MetaValue::U64(rd_u64(r)?)),
         7 => Ok(MetaValue::Bool(rd_u8(r)? != 0)),
         8 => Ok(MetaValue::Str(rd_string(r)?)),
@@ -341,7 +361,7 @@ fn read_meta_value(r: &mut impl Read, ty: u32) -> Result<MetaValue, GgufError> {
                 }
             }
         }
-        1 | 3 | 5 | 6 | 11 | 12 => {
+        11 | 12 => {
             skip_value(r, ty)?;
             Ok(MetaValue::Other)
         }
@@ -434,21 +454,42 @@ pub fn read_gguf_header(path: &std::path::Path) -> Result<GgufHeader, GgufError>
             n_bytes,
         });
     }
+    let split = match (
+        meta_u64(&meta, "split.count"),
+        meta_u64(&meta, "split.no"),
+        meta_u64(&meta, "split.tensors.count"),
+    ) {
+        (Some(count), Some(no), Some(tensors_count)) => Some(GgufSplit {
+            no: u32::try_from(no).map_err(|_| GgufError::Limit("split.no"))?,
+            count: u32::try_from(count).map_err(|_| GgufError::Limit("split.count"))?,
+            tensors_count,
+        }),
+        _ => None,
+    };
+    // Un shard secundario (p. ej. la tabla n-gram PLE de Qwen4) puede contener solo
+    // su tensor, con split.no > 0 y sin arquitectura ni block_count propios.
+    let secondary = split.is_some_and(|s| s.no > 0);
     let architecture = match meta.get("general.architecture") {
         Some(MetaValue::Str(s)) if !s.is_empty() => s.clone(),
+        _ if secondary => String::new(),
         _ => return Err(GgufError::MissingMeta("general.architecture")),
     };
     let name = match meta.get("general.name") {
         Some(MetaValue::Str(s)) if !s.is_empty() => s.clone(),
+        _ if architecture.is_empty() => "ple-shard".into(),
         _ => architecture.clone(),
     };
-    let block_count_u64 = meta_u64(&meta, &format!("{architecture}.block_count"))
-        .ok_or(GgufError::MissingMeta("block_count"))?;
-    let block_count =
-        u16::try_from(block_count_u64).map_err(|_| GgufError::Limit("block_count"))?;
-    if block_count == 0 || block_count > 512 {
-        return Err(GgufError::Limit("block_count"));
-    }
+    let block_count = match meta_u64(&meta, &format!("{architecture}.block_count")) {
+        Some(v) => {
+            let b = u16::try_from(v).map_err(|_| GgufError::Limit("block_count"))?;
+            if b == 0 || b > 512 {
+                return Err(GgufError::Limit("block_count"));
+            }
+            b
+        }
+        None if secondary => 0,
+        None => return Err(GgufError::MissingMeta("block_count")),
+    };
     let expert_count =
         u32::try_from(meta_u64(&meta, &format!("{architecture}.expert_count")).unwrap_or(0))
             .map_err(|_| GgufError::Limit("expert_count"))?;
@@ -487,18 +528,6 @@ pub fn read_gguf_header(path: &std::path::Path) -> Result<GgufHeader, GgufError>
     };
     let ple_heads_per_ngram = meta_u64(&meta, &format!("{architecture}.ple.heads_per_ngram"));
     let ple_ngram_size = meta_u64(&meta, &format!("{architecture}.ple.ngram_size"));
-    let split = match (
-        meta_u64(&meta, "split.count"),
-        meta_u64(&meta, "split.no"),
-        meta_u64(&meta, "split.tensors.count"),
-    ) {
-        (Some(count), Some(no), Some(tensors_count)) => Some(GgufSplit {
-            no: u32::try_from(no).map_err(|_| GgufError::Limit("split.no"))?,
-            count: u32::try_from(count).map_err(|_| GgufError::Limit("split.count"))?,
-            tensors_count,
-        }),
-        _ => None,
-    };
     Ok(GgufHeader {
         version,
         architecture,
@@ -548,6 +577,32 @@ mod tests {
         put_str(out, v);
     }
 
+    fn kv_i32(out: &mut Vec<u8>, key: &str, v: i32) {
+        put_str(out, key);
+        out.extend_from_slice(&5_u32.to_le_bytes());
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
+    /// Shard PLE secundario mínimo: sin arquitectura ni `block_count`, `split.no = 1`,
+    /// un solo tensor `per_layer_token_embd.weight`.
+    fn synthetic_ple_shard() -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&GGUF_MAGIC);
+        out.extend_from_slice(&3_u32.to_le_bytes());
+        out.extend_from_slice(&1_u64.to_le_bytes()); // un tensor
+        out.extend_from_slice(&3_u64.to_le_bytes()); // tres metadatos
+        kv_i32(&mut out, "split.no", 1);
+        kv_i32(&mut out, "split.count", 2);
+        kv_i32(&mut out, "split.tensors.count", 9);
+        put_str(&mut out, "per_layer_token_embd.weight");
+        out.extend_from_slice(&2_u32.to_le_bytes());
+        out.extend_from_slice(&4_u64.to_le_bytes());
+        out.extend_from_slice(&2_u64.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes()); // F32
+        out.extend_from_slice(&0_u64.to_le_bytes());
+        out
+    }
+
     fn kv_bool_array(out: &mut Vec<u8>, key: &str, v: &[bool]) {
         put_str(out, key);
         out.extend_from_slice(&9_u32.to_le_bytes());
@@ -575,7 +630,7 @@ mod tests {
         out.extend_from_slice(&GGUF_MAGIC);
         out.extend_from_slice(&3_u32.to_le_bytes());
         out.extend_from_slice(&2_u64.to_le_bytes()); // tensores
-        out.extend_from_slice(&12_u64.to_le_bytes()); // metadatos
+        out.extend_from_slice(&15_u64.to_le_bytes()); // metadatos
         kv_str(&mut out, "general.architecture", "qwen4exp");
         kv_str(&mut out, "general.name", "Qwen4 test");
         kv_u32(&mut out, "qwen4exp.block_count", 2);
@@ -591,6 +646,10 @@ mod tests {
             &[true, false],
         );
         kv_u32_array(&mut out, "qwen4exp.ple.layers", &[1]);
+        // `split.tensors.count` real es i32 (tipo 5): debe leerse, no saltarse.
+        kv_i32(&mut out, "split.no", 0);
+        kv_i32(&mut out, "split.count", 2);
+        kv_i32(&mut out, "split.tensors.count", 9);
         // Array ignorado (tipo cadena) para probar el salto sin materializar.
         put_str(&mut out, "tokenizer.ggml.tokens");
         out.extend_from_slice(&9_u32.to_le_bytes());
@@ -652,7 +711,33 @@ mod tests {
         assert_eq!(t1.ggml_type, 8);
         assert_eq!(t1.n_bytes, 136);
         assert_eq!(t1.offset, 128);
-        assert!(h.split.is_none());
+        assert_eq!(
+            h.split,
+            Some(super::GgufSplit {
+                no: 0,
+                count: 2,
+                tensors_count: 9
+            })
+        );
+    }
+
+    #[test]
+    fn gguf_lee_shard_ple_secundario_sin_arquitectura() {
+        let h = parse_bytes("ple-shard", &synthetic_ple_shard()).expect("shard PLE");
+        assert_eq!(h.architecture, "");
+        assert_eq!(h.name, "ple-shard");
+        assert_eq!(h.block_count, 0);
+        assert_eq!(h.tensors.len(), 1);
+        assert_eq!(h.tensors[0].name, "per_layer_token_embd.weight");
+        assert_eq!(h.tensors[0].n_bytes, 32);
+        assert_eq!(
+            h.split,
+            Some(super::GgufSplit {
+                no: 1,
+                count: 2,
+                tensors_count: 9
+            })
+        );
     }
 
     #[test]

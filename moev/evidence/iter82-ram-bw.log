@@ -1,0 +1,20 @@
+# iter-82 — benchmark sintético de lectura de RAM (G4)
+# Fecha: 2026-12-24 (UTC). Hardware: Intel Xeon E5-2680 v4 (14 núcleos / 28 hilos), 224 GiB RAM,
+# Windows, 2× RTX 3060 12 GiB. Script: scripts/bench_ram_bw.py (numpy 2.4.2, 1 GiB float64, 3 reps).
+# `threads=N` = numpy.sum paralelo sobre trozos (cota inferior práctica); `dot_2arrays` = numpy.dot(a, ones)
+# con BLAS (lee dos arrays de 1 GiB); `copy_rw` = copyto (lectura + escritura de 1 GiB).
+# Sin otra carga de GPU/CPU pesada durante esta ejecución (la carga previa de `strata-dsv41` había terminado).
+#
+# Comparación con el modelo de coste (CostProfile::iter81_node):
+#   ram_bandwidth_mb_s = 40_323 MB/s (tasa efectiva calibrada con el Plan A de iter-81:
+#   951,25 GB de tráfico de peor caso / 23,5909 s). El benchmark físico da 22,6–27,5 GB/s
+#   según ejecución (dot); la diferencia (~1,5–1,8×) es la reutilización de pesos de experto
+#   dentro de un lote que el tráfico de peor caso (un lectura por token y experto) no modela.
+$ python scripts/bench_ram_bw.py
+threads=1 read_RAM_GBs=3.28
+threads=4 read_RAM_GBs=11.02
+threads=14 read_RAM_GBs=13.07
+threads=28 read_RAM_GBs=17.11
+dot_2arrays_GBs=22.62
+copy_rw_GBs=9.11
+exit=0

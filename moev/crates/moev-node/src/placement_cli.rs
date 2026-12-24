@@ -4,8 +4,10 @@
 //! lo imprime con su `plan_hash`. No ejecuta ningún modelo ni prueba cómputo:
 //! es un compromiso de colocación verificable.
 
+use moev_core::placement::{estimate_cost, CostProfile};
 use moev_prefill::{
-    llama_server_args, plan_intranode, read_gguf_header, summarize_model, NodeBudget, MIB,
+    cost_inputs, llama_server_args, plan_intranode, read_gguf_header, summarize_model, NodeBudget,
+    MIB,
 };
 use std::path::{Path, PathBuf};
 
@@ -20,6 +22,7 @@ pub struct Opts {
     pub ram_gib: u64,
     pub reserve_mib: u64,
     pub ctx: u32,
+    pub prompt_tokens: u32,
     pub kv_bytes: u64,
     pub cpu_share_bps: u16,
     pub ple: Option<String>,
@@ -41,6 +44,7 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
     let mut o = Opts {
         id: "model".into(),
         ctx: 4096,
+        prompt_tokens: 512,
         reserve_mib: 1024,
         ..Opts::default()
     };
@@ -55,6 +59,7 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
             "--ram-gib" => o.ram_gib = num("--ram-gib", it.next())?,
             "--reserve-mib" => o.reserve_mib = num("--reserve-mib", it.next())?,
             "--ctx" => o.ctx = num("--ctx", it.next())?,
+            "--prompt-tokens" => o.prompt_tokens = num("--prompt-tokens", it.next())?,
             "--kv-bytes" | "--kv-bytes-per-token" => o.kv_bytes = num("--kv-bytes", it.next())?,
             "--cpu-share-bps" => o.cpu_share_bps = num("--cpu-share-bps", it.next())?,
             "--ple" => o.ple = Some(it.next().ok_or("--ple requiere ruta")?.clone()),
@@ -76,11 +81,17 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
 /// # Errors
 /// Error de lectura `GGUF`, split incompleto o presupuesto insuficiente.
 pub fn run(o: &Opts) -> Result<String, String> {
-    let headers = o
+    let mut headers = o
         .models
         .iter()
         .map(|p| read_gguf_header(Path::new(p)).map_err(|e| e.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
+    if let Some(ple) = &o.ple {
+        let ple_path = Path::new(ple);
+        if !o.models.iter().any(|m| m == ple_path) {
+            headers.push(read_gguf_header(ple_path).map_err(|e| e.to_string())?);
+        }
+    }
     let summary = summarize_model(&headers).map_err(|e| format!("{e:?}"))?;
     let budget = NodeBudget {
         vram_bytes: o.vram_gib * GIB,
@@ -92,6 +103,9 @@ pub fn run(o: &Opts) -> Result<String, String> {
     };
     let plan = plan_intranode(&o.id, &summary, &budget).map_err(|e| format!("{e:?}"))?;
     let hash = plan.plan_hash_hex().map_err(|e| e.to_string())?;
+    let inputs = cost_inputs(&plan, &summary, o.prompt_tokens);
+    let estimate =
+        estimate_cost(&plan, &inputs, &CostProfile::iter81_node()).map_err(|e| e.to_string())?;
     if let Some(path) = &o.out {
         let bytes = plan.encode_signed().map_err(|e| e.to_string())?;
         std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -102,6 +116,9 @@ pub fn run(o: &Opts) -> Result<String, String> {
         "PLAN1 model_id={} arch={} blocks={} moe_layers={}\n\
          gpu_layers={} n_cpu_moe={} moe_cache_mib={}\n\
          vram_planned_mib={} ram_planned_mib={}\n\
+         ttft_ms={} bottleneck={} gpu_compute_ms={} ram_experts_ms={}\n\
+         vram_with_baseline_mib={} ram_with_overhead_mib={} kv_total_mib={}\n\
+         fits_vram_with_baseline={} fits_ram_with_overhead={}\n\
          plan_hash={hash}\n\
          llama-server {}\n",
         plan.model_id,
@@ -113,6 +130,15 @@ pub fn run(o: &Opts) -> Result<String, String> {
         plan.moe_cache_mib,
         plan.vram_planned_bytes / MIB,
         plan.ram_planned_bytes / MIB,
+        estimate.ttft_ms,
+        estimate.bottleneck.as_str(),
+        estimate.gpu_compute_ms,
+        estimate.ram_experts_ms,
+        estimate.vram_with_baseline_bytes / MIB,
+        estimate.ram_with_overhead_bytes / MIB,
+        estimate.kv_total_bytes / MIB,
+        estimate.fits_vram_with_baseline,
+        estimate.fits_ram_with_overhead,
         args.join(" ")
     ))
 }
@@ -158,6 +184,9 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!((o.vram_gib, o.ctx, o.models.len()), (6, 8192, 1));
+        assert_eq!(o.prompt_tokens, 512);
+        let o = parse(&v(&["--model", "a.gguf", "--prompt-tokens", "2081"])).unwrap();
+        assert_eq!(o.prompt_tokens, 2081);
         assert!(parse(&v(&["--model", "a.gguf", "--x"])).is_err());
         assert!(parse(&v(&["--model", "a.gguf", "--cpu-share-bps", "10001"])).is_err());
     }
