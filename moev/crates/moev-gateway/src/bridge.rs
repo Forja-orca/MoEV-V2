@@ -154,6 +154,23 @@ pub trait QuotaReader: Send + Sync {
         self.audit_event_records().len()
     }
 
+    /// Persiste un desafío de auditoría aceptado (`kind = 15`,
+    /// `KIND_AUDIT_CHALLENGE`, formato binario canónico `AUCH1`, `iter-87`).
+    fn record_audit_challenge(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 15` (`AUCH1`) persistidos en el ledger.
+    fn audit_challenge_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de desafíos `kind = 15` sin clonar payloads.
+    fn audit_challenge_count(&self) -> usize {
+        self.audit_challenge_records().len()
+    }
+
     /// Persiste un certificado de auditoría (`kind = 8`, `AUDC1`). Default: no-op.
     fn record_audit_certificate(&self, payload: &[u8]) -> Result<(), GatewayError> {
         let _ = payload;
@@ -810,6 +827,24 @@ impl QuotaReader for SessionLogQuota {
             .iter()
             .filter(|r| r.kind == moev_core::storage::KIND_AUDIT_EVENT)
             .count()
+    }
+
+    fn record_audit_challenge(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_AUDIT_CHALLENGE, payload)?;
+        Ok(())
+    }
+
+    fn audit_challenge_records(&self) -> Vec<Vec<u8>> {
+        self.records_of(moev_core::storage::KIND_AUDIT_CHALLENGE)
+    }
+
+    fn audit_challenge_count(&self) -> usize {
+        self.count_of(moev_core::storage::KIND_AUDIT_CHALLENGE)
     }
 
     fn record_audit_certificate(&self, payload: &[u8]) -> Result<(), GatewayError> {

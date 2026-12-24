@@ -30,6 +30,10 @@ const SELECT_DOMAIN: &[u8] = b"MOEV-AUDITOR-SEL-1";
 pub const AUDIT_RECORD_MAGIC: &[u8; 5] = b"AUDV1";
 /// Cabecera mágica del certificado agregado de verificación `AUDC1` (`kind = 8`).
 pub const AUDIT_CERT_MAGIC: &[u8; 5] = b"AUDC1";
+/// Cabecera mágica del desafío de auditoría persistido `AUCH1` (`kind = 15`).
+pub const AUDIT_CHALLENGE_MAGIC: &[u8; 5] = b"AUCH1";
+/// Tamaño fijo de un registro `AUCH1` (`5 + 32×2 + 8×5 + 32 + 64`).
+pub const AUDIT_CHALLENGE_BYTES: usize = 205;
 /// Mínimo de auditores disjuntos para un certificado válido (`2-de-N` como mínimo).
 pub const AUDIT_CERT_MIN_AUDITORS: usize = 2;
 /// Umbral por defecto de certificados (`3-de-5`, mayoría estricta; `iter-79`).
@@ -780,6 +784,13 @@ impl AuditChallenge {
         if !FraudWindow::can_challenge(self.receipt_ts_secs, now_ts_secs) {
             return Err(AuditError::WindowExpired);
         }
+        self.verify_signature(vk)
+    }
+
+    /// Verifica solo la firma Ed25519 (`verify_strict`) sobre los campos
+    /// canónicos; lo usa el replay `AUCH1` tras comprobar ventana y
+    /// disjunción con `created_ts_secs`, sin reexigir la ventana a `now`.
+    fn verify_signature(&self, vk: &VerifyingKey) -> Result<(), AuditError> {
         let sig = Signature::from_bytes(&self.sig);
         vk.verify_strict(&self.sign_bytes(), &sig)
             .map_err(|_| AuditError::BadSignature)
@@ -885,10 +896,13 @@ impl FraudWindow {
             && now_ts_secs <= receipt_ts_secs.saturating_add(T_FRAUDE_SECS)
     }
 
-    /// `true` cuando ya transcurrió `T_FRAUDE_SECS` (24 h) desde la última actividad.
+    /// `true` solo cuando la ventana de `T_FRAUDE_SECS` (24 h) venció
+    /// estrictamente (`now > last_activity + T`). En el borde exacto aún se
+    /// admite un desafío (`can_challenge` es inclusivo), así que la fianza no
+    /// se libera hasta un segundo después (`iter-87`, `MUT-E3b`).
     #[must_use]
     pub const fn can_release_bond(last_activity_ts_secs: u64, now_ts_secs: u64) -> bool {
-        now_ts_secs >= last_activity_ts_secs.saturating_add(T_FRAUDE_SECS)
+        now_ts_secs > last_activity_ts_secs.saturating_add(T_FRAUDE_SECS)
     }
 }
 
@@ -1149,6 +1163,119 @@ impl EscrowLedger {
         }
         acct.balance_milli -= amount_milli;
         Ok(acct.balance_milli)
+    }
+}
+
+/// Registro binario canónico `AUCH1` para `SessionLog kind = 15`
+/// (`KIND_AUDIT_CHALLENGE`, `iter-87`, `MUT-E3a`).
+///
+/// Persiste la evidencia de un desafío aceptado para que sobreviva reinicios:
+/// deduplicación por `challenge_id`, congelación de retirada del acusado y
+/// resolución `FraudAttributed` dentro de la ventana de 24 h desde `seen_at`.
+/// Incluye pubkey del firmante y firma Ed25519 para que el replay verifique
+/// el desafío sin confiar solo en campos canónicos (`iter-87`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuditChallengeRecord {
+    pub challenge_id: [u8; 32],
+    pub receipt_hash: [u8; 32],
+    pub accused_node_id: u64,
+    pub challenger_node_id: u64,
+    pub receipt_ts_secs: u64,
+    pub created_ts_secs: u64,
+    pub seen_at_secs: u64,
+    pub challenger_pubkey: [u8; 32],
+    pub sig: [u8; 64],
+}
+
+impl AuditChallengeRecord {
+    fn validate(&self) -> Result<(), AuditError> {
+        if self.accused_node_id == self.challenger_node_id {
+            return Err(AuditError::NotDisjoint(self.challenger_node_id));
+        }
+        if self.challenge_id
+            != challenge_id_for(
+                self.receipt_hash,
+                self.accused_node_id,
+                self.challenger_node_id,
+                self.created_ts_secs,
+            )
+        {
+            return Err(AuditError::BadRecord("AUCH1 challenge_id no canónico"));
+        }
+        if !FraudWindow::can_challenge(self.receipt_ts_secs, self.created_ts_secs) {
+            return Err(AuditError::WindowExpired);
+        }
+        let vk = VerifyingKey::from_bytes(&self.challenger_pubkey)
+            .map_err(|_| AuditError::BadSignature)?;
+        let challenge = AuditChallenge {
+            challenge_id: self.challenge_id,
+            receipt_hash: self.receipt_hash,
+            accused_node_id: self.accused_node_id,
+            challenger_node_id: self.challenger_node_id,
+            receipt_ts_secs: self.receipt_ts_secs,
+            created_ts_secs: self.created_ts_secs,
+            sig: self.sig,
+        };
+        challenge.verify_signature(&vk)
+    }
+
+    /// Codifica exactamente `5 + 32×2 + 8×5 + 32 + 64 = 205` bytes little-endian.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(AUDIT_CHALLENGE_BYTES);
+        out.extend_from_slice(AUDIT_CHALLENGE_MAGIC);
+        out.extend_from_slice(&self.challenge_id);
+        out.extend_from_slice(&self.receipt_hash);
+        out.extend_from_slice(&self.accused_node_id.to_le_bytes());
+        out.extend_from_slice(&self.challenger_node_id.to_le_bytes());
+        out.extend_from_slice(&self.receipt_ts_secs.to_le_bytes());
+        out.extend_from_slice(&self.created_ts_secs.to_le_bytes());
+        out.extend_from_slice(&self.seen_at_secs.to_le_bytes());
+        out.extend_from_slice(&self.challenger_pubkey);
+        out.extend_from_slice(&self.sig);
+        out
+    }
+
+    /// Decodifica estrictamente (longitud exacta, magia, `challenge_id`
+    /// canónico, disjunción, ventana de fraude y firma Ed25519 del retador).
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`], [`AuditError::NotDisjoint`],
+    /// [`AuditError::WindowExpired`] o [`AuditError::BadSignature`].
+    pub fn decode_strict(buf: &[u8]) -> Result<Self, AuditError> {
+        if buf.len() != AUDIT_CHALLENGE_BYTES {
+            return Err(AuditError::BadRecord("AUCH1 longitud != 205 B"));
+        }
+        if &buf[..5] != AUDIT_CHALLENGE_MAGIC {
+            return Err(AuditError::BadRecord("magia != AUCH1"));
+        }
+        let u64_at = |off: usize| -> Result<u64, AuditError> {
+            let arr: [u8; 8] = buf[off..off + 8]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("AUCH1 truncado"))?;
+            Ok(u64::from_le_bytes(arr))
+        };
+        let mut challenge_id = [0_u8; 32];
+        challenge_id.copy_from_slice(&buf[5..37]);
+        let mut receipt_hash = [0_u8; 32];
+        receipt_hash.copy_from_slice(&buf[37..69]);
+        let mut challenger_pubkey = [0_u8; 32];
+        challenger_pubkey.copy_from_slice(&buf[109..141]);
+        let mut sig = [0_u8; 64];
+        sig.copy_from_slice(&buf[141..205]);
+        let rec = Self {
+            challenge_id,
+            receipt_hash,
+            accused_node_id: u64_at(69)?,
+            challenger_node_id: u64_at(77)?,
+            receipt_ts_secs: u64_at(85)?,
+            created_ts_secs: u64_at(93)?,
+            seen_at_secs: u64_at(101)?,
+            challenger_pubkey,
+            sig,
+        };
+        rec.validate()?;
+        Ok(rec)
     }
 }
 
@@ -1777,6 +1904,11 @@ mod tests {
         );
         assert_eq!(
             ledger.release_if_unlocked(20, 1_000, 1_000 + T_FRAUDE_SECS),
+            Err(AuditError::BondLocked),
+            "en el borde exacto aún se puede desafiar; no se libera"
+        );
+        assert_eq!(
+            ledger.release_if_unlocked(20, 1_000, 1_001 + T_FRAUDE_SECS),
             Ok(4_000)
         );
 
@@ -1793,6 +1925,103 @@ mod tests {
         let bytes = ev.encode();
         assert_eq!(AuditEventRecord::decode_strict(&bytes).expect("decode"), ev);
         assert!(AuditEventRecord::decode_strict(&bytes[..100]).is_err());
+    }
+
+    #[test]
+    fn auch1_desafio_persistido_roundtrip_estricto_y_borde() {
+        let receipt_hash = [0x5A_u8; 32];
+        let accused = 7_u64;
+        let challenger = 9_u64;
+        let receipt_ts = 10_000_u64;
+        let created_ts = receipt_ts + T_FRAUDE_SECS;
+        // Borde inclusivo: el desafío aún es válido en receipt + 24 h.
+        assert!(FraudWindow::can_challenge(receipt_ts, created_ts));
+        assert!(!FraudWindow::can_challenge(receipt_ts, created_ts + 1));
+        // La liberación es estricta: en el borde aún está bloqueada.
+        assert!(!FraudWindow::can_release_bond(
+            receipt_ts,
+            receipt_ts + T_FRAUDE_SECS
+        ));
+        assert!(FraudWindow::can_release_bond(
+            receipt_ts,
+            receipt_ts + T_FRAUDE_SECS + 1
+        ));
+        let key = SigningKey::from_bytes(&[0x33_u8; 32]);
+        let signed = AuditChallenge::sign(
+            receipt_hash,
+            accused,
+            challenger,
+            receipt_ts,
+            created_ts,
+            &key,
+        )
+        .expect("firma desafío borde");
+        let rec = AuditChallengeRecord {
+            challenge_id: signed.challenge_id,
+            receipt_hash,
+            accused_node_id: accused,
+            challenger_node_id: challenger,
+            receipt_ts_secs: receipt_ts,
+            created_ts_secs: created_ts,
+            seen_at_secs: created_ts + 5,
+            challenger_pubkey: *key.verifying_key().as_bytes(),
+            sig: signed.sig,
+        };
+        let bytes = rec.encode();
+        assert_eq!(bytes.len(), AUDIT_CHALLENGE_BYTES);
+        assert_eq!(bytes.len(), 205);
+        assert_eq!(&bytes[..5], &AUDIT_CHALLENGE_MAGIC[..]);
+        assert_eq!(
+            AuditChallengeRecord::decode_strict(&bytes).expect("decode"),
+            rec
+        );
+        // Longitud y magia estrictas.
+        assert!(AuditChallengeRecord::decode_strict(&bytes[..204]).is_err());
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(AuditChallengeRecord::decode_strict(&trailing).is_err());
+        let mut bad_magic = bytes.clone();
+        bad_magic[0] = b'X';
+        assert!(AuditChallengeRecord::decode_strict(&bad_magic).is_err());
+        // challenge_id no canónico.
+        let mut bad_id = bytes.clone();
+        bad_id[5] ^= 0x01;
+        assert!(AuditChallengeRecord::decode_strict(&bad_id).is_err());
+        // Firma o pubkey alteradas.
+        let mut bad_sig = bytes.clone();
+        bad_sig[141] ^= 0x01;
+        assert_eq!(
+            AuditChallengeRecord::decode_strict(&bad_sig),
+            Err(AuditError::BadSignature)
+        );
+        let mut bad_pk = bytes;
+        bad_pk[109] ^= 0x01;
+        assert!(AuditChallengeRecord::decode_strict(&bad_pk).is_err());
+        // Auto-desafío.
+        let auto = AuditChallengeRecord {
+            challenger_node_id: accused,
+            challenge_id: challenge_id_for(receipt_hash, accused, accused, created_ts),
+            ..rec
+        };
+        assert_eq!(
+            AuditChallengeRecord::decode_strict(&auto.encode()),
+            Err(AuditError::NotDisjoint(accused))
+        );
+        // Fuera de la ventana de fraude.
+        let expired = AuditChallengeRecord {
+            created_ts_secs: receipt_ts + T_FRAUDE_SECS + 1,
+            challenge_id: challenge_id_for(
+                receipt_hash,
+                accused,
+                challenger,
+                receipt_ts + T_FRAUDE_SECS + 1,
+            ),
+            ..rec
+        };
+        assert_eq!(
+            AuditChallengeRecord::decode_strict(&expired.encode()),
+            Err(AuditError::WindowExpired)
+        );
     }
 
     #[test]

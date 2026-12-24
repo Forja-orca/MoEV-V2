@@ -240,15 +240,16 @@ pub const MAX_AUDIT_EVENTS: usize = 10_000;
 /// Ventana máxima de reloj adelantado admitida en desafíos (segundos).
 const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
 
-/// TTL de un desafío registrado en memoria (segundos): igual a la ventana de
-///fraude (`24 h`) para que un veredicto `FraudAttributed` dentro de ventana
-/// encuentre el desafío y para congelar la retirada del acusado mientras se
-/// resuelve. Al expirar se poda en la siguiente inserción; el mapa sigue
-/// acotado por `MAX_AUDIT_EVENTS` y `Overloaded` (iter-74, iter-86).
+/// TTL de un desafío (segundos): igual a la ventana de fraude (`24 h`) para
+/// que un veredicto `FraudAttributed` dentro de ventana encuentre el desafío
+/// vigente y para congelar la retirada del acusado mientras se resuelve. Se
+/// persiste en `AUCH1` (`kind = 15`) y se hidrata al arrancar solo si sigue
+/// fresco (`iter-87`, `MUT-E3a`/`MUT-E3b`). El mapa sigue acotado por
+/// `MAX_AUDIT_EVENTS` y `Overloaded` (iter-74, iter-86).
 const CHALLENGE_TTL_SECS: u64 = moev_core::audit::T_FRAUDE_SECS;
 
-/// Desafío registrado en memoria (metadatos para auto-agregar `AUDC1` y
-/// anti-replay; `iter-77`).
+/// Desafío registrado (metadatos para auto-agregar `AUDC1`, congelación y
+/// anti-replay; `iter-77`, persistido desde `iter-87`).
 #[derive(Debug, Clone)]
 struct ChallengeEntry {
     seen_at: u64,
@@ -256,6 +257,28 @@ struct ChallengeEntry {
     accused_node_id: u64,
     challenger_node_id: u64,
     created_ts_secs: u64,
+}
+
+/// `true` si el desafío está dentro de su TTL de 24 h desde `seen_at`.
+/// Un desafío viejo no autoriza `FraudAttributed` ni mantiene congelada la
+/// retirada (`iter-87`, `MUT-E3b`), aunque el mapa aún no lo haya podado.
+const fn challenge_entry_fresh(entry: &ChallengeEntry, now: u64) -> bool {
+    now.saturating_sub(entry.seen_at) <= CHALLENGE_TTL_SECS
+}
+
+/// Devuelve el desafío solo si existe y está fresco a `now` (`iter-87`).
+fn lookup_fresh_challenge(
+    guard: &AuditReplayGuard,
+    challenge_id: &[u8; 32],
+    now: u64,
+) -> Option<ChallengeEntry> {
+    let chs = guard
+        .seen_challenges
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    chs.get(challenge_id)
+        .filter(|entry| challenge_entry_fresh(entry, now))
+        .cloned()
 }
 
 /// Veredictos `Valid` acumulados por desafío: `challenge_id → auditor → verdict`.
@@ -320,11 +343,33 @@ struct AuditReplayGuard {
     collateral_slashes: Mutex<HashSet<[u8; 32]>>,
     /// Serializa quote→persistencia→aplicación de `COLS1` entre awaits.
     collateral_write_lock: tokio::sync::Mutex<()>,
+    /// Serializa check→persistencia `AUCH1`→alta en memoria de desafíos
+    /// (`iter-87`): dos POST concurrentes del mismo desafío no duplican append.
+    challenge_write_lock: tokio::sync::Mutex<()>,
 }
 
 impl AuditReplayGuard {
     #[allow(clippy::too_many_lines)]
     fn from_quota(quota: &dyn QuotaReader) -> Self {
+        let now = unix_now();
+        let mut seen_challenges = HashMap::new();
+        for raw in quota.audit_challenge_records() {
+            if seen_challenges.len() >= MAX_AUDIT_EVENTS {
+                break;
+            }
+            if let Ok(rec) = moev_core::audit::AuditChallengeRecord::decode_strict(&raw) {
+                let entry = ChallengeEntry {
+                    seen_at: rec.seen_at_secs,
+                    receipt_hash: rec.receipt_hash,
+                    accused_node_id: rec.accused_node_id,
+                    challenger_node_id: rec.challenger_node_id,
+                    created_ts_secs: rec.created_ts_secs,
+                };
+                if challenge_entry_fresh(&entry, now) {
+                    seen_challenges.entry(rec.challenge_id).or_insert(entry);
+                }
+            }
+        }
         let mut seen_verdicts = HashSet::new();
         let mut valid_verdicts: ValidVerdictsByChallenge = std::collections::HashMap::new();
         for raw in quota.audit_event_records() {
@@ -429,7 +474,7 @@ impl AuditReplayGuard {
             }
         }
         Self {
-            seen_challenges: Mutex::new(HashMap::new()),
+            seen_challenges: Mutex::new(seen_challenges),
             seen_verdicts: Mutex::new(seen_verdicts),
             seen_cluster_sessions: Mutex::new(seen_cluster_sessions),
             seen_certificates: Mutex::new(seen_certificates),
@@ -448,6 +493,7 @@ impl AuditReplayGuard {
             collateral: Mutex::new(collateral),
             collateral_slashes: Mutex::new(collateral_slashes),
             collateral_write_lock: tokio::sync::Mutex::new(()),
+            challenge_write_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -1176,6 +1222,34 @@ async fn get_audit_status(
             "collateral_window_secs".into(),
             json!(moev_core::audit::T_FRAUDE_SECS),
         );
+        let now = unix_now();
+        let fresh_challenges = {
+            let seen = guard
+                .seen_challenges
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            seen.values()
+                .filter(|entry| challenge_entry_fresh(entry, now))
+                .count()
+        };
+        obj.insert(
+            "audit_challenges_persisted".into(),
+            json!(st.quota.audit_challenge_count()),
+        );
+        obj.insert(
+            "audit_challenge_kind".into(),
+            json!(moev_core::storage::KIND_AUDIT_CHALLENGE),
+        );
+        obj.insert("audit_challenges_fresh".into(), json!(fresh_challenges));
+        obj.insert("challenge_ttl_secs".into(), json!(CHALLENGE_TTL_SECS));
+        obj.insert(
+            "challenge_freshness_rule".into(),
+            json!("now - seen_at <= ttl"),
+        );
+        obj.insert(
+            "collateral_release_rule".into(),
+            json!("now > accrued_ts + window_secs"),
+        );
     }
     Json(body)
 }
@@ -1188,9 +1262,8 @@ fn challenge_freeze_open(guard: &AuditReplayGuard, node_id: u64, now: u64) -> bo
         .seen_challenges
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    chs.values().any(|e| {
-        e.accused_node_id == node_id && now.saturating_sub(e.seen_at) <= CHALLENGE_TTL_SECS
-    })
+    chs.values()
+        .any(|e| e.accused_node_id == node_id && challenge_entry_fresh(e, now))
 }
 
 /// `GET /v1/earnings/collateral/{node_id}` — estado del colateral de
@@ -1305,6 +1378,7 @@ fn check_auditor_pubkey_policy(
 /// `POST /v1/audit/challenge` — verifica firma Ed25519 estricta, disjunción,
 /// `challenge_id` canónico, deduplicación y ventana `T_fraude = 24 h`
 /// (`S-18`, `S-28`, `S-29`).
+#[allow(clippy::too_many_lines)]
 async fn post_audit_challenge(
     State(st): State<Arc<AppState>>,
     Extension(guard): Extension<Arc<AuditReplayGuard>>,
@@ -1352,6 +1426,17 @@ async fn post_audit_challenge(
     challenge
         .verify(&vk, now)
         .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    let entry = ChallengeEntry {
+        seen_at: now,
+        receipt_hash,
+        accused_node_id: req.accused_node_id,
+        challenger_node_id: req.challenger_node_id,
+        created_ts_secs: req.created_ts_secs,
+    };
+    // Serializa check+append durable+alta en memoria: el desafío no se hace
+    // visible hasta que `AUCH1` está en disco (arXiv:2608.17176), y dos POST
+    // concurrentes no duplican el registro (`iter-87`, `MUT-E3a`).
+    let _write_guard = guard.challenge_write_lock.lock().await;
     {
         let mut seen = guard
             .seen_challenges
@@ -1366,20 +1451,45 @@ async fn post_audit_challenge(
         if seen.len() >= MAX_AUDIT_EVENTS {
             return Err(GatewayError::Overloaded);
         }
-        seen.insert(
-            challenge_id,
-            ChallengeEntry {
-                seen_at: now,
-                receipt_hash,
-                accused_node_id: req.accused_node_id,
-                challenger_node_id: req.challenger_node_id,
-                created_ts_secs: req.created_ts_secs,
-            },
-        );
+    }
+    let rec = moev_core::audit::AuditChallengeRecord {
+        challenge_id,
+        receipt_hash: entry.receipt_hash,
+        accused_node_id: entry.accused_node_id,
+        challenger_node_id: entry.challenger_node_id,
+        receipt_ts_secs: req.receipt_ts_secs,
+        created_ts_secs: entry.created_ts_secs,
+        seen_at_secs: now,
+        challenger_pubkey: pk_bytes,
+        sig,
+    };
+    let encoded = rec.encode();
+    let quota_bg = Arc::clone(&st.quota);
+    let persist_res = match tokio::task::spawn_blocking(move || {
+        quota_bg.record_audit_challenge(&encoded)
+    })
+    .await
+    {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(err)) => Err(err),
+        Err(e) => Err(GatewayError::Storage(format!(
+            "worker de desafío abortó: {e}"
+        ))),
+    };
+    persist_res?;
+    {
+        let mut seen = guard
+            .seen_challenges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        seen.insert(challenge_id, entry);
     }
     Ok(Json(json!({
         "accepted": true,
         "auditor_pubkey_registered": registered,
+        "challenge_persisted": true,
+        "persisted_kind": moev_core::storage::KIND_AUDIT_CHALLENGE,
+        "challenge_seen_at_secs": now,
         "challenge_id_hex": req.challenge_id_hex,
         "accused_node_id": req.accused_node_id,
         "challenger_node_id": req.challenger_node_id,
@@ -1428,17 +1538,11 @@ async fn post_audit_verdict(
     verdict
         .verify(&vk)
         .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
-    let challenge_entry = {
-        let chs = guard
-            .seen_challenges
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        chs.get(&challenge_id).cloned()
-    };
+    let challenge_entry = lookup_fresh_challenge(&guard, &challenge_id, now);
     if kind == moev_core::audit::VerdictKind::FraudAttributed {
         let Some(entry) = challenge_entry.as_ref() else {
             return Err(GatewayError::InvalidRequest(
-                "FraudAttributed exige un desafío conocido (POST /v1/audit/challenge o /v1/audit/work)"
+                "FraudAttributed exige un desafío conocido y vigente (TTL 24 h; POST /v1/audit/challenge o /v1/audit/work)"
                     .into(),
             ));
         };
@@ -1582,7 +1686,7 @@ async fn post_audit_verdict(
     let mut certificate_id_hex: Option<String> = None;
     let mut audit_paid_total_milli = 0_u64;
     if kind == moev_core::audit::VerdictKind::Valid {
-        if let Some(cert) = maybe_build_certificate(&st, &guard, &verdict) {
+        if let Some(cert) = maybe_build_certificate(&st, &guard, &verdict, now) {
             let cert_id = cert.certificate_id();
             match persist_certificate_if_new(&st, &guard, &cert).await {
                 Ok(Some(persisted)) => {
@@ -2305,17 +2409,12 @@ fn maybe_build_certificate(
     st: &AppState,
     guard: &AuditReplayGuard,
     verdict: &moev_core::audit::AuditVerdict,
+    now: u64,
 ) -> Option<moev_core::audit::AuditCertificate> {
     if st.config.audit_auditor_pubkeys.is_empty() {
         return None;
     }
-    let entry = {
-        let chs = guard
-            .seen_challenges
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        chs.get(&verdict.challenge_id).cloned()?
-    };
+    let entry = lookup_fresh_challenge(guard, &verdict.challenge_id, now)?;
     let expected_cid = moev_core::audit::challenge_id_for(
         entry.receipt_hash,
         entry.accused_node_id,
@@ -4033,6 +4132,27 @@ mod tests {
         let (_, prob_high) = receipt_audit_decision(&mk(900_000));
         assert_eq!(prob_low, 20);
         assert_eq!(prob_high, 29);
+    }
+
+    #[test]
+    fn challenge_entry_fresh_es_inclusivo_en_el_borde_y_estricto_despues() {
+        let entry = challenge_entry(1_000);
+        assert!(challenge_entry_fresh(&entry, 1_000));
+        assert!(challenge_entry_fresh(&entry, 1_000 + CHALLENGE_TTL_SECS));
+        assert!(!challenge_entry_fresh(&entry, 1_001 + CHALLENGE_TTL_SECS));
+    }
+
+    #[test]
+    fn lookup_fresh_challenge_ignora_desafio_caducado_sin_podar() {
+        let guard = AuditReplayGuard::default();
+        let id = [0x44_u8; 32];
+        guard
+            .seen_challenges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, challenge_entry(1_000));
+        assert!(lookup_fresh_challenge(&guard, &id, 1_000 + CHALLENGE_TTL_SECS).is_some());
+        assert!(lookup_fresh_challenge(&guard, &id, 1_001 + CHALLENGE_TTL_SECS).is_none());
     }
 
     #[test]

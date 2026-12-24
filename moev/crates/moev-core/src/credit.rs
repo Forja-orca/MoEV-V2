@@ -1430,12 +1430,15 @@ impl EarningsCollateralLedger {
     }
 
     /// Mueve a `withdrawable` los lotes cuya ventana de confirmación
-    /// (`T_FRAUDE_SECS`) ya venció en `now_secs`. Devuelve lo liberado.
+    /// (`T_FRAUDE_SECS`) venció **estrictamente** (`now > ts + T`). En el borde
+    /// exacto aún se admite un desafío (`can_challenge` es inclusivo); liberar
+    /// en la igualdad abría una carrera de 1 s entre retirada y desafío
+    /// (`iter-87`, `MUT-E3b`). Devuelve lo liberado.
     pub fn release_matured(&mut self, node_id: u64, now_secs: u64) -> u64 {
         let mut released = 0_u64;
         if let Some(lots) = self.lots.get_mut(&node_id) {
             while let Some(front) = lots.front() {
-                if front.ts_secs.saturating_add(T_FRAUDE_SECS) > now_secs {
+                if front.ts_secs.saturating_add(T_FRAUDE_SECS) >= now_secs {
                     break;
                 }
                 if let Some(lot) = lots.pop_front() {
@@ -2904,7 +2907,12 @@ mod collateral_tests {
         l.accrue(7, 4_000, 2_000);
         assert_eq!(l.pending_milli(7), 7_000);
         assert_eq!(l.release_matured(7, 100 + T_FRAUDE_SECS - 1), 0);
-        assert_eq!(l.release_matured(7, 100 + T_FRAUDE_SECS), 3_000);
+        assert_eq!(
+            l.release_matured(7, 100 + T_FRAUDE_SECS),
+            0,
+            "borde exacto: aún se puede desafiar; no se libera"
+        );
+        assert_eq!(l.release_matured(7, 101 + T_FRAUDE_SECS), 3_000);
         assert_eq!(l.withdrawable_milli(7), 3_000);
         assert_eq!(l.pending_milli(7), 4_000);
 
@@ -2936,11 +2944,12 @@ mod collateral_tests {
         assert_eq!(l.burned_total_milli(), 3_200);
         // El segundo slash consumió el lote pendiente restante: no hay nada
         // más que liberar de la ventana anterior.
-        assert_eq!(l.release_matured(7, 2_000 + T_FRAUDE_SECS), 0);
+        assert_eq!(l.release_matured(7, 2_001 + T_FRAUDE_SECS), 0);
         assert_eq!(l.withdrawable_milli(7), 3_000);
         l.accrue(7, 1_000, 5_000);
         assert_eq!(l.pending_milli(7), 1_000);
-        assert_eq!(l.release_matured(7, 5_000 + T_FRAUDE_SECS), 1_000);
+        assert_eq!(l.release_matured(7, 5_000 + T_FRAUDE_SECS), 0);
+        assert_eq!(l.release_matured(7, 5_001 + T_FRAUDE_SECS), 1_000);
         assert_eq!(l.withdrawable_milli(7), 4_000);
         assert!(l.conserves());
         assert_eq!(l.accrued_total_milli(), 8_000);
