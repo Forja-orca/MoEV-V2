@@ -128,7 +128,7 @@ Evidencia local `evidence/iter84-gates.log` (11 líneas, 1172 B, 0 CR, sha256 `b
 - `cargo +1.100.1 test --locked -p moev-consensus --release` → `CONSENSUS=0`, **41 passed, 0 failed** (11 suites de integración + lib + doctests; adversarial 16, hotstuff2 4, properties 6 con 256 casos de forks, más el resto de la suite de consenso).
 - `python -m py_compile scripts/sim_iter84_bonsai_lock.py` → 0; simulación normal y `-O` → `SIM_ITER84_PASS`; `bash -n bootstrap.sh tests/acceptance/real-hardware.sh` → 0; `cargo +1.100.1 build --locked --release --workspace` → `BUILD=0`.
 - Logs de medición y simulación: `evidence/iter84-bonsai-standard.log` (69 líneas, 4 747 B, 0 CR, sha256 `f6db144a7cfe37b461b686461fe0869b8c39978d6f74033ab16f60c5054be86b`), `evidence/iter84-sim-bonsai-lock.log` (48 líneas, 3 334 B, 0 CR, sha256 `f5a52f0d241a1776003e65770fc80c130400431d676ff206648b026a3e74ca81`) y `evidence/iter84-bootstrap-dryrun.log` (19 líneas, 1 451 B, 0 CR, sha256 `043a9520264b2ca382ae709814ebf0a7a0c5f8b086824f7ba88696116a37bc8e`).
-- CI de GitHub Actions: PR funcional y PR de docs con 6/6; SHAs de merge y tiempos de CI en `LEDGER.md` (iteración 84) y en esta sección al cerrar el PR de docs.
+- CI del PR funcional #60: run `51537813572` sobre `b66c1e0`, **6/6 `success`** (gates 7m52s, Miri 11m27s, Windows MSVC 5m10s, aarch64 QEMU 7m17s, consensus 1m26s, cargo-audit 18s); merge squash `cd55667`. El PR de docs de registro y su CI se anotan en los ficheros raíz de seguimiento.
 
 ## 7. Límites declarados y siguiente
 
