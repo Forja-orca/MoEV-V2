@@ -267,3 +267,26 @@ Modelo declarado (no es una medición), mismos números que los tests Rust
 - Veredicto: la fórmula lineal de la semilla **FALLA** (> 10 % en los 4
   `alpha`); Leviathan exacto **PASA** (≤ 10 %). El modelo se revisa; no se
   maquilla. El detalle reproducible está en `evidence/iter81-b-adaptive.log`.
+
+## 19. Perfil Qwen4 calibrado y límites físicos (`iter-83`, `MUT-L3`)
+
+Script dedicado `scripts/sim_iter83_cost_profile.py` (sin dependencias, determinista,
+seguro con `-O`; salida normal y `-O`: `SIM_ITER83_COST_PASS`):
+
+- Aritmética entera idéntica a `estimate_cost`: 24 GiB `2 944 ms` vs `2 943,68` medidos
+  (0,0108 %); 12 GiB `28 644 ms` vs `28 643,39` (0,0021 %); `iter81_node` sobre Qwen4
+  daría 1 394 / 9 602 ms (×2,11 / ×2,98) y Plan A/Plan B siguen 23 591 / 1 252 ms.
+- Cobertura esperada de expertos únicos `E[D(B)] = E·(1-(1-k/E)^B)` para E=256, k=8:
+  8,0 / 57,4 / 163,3 / 251,6 / 256,0 a B = 1 / 8 / 32 / 128 / 512; a B=2081 se tocan
+  los 256. El tráfico ingenuo (`tokens·k/E`) = 387 184 001 024 B = **65,03×** los
+  5 953 814 528 B de una pasada. Con ubatch 512 (5 pasadas) serían 29,77 GB →
+  1,039 GB/s efectivos: el cuello real no es DRAM, es CPU+RAM agrupados.
+- Cota CPU de 17/41 capas: 14,089 TFLOP × 41,46 % / 28,643 s = **203,9 GFLOP/s**
+  efectivos (192,1 GFLOP/s si se pondera por bytes enrutados 39,05 %).
+- PLE SSD: 2081 tokens × 16 filas × 136 B = 4,53 MB lógicos (0,208 % de la tabla de
+  21,76 GB); pesimista de filas únicas 1 158,7 ms con readahead (34,8 µs, 39,4 % del
+  TTFT) o 4 328,5 ms sin readahead (130 µs, 147 %): término no modelado y material.
+- Sensibilidad ±1 % de las tasas: GPU ±30 ms, RAM ±286 ms; VRAM total 24 GiB
+  19 047 MiB predichos; 12 GiB 13 625 MiB (`fits=false`, conservador).
+- Evidencia: `evidence/iter83-sim-cost.log`; límites en `AUDIT_ITER83.md §7` y `ADR-029`
+  addendum `iter-83`.

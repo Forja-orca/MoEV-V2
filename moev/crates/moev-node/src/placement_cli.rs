@@ -104,8 +104,8 @@ pub fn run(o: &Opts) -> Result<String, String> {
     let plan = plan_intranode(&o.id, &summary, &budget).map_err(|e| format!("{e:?}"))?;
     let hash = plan.plan_hash_hex().map_err(|e| e.to_string())?;
     let inputs = cost_inputs(&plan, &summary, o.prompt_tokens);
-    let estimate =
-        estimate_cost(&plan, &inputs, &CostProfile::iter81_node()).map_err(|e| e.to_string())?;
+    let profile = CostProfile::for_architecture(&summary.architecture);
+    let estimate = estimate_cost(&plan, &inputs, &profile).map_err(|e| e.to_string())?;
     if let Some(path) = &o.out {
         let bytes = plan.encode_signed().map_err(|e| e.to_string())?;
         std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -119,6 +119,7 @@ pub fn run(o: &Opts) -> Result<String, String> {
          ttft_ms={} bottleneck={} gpu_compute_ms={} ram_experts_ms={}\n\
          vram_with_baseline_mib={} ram_with_overhead_mib={} kv_total_mib={}\n\
          fits_vram_with_baseline={} fits_ram_with_overhead={}\n\
+         cost_profile={}\n\
          plan_hash={hash}\n\
          llama-server {}\n",
         plan.model_id,
@@ -139,6 +140,7 @@ pub fn run(o: &Opts) -> Result<String, String> {
         estimate.kv_total_bytes / MIB,
         estimate.fits_vram_with_baseline,
         estimate.fits_ram_with_overhead,
+        profile.as_str(),
         args.join(" ")
     ))
 }

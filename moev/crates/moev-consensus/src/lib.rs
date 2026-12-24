@@ -377,12 +377,15 @@ pub struct HotStuffState {
     /// contamine el bucket de un bloque honesto con un fork o mezcle votos de
     /// vistas distintas en el mismo QC (`iter-42`, `iter-73`).
     pending: BTreeMap<(u64, u64, [u8; HASH_LEN]), Vec<Vote>>,
-    /// P1-3 (iter-37) / iter-73 (`MOEV-VOTE-2`): registro PERSISTENTE por
-    /// altura → votante → `(última_vista, bloque)`. Sobrevive a la formación
-    /// del QC, impide doble voto en la misma vista, regresión de vista y
-    /// equivocación entre vistas (bloque distinto), pero permite re-votar el
-    /// **mismo** bloque en una vista estrictamente mayor tras view-change sin
-    /// QC (evita deadlock de liveness con memoria `O(n)` por altura).
+    /// P1-3 (iter-37) / iter-73 (`MOEV-VOTE-2`) / iter-83 (`MUT-C1`): registro
+    /// persistente por altura → votante → `(última_vista, bloque)`.
+    ///
+    /// La regla de equivocación de HotStuff-2/DiemBFT/Aptos es **por vista**:
+    /// se rechaza un segundo voto en la misma vista (o una vista regresiva),
+    /// pero se acepta un bloque distinto a la misma altura en una vista
+    /// estrictamente mayor si la réplica emisora lo firmó. Prohibir aquí el
+    /// bloque distinto entre vistas rompe la liveness tras un view-change sin
+    /// QC (una altura quedaría sin poder reunir `2f+1` votos nuevos).
     voted: BTreeMap<u64, BTreeMap<NodeId, (u64, [u8; HASH_LEN])>>,
     /// Respaldos de `ViewChange` verificados por `(new_view, next_leader)`
     /// (`ADR-022`, `iter-59a`): `self.view` solo avanza con quórum `2f+1`.
@@ -396,10 +399,12 @@ pub struct HotStuffState {
     /// equivocación del líder en la misma vista y permite proponer una rama
     /// honesta alternativa tras un view-change (`view + 1`).
     proposed_by_view_height: BTreeMap<(u64, u64), [u8; HASH_LEN]>,
-    /// Voto local emitido por altura (`iter-63`, cierre P0 `v=0 -> v=1`):
-    /// impide firmar dos bloques distintos a la misma altura entre vistas
-    /// salvo que un `high_qc` ya haya avanzado por encima de esa altura.
-    local_voted_height: BTreeMap<u64, [u8; HASH_LEN]>,
+    /// Último voto local por altura → `(vista, bloque)` (`iter-63`, corregido
+    /// en `iter-83` `MUT-C1`): impide firmar dos veces en la misma vista y
+    /// firmar un bloque distinto si ya existe un QC en/por encima de la altura,
+    /// pero permite el bloque nuevo del líder tras un view-change sin QC en una
+    /// vista estrictamente superior (regla por vista de HotStuff-2).
+    local_voted_height: BTreeMap<u64, (u64, [u8; HASH_LEN])>,
     /// Vista actual (se incrementa en view-change).
     pub view: u64,
     /// Identificador local de esta réplica.
@@ -580,17 +585,25 @@ impl HotStuffState {
         }
         let hash = block.hash();
         if let Some(leader) = self.current_leader {
-            if block.proposer != leader && self.local_voted_height.get(&block.height) != Some(&hash)
-            {
+            let same_as_local_vote = self
+                .local_voted_height
+                .get(&block.height)
+                .is_some_and(|&(_, voted_hash)| voted_hash == hash);
+            if block.proposer != leader && !same_as_local_vote {
                 return Err(ConsensusError::BadVoter);
             }
         }
-        // iter-63 (P0 HotStuff-2 v=0 -> v=1): sin `view` ligado dentro de `Vote`,
-        // un honesto no puede firmar dos bloques distintos a la misma altura
-        // entre vistas si no ha visto un QC >= esa altura.
-        if let Some(&prev_voted) = self.local_voted_height.get(&block.height) {
-            let high_h = self.high_qc.as_ref().map_or(0, |q| q.height);
-            if prev_voted != hash && high_h < block.height {
+        // MUT-C1 (iter-83, HotStuff-2/DiemBFT/Aptos): la seguridad entre
+        // vistas se apoya en el rango del QC y en un voto por vista, no en
+        // prohibir todo bloque distinto a la misma altura. Se permite el bloque
+        // nuevo de una vista estrictamente superior solo si no hay QC en/por
+        // encima de esa altura (un QC ya certificado fija la cadena).
+        if let Some(&(prev_view, prev_hash)) = self.local_voted_height.get(&block.height) {
+            let qc_at_or_above = self
+                .high_qc
+                .as_ref()
+                .is_some_and(|q| q.height >= block.height);
+            if prev_hash != hash && (self.view <= prev_view || qc_at_or_above) {
                 return Err(ConsensusError::BadHeight);
             }
         }
@@ -601,7 +614,8 @@ impl HotStuffState {
         }
         self.proposed_by_view_height
             .insert((self.view, block.height), hash);
-        self.local_voted_height.entry(block.height).or_insert(hash);
+        self.local_voted_height
+            .insert(block.height, (self.view, hash));
         self.blocks.insert(hash, block.clone());
         Ok(Vote::sign_in_view(
             &hash,
@@ -645,13 +659,13 @@ impl HotStuffState {
         }
         let pk = self.committee[&vote.voter];
         vote.verify(&pk)?;
-        // P1-3 (iter-37) / iter-73 (`MOEV-VOTE-2`): registro persistente ANTES
-        // del bucket — impide doble voto, vista regresiva y equivocación de
-        // bloque a la misma altura, permitiendo re-votar el MISMO bloque en una
-        // vista estrictamente superior (evita deadlock tras view-change).
+        // P1-3 (iter-37) / iter-73 (`MOEV-VOTE-2`) / MUT-C1 (iter-83): registro
+        // persistente ANTES del bucket. Un votante solo puede emitir un voto
+        // por vista; en una vista estrictamente superior puede votar otro
+        // bloque a la misma altura (el QC resultante se ordena por vista).
         let per_height = self.voted.entry(vote.height).or_default();
         if let Some(&(prev_view, prev_block)) = per_height.get(&vote.voter) {
-            if vote.view <= prev_view || vote.block != prev_block {
+            if vote.view <= prev_view {
                 return Err(ConsensusError::BadVoter);
             }
             let old_key = (vote.height, prev_view, prev_block);
@@ -687,11 +701,27 @@ impl HotStuffState {
         // Descartar cualquier otro bucket residual de esta misma altura.
         self.pending.retain(|&(h, _, _), _| h != vote.height);
         self.apply_qc_commit(&qc);
-        match &self.high_qc {
-            Some(current) if current.height >= qc.height => {}
-            _ => self.high_qc = Some(qc.clone()),
-        }
+        self.adopt_high_qc(&qc);
         Ok(Some(qc))
+    }
+
+    /// Rango de un QC: `(altura, vista)` (HotStuff-2 ordena por vista; a igual
+    /// altura, un QC de vista mayor es el más reciente y debe reemplazar al
+    /// anterior para no quedarse anclado a un fork no comprometido).
+    fn qc_rank(qc: &QC) -> (u64, u64) {
+        let view = qc.votes.first().map_or(0, |v| v.view);
+        (qc.height, view)
+    }
+
+    /// Adopta `qc` como `high_qc` solo si su rango es estrictamente mayor.
+    fn adopt_high_qc(&mut self, qc: &QC) {
+        let better = self
+            .high_qc
+            .as_ref()
+            .is_none_or(|current| Self::qc_rank(qc) > Self::qc_rank(current));
+        if better {
+            self.high_qc = Some(qc.clone());
+        }
     }
 
     /// Regla de commit por defecto: **`CommitRule::TwoChain`** (HotStuff-2,
@@ -809,10 +839,7 @@ impl HotStuffState {
         self.verify_qc(qc)?;
         self.apply_qc_commit(qc);
         self.pending.retain(|&(h, _, _), _| h != qc.height);
-        match &self.high_qc {
-            Some(current) if current.height >= qc.height => {}
-            _ => self.high_qc = Some(qc.clone()),
-        }
+        self.adopt_high_qc(qc);
         Ok(())
     }
 
@@ -872,10 +899,7 @@ impl HotStuffState {
         if let Some(existing_qc) = self.qcs.get(&hash).cloned() {
             self.apply_qc_commit(&existing_qc);
         }
-        match &self.high_qc {
-            Some(current) if current.height >= justify.height => {}
-            _ => self.high_qc = Some(justify.clone()),
-        }
+        self.adopt_high_qc(justify);
         Ok(())
     }
 
@@ -1002,10 +1026,7 @@ impl HotStuffState {
             if let Some(qcs) = self.pending_vc_qcs.remove(&(vc.new_view, vc.next_leader)) {
                 for qc in &qcs {
                     self.apply_qc_commit(qc);
-                    match &self.high_qc {
-                        Some(current) if current.height >= qc.height => {}
-                        _ => self.high_qc = Some(qc.clone()),
-                    }
+                    self.adopt_high_qc(qc);
                 }
             }
             self.view = vc.new_view;
@@ -1087,10 +1108,7 @@ impl HotStuffState {
         }
         for qc in validated.iter().flatten() {
             self.apply_qc_commit(qc);
-            match &self.high_qc {
-                Some(current) if current.height >= qc.height => {}
-                _ => self.high_qc = Some(qc.clone()),
-            }
+            self.adopt_high_qc(qc);
         }
         self.view = target_view;
         self.current_leader = Some(target_leader);

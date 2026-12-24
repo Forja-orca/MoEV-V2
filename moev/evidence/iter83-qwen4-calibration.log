@@ -1,0 +1,62 @@
+# iter-83 — perfil Qwen4 calibrado (MUT-L3): CLI release contra cabeceras reales y simulacion
+# Fecha: 2026-12-24T06:23:47Z. Hardware de la medicion: 2x RTX 3060 12 GiB, Xeon E5-2680 v4, 224 GiB RAM.
+# Entrada: Qwen4-35B-A3B-Q3_K_XL-00001-of-00002.gguf (18772705568 B) + ngram-Q8_0 (21760487616 B, --ple).
+# Medido en iter-82 (evidence/iter82-qwen4-real.log): 24 GiB 2943.68 ms; 12 GiB (n_cpu_moe=17) 28643.39 ms; 2081 tokens.
+# Perfil nuevo qwen4_iter82_node: GPU 4786 mili-TFLOP/s, RAM efectiva 13517 MB/s, CUDA ctx 1.5 GiB, baseline GPU 1354 MiB.
+
+## 1. CLI release — 24 GiB (predicho vs medido 2943.68 ms)
+$ moev placement --model Q3_K_XL --ple ngram-Q8_0 --id qwen4-35b-a3b --vram-gib 24 --ram-gib 128 --reserve-mib 1024 --ctx 8192 --prompt-tokens 2081
+PLAN1 model_id=qwen4-35b-a3b arch=qwen4exp blocks=41 moe_layers=41
+gpu_layers=41 n_cpu_moe=0 moe_cache_mib=0
+vram_planned_mib=17693 ram_planned_mib=1382
+ttft_ms=2944 bottleneck=gpu_compute gpu_compute_ms=2944 ram_experts_ms=0
+vram_with_baseline_mib=19047 ram_with_overhead_mib=20811 kv_total_mib=160
+fits_vram_with_baseline=true fits_ram_with_overhead=true
+cost_profile=qwen4_iter82
+plan_hash=0cb807919a93a776eb1dd3ffb08c6d4338dacfd86a672a0b3202ad5382e870b2
+llama-server -m D:/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf --ple D:/moev-prueba-20261213/models/qwen4-q3kxl/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
+
+## 2. CLI release — 12 GiB (predicho vs medido 28643.39 ms)
+$ moev placement --model Q3_K_XL --ple ngram-Q8_0 --id qwen4-35b-a3b --vram-gib 12 --ram-gib 128 --reserve-mib 1024 --ctx 8192 --prompt-tokens 2081
+PLAN1 model_id=qwen4-35b-a3b arch=qwen4exp blocks=41 moe_layers=41
+gpu_layers=41 n_cpu_moe=17 moe_cache_mib=256
+vram_planned_mib=12271 ram_planned_mib=7060
+ttft_ms=28644 bottleneck=ram_bandwidth gpu_compute_ms=2944 ram_experts_ms=28644
+vram_with_baseline_mib=13625 ram_with_overhead_mib=26489 kv_total_mib=160
+fits_vram_with_baseline=false fits_ram_with_overhead=true
+cost_profile=qwen4_iter82
+plan_hash=f776e6625f5887a144d06975350cd1338e59ed004187ab95bb61754ad2b3b312
+llama-server -m D:/moev-prueba-20261213/models/qwen4-q3kxl/Qwen4-35B-A3B-GSQ-RCO-Q3_K_XL-00001-of-00002.gguf --ple D:/moev-prueba-20261213/models/qwen4-q3kxl/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU -ncmoe 17 --moe-cache-mib 256 --moe-cache-cpu-share 0.0000
+
+## 3. Simulacion matematica (scripts/sim_iter83_cost_profile.py, normal y -O)
+=== 1. Predicción vs medición real Qwen4 (2081 tokens) ===
+24 GiB: pred=2944 ms medido=2943.68 ms desvío=0.0108 %
+12 GiB: pred=28644 ms (ram=28644 ms) medido=28643.39 ms desvío=0.0021 %
+perfil iter81 sobre Qwen4: 24 GiB=1394 ms (×2.11); 12 GiB=9602 ms (×2.98)
+tráfico RAM ingenuo=387,184,001,024 B; GPU qwen4=4786 vs iter81=10110 (×2.11 más lento); RAM efectiva=13517 MB/s (×2.98 menor)
+
+=== 2. Cobertura esperada de expertos únicos por lote ===
+B=    1: E[expertos únicos]=  8.00/256 (  3.12 %)
+B=    8: E[expertos únicos]= 57.42/256 ( 22.43 %)
+B=   32: E[expertos únicos]=163.31/256 ( 63.79 %)
+B=  128: E[expertos únicos]=251.60/256 ( 98.28 %)
+B=  512: E[expertos únicos]=256.00/256 (100.00 %)
+B= 2081: E[expertos únicos]=256.00/256 (100.00 %)
+amplificación del tráfico ingenuo por token=65.03×; bytes de una pasada completa de expertos descargados=5,953,814,528 B (vs 387,184,001,024 B ingenuos, ×65.0)
+cota física por ubatch=512: 5 pasadas × 5,953,814,528 B = 29,769,072,640 B → 1.039 GB/s efectivos (muy por debajo de DRAM; el cuello real es CPU+RAM agrupados)
+
+=== 3. Cota CPU de las 17 capas con expertos en RAM (12 GiB) ===
+FLOPs prefill totales=14.089 TFLOP; fracción capas CPU=17/41=41.46 %; fracción bytes enrutados=39.05 %
+  cota CPU [capas]: 203.9 GFLOP/s efectivos si fuese solo CPU
+  cota CPU [routed]: 192.1 GFLOP/s efectivos si fuese solo CPU
+
+=== 4. Coste de la tabla PLE (SSD) en el prompt medido ===
+tabla PLE=21.76 GB (20752.4 MiB); lógico leído=4.53 MB (0.2081 % de la tabla)
+SSD pesimista por filas únicas: 1158.7 ms con readahead (34,8 µs), 4328.5 ms sin readahead (130 µs) vs TTFT medido 2944 ms (39.4 % / 147.0 %) → material y no modelado
+
+=== 5. Memoria y sensibilidad ===
+VRAM total 24 GiB pred=19047 MiB medido≈19060 MiB (+0.1 % vs medido); 12 GiB pred=13625 MiB tope=12288 MiB (fits=false; medido 12310)
+  ±1 % tasas (-1 %): GPU=2974 ms (+30), RAM=28933 ms (+289)
+  ±1 % tasas (+1 %): GPU=2915 ms (-29), RAM=28361 ms (-283)
+
+SIM_ITER83_COST_PASS

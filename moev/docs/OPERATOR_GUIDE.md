@@ -49,7 +49,7 @@ sección 8.
 |---|---|---|
 | 2-4 GB RAM | `tiny` | Qwen2.5-0.5B Q2_K (~300 MB) — tests/CI |
 | 4-8 GB RAM | `standard` | Ternary-Bonsai-2-9B Q2_0 (2,56 GB) |
-| 16+ GB RAM (+2-4 GB VRAM opcional) | `high` | Qwen4-35B-A3B IQ2_S (12-15 GB) |
+| 24 GiB VRAM, o 12 GiB VRAM + 16+ GB RAM | `high` | Qwen4-35B-A3B medido: Q3_K_XL (18,77 GB) + ngram-Q8_0 (21,76 GB) vía `--ple`; IQ2_S sigue PIN_PENDING (B-6) |
 
 ```bash
 bash bootstrap.sh --model standard --dry-run   # ver el plan SIN descargar nada
@@ -164,13 +164,15 @@ cargo run -p moev-node -- saldo --data-dir ./datos-nodo
    con expertos en CPU (`-ncmoe`) espera menos tok/s (medido: 5,05 vs 63,2 tok/s);
    añade margen de RAM al presupuesto. Qwen4-35B requiere la tabla 2/2 (`--ple`; ver §7ter).
 
-## 7ter · Modelo de coste del planner (G1–G5) y Qwen4 con `--ple` (`iter-82`)
+## 7ter · Modelo de coste del planner (G1–G5) y Qwen4 con `--ple` (`iter-82`/`iter-83`)
 
 1. `moev placement` acepta `--prompt-tokens N` (default 512) y añade al informe:
    `ttft_ms`, `bottleneck` (`gpu_compute` o `ram_bandwidth`), `gpu_compute_ms`,
    `ram_experts_ms`, `vram_with_baseline_mib`, `ram_with_overhead_mib`, `kv_total_mib`,
-   `fits_vram_with_baseline`, `fits_ram_with_overhead`. Usa el perfil medido en esta
-   máquina (`CostProfile::iter81_node()`); en otro hardware las tasas cambian.
+   `fits_vram_with_baseline`, `fits_ram_with_overhead` y `cost_profile`. El perfil se
+   elige por arquitectura: `qwen4*` → `qwen4_iter82` (GPU 4,786 TFLOP/s, RAM efectiva
+   13 517 MB/s); el resto → `iter81` (10,110 TFLOP/s, 40 323 MB/s). En otro hardware las
+   tasas cambian; un perfil con campos no exactos se informa como `custom`.
 2. `--prompt-tokens` debe ser el tamaño real del prefill: con 2081 tokens, Qwen3-30B-A3B
    en 12 GiB (20/48 capas en CPU) predice `ttft_ms=23591` y en 24 GiB `1252`.
 3. Para Qwen4-35B-A3B, pasa la tabla n-gram como segundo shard:
@@ -181,14 +183,19 @@ cargo run -p moev-node -- saldo --data-dir ./datos-nodo
    Lanza el servidor con la línea `llama-server ...` impresa (incluye `--ple`,
    `--lazy-mode on`, `-ot per_layer_token_embd=CPU`).
 4. Medido en real con Qwen4-35B-A3B Q3_K_XL + ngram-Q8_0 (`evidence/iter82-qwen4-real.log`):
-   24 GiB (2 GPU) → TTFT 2 943,7 ms vs 1 394 predicho (×2,11), VRAM total 19 060 vs 19 047 MiB,
-   RAM privada 19 565 vs 20 811 MiB; 12 GiB (`n_cpu_moe=17`) → TTFT 28 643,4 ms vs 9 602
-   (×2,98), VRAM 12 310 vs 13 625 MiB (el plan marcó `fits=false` y aun así cupo). El cuello
-   se clasifica bien; el TTFT del perfil no es cuantitativo para Qwen4.
-5. Límites: el perfil de RAM es una tasa efectiva calibrada con Qwen3 (40,3 GB/s; el benchmark
-   sintético da 22,6–27,5 GB/s; en Qwen4 12 GiB la tasa implícita fue 13,52 GB/s); G3 (mmap) es
-   cota conservadora en planes con expertos en CPU; `PLAN1` no modela ancho de banda de SSD
-   para la tabla PLE, capas híbridas, fallback CPU de conv, splits multi-GPU ni decode.
+   24 GiB (2 GPU) → TTFT 2 943,7 ms (perfil `iter81`: 1 394 ms, ×2,11), VRAM total 19 060 vs
+   19 047 MiB, RAM privada 19 565 vs 20 811 MiB; 12 GiB (`n_cpu_moe=17`) → TTFT 28 643,4 ms
+   (perfil `iter81`: 9 602 ms, ×2,98), VRAM 12 310 vs 13 625 MiB (el plan marcó `fits=false` y
+   aun así cupo). Con el perfil calibrado `qwen4_iter82` (`iter-83`) la predicción es
+   2 944 ms a 24 GiB (+0,011 %) y 28 644 ms a 12 GiB (+0,002 %); ver
+   `evidence/iter83-qwen4-calibration.log`. `cost_profile=qwen4_iter82` aparece en la CLI.
+5. Límites: el perfil de RAM es una tasa efectiva; en Qwen4 12 GiB (13 517 MB/s) agrupa
+   CPU+RAM: el tráfico ingenuo 387 GB sobrecuenta 65× los 5,95 GB de una pasada física y la
+   cota CPU de 17/41 capas es ~204 GFLOP/s efectivos. El benchmark sintético da
+   22,6–27,5 GB/s; G3 (mmap) es cota conservadora en planes con expertos en CPU; `PLAN1` no
+   modela la SSD de la tabla PLE (pesimista 1,16–4,33 s con caché fría a 2081 tokens),
+   capas híbridas, fallback CPU de conv, splits multi-GPU ni decode. Mantén la tabla PLE en
+   RAM si cabe (`--lazy-mode off`) o mide caché caliente antes de prometer TTFT.
 
 ## 8 · Guía histórica iter-14 (release candidate) — sigue vigente donde aplica
 

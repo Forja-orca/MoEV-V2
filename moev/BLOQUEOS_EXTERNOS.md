@@ -123,6 +123,17 @@ Desbloqueos posibles (cualquiera):
 | tiempo | a) 0 min cuando exista la parte 2; c) ~1-2 h de conversión en hardware real |
 | responsable | operador con HF_TOKEN (b) o con nodo de conversión (c); bootstrap.sh --model high ya trae el guard PENDIENTE_VERIFICAR que NO descarga nada sin sha completo (probado en iter-20 T6) |
 
+=== B-6 actualización iter-83: la tabla n-gram es el fichero 2/2 compartido; Q3_K_XL+ngram medido ===
+El README público de ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF aclara que la «parte 2»
+es la tabla n-gram compartida por todos los builds, servida como `ngram/…-ngram-Q8_0.gguf`
+(21 760 487 616 B) y `--ple` la carga directamente. Con `Q3_K_XL-00001-of-00002.gguf`
+(18 772 705 568 B) + esa tabla se midió Qwen4 real en `iter-82` (24 GiB TTFT 2 943,7 ms;
+12 GiB con `n_cpu_moe=17` 28 643,4 ms; `evidence/iter82-qwen4-real.log`) y se calibró el
+perfil `qwen4_iter82` en `iter-83` (2 944 / 28 644 ms predichos).
+**B-6 sigue PIN_PENDING solo para el perfil `IQ2_S` de `bootstrap.sh --model high`**: su
+parte 2/2 específica no está publicada y no hay sha256 público completo; no se descarga
+nada sin pin. La ruta medida es Q3_K_XL + tabla n-gram, no IQ2_S.
+
 === B-2 cierre FINAL (iter-22): sin credenciales de ningún remote — instrucción ejecutable ===
 Estado re-verificado iter-22: git remote -v VACÍO; sin gh, sin docker, sin
 tokens (no se buscan — regla). El sandbox NO puede crear repos ni pushear
@@ -251,7 +262,7 @@ medido = pin válido).
 | B-4   | B4_PREPARADO (gate del bonsai cableado en el motor desde iter-22; pin 1f884aa5 en bootstrap; guard RAM verificado; RAM sandbox 2,2-2,9 GB < 6 GB) | `bash bootstrap.sh --model standard && bash tests/acceptance/real-hardware.sh --model standard` → BONSAI_FFI_STANDARD_PASS cierra ISS-6 en producción. Ver evidence/T5-b4-preparado.log | primer operador ≥6 GB RAM (~15 min) |
 | B-5   | RESUELTO POR DECISIÓN (ADR-015): FFI_CROSS_FAIL_STILL medido en T1 iter-23 (kernels deterministas insuficientes, 5,5×, libm descartada por micro-test); contrato intra-máquina primario. Ya no es bloqueo de EJECUCIÓN | solo si alguien quisiera continuar (a): bisect por capa con instrumentación ggml (dump logits por capa) bajo ambas arqs — receta base scripts/b5a-rebuild-determinista.sh + scripts/b5-ffi-cross-recipe.sh | opcional (fuera del cierre) |
 | T4-A  | T4A_PREPARADO (transporte UART + puente host 6/6 + patch verificado; sin toolchain xtensa en sandbox — D-41) | los 5 comandos exactos de evidence/T6-t4a-preparado.log (espup → build → save-image → patch → t4a-qemu-host.py --qemu; o placa /dev/ttyUSB0) → ESP32_8_8_PASS desde el paso 5 | primer operador con espup (~20 min) o placa |
-| B-6   | PIN_PENDING (sin cambio: la parte 2 del IQ2_S sigue ausente; conversión propia documentada con comando exacto en la sección iter-22) | opciones a/b/c de la sección B-6 iter-22 (autor sube parte 2 / HF_TOKEN mirrors / convert_hf_to_gguf.py + llama-quantize IQ2_S) | operador con HF_TOKEN o nodo de conversión |
+| B-6   | PIN_PENDING solo para IQ2_S (su parte 2 sigue ausente); la tabla n-gram Q8_0 es el 2/2 compartido y Q3_K_XL+ngram ya se midió (`iter-82`/`iter-83`) | opciones a/b/c de la sección iter-22 (autor sube parte 2 IQ2_S / HF_TOKEN mirrors / convert_hf_to_gguf.py + llama-quantize IQ2_S) | operador con HF_TOKEN o nodo de conversión |
 
 === BLOQUEOS iter-24 (2026-12-12): v1.5 federada (ADR-018) y v2 — con comando exacto ===
 
@@ -312,7 +323,7 @@ N≈4.521 y por qué la federación lo evita — scripts/scaling_model.py R3).
 | B-4 | B4_PREPARADO (gate del bonsai cableado al motor; pin 1f884aa5 en bootstrap; RAM sandbox < 6 GB) | sin cambio |
 | B-5 | RESUELTO POR DECISIÓN (ADR-015: contrato intra-máquina primario; FFI_CROSS_FAIL_STILL medido en iter-23 T1) | sin cambio — el contrato de determinismo por cluster (HANDOFF_CONTRACT §16) lo HEREDA como propiedad pública de cada cluster |
 | T4-A | T4A_PREPARADO (UART + puente host 6/6; 5 comandos exactos en evidence/T6-t4a-preparado.log) | sin cambio |
-| B-6 | PIN_PENDING (parte 2 del IQ2_S sigue ausente; conversión propia documentada) | sin cambio |
+| B-6 | PIN_PENDING solo IQ2_S (parte 2 específica ausente); tabla ngram 2/2 compartida y Q3_K_XL+ngram medido en `iter-82` | ver actualización iter-83 |
 
 === ESTADOS iter-25 (2026-12-12): actualización tras prototipo in-process ===
 

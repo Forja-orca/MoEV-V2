@@ -61,3 +61,45 @@
   `coste_iter81_plan_a_23_59_s_y_plan_b_1_25_s`, `coste_rechaza_perfil_o_expertos_incoherentes`,
   `cost_inputs_y_estimacion_12gb_vs_24gb`, `gguf_v3_lee_metadatos_tensores_y_tamanos` y
   `gguf_lee_shard_ple_secundario_sin_arquitectura`.
+
+## Addendum `iter-83` — perfil Qwen4 calibrado (`MUT-L3`)
+
+- **Decisión:** se añade `CostProfile::qwen4_iter82_node()` **sin tocar**
+  `CostProfile::iter81_node()`: GPU `4_786` mili-TFLOP/s, RAM efectiva
+  `13_517` MB/s, mismo contexto CUDA (`1,5 GiB`) y baseline GPU (`1 354 MiB`).
+  `CostProfile::for_architecture("qwen4*")` lo selecciona automáticamente; la CLI
+  imprime `cost_profile=...`. `as_str()` solo nombra un perfil si **todos** los
+  campos coinciden; otra combinación es `custom` (antes bastaba
+  `gpu_effective_tflops_milli == 4_786`).
+- **Calibración (2081 tokens, `Q3_K_XL` + `ngram-Q8_0`, 2× RTX 3060 12 GiB):**
+  - 24 GiB: `active_params = 3 385 106 304`; `2·params·2081 / 4,786 TFLOP/s`
+    = 2 943,76 ms → entero 2 944 ms vs 2 943,68 medido (+0,011 %).
+  - 12 GiB (`n_cpu_moe=17`, 5 953 814 528 B de expertos en RAM): tráfico
+    ingenuo 387 184 001 024 B / 13 517 MB/s = 28 644,23 ms → entero 28 644 ms
+    vs 28 643,39 medido (+0,002 %). El campo entero MB/s redondea +0,6 ms;
+    13 518 daría 28 642 ms.
+- **Reproducción sin romper `iter-81`:** tests
+  `coste_qwen4_iter82_24g_y_12g_reproducen_medicion_real` (core),
+  `cost_inputs_qwen4_recalibrado_reproduce_ttft_medido` (prefill, con cabeceras
+  reales derivadas), `perfil_por_arquitectura_qwen4_vs_iter81` y
+  `coste_iter81_plan_a_23_59_s_y_plan_b_1_25_s` (sigue 23 591 / 1 252 ms).
+  El perfil antiguo sobre Qwen4 daría 1 394 / 9 602 ms (×2,11 / ×2,98).
+- **Límites físicos (relectura + literatura, `AUDIT_ITER83`):**
+  - El tráfico ingenuo cuenta `tokens·k/E` (65,03× los bytes físicos de una
+    pasada de expertos). Con `E[D(B)] = E·(1-(1-k/E)^B)`, a B=2081 se tocan los
+    256 expertos casi una vez por pasada; la tasa de 13 517 MB/s es una **tasa
+    efectiva combinada CPU+RAM**, no ancho de banda DRAM (el benchmark
+    sintético mide 22,6–27,5 GB/s y 5 pasadas de ubatch=512 darían solo
+    ~1,04 GB/s de tráfico físico). La cota CPU de 17/41 capas es ~204 GFLOP/s
+    efectivos, plausible para el Xeon E5-2680 v4; con dos mediciones no se
+    separan CPU y RAM (MUT-L4).
+  - La tabla PLE (21,76 GB) lee ~4,53 MB lógicos en 2081 tokens (0,21 % de la
+    tabla), pero el pesimista de filas únicas con fallo de página de 34,8 µs
+    (readahead de llama.cpp) es 1 159 ms (39 % del TTFT); sin readahead
+    (130 µs) sería 4 329 ms. El modelo **no** incluye este término; medir con
+    caché caliente y fría es obligatorio antes de usar el TTFT como promesa.
+  - No se modelan capas híbridas, fallback CPU de conv, splits multi-GPU ni
+    decode; `fits_vram_with_baseline` a 12 GiB queda conservador (`false`
+    aunque el servidor cupo con 12 310 MiB totales).
+- **Evidencia:** `evidence/iter83-qwen4-calibration.log`,
+  `evidence/iter83-sim-cost.log`, `evidence/iter83-gates.log`, tests citados.

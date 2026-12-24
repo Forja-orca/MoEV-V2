@@ -1,0 +1,14 @@
+# iter-83 — gates locales (2026-12-24T06:24:01Z)
+# Toolchain: cargo +1.100.1; CARGO_TARGET_DIR=/d/cargo-target/moev-iter48
+FMT_EXIT=0
+CLIPPY_EXIT=0 (consensus+core+prefill+node, --all-targets --locked, -D warnings -W clippy::pedantic -W clippy::nursery)
+CORE_EXIT=0 (6 passed, 94 filtered: moev-core --lib placement)
+PREFILL_EXIT=0 (42 passed: 27 lib + 15 integracion, --release)
+NODE_EXIT=0 (3 passed, 1 filtered: placement_cli)
+CONSENSUS_RELEASE_EXIT=0 (38 passed en 11 suites; incluye 14 adversarial_negative y 5 properties)
+PYCOMPILE_EXIT=0
+SIM_EXIT=0
+SIM_O_EXIT=0 (python -O: SIM_ITER83_COST_PASS)
+BUILD_EXIT=0 (moev-node release)
+EVIDENCE_ITER83_QWEN4_CALIBRATION_SHA256=a873ea08fce870345a30061963f29eacd03874aee8cb26397a903968fbb9e743
+EVIDENCE_ITER83_SIM_COST_SHA256=9ab538916eceb2479c0729a924b7db398ed0310c768be27ff6ee2cfadc0907e9

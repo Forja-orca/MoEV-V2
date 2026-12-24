@@ -16,11 +16,14 @@ objetivo del prompt del proyecto, sin medición propia todavía).
 |---|---|---|---|---|---|
 | `tiny` | Qwen2.5-0.5B Q2_K | 2 GB | ~300 MB | 20-40 tok/s | llama.cpp upstream |
 | `standard` | Ternary-Bonsai-2-9B Q2_0 | 4-8 GB | 2.56 GB | ~6 tok/s | llama.cpp upstream (b11556+) |
-| `high` | Qwen4-35B-A3B IQ2_S | 16-32 GB + 2-4 GB VRAM | 12-15 GB | ~24-28 tok/s | fork llama.cpp (`qwen4exp`), `--n-cpu-moe` |
+| `high` | Qwen4-35B-A3B (medido: Q3_K_XL + ngram-Q8_0) | 24 GiB VRAM, o 12 GiB VRAM + 16+ GiB RAM (17 capas CPU); IQ2_S sigue PIN_PENDING (B-6) | 40,53 GB (18,77 + 21,76) | 6,35–36,97 tok/s decode; TTFT 2,94 s (24 GiB) / 28,64 s (12 GiB) | llama.cpp LM Studio 2.89.0 CUDA 13, `-ngl`/`-ncmoe`, `--ple` |
 
-Las velocidades de la tabla son la **referencia externa** del prompt iter-20
+Las velocidades de `tiny`/`standard` de la tabla son la **referencia externa** del prompt iter-20
 para nodos reales; las mediciones propias de cada perfil van abajo y son, en
 general, más conservadoras (el sandbox verifica con 2 vCPU y `threads=1`).
+La fila `high` ya usa la medición real de `iter-82`/`iter-83` (`Q3_K_XL` + tabla n-gram
+`Q8_0`), no la referencia externa de 24–28 tok/s; el perfil `IQ2_S` de `bootstrap.sh --model high`
+sigue bloqueado por B-6 y no se descarga sin sha256 completo.
 
 ## Perfil `tiny` — Qwen2.5-0.5B Q2_K (medido en este proyecto)
 
@@ -61,6 +64,12 @@ El perfil que hace MoEV accesible a portátiles de 4-8 GB RAM.
   perfil standard.
 
 ## Perfil `high` — Qwen4-35B-A3B IQ2_S (pin PARCIAL; regla 10: nunca en sandbox)
+
+> **Estado `iter-83`:** este perfil `IQ2_S` (parte 1 pineada, parte 2 ausente)
+> **no** es el que se midió. La medición real usa `Q3_K_XL` (18 772 705 568 B)
+> + la tabla n-gram `Q8_0` (21 760 487 616 B) como `--ple`; ver §«Perfil `high`
+> — Qwen4-35B-A3B medido con tabla PLE en SSD» y `evidence/iter83-qwen4-calibration.log`.
+> `bootstrap.sh --model high` conserva el guard `PENDIENTE_VERIFICAR`.
 
 - Repo base: `Qwen/Qwen4-35B-A3B` — API HF HTTP 200 el 2026-12-12, arch
   `qwen4_moe` (transformers/safetensors).
@@ -144,6 +153,25 @@ presupuestos de memoria conservadores o exactos; el TTFT del perfil (calibrado c
 Qwen3-30B-A3B) no se transfiere a Qwen4; el modelo no predice decode ni SSD/PLE.
 `llama-server` ignora el bloque MTP `blk.40` y manda la conv depthwise de capa 1 a CPU.
 La tabla PLE queda soportada por la CLI y el backend; el rendimiento de SSD no se aisló.
+
+### Perfil Qwen4 calibrado (`iter-83`, `MUT-L3`)
+
+`moev placement` selecciona el perfil `qwen4_iter82` (`cost_profile=qwen4_iter82`)
+cuando la arquitectura empieza por `qwen4`; `CostProfile::iter81_node()` queda intacto
+para Qwen3 y para Plan A/Plan B. Perfil Qwen4: GPU `4 786` mili-TFLOP/s, RAM efectiva
+`13 517` MB/s, contexto CUDA 1,5 GiB y baseline GPU 1 354 MiB.
+
+| Medición real Qwen4 (2081 tok) | Predicho `iter-83` | Medido `iter-82` | Desvío |
+| --- | --- | --- | --- |
+| 24 GiB, `n_cpu_moe=0` | 2 944 ms (`gpu_compute`) | 2 943,68 ms | +0,011 % |
+| 12 GiB, `n_cpu_moe=17`, caché 256 MiB | 28 644 ms (`ram_bandwidth`) | 28 643,39 ms | +0,002 % |
+
+Límites: el perfil es de dos puntos y una máquina; `ram_bandwidth` es una tasa efectiva
+combinada CPU+RAM (el tráfico ingenuo 387,18 GB sobrecuenta 65,03× los 5,95 GB de una
+pasada física; la cota CPU de 17/41 capas es ~204 GFLOP/s efectivos). La PLE SSD no
+entra en el TTFT: en el peor caso de filas únicas y caché fría suma 1,16–4,33 s. No se
+modelan capas híbridas, decode, splits multi-GPU ni fallback de conv; ver `ADR-029`
+addendum `iter-83` y `AUDIT_ITER83.md`.
 
 ## Verificación de requisitos antes de descargar (bootstrap.sh)
 
