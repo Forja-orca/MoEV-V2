@@ -290,3 +290,28 @@ seguro con `-O`; salida normal y `-O`: `SIM_ITER83_COST_PASS`):
   19 047 MiB predichos; 12 GiB 13 625 MiB (`fits=false`, conservador).
 - Evidencia: `evidence/iter83-sim-cost.log`; límites en `AUDIT_ITER83.md §7` y `ADR-029`
   addendum `iter-83`.
+
+## 20. Bonsai en CPU y convergencia de lock (`iter-84`, `MUT-C2`)
+
+Script `scripts/sim_iter84_bonsai_lock.py` (determinista, sin dependencias,
+seguro con `-O`; salida normal y `-O`: `SIM_ITER84_PASS`):
+
+- Memoria de Bonsai Q2_0 (2,38 GiB de pesos + KV 128 KiB/token + 1 GiB de
+  workspace): cota 3,63 / 3,88 / 4,38 / 7,38 GiB para `-c` 2048 / 4096 / 8192 /
+  32768; WS medido 2 680 / 3 048 / 2 897 MiB con 2 / 4 / 8 hilos. El modelo
+  de 4 GB solo cabe con contexto corto y sin contar el SO: 6–8 GB es lo
+  recomendable.
+- Disco: dos copias del modelo = 5,113 GB > umbral viejo de 4 GB; hardlink +
+  umbral 8 GB lo cubre.
+- Banda efectiva de decode (bytes del modelo por token): 4,95 / 8,74 / 12,86 GB/s
+  con 2 / 4 / 8 hilos; prefill: 40,3 / 79,8 / 146,6 GFLOP/s (12 tok) y
+  165,0 GFLOP/s (209 tok, 8 hilos). El prefill escala casi lineal con hilos y
+  es el cuello para prompts largos.
+- Lock HotStuff-2: 56/56 casos de QCs conflictivos a igual altura con vista
+  mayor convergen al padre de la rama nueva (modelo viejo 0/56); 35/35 casos de
+  vista menor/igual dejan el lock intacto; con quórum 3/4, 2 honestos
+  bloqueados + 1 libre + 1 bizantino pasan de 2 votos (halt) a 4 (progreso)
+  tras el QC de vista mayor; invariante de 10 000 QCs: el lock es siempre el
+  de máximo rango `(altura, vista)`.
+- Evidencia: `evidence/iter84-sim-bonsai-lock.log`; límites en
+  `AUDIT_ITER84.md §7` y `ADR-031`.

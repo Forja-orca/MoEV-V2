@@ -225,6 +225,20 @@ pub struct QC {
     pub votes: Vec<Vote>,
 }
 
+/// Bloque bloqueado por `SafeNode` y rango del QC que lo fijó (`MUT-C2`).
+///
+/// HotStuff-2 ordena el lock por la vista del QC: a igual altura, un QC de
+/// vista estrictamente mayor reemplaza al anterior (ADR-031).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockedQC {
+    /// Hash del bloque bloqueado.
+    pub hash: [u8; HASH_LEN],
+    /// Altura del bloque bloqueado.
+    pub height: u64,
+    /// Vista del QC que fijó este lock.
+    pub view: u64,
+}
+
 /// Mensaje de view-change: nueva vista con el `high_qc` arrastrado (§9.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ViewChange {
@@ -362,8 +376,10 @@ pub struct HotStuffState {
     pub commit_rule: CommitRule,
     /// QC más alto visto.
     pub high_qc: Option<QC>,
-    /// Bloque bloqueado (hash, altura) tras el primer QC consecutivo.
-    pub locked: Option<([u8; HASH_LEN], u64)>,
+    /// Bloque bloqueado (`hash`, `height`, `view` del QC que lo fijó) tras
+    /// procesar un QC. A igual altura, un QC de vista mayor reemplaza el lock
+    /// (`MUT-C2`, ADR-031).
+    pub locked: Option<LockedQC>,
     /// Altura del último bloque comprometido (o 0 para génesis).
     pub committed_height: u64,
     /// Alturas comprometidas y su bloque (altura → hash); sin bifurcación.
@@ -556,17 +572,17 @@ impl HotStuffState {
         {
             return Err(ConsensusError::BadHeight);
         }
-        // SafeNode (HotStuff-2, ADR-022): el bloque debe extender el bloque
-        // bloqueado `self.locked` si existe.
-        if let Some((locked_hash, locked_height)) = self.locked {
+        // SafeNode (HotStuff-2, ADR-022/ADR-031): el bloque debe extender el
+        // bloque bloqueado `self.locked` si existe.
+        if let Some(lock) = self.locked {
             let mut cur = parent;
-            while cur.height > locked_height {
+            while cur.height > lock.height {
                 cur = self
                     .blocks
                     .get(&cur.parent)
                     .ok_or(ConsensusError::InvalidProposal)?;
             }
-            if cur.hash() != locked_hash {
+            if cur.height != lock.height || cur.hash() != lock.hash {
                 return Err(ConsensusError::InvalidProposal);
             }
         }
@@ -705,12 +721,16 @@ impl HotStuffState {
         Ok(Some(qc))
     }
 
+    /// Vista del QC (todos sus votos comparten vista tras `verify_qc`).
+    fn qc_view(qc: &QC) -> u64 {
+        qc.votes.first().map_or(0, |v| v.view)
+    }
+
     /// Rango de un QC: `(altura, vista)` (HotStuff-2 ordena por vista; a igual
     /// altura, un QC de vista mayor es el más reciente y debe reemplazar al
     /// anterior para no quedarse anclado a un fork no comprometido).
     fn qc_rank(qc: &QC) -> (u64, u64) {
-        let view = qc.votes.first().map_or(0, |v| v.view);
-        (qc.height, view)
+        (qc.height, Self::qc_view(qc))
     }
 
     /// Adopta `qc` como `high_qc` solo si su rango es estrictamente mayor.
@@ -740,21 +760,35 @@ impl HotStuffState {
         if parent.height.checked_add(1) != Some(block.height) {
             return;
         }
+        let qc_view = Self::qc_view(qc);
         match self.commit_rule {
             CommitRule::OneChain => {
                 if parent.height > self.committed_height {
-                    self.locked = Some((parent.hash(), parent.height));
+                    self.locked = Some(LockedQC {
+                        hash: parent.hash(),
+                        height: parent.height,
+                        view: qc_view,
+                    });
                     self.backfill_committed(parent.hash(), parent.height);
                     self.committed_height = parent.height;
                 }
             }
             CommitRule::TwoChain => {
-                // HotStuff-2 (Malkhi & Nayak 2023, ePrint 2023/397): lock en parent
-                // al ver QC(child); commit en grandparent SOLO si existe QC(parent)
-                // consecutivo.
-                match self.locked {
-                    Some((_, lh)) if lh >= parent.height => {}
-                    _ => self.locked = Some((parent.hash(), parent.height)),
+                // HotStuff-2 (Malkhi & Nayak 2023, ePrint 2023/397; MUT-C2): lock
+                // en parent al ver QC(child). A igual altura, un QC de vista
+                // estrictamente mayor reemplaza el lock para converger al fork
+                // certificado más reciente; commit en grandparent SOLO si existe
+                // QC(parent) consecutivo.
+                let better = self.locked.is_none_or(|lock| {
+                    parent.height > lock.height
+                        || (parent.height == lock.height && qc_view > lock.view)
+                });
+                if better {
+                    self.locked = Some(LockedQC {
+                        hash: parent.hash(),
+                        height: parent.height,
+                        view: qc_view,
+                    });
                 }
                 if self.qcs.contains_key(&parent.hash()) {
                     if let Some(grandparent) = self.blocks.get(&parent.parent).cloned() {

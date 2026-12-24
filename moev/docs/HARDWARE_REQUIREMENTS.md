@@ -15,12 +15,15 @@ objetivo del prompt del proyecto, sin medición propia todavía).
 | Perfil | Modelo | RAM | Disco | Velocidad CPU | Runtime |
 |---|---|---|---|---|---|
 | `tiny` | Qwen2.5-0.5B Q2_K | 2 GB | ~300 MB | 20-40 tok/s | llama.cpp upstream |
-| `standard` | Ternary-Bonsai-2-9B Q2_0 | 4-8 GB | 2.56 GB | ~6 tok/s | llama.cpp upstream (b11556+) |
+| `standard` | Ternary-Bonsai-2-9B Q2_0 | 6-8 GB recomendado (4 GB justo, no probado en 4 GB) | 2,56 GB (bootstrap exige ≥8 GB libres para build + margen) | 1,9–5,6 tok/s decode y 2,3–9,2 tok/s prefill con 2–8 hilos (medido CPU, `iter-84`) | llama.cpp upstream (b11556+) |
 | `high` | Qwen4-35B-A3B (medido: Q3_K_XL + ngram-Q8_0) | 24 GiB VRAM, o 12 GiB VRAM + 16+ GiB RAM (17 capas CPU); IQ2_S sigue PIN_PENDING (B-6) | 40,53 GB (18,77 + 21,76) | 6,35–36,97 tok/s decode; TTFT 2,94 s (24 GiB) / 28,64 s (12 GiB) | llama.cpp LM Studio 2.89.0 CUDA 13, `-ngl`/`-ncmoe`, `--ple` |
 
-Las velocidades de `tiny`/`standard` de la tabla son la **referencia externa** del prompt iter-20
-para nodos reales; las mediciones propias de cada perfil van abajo y son, en
-general, más conservadoras (el sandbox verifica con 2 vCPU y `threads=1`).
+La velocidad de `tiny` es la **referencia externa** del prompt iter-20 (hay medidas
+propias abajo con `threads=1`). La fila `standard` ya usa la **medición real CPU
+de `iter-84`** (`evidence/iter84-bonsai-standard.log`): la referencia externa
+~6 tok/s solo se aproxima con 8 hilos (5,0–5,6); con 4 hilos rinde ~3,4 y con
+2 hilos ~1,9. El prefill CPU es el cuello (`iter-84`) y el working set observado
+es 2,68–3,05 GiB a `-c 2048/4096`, no una promesa de 4 GB de RAM total.
 La fila `high` ya usa la medición real de `iter-82`/`iter-83` (`Q3_K_XL` + tabla n-gram
 `Q8_0`), no la referencia externa de 24–28 tok/s; el perfil `IQ2_S` de `bootstrap.sh --model high`
 sigue bloqueado por B-6 y no se descarga sin sha256 completo.
@@ -40,28 +43,49 @@ Es el modelo de tests/CI y el default de `bootstrap.sh`. Mediciones reales:
 - Fichero: `qwen2.5-0.5b-instruct-q2_k.gguf`, sha256 pineado `9ee36184…`
   (bootstrap.sh P5 lo verifica en cada ejecución).
 
-## Perfil `standard` — Ternary-Bonsai-2-9B Q2_0 (HF-verificado; NO ejecutado, B-4)
+## Perfil `standard` — Ternary-Bonsai-2-9B Q2_0 (medido en CPU, `iter-84`; B-4 parcial)
 
-El perfil que hace MoEV accesible a portátiles de 4-8 GB RAM.
+El perfil que hace MoEV accesible a portátiles de 6-8 GB RAM (4 GB justo, no
+probado en un equipo de 4 GB real).
 
 - Repo: `prism-ml/Ternary-Bonsai-2-9B-gguf` — API HF HTTP 200 el 2026-12-12
-  (2.451.420 descargas; tags: gguf, ternary, 2-bit, llama-cpp; base
-  `Qwen/Qwen3.5-9B`; licencia apache-2.0).
-- Fichero: `Ternary-Bonsai-2-9B-Q2_0.gguf`, **2.556.640.128 bytes = 2,56 GB**
-  (coincide con la cifra del prompt iter-20).
-- sha256 OFICIAL, tomado del `SHA256SUMS` publicado por el propio repo (el pin
-  de `bootstrap.sh --model standard` lo verifica antes de usar el modelo):
-  `1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d`
-- Runtime: llama.cpp **upstream** b11556+ (referencia externa del prompt;
-  regla 3 de iter-20: NO usar PTQ1_0, que requiere fork de PrismML — el repo
-  lo publica pero queda fuera del perfil).
-- Ejecución: **PENDIENTE** — BLOQUEO EXTERNO B-4: el sandbox tiene 3,9 Gi de
-  RAM (< 6 GB exigidos por la regla del prompt) y no se descargó
-  (evidence/T4-bonsai-carga.log, con df/free medidos). Los ~6 tok/s de la
-  tabla son referencia externa.
-- Nota del repo: publica además `DFlash2-Q8_0` (modelo draft para decodificación
-  especulativa) y `mmproj-*` (visión); son integraciones futuras, no parte del
-  perfil standard.
+  (tags: gguf, ternary, 2-bit, llama-cpp; base `Qwen/Qwen3.5-9B`; Apache-2.0;
+  modelo oficial: ~8,95B parámetros de lenguaje, 32 bloques, atención híbrida
+  3:1, contexto máximo 262.144 tok). Ficha: <https://docs.prismml.com/models/bonsai-2-9b>.
+- Fichero: `Ternary-Bonsai-2-9B-Q2_0.gguf`, **2.556.640.128 bytes = 2,56 GB**.
+- sha256 verificado en la descarga real `iter-84` (coincide con `SHA256SUMS` y
+  con `bootstrap.sh --model standard`):
+  `1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d`.
+- Runtime: llama.cpp **upstream** b11556+ (Q2_0 upstream; la fusión de soporte
+  Bonsai 2 es ggml-org/llama.cpp#29600, 2026-10-11; el pin 7de1119 de bootstrap
+  es del 2026-12-10, posterior). NO usar PTQ1_0 en el perfil upstream: requiere
+  binarios PrismML.
+- **Medición real `iter-84`** (host 2× Xeon E5-2680 v4, 28 núcleos/56 hilos,
+  223,9 GiB RAM; llama.cpp avx2 2.89.0 de LM Studio, `-ngl 0`; fichero con
+  sha256 verificado; `evidence/iter84-bonsai-standard.log`):
+
+| Hilos | Contexto | Carga | Prefill | Decode | Working set |
+|---|---|---|---|---|---|
+| 2 | `-c 2048` | — | 2,25 tok/s | 1,94 tok/s | 2 680 MiB |
+| 4 | `-c 4096` | 4,7 s | 4,2–4,6 tok/s | 3,38–3,46 tok/s | 3 048 MiB |
+| 8 | `-c 4096` | 4,6 s | 8,2–9,2 tok/s | 5,03–5,55 tok/s | 2 897 MiB |
+
+  Chat corto real con 8 hilos (`enable_thinking=false`): TTFT 2,82 s para 25
+  tokens, 31 tokens en 5,42 s y respuesta correcta en español. Determinismo de
+  texto 2/2 con `temperature=0`, `seed=42` en `/completion`.
+- **Thinking por defecto:** sin `chat_template_kwargs:{enable_thinking:false}`
+  el modelo gasta el presupuesto en `reasoning_content`; con `max_tokens=64`
+  devolvió `finish_reason=length` y `content` vacío. Para uso diario en CPU
+  modesta, desactivar thinking o dar un `max_tokens` amplio.
+- **Límite de prefill:** ~9 tok/s a 8 hilos implica ~2 min para 1 000 tokens de
+  prompt; no es apto para contexto largo en CPU modesta. Usar `-c 4096` (no
+  `-c 0`, que reserva el contexto de 262K y agota memoria).
+- **Estado B-4 (`iter-84`): parcial.** Se descargó y verificó el GGUF, se cargó
+  y se midió en CPU real; **falta** probarlo en un equipo de 4-6 GB RAM real y
+  ejecutar el gate FFI `BONSAI_FFI_STANDARD_PASS` (requiere el build-static del
+  pin Linux; no se ejecutó en este host Windows). No se afirma que 4 GB basten.
+- Nota del repo: publica además `DFlash2-Q8_0` (draft especulativo) y
+  `mmproj-*` (visión); integraciones futuras, fuera del perfil standard.
 
 ## Perfil `high` — Qwen4-35B-A3B IQ2_S (pin PARCIAL; regla 10: nunca en sandbox)
 

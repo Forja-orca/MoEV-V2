@@ -48,7 +48,7 @@ sección 8.
 | Si tu máquina tiene… | Perfil | Modelo que descarga |
 |---|---|---|
 | 2-4 GB RAM | `tiny` | Qwen2.5-0.5B Q2_K (~300 MB) — tests/CI |
-| 4-8 GB RAM | `standard` | Ternary-Bonsai-2-9B Q2_0 (2,56 GB) |
+| 6-8 GB RAM (4 GB justo, no probado) | `standard` | Ternary-Bonsai-2-9B Q2_0 (2,56 GB; medido CPU `iter-84`: 1,9–5,6 tok/s decode, prefill lento) |
 | 24 GiB VRAM, o 12 GiB VRAM + 16+ GB RAM | `high` | Qwen4-35B-A3B medido: Q3_K_XL (18,77 GB) + ngram-Q8_0 (21,76 GB) vía `--ple`; IQ2_S sigue PIN_PENDING (B-6) |
 
 ```bash
@@ -58,9 +58,12 @@ bash bootstrap.sh --model high --dry-run       # mostrará pin PENDIENTE_VERIFIC
 ```
 
 Sin `--model`, el default es `tiny`. Antes de descargar, bootstrap comprueba
-disco y RAM contra el umbral del perfil y aborta con el dato medido si no
-llega (misma regla que produjo el bloqueo B-4 en el sandbox — ver
-`docs/HARDWARE_REQUIREMENTS.md` y `BLOQUEOS_EXTERNOS.md`).
+RAM y disco libre **en la caché y en el repo** contra el umbral del perfil
+(`tiny` ≥6 GB, `standard` ≥8 GB, `high` ≥32 GB) y aborta con el dato medido
+si no llega. El modelo se enlaza por hardlink desde la caché a `models/` para
+no duplicar los 2,56 GB cuando caché y repo comparten filesystem (con
+dos copias harían falta 5,11 GB solo de modelo). Ver
+`docs/HARDWARE_REQUIREMENTS.md` y `BLOQUEOS_EXTERNOS.md`.
 
 ## 2 · Instalar (reconstrucción determinista)
 
@@ -76,6 +79,33 @@ bash bootstrap.sh --model standard    # ~10 min en 2 vCPU para tiny + descarga d
   qemu-xtensa + libslirp (solo para firmware), cargo-fuzz/audit/cyclonedx.
 - La tabla final `bootstrap-artifacts-*.txt` es el registro de hashes: dos
   ejecuciones limpias producen los mismos hashes.
+
+### Perfil `standard` en CPU (medido `iter-84`, B-4 parcial)
+
+Arranque mínimo recomendado en un equipo sin GPU (deja `-c` explícito para no
+reservar el contexto de 262K del modelo):
+
+```bash
+llama-server -m models/Ternary-Bonsai-2-9B-Q2_0.gguf -c 4096 -t 8 -tb 8 -ngl 0 \
+  --no-webui --host 127.0.0.1 --port 8080
+```
+
+- Medido en 2× Xeon E5-2680 v4 con llama.cpp avx2 2.89.0
+  (`evidence/iter84-bonsai-standard.log`): 8 hilos → 5,0–5,6 tok/s decode y
+  8,2–9,2 tok/s prefill; 4 hilos → ~3,4 tok/s; 2 hilos → ~1,9 tok/s. Working
+  set 2,68–3,05 GiB; carga 4,6–4,7 s. La referencia ~6 tok/s solo se roza con
+  8 hilos.
+- Para respuestas directas en CPU modesta, pide `chat_template_kwargs`
+  `{"enable_thinking": false}`: por defecto el modelo piensa y un
+  `max_tokens` corto puede devolver `content` vacío (`finish_reason=length`).
+  Con thinking desactivado, un chat corto de 31 tokens respondió en ~5,4 s a
+  5,5 tok/s (TTFT 2,8 s).
+- Prompts largos son caros en CPU (~9 tok/s de prefill a 8 hilos: 1 000 tokens
+  ≈ 2 min). Para documentos largos usar un perfil con GPU (`high`) o un nodo
+  remoto; no prometer chat de contexto largo en un portátil sin GPU.
+- B-4 sigue **parcial**: falta validar en un portátil real de 4-6 GB RAM y
+  correr `bash tests/acceptance/real-hardware.sh --model standard` (gate FFI
+  `BONSAI_FFI_STANDARD_PASS`).
 
 ## 3 · Verificar integridad (si vienes del paquete del portal)
 

@@ -1,0 +1,11 @@
+ITER84 LOCAL GATES — 2026-12-24 (host Windows, Git Bash; toolchain cargo +1.100.1; CARGO_TARGET_DIR=/d/cargo-target/moev-iter48)
+cargo +1.100.1 fmt --check -> FMT=0
+cargo +1.100.1 clippy --locked -p moev-consensus --all-targets -- -D warnings -W clippy::pedantic -W clippy::nursery -> CLIPPY=0
+cargo +1.100.1 test --locked -p moev-consensus --release -> CONSENSUS=0 (41 passed, 0 failed; 11 suites de integración + lib + doctests = 13 bloques)
+  suites: adversarial_negative.rs, chaos_30pct_byzantine.rs, chaos_consensus.rs, coordinator_role.rs, hotstuff2_two_chain.rs, hotstuff_ledger_red.rs, iss5_block_sync.rs, iter49_gc.rs, pentest_consensus.rs, pr_j_hardening.rs, properties.rs
+python -m py_compile scripts/sim_iter84_bonsai_lock.py -> PYCOMPILE=0
+python scripts/sim_iter84_bonsai_lock.py -> SIM=0 (SIM_ITER84_PASS)
+python -O scripts/sim_iter84_bonsai_lock.py -> SIM_O=0 (SIM_ITER84_PASS)
+bash -n bootstrap.sh && bash -n tests/acceptance/real-hardware.sh -> BASH_N=0
+cargo +1.100.1 build --locked --release --workspace -> BUILD=0
+Notas: los gates de CI (gates, consensus, Windows MSVC, Miri, aarch64 QEMU, cargo-audit) se registran en LEDGER.md al mergear los PR.

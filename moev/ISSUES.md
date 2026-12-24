@@ -151,7 +151,7 @@ y el consenso queda SIN PROGRESO hasta que exista sincronización de bloques.
   SHA256SUMS del repo HF: `1f884aa5…`, 2,56 GB) pero el sandbox NO puede
   cargar el modelo: RAM 3,9 Gi < 6 GB (BLOQUEOS_EXTERNOS.md B-4,
   evidence/T4-bonsai-carga.log). El modelo no se descargó.
-- **Cerrado en iter-22 T2**: el wiring existe como código del motor —
+- **Cerrado en iter-22 T2 (gate de hardware B-4 parcial en `iter-84`)**: el wiring existe como código del motor —
   `crates/moev-ffi/src/bonsai.rs` (`BonsaiModel`, feature `bonsai = ["llama"]`):
   reutiliza la ruta FFI bit a bit de `QwenModel` contra el pin UPSTREAM de
   llama.cpp `7de1119…` (Q2_0; NO PTQ1_0/fork PrismML), implementa el trait
@@ -243,12 +243,10 @@ y el consenso queda SIN PROGRESO hasta que exista sincronización de bloques.
   en `tests/rotation_iss8b_mbb.rs`: MBB pierde 0 en 200/200 handoffs
   Poisson (λ=10.000 rec/s); BBM pierde ≈λ·H en 200/200; solape con dedup
   idempotente `(epoch, seq)`; pico de cola bajo la cota de Lyapunov.
-- **Pendiente known (iter-32)**: `docs/HANDOFF_CONTRACT.md` §8.1 — la
-  sección que codifica el solape OBLIGATORIO está referenciada por
-  `docs/ROTACION_FRACTAL.md` pero NO viaja en ningún paquete local
-  (bundle git ni zips del operador). Recuperar o reescribir en iteración
-  propia; el código ya implementa la política (§8.1 describiría lo que
-  `MbbPlan::validate()` + `EpochSeqGuard` ya hacen).
+- **Resuelto (verificado `iter-84`)**: `docs/HANDOFF_CONTRACT.md` §8.1
+  («Continuidad del servicio: ventana make-before-break (W = 2 s)») ya existe
+  en el árbol y describe exactamente la política de `MbbPlan::validate()` +
+  `EpochSeqGuard`; se retira el pendiente conocido de `iter-32`.
 - **Bloqueo resuelto**: rustup + toolchain 1.100.1 reconstruidos vía
   bootstrap P1 (idempotente); moev-ffi compila sin enlazar llama.cpp sin la
   feature `llama` (degradación honesta, sin modelo real NO se afirma nada).

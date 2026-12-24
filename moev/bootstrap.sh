@@ -65,7 +65,7 @@ fetch() { # fetch <url> <dest> <sha256>
 step() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"; }
 die()  { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] FATAL: $*" >&2; exit 1; }
 ram_gb()      { awk '/^MemTotal:/{printf "%.1f", $2/1048576}' /proc/meminfo; }
-disco_gb()    { df -PB1 "$CACHE" | awk 'NR==2{printf "%.1f", $4/1073741824}'; }
+disco_gb()    { df -PB1 "${1:-$CACHE}" | awk 'NR==2{printf "%.1f", $4/1073741824}'; }
 recursa_ok()  { awk -v v="$1" -v m="$2" 'BEGIN{print (v<m)?1:0}'; }
 
 # ── Perfiles de modelo (iter-20 T6) ──────────────────────────────────────────
@@ -114,7 +114,8 @@ case "$PERFIL" in
         MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf"
         MODEL_SHA="9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8"
         MODEL_SIZE_TXT="~330 MB"
-        RAM_MIN_GB=2; DISCO_MIN_GB=1 ;;
+        # Disco: modelo + build compartido/estático de llama.cpp + margen.
+        RAM_MIN_GB=2; DISCO_MIN_GB=6 ;;
     standard)
         # Pin OFICIAL: SHA256SUMS del repo prism-ml/Ternary-Bonsai-2-9B-gguf,
         # verificado por API HF sin descargar (iter-20 T4; base Qwen3.5-9B).
@@ -122,7 +123,9 @@ case "$PERFIL" in
         MODEL_URL="https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/main/Ternary-Bonsai-2-9B-Q2_0.gguf"
         MODEL_SHA="1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d"
         MODEL_SIZE_TXT="2,56 GB (2.556.640.128 B)"
-        RAM_MIN_GB=6; DISCO_MIN_GB=4 ;;
+        # Disco: 2,56 GB de modelo (hardlink, una copia) + build de llama.cpp +
+        # margen; con 4 GB el P5 antiguo fallaba al copiar cache→models.
+        RAM_MIN_GB=6; DISCO_MIN_GB=8 ;;
     high)
         # iter-21 T3 (B-6): el repo PÚBLICO ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF
         # (API 200) publica el IQ2_S en 2 partes pero SOLO la parte 1 existe
@@ -134,7 +137,7 @@ case "$PERFIL" in
         MODEL_URL="https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf"
         MODEL_SHA="PENDIENTE_VERIFICAR (parte 1: d7d93422…; parte 2: NO publicada)"
         MODEL_SIZE_TXT="~15 GB en 2 partes (solo la 1 publicada)"
-        RAM_MIN_GB=16; DISCO_MIN_GB=15 ;;
+        RAM_MIN_GB=16; DISCO_MIN_GB=32 ;;
     *)
         # rol coordinator: sin modelo (ADR-016 — el nodo no ejecuta forward)
         if [ "$COOR" = 1 ]; then
@@ -150,11 +153,12 @@ esac
 
 # ── --dry-run: plan COMPLETO sin descargar ni instalar nada (iter-20 T6) ─────
 if [ "$DRY_RUN" = 1 ]; then
-    RAM_H=$(ram_gb); DISCO_H=$(disco_gb)
+    RAM_H=$(ram_gb); DISCO_H=$(disco_gb "$CACHE"); DISCO_REPO_H=$(disco_gb .)
     RAM_VERDICTO="OK"
     [ "$(recursa_ok "$RAM_H" "$RAM_MIN_GB")" = 1 ] && RAM_VERDICTO="NO CUMPLE (BLOQUEO B-4)"
     DISCO_VERDICTO="OK"
-    [ "$(recursa_ok "$DISCO_H" "$DISCO_MIN_GB")" = 1 ] && DISCO_VERDICTO="NO CUMPLE"
+    [ "$(recursa_ok "$DISCO_H" "$DISCO_MIN_GB")" = 1 ] && DISCO_VERDICTO="NO CUMPLE (cache)"
+    [ "$(recursa_ok "$DISCO_REPO_H" "$DISCO_MIN_GB")" = 1 ] && DISCO_VERDICTO="NO CUMPLE (destino models/)"
     cat <<FIN
 == MOEV BOOTSTRAP PLAN (dry-run — nada se descarga ni instala) ==
 rol:         $ROL$([ "$COOR" = 1 ] && echo " (sin modelo: DHT+HotStuff+KV+verificación de receipts, ADR-016)")$([ "$FED" = 1 ] && echo " (cluster v1 completo + gateway de handoff + directorio estático — ADR-018, HANDOFF_CONTRACT.md §12/§15)")
@@ -163,7 +167,7 @@ modelo:      $MODEL_NAME ($MODEL_SIZE_TXT)
 url:         $MODEL_URL
 sha256:      $MODEL_SHA
 directorio:  $([ "$FED" = 1 ] && echo "peers: $PEERS ($N_PEERS clusters) → .moev-directorio-peers" || echo "n/a (rol sin gateway)")
-requisitos:  RAM >= ${RAM_MIN_GB} GB (equipo: ${RAM_H} GB → $RAM_VERDICTO) · disco >= ${DISCO_MIN_GB} GB libres (equipo: ${DISCO_H} GB → $DISCO_VERDICTO)
+requisitos:  RAM >= ${RAM_MIN_GB} GB (equipo: ${RAM_H} GB → $RAM_VERDICTO) · disco >= ${DISCO_MIN_GB} GB libres (equipo: cache ${DISCO_H} GB / repo ${DISCO_REPO_H} GB → $DISCO_VERDICTO)
 pasos:       P0 deps · P1 toolchain ${RUST_VERSION}+miri · P2 cosign 2.4.1 · P3 llama.cpp ${LLAMA_COMMIT:0:7} · P3b estático FFI · P4 cargo tools · P5 DESCARGA DEL MODELO (aquí, tras verificar recursos) · P6 qemu-xtensa+libslirp · P7 tabla de hashes$([ "$COOR" = 1 ] && echo "  (rol coordinator: P3/P3b/P5/P6 se saltan)")$([ "$FED" = 1 ] && echo "  (rol federated: P3/P3b/P5/P6 se saltan + P-f directorio estático)")
 nota:        la verificación de recursos se repite EN P5 justo antes de la descarga real.
 FIN
@@ -271,22 +275,30 @@ step "P5 modelo del perfil '$PERFIL': $MODEL_NAME (sha256 ${MODEL_SHA:0:16}…)"
 if [ "$MODEL_SHA" = "PENDIENTE_VERIFICAR" ]; then
     die "perfil 'high' sin sha256 verificado: NO se descarga nada sin pin (los repos -GGUF devuelven 401 anónimamente; docs/HARDWARE_REQUIREMENTS.md)"
 fi
-RAM_GB=$(ram_gb); DISCO_GB=$(disco_gb)
+RAM_GB=$(ram_gb); DISCO_GB=$(disco_gb "$CACHE"); DISCO_REPO_GB=$(disco_gb .)
 if [ "$(recursa_ok "$RAM_GB" "$RAM_MIN_GB")" = 1 ]; then
     die "B-4: RAM ${RAM_GB} GB < ${RAM_MIN_GB} GB exigidos por el perfil '$PERFIL' — NO se descarga (regla iter-20 T4; ver BLOQUEOS_EXTERNOS.md)"
 fi
 if [ "$(recursa_ok "$DISCO_GB" "$DISCO_MIN_GB")" = 1 ]; then
-    die "disco libre ${DISCO_GB} GB < ${DISCO_MIN_GB} GB exigidos por el perfil '$PERFIL' — NO se descarga"
+    die "disco libre en cache ${DISCO_GB} GB < ${DISCO_MIN_GB} GB exigidos por el perfil '$PERFIL' — NO se descarga"
 fi
-echo "PASS recursos: RAM ${RAM_GB} GB (>= ${RAM_MIN_GB}) · disco ${DISCO_GB} GB libres (>= ${DISCO_MIN_GB})"
+if [ "$(recursa_ok "$DISCO_REPO_GB" "$DISCO_MIN_GB")" = 1 ]; then
+    die "disco libre en repo ${DISCO_REPO_GB} GB < ${DISCO_MIN_GB} GB exigidos por el perfil '$PERFIL' — NO se descarga"
+fi
+echo "PASS recursos: RAM ${RAM_GB} GB (>= ${RAM_MIN_GB}) · disco cache ${DISCO_GB} GB / repo ${DISCO_REPO_GB} GB (>= ${DISCO_MIN_GB})"
 MODEL_FILE="$CACHE/models/$MODEL_NAME"
 fetch "$MODEL_URL" "$MODEL_FILE" "$MODEL_SHA" || die "modelo"
 mkdir -p models
 if [ -f "models/$MODEL_NAME" ] && echo "$MODEL_SHA  models/$MODEL_NAME" | sha256sum -c --status 2>/dev/null; then
     echo "SKIP modelo en models/ ya verificado"
 else
-    cp "$MODEL_FILE" "models/$MODEL_NAME" || die "copia modelo"
-    echo "PASS modelo copiado a models/"
+    rm -f "models/$MODEL_NAME"
+    if ln "$MODEL_FILE" "models/$MODEL_NAME" 2>/dev/null; then
+        echo "PASS modelo enlazado a models/ (hardlink: una sola copia en disco)"
+    else
+        cp "$MODEL_FILE" "models/$MODEL_NAME" || die "copia modelo (cache y repo en filesystems distintos)"
+        echo "PASS modelo copiado a models/ (filesystems distintos: 2 copias)"
+    fi
 fi
 fi
 

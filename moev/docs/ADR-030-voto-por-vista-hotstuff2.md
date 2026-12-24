@@ -38,8 +38,11 @@
   - **Límite residual (`MUT-C2`):** `locked` sigue indexado por `(hash, altura)`
     y no guarda la vista del QC que lo fijó; con QCs conflictivos a la misma
     altura cuyos padres difieran, la poda de `locked` puede rechazar la cadena
-    del QC de vista mayor. No aparece en los tests de caos actuales; se planea
-    `locked_rank` explícito y una propiedad de convergencia de forks.
+    del QC de vista mayor.
+  - **Actualización `iter-84`:** `MUT-C2` se cierra en [`ADR-031`](ADR-031-lock-rank-hotstuff2.md)
+    con `LockedQC { hash, height, view }`, reemplazo del lock a igual altura
+    por vista estrictamente mayor, tests de convergencia y propiedad de 256
+    casos.
 - **Evidencia:** `crates/moev-consensus/src/lib.rs`,
   `crates/moev-consensus/tests/adversarial_negative.rs`,
   `evidence/iter83-gates.log`; fuentes en `docs/AUDIT_ITER83.md §2`.

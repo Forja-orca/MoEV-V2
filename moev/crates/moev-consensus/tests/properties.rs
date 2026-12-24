@@ -7,7 +7,9 @@
 //! commit, contigüidad, view-change y checkpoints. ≥1000 casos, semilla fija,
 //! reducción a 16 bajo Miri (S-35).
 
-use moev_consensus::{Block, ConsensusConfig, HotStuffState, NodeId, CHECKPOINT_INTERVAL};
+use moev_consensus::{
+    Block, ConsensusConfig, HotStuffState, NodeId, Vote, CHECKPOINT_INTERVAL, HASH_LEN, QC,
+};
 use proptest::prelude::*;
 use std::collections::BTreeMap;
 
@@ -255,5 +257,95 @@ proptest! {
             Err(moev_consensus::ConsensusError::Config) => prop_assert_ne!(n, 3 * f + 1),
             Err(_) => prop_assert!(false, "error inesperado"),
         }
+    }
+}
+
+// iter-84 (`MUT-C2`, ADR-031): propiedad de convergencia de forks. Con dos
+// QCs conflictivos a la misma altura cuyos padres difieren y vista nueva
+// estrictamente mayor que la del lock, el lock converge a la rama del QC más
+// reciente y la propuesta hija pasa SafeNode. 256 casos, semilla fija.
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(PROP_SEED),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn prop_convergencia_forks_misma_altura(
+        v_lock in 0u64..8u64,
+        delta in 1u64..8u64,
+        semilla in any::<u8>(),
+    ) {
+        let cfg = ConsensusConfig { n: 4, f: 1 };
+        let (keys, pks) = committee(cfg.n);
+        let mut st = HotStuffState::new(cfg, pks, NodeId(0), keys[0].clone())
+            .expect("config");
+        let genesis = st.install_genesis([semilla; 32]);
+        let qc_en = |block: [u8; HASH_LEN], height: u64, view: u64| QC {
+            block,
+            height,
+            votes: (0..3_usize)
+                .map(|i| {
+                    Vote::sign_in_view(
+                        &block,
+                        height,
+                        view,
+                        NodeId(i as u64),
+                        &keys[i],
+                    )
+                })
+                .collect(),
+        };
+        let hash_de = |etiqueta: u8| -> [u8; HASH_LEN] {
+            *blake3::hash(&[semilla, etiqueta]).as_bytes()
+        };
+        let a1 = Block {
+            height: 1,
+            parent: genesis,
+            payload_hash: hash_de(1),
+            proposer: NodeId(0),
+        };
+        let a2 = Block {
+            height: 2,
+            parent: a1.hash(),
+            payload_hash: hash_de(2),
+            proposer: NodeId(0),
+        };
+        let (a1h, a2h) = (a1.hash(), a2.hash());
+        st.blocks.insert(a1h, a1.clone());
+        st.blocks.insert(a2h, a2.clone());
+        st.on_qc(&qc_en(a1h, 1, v_lock)).expect("QC A1");
+        st.on_qc(&qc_en(a2h, 2, v_lock)).expect("QC A2");
+        prop_assert_eq!(st.locked.map(|l| (l.hash, l.height, l.view)), Some((a1h, 1, v_lock)));
+
+        let b1 = Block {
+            height: 1,
+            parent: genesis,
+            payload_hash: hash_de(3),
+            proposer: NodeId(1),
+        };
+        let b2 = Block {
+            height: 2,
+            parent: b1.hash(),
+            payload_hash: hash_de(4),
+            proposer: NodeId(1),
+        };
+        let (b1h, b2h) = (b1.hash(), b2.hash());
+        st.blocks.insert(b1h, b1);
+        st.blocks.insert(b2h, b2);
+        let v_nueva = v_lock + delta;
+        st.on_qc(&qc_en(b2h, 2, v_nueva)).expect("QC B2 vista mayor");
+        prop_assert_eq!(
+            st.locked.map(|l| (l.hash, l.height, l.view)),
+            Some((b1h, 1, v_nueva))
+        );
+        let b3 = Block {
+            height: 3,
+            parent: b2h,
+            payload_hash: hash_de(5),
+            proposer: NodeId(1),
+        };
+        prop_assert!(st.on_proposal(&b3).is_ok(), "B3 debe pasar SafeNode tras converger el lock");
     }
 }
