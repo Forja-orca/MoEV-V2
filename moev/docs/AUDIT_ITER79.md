@@ -194,8 +194,14 @@ Resultados observados en local:
   y `SIM_O_EXIT=0` (`SIMULATE_UNTRUSTED_WORLD_PASS` en 17 dominios normal y
   `-O`).
 
-CI remoto: pendiente de ejecución del PR de esta iteración; el run y el merge
-se registran en `LEDGER.md` tras el merge.
+CI remoto: PR [#51](https://github.com/Forja-orca/MoEV-V2/pull/51), run
+`51475716964` **6/6 `success`** (gates, consensus, Windows MSVC, Miri,
+aarch64 QEMU, cargo-audit); merge squash `ecaaf2f` en `main`. El PR de
+documentación posterior registra este run y el merge en `LEDGER.md`.
+
+CI remoto del PR de documentación (`iter-79-docs-ledger`): run
+`51477995642` **6/6 `success`**; merge squash `main` registrado en
+`progress.md` de la raíz del workspace.
 
 No verificado en esta máquina: verificación de correctness con pesos
 reales/GPU, loop 24 h, WAN >2 máquinas, TEE real.
