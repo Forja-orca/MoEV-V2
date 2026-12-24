@@ -268,10 +268,14 @@ fn block_index(name: &str) -> Option<usize> {
 pub fn summarize_model(headers: &[GgufHeader]) -> Result<ModelSummary, PlanError> {
     let primary = headers
         .iter()
-        .find(|h| h.split.is_none_or(|s| s.no == 0))
-        .or_else(|| headers.first())
+        .find(|h| !h.architecture.is_empty() && h.split.is_none_or(|s| s.no == 0))
+        .or_else(|| headers.iter().find(|h| !h.architecture.is_empty()))
         .ok_or(PlanError::EmptyModel)?;
     for h in headers {
+        // Shard secundario solo-PLE: sin arquitectura ni block_count propios.
+        if h.architecture.is_empty() && h.block_count == 0 {
+            continue;
+        }
         if h.architecture != primary.architecture || h.block_count != primary.block_count {
             return Err(PlanError::Inconsistent(
                 "shards con arquitectura o block_count distintos",
@@ -1046,7 +1050,7 @@ mod tests {
                 tensors_count: 9,
             }),
         };
-        let s = summarize_model(&[h]).expect("resumen");
+        let s = summarize_model(std::slice::from_ref(&h)).expect("resumen");
         assert_eq!(s.block_count, 2);
         assert_eq!(s.moe_layers, 1);
         assert_eq!(s.per_layer_routed, vec![150, 0]);
@@ -1058,6 +1062,31 @@ mod tests {
         assert_eq!(s.split_seen, 1);
         assert_eq!(s.tensors_seen, 8);
         assert_eq!(s.tensors_expected, 9);
+        // Con un shard secundario PLE (sin arquitectura/block_count) el split se completa.
+        let mut ple_shard = h.clone();
+        ple_shard.architecture = String::new();
+        ple_shard.name = "ple-shard".into();
+        ple_shard.block_count = 0;
+        ple_shard.expert_count = 0;
+        ple_shard.expert_used_count = 0;
+        ple_shard.tensors = vec![tensor(
+            "per_layer_token_embd.weight",
+            vec![128, 160_003_584],
+            8,
+            21_760_487_616,
+        )];
+        ple_shard.split = Some(GgufSplit {
+            no: 1,
+            count: 2,
+            tensors_count: 9,
+        });
+        let full = summarize_model(&[h, ple_shard]).expect("primario + PLE");
+        assert_eq!(full.tensors_seen, 9);
+        assert_eq!(full.tensors_expected, 9);
+        assert_eq!(full.split_seen, 2);
+        assert_eq!(full.ple_table_bytes, 21_760_487_616);
+        assert_eq!(full.architecture, "qwen4exp");
+        assert_eq!(full.block_count, 2);
         // Activos: dense 2 + routed 2×8/256 (0) + output 1 = 3.
         assert_eq!(s.active_params, 3);
         // 2 bloques, 1 capa de atención completa (la 2.ª es recurrente) × 2 kv × 512 × 2 B.

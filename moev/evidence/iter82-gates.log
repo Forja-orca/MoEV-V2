@@ -7,14 +7,14 @@ CLIPPY_EXIT=0
 $ cargo +1.100.1 test -p moev-core placement:: --lib --locked
 CORE_EXIT=0  # 4 passed, 0 failed (94 filtered)
 $ cargo +1.100.1 test -p moev-prefill --lib --locked
-PREFILL_DEBUG_EXIT=0  # 25 passed, 0 failed (incluye 2 tests de coste y el de metadatos con signo)
+PREFILL_DEBUG_EXIT=0  # 26 passed, 0 failed (coste x2, metadatos con signo, shard PLE sin arquitectura)
 $ cargo +1.100.1 test -p moev-node placement_cli --lib --locked
 NODE_EXIT=0  # 3 passed, 0 failed (1 filtered)
 $ cargo +1.100.1 test -p moev-prefill --lib --locked --release
-PREFILL_RELEASE_EXIT=0  # 25 passed, 0 failed
+PREFILL_RELEASE_EXIT=0  # 26 passed, 0 failed
 $ python -m py_compile scripts/bench_ram_bw.py scripts/measure_placement_llamaserver.py scripts/sim_iter81_b_adaptive.py
 PYCOMPILE_EXIT=0
-# Resumen de salidas:
+# Resumen de salidas (exit codes):
 FMT_EXIT=0
 CLIPPY_EXIT=0
 CORE_EXIT=0

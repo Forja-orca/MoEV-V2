@@ -17,7 +17,8 @@ iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 - `moev-prefill::placement`: `ModelSummary.active_params`, `mmap_weights_bytes()`, `cost_inputs()`; la CLI `moev placement` añade `--prompt-tokens` (default 512), lee la cabecera de `--ple` y emite TTFT, cuello, VRAM/RAM con sobrecoste y KV.
 - `moev-prefill::gguf`: lee metadatos enteros con signo (i8/i16/i32/i64); `split.tensors.count` i32 de Qwen4 ya no se pierde → Qwen4 parte 1/2 falla con `IncompleteSplit` (911/912) y no con `MissingPleTable`.
 - Resultado contra `iter-81`: TTFT A 23 591 ms (medido 23 590,9), B 1 252 ms (medido 1 252,3); B VRAM+baseline 20 426 vs 20 209 MiB (+1,1 % PASS), RAM+sobrecoste 19 637 vs 19 901 MiB (−1,3 % PASS); A conservador (+16,8 % VRAM, +108 % RAM). Benchmark de RAM (`scripts/bench_ram_bw.py`): 17,11 GB/s (`sum` 28 hilos), 22,62–27,45 GB/s (`dot`); tasa efectiva del modelo 40,323 GB/s (`S-79`).
-- Evidencia: `evidence/iter82-cost-model.log`, `evidence/iter82-ram-bw.log`; docs `ADR-029`, `AUDIT_ITER82.md`, `S-78..S-83`, `OPERATOR_GUIDE §7ter`.
+- Shard PLE secundario: `read_gguf_header` admite `split.no > 0` sin `general.architecture` ni `block_count` (cabecera real de `ngram-Q8_0`: 1 tensor `per_layer_token_embd.weight` `[128,160003584]`); test sintético y plan Qwen4 con la cabecera real (`ttft_ms=1394`, `kv_total_mib=160` a 8192).
+- Evidencia: `evidence/iter82-cost-model.log`, `evidence/iter82-ram-bw.log`, `evidence/iter82-gates.log`; docs `ADR-029`, `AUDIT_ITER82.md`, `S-78..S-83`, `OPERATOR_GUIDE §7ter`.
 
 ## [iter-81] — `MUT-L2` (b adaptativo con alpha EMA) y medición real de `PLAN1` con CUDA — 2026-12-24
 

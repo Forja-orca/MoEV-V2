@@ -24,6 +24,7 @@
 | 6 | G4: la fórmula literal `expert_bytes / RAM_bandwidth` no reproduce 23,59 s (7,31 GB / 25 GB/s = 0,29 s). Falta multiplicar por tokens y fracción de expertos activos: `tráfico = tokens × expertos_activos × bytes_offloaded / expert_count` = 951,25 GB en el Plan A | cálculo `iter-82` | P1 de modelo |
 | 7 | G1 y G2 no estaban en el plan: baseline GPU medido 1 354 MiB (GPU0 antes del Plan A); contexto CUDA de host = 1,5 GiB (supuesto) | `evidence/iter81-placement-real.log` | P1 de modelo |
 | 8 | La semilla decía que la tabla PLE es «idéntica IQ4_NL en todos los quants» y citaba `benthecarman/...`: la API de HF no tiene ese repo (404); ISTA publica la tabla como BF16 (40,96 GB) o Q8_0 (21,76 GB) y sirve para todos sus builds; IQ4_NL (11,52 GB) es la de Unsloth UD y PTQ1_0 (4,48 GB) la de paulccg Engram | API HF de los 4 repos (consultada 2026-12-24) | corrección de fuentes |
+| 9 | La cabecera de `ngram/...-ngram-Q8_0.gguf` no trae `general.architecture` ni `block_count`: solo `split.no=1`, `split.count=2`, `split.tensors.count=912` y el tensor `per_layer_token_embd.weight` `[128, 160003584]` Q8_0 (21 760 487 424 B). `read_gguf_header` fallaba con `MissingMeta("general.architecture")` al leer `--ple` | cabecera del `.incomplete` de n-gram; `moev-prefill/src/gguf.rs` | P1 para Qwen4 |
 
 ## 2. Investigación y decisiones
 
@@ -48,6 +49,14 @@
   como `kv_total_bytes`; el plan ya la incluía.
 - **Metadatos con signo (`S-82`):** `read_gguf_header` convierte i8/i16/i32/i64 ≥ 0 a
   `MetaValue::U64`; test sintético con `split.no/count/tensors.count` como `i32`.
+- **Shard PLE secundario:** si `split.no > 0`, `read_gguf_header` admite ausencia de
+  `general.architecture` (cadena vacía) y `block_count` (0); `summarize_model` salta esos
+  shards en la comprobación de coherencia y elige como primario el shard con arquitectura.
+  Tests `gguf_lee_shard_ple_secundario_sin_arquitectura` y caso PLE en
+  `summarize_clasifica_tensores_y_detecta_split`. Con la cabecera real de la tabla en
+  descarga, la CLI ya emite plan Qwen4: `blocks=41 moe_layers=41 n_cpu_moe=0`,
+  `vram_planned_mib=14608 ram_planned_mib=1382 ttft_ms=1394 kv_total_mib=160` (Qwen4
+  híbrido: 20 480 B de KV por token; 24 GiB y 2081 tokens).
 
 ## 3. Implementación
 
@@ -59,8 +68,8 @@
   estima en `summarize_model` con las dimensiones de los tensores (dense + routed ×
   used/count + `output.weight`; sin `token_embd` ni tabla PLE); test
   `cost_inputs_y_estimacion_12gb_vs_24gb` y assert en el test de resumen.
-- `crates/moev-prefill/src/gguf.rs`: lectura de tipos 1, 3, 5, 6; test con claves `split.*`
-  i32.
+- `crates/moev-prefill/src/gguf.rs`: lectura de tipos 1, 3, 5, 6; shard secundario sin
+  arquitectura/`block_count`; tests con claves `split.*` i32 y shard PLE mínimo.
 - `crates/moev-node/src/placement_cli.rs`: `--prompt-tokens` (default 512), lectura de la
   cabecera `--ple`, líneas de coste en la salida; tests de parseo.
 - `scripts/bench_ram_bw.py`: benchmark sintético de lectura (`sum` paralelo, `dot`, `copy`).
@@ -106,11 +115,11 @@ real del servidor.
 - `evidence/iter82-ram-bw.log` (`f47f1ebf…1dd54`, 1 210 B, 0 CR): salida de
   `scripts/bench_ram_bw.py` (3,28 / 17,11 GB/s `sum`, 22,62–27,45 GB/s `dot`, 9,11 GB/s
   `copy`).
-- `evidence/iter82-gates.log` (`17d4f212…5ed`, 1 096 B, 0 CR): `FMT_EXIT=0`, `CLIPPY_EXIT=0`
+- `evidence/iter82-gates.log` (`7375a91b…1fc9`, 1 114 B, 0 CR): `FMT_EXIT=0`, `CLIPPY_EXIT=0`
   (core+prefill+node, pedantic+nursery), `CORE_EXIT=0` (4 passed), `PREFILL_DEBUG_EXIT=0`
-  y `PREFILL_RELEASE_EXIT=0` (25 passed cada uno), `NODE_EXIT=0` (3 passed, 1 filtered),
+  y `PREFILL_RELEASE_EXIT=0` (26 passed cada uno), `NODE_EXIT=0` (3 passed, 1 filtered),
   `PYCOMPILE_EXIT=0`.
-- CI de GitHub: pendiente al abrir el PR; se registra en el PR de docs posterior.
+- CI de GitHub del PR #56: se registra con el SHA/run finales en el PR de docs posterior.
 
 ## 7. Límites declarados y siguiente
 
