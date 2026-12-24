@@ -168,10 +168,12 @@ sha256 `06ad6e2a53b43bb77feaaf6e2f9c97e2926e0d4f57ba6230472653937b901dcb`):
   - `get_audit_status`: campos nuevos insertados vía `as_object_mut`.
 - `crates/moev-gateway/tests/gateway_tests.rs`: test E2E
   `iter86_colateral_ganancias_slash_bounty_replay_y_poisoning` ampliado;
-  además `iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read` deja de
-  asumir que `jobs[0]` es el receipt de 40 000 mCU: la petición de
-  financiación (800 000 mCU) también puede salir muestreada (~29‰), como
-  destapó el primer CI de `iter-87`; ahora selecciona el job por cu:
+  además `iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read` y el helper
+  `fund_audit_pool_y_mint_receipt` (usado por `iter79_*`) dejan de asumir que
+  `jobs[0]` es el receipt de 40 000 mCU: la petición de financiación (800 000
+  mCU) también puede salir muestreada (~29‰), como destaparon los CI de
+  `iter-87` (iter78 en el PR #66 e iter79 en el PR #67); ahora seleccionan el
+  job por cu:
   `challenge_persisted`, `AUCH1` decodificado, `/v1/audit/status` con 3
   desafíos persistidos/frescos, tras reinicio freeze del nodo 13 y del nodo 7
   con su lote tardío no slasheado, re-post duplicado 400, `FraudAttributed`

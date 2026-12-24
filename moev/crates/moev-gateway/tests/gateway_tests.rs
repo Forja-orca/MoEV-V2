@@ -4351,7 +4351,14 @@ async fn fund_audit_pool_y_mint_receipt(
             .unwrap(),
     )
     .await;
-    let job = &work["jobs"][0];
+    // La petición de financiación también puede salir muestreada (800_000
+    // mCU): hay que localizar el receipt de 40_000 mCU, no asumir jobs[0].
+    let job = work["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .find(|j| j["receipt"]["cu_used_milli"] == 40_000)
+        .expect("job muestreado de 40_000 mCU");
     (
         job["receipt_hash_hex"].as_str().expect("rh").to_string(),
         job["receipt_ts_secs"].as_u64().expect("ts"),
