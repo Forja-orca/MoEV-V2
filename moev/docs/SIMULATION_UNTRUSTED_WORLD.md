@@ -315,3 +315,34 @@ seguro con `-O`; salida normal y `-O`: `SIM_ITER84_PASS`):
   de máximo rango `(altura, vista)`.
 - Evidencia: `evidence/iter84-sim-bonsai-lock.log`; límites en
   `AUDIT_ITER84.md §7` y `ADR-031`.
+
+## 21. OIM, bounty al delator y muestreo estratificado (`iter-85`, `MUT-E1`)
+
+Script `scripts/sim_iter85_oim_collateral.py` (determinista, sin dependencias,
+seguro con `-O`; salida normal y `-O`: `SIM_ITER85_PASS`):
+
+- **Carga OIM y participación:** `W=1 d` → 2,2222 auditorías/trabajador/día;
+  `W=7 d` → 0,3175/día. `p_min` a `λ=200/2.000/20.000`: 11,11/1,11/0,111‰
+  (`W=1 d`) y 1,587/0,159/0,0159‰ (`W=7 d`). `f=0,05 %` factible
+  (`0,00056 ≤ 0,01`), `f=1 %` no; banda a `E=1.000 CU`: `[0,00111, 0,020]`
+  (factor 18×).
+- **Arranque en frío (`B=112 mCU`, primera tarea auditada):** suma exacta
+  11,63/16,75/21,87 (`W=1 d`) y 15,95/21,08/26,26 (`W=7 d`) para
+  `λ=200/2.000/20.000`, frente a la aproximación del paper
+  12,22/17,34/22,46 y 16,55/21,66/26,78; fianza mínima 0,1111·r.
+- **Deterrencia:** margen peor −0,80 mCU/trabajo (≤ 0); exceso esperado 1 d
+  −198.910 mCU (`λ=200`) y −1.999.796 mCU (`λ=2.000`); a 30 días −5,97 M y
+  −59,99 M mCU. Monte Carlo determinista normal y `-O` (10 corridas, ataque
+  constante): medio −5,87 M y −53,53 M mCU, 672 y 692 capturas (varianza alta:
+  la garantía es la cota esperada, no una corrida).
+- **Colateral:** 3 lotes (7.000 mCU) con ventana 24 h; vence el de `ts=100`:
+  `pending=2.000`, `withdrawable=3.000`; slash 50 %=1.000 → auditor 200,
+  delator 200, quema 1.600; `accrued = pending + withdrawable + bounties +
+  burned` exacto.
+- **Estratificación:** cartera 95 % input / 5 % generación; presupuesto
+  2/10/20/50 → `[1,1]`/`[9,1]`/`[19,1]`/`[49,1]` (el pool único daría
+  generación ≈0/0/1/2); riesgo 10× con presupuesto 50 → `[45,5]`.
+- **Resolución:** a `λ=20.000/d`, `W=7 d` la tasa OIM es 15,9 ppm; el
+  per-mille la redondeaba a 1‰ (63× de sobre-auditoría) → `should_audit_ppm`.
+- Evidencia: `evidence/iter85-sim-oim.log`; límites en `AUDIT_ITER85.md §7` y
+  `ADR-032`.

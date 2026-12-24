@@ -5,6 +5,14 @@ y de motor (v1.0.0-rc en F6). Desde `iter-18` el registro detallado de cada
 iteración, evidencia y run de CI vive en [`LEDGER.md`](LEDGER.md) y
 [`evidence/`](evidence/); este `CHANGELOG.md` resume los hitos verificados.
 
+## [iter-85] — colateral de ganancias (OIM), bounty al delator y muestreo estratificado — 2026-12-24
+
+- `moev-core::audit` (`MUT-E1`, ADR-032): `OimAuditParams` con `γ=1`, `d=0,9`, `κ=2`, `W=24 h` (`p_ppm`/`p_mille`, arranque en frío `p_j=min{1,κγ/(d(j+B/r))}` con `E_j=j·r` y primera tarea auditada, fianza mínima 112 mCU para `r=1 CU`, carga 2,2222/día, factibilidad `f/d≤ε/γ`); `SamplingPolicy::should_audit_ppm` (PRF `BLAKE3` `%1.000.000`) añade resolución ppm; `BountyPolicy::{LEGACY, WHISTLEBLOWER}` (20/0/80 y 10/10/80) con `EscrowLedger::apply_verdict_with_bounty`; `AuditStratum`/`allocate_stratified_samples` (mínimo 1 por estrato no vacío, resto por `count·coste·riesgo`); `risk_factors_for_value` deriva `high_value_mille` del `cu_used_milli`.
+- `moev-core::credit`: `EarningsCollateralLedger` (`accrue`, `release_matured` a los 24 h, `slash_fraud` con reparto auditor/delator/quema y conservación `accrued = pending + withdrawable + bounties + burned`).
+- `moev-gateway`: `receipt_audit_decision` muestrea con riesgo por valor (40 CU → 20‰, 900 CU → 29‰); `GET /v1/audit/status` publica parámetros OIM, bounty y estratificación.
+- Simulación `scripts/sim_iter85_oim_collateral.py` normal y `-O` → `SIM_ITER85_PASS` (`evidence/iter85-sim-oim.log`): carga W=1 d vs 7 d, arranque 11,63–26,26 repeticiones, margen de deterrencia ≤0, colateral 7.000→200+200+1.600, estratificación `[1,1]`/`[9,1]`/`[19,1]`/`[49,1]`.
+- Docs/evidencia: `AUDIT_ITER85.md`, `ADR-032`, addendum `ADR-027`, S-91..S-93, `RESEARCH_SYNTHESIS` addendum, `SIMULATION_UNTRUSTED_WORLD §21`, READMEs `iter--85`, `evidence/iter85-gates.log` (`FMT=0`, `CLIPPY=0`, core 145 passed, gateway 108 passed, `BUILD=0`). Límite: colateral/bounty aún no persistidos ni liquidados en `/v1/audit/verdict`; el gateway solo aplica riesgo por valor y expone política.
+
 ## [iter-84] — lock por vista (`MUT-C2`), Bonsai medido en CPU y bootstrap frugal — 2026-12-24
 
 - `moev-consensus` (`MUT-C2`, ADR-031): `LockedQC { hash, height, view }` sustituye el lock `(hash, altura)`; `apply_qc_commit` reemplaza el lock si el padre tiene más altura o, a igual altura, vista de QC estrictamente mayor. Corrige el halt de liveness con QCs conflictivos a igual altura (HotStuff-2 ePrint 2023/397; `SafeToVote` de referencia); tests `qc_conflictivo_misma_altura_de_vista_mayor_reemplaza_lock_y_converge`, `..._de_vista_menor_no_reemplaza_lock` y propiedad `prop_convergencia_forks_misma_altura` (256 casos).

@@ -1,0 +1,34 @@
+ITER85 SIM — OIM earnings-as-collateral, bounty al delator y muestreo estratificado
+Modelo: OIM arXiv:2611.01865 §5 (gamma=1, d=0.9, kappa=2); W=1 d (MoEV) vs W=7 d (ejemplo OIM)
+W=1d: auditorías por trabajador y día = 2.2222
+  lambda=  200/d: p_min=0.0111111 (11.1111‰)
+  lambda= 2000/d: p_min=0.0011111 (1.1111‰)
+  lambda=20000/d: p_min=0.0001111 (0.1111‰)
+  f/d <= eps/gamma: f=0.05% -> True; f=1% -> False
+  banda factible a E=1000 CU, f=0.05%: p in [0.0011111, 0.0200000] (factor 18.0x)
+W=7d: auditorías por trabajador y día = 0.3175
+  lambda=  200/d: p_min=0.0015873 (1.5873‰)
+  lambda= 2000/d: p_min=0.0001587 (0.1587‰)
+  lambda=20000/d: p_min=0.0000159 (0.0159‰)
+  f/d <= eps/gamma: f=0.05% -> True; f=1% -> False
+  banda factible a E=1000 CU, f=0.05%: p in [0.0011111, 0.0200000] (factor 18.0x)
+Arranque en frío (B=112 mCU, r=1 CU, primera tarea auditada):
+  W=1d lambda=  200: suma p_j=11.63, aprox paper=12.22
+  W=1d lambda= 2000: suma p_j=16.75, aprox paper=17.34
+  W=1d lambda=20000: suma p_j=21.87, aprox paper=22.46
+  W=7d lambda=  200: suma p_j=15.95, aprox paper=16.55
+  W=7d lambda= 2000: suma p_j=21.08, aprox paper=21.66
+  W=7d lambda=20000: suma p_j=26.26, aprox paper=26.78
+  fianza mínima B/r = max(0, gamma/d - 1) = 0.1111 r (112 mCU para r=1 CU)
+Deterrencia (Prop. 1) y simulación Monte Carlo determinista de 30 días:
+  lambda= 200/d: exceso esperado 1d=-198910.2 mCU (30d=-5967307), margen peor/trabajo=-0.80 mCU (<=0); MC medio 30d=-5874226 mCU, capturas=672
+  lambda=2000/d: exceso esperado 1d=-1999795.5 mCU (30d=-59993865), margen peor/trabajo=-0.80 mCU (<=0); MC medio 30d=-53530850 mCU, capturas=692
+Libro de colateral de ganancias (ventana 24 h):
+  accrued=7000 pending=2000 withdrawable=3000 bounties=400 burned=1600
+Muestreo estratificado coste/riesgo (FlashProve-Next Pi2):
+  budget= 2: estratificado=[1, 1] (generación >=1); pool único generación≈0
+  budget=10: estratificado=[9, 1] (generación >=1); pool único generación≈0
+  budget=20: estratificado=[19, 1] (generación >=1); pool único generación≈1
+  budget=50: estratificado=[49, 1] (generación >=1); pool único generación≈2
+  riesgo 10x: budget=50 -> [45, 5] (alto riesgo recibe más)
+SIM_ITER85_PASS

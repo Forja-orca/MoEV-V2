@@ -134,3 +134,44 @@ Lo que **sigue pendiente de ingeniería de producción en hardware real**:
   `real-hardware.sh` selecciona el GGUF exacto del perfil con `-c 2048`.
   `B-4` queda **parcial**: falta probar en un portátil real de 4–6 GB y correr
   el gate FFI `BONSAI_FFI_STANDARD_PASS` con el build-static Linux.
+
+## Addendum `iter-85` — OIM, bounty al delator y muestreo estratificado (`MUT-E1`)
+
+- **OIM, earnings as collateral (arXiv:2611.01865 §5,
+  <https://arxiv.org/html/2611.01865>):** condición de no rentabilidad
+  `p·d·(B+E) ≥ γ·r`; probabilidad mínima `p = ceil(κγ·r/(d(B+E)))`; arranque
+  en frío `p_j = min{1, κγ/(d(j+B/r))}` con `E_j = j·r`, primera tarea
+  auditada y fianza mínima `B ≥ max(0,γ/d−1)·r`; carga en régimen
+  `κγ·86.400/(d·W)` mili-auditorías/día. MoEV fija `γ=1, d=0,9, κ=2,
+  W=24 h` (`S-18`) y compara con los 7 días del ejemplo del paper: 2,2222 vs
+  0,3175 auditorías/trabajador/día; el arranque exacto con `B=112 mCU` da
+  11,63/16,75/21,87 (`W=1 d`) y 15,95/21,08/26,26 (`W=7 d`) para
+  `λ=200/2.000/20.000`, frente a la aproximación 12,22/17,34/22,46 y
+  16,55/21,66/26,78. Participación (Prop. 2): existe tasa factible si
+  `f/d ≤ ε/γ`; con `f=1 %` no hay banda, con `f=0,05 %` hay factor 18× a
+  `E=1.000 CU`. Moraleja: el juez debe tener <1 % de falsos positivos.
+- **Resolución ppm:** con `λ=20.000/d` y `W=7 d`, `p = 15,9 ppm`; un PRF
+  per-mille la redondea a 1‰ (20 auditorías/día vs 0,3175, 63× de
+  sobre-auditoría). `iter-85` añade `should_audit_ppm` (`BLAKE3`, sorteo
+  `% 1.000.000`) y mantiene `should_audit` per-mille.
+- **FlashProve-Next (arXiv:2611.33741, <https://arxiv.org/html/2611.33741v1>)
+  y Seal-Then-Sample (arXiv:2609.27367):** la generación es ~5 % del coste y
+  un pool plano la diluye a 0 con presupuestos pequeños; la estratificación
+  coste/riesgo con mínimo 1 muestra por estrato no vacío evita esa dilución.
+  Seal-Then-Sample recuerda que la muestra debe elegirse después del
+  compromiso (beacon post-ronda + PRF), como ya hace MoEV.
+- **Whistleblower (Proof of Diligence, AFT 2024; Polkadot ~10 %;
+  «Whistleblower rewards, false reports, and corporate fraud», EJLE 2021;
+  «(Im)possibility of Incentive Design for Challenge-based Blockchain
+  Protocols», WTSC26):** pagar por acusar sin riesgo atrae reportes falsos;
+  el bounty debe salir de un slash efectivo (`FraudAttributed`), con
+  disjunción acusado/auditor/delator y auditor registrado. MoEV usa
+  10 % auditor / 10 % delator / 80 % quema (`WHISTLEBLOWER`) sin fondo nuevo;
+  `EarningsCollateralLedger` da colateral a quien empieza con 0 CU.
+- **Encaje y límites:** `OimAuditParams`, `BountyPolicy`,
+  `EarningsCollateralLedger`, `allocate_stratified_samples` y
+  `risk_factors_for_value` están en el motor con tests y simulación
+  (`SIM_ITER85_PASS`); el gateway solo cablea el riesgo por valor en
+  `receipt_audit_decision` y publica la política en `GET /v1/audit/status`.
+  Persistencia/liquidación de colateral y bounty, `MUT-L4`, `MUT-V1`, B-4 y
+  los bloqueos externos siguen pendientes (`docs/AUDIT_ITER85.md §7`).

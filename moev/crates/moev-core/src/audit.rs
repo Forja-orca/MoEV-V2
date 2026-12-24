@@ -64,6 +64,226 @@ pub const GRACE_VERIFIED_STAGES: u64 = 50;
 /// Al tercer mismatch no atribuible durante gracia, se congela la fianza (`S-31`).
 pub const MAX_UNATTRIBUTED_STRIKES: u8 = 3;
 
+/// Regla OIM de «ganancias como colateral» (arXiv:2611.01865, §5).
+///
+/// `p · d · (B + E) ≥ γ · r`; `p_j = min{1, κγ/(d(j + B/r))}` en arranque
+/// en frío. Valores por defecto en per-mille: γ = 1,000 (ganancia conservadora
+/// igual al pago), d = 900 (90 % de detección), κ = 2,000 (factor de
+/// seguridad 2×) y ventana W = 24 h (`T_FRAUDE_SECS`, no los 7 días del
+/// ejemplo del paper; ambos se comparan en la simulación `iter-85`).
+pub const OIM_GAIN_MILLE: u32 = 1_000;
+/// Tasa de detección del juez por defecto (`d = 0,9`).
+pub const OIM_DETECTION_MILLE: u32 = 900;
+/// Factor de seguridad por defecto (`κ = 2`).
+pub const OIM_SAFETY_MILLE: u32 = 2_000;
+/// Ventana de confirmación por defecto (24 h, `S-18`).
+pub const OIM_WINDOW_SECS: u64 = T_FRAUDE_SECS;
+/// Referencia de valor para el riesgo `high_value_mille` derivado del recibo:
+/// `1.000.000 mCU = 1.000 CU` produce `high_value_mille = 1.000`.
+pub const HIGH_VALUE_FULL_CU_MILLI: u64 = 1_000_000;
+
+/// Política de reparto de un slash (`amount = auditor + whistleblower + burned`).
+///
+/// Las fracciones están en per-mille y deben sumar exactamente `1.000`.
+/// `LEGACY` conserva el reparto histórico 20 % auditor / 80 % quemado;
+/// `WHISTLEBLOWER` añade un 10 % al delator y deja 10 % al auditor y 80 %
+/// quemado (incentivo a reportar sin inflación; Polkadot/Web3 Foundation y
+/// Proof of Diligence usan órdenes del 10 % para reporters).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BountyPolicy {
+    pub auditor_mille: u32,
+    pub whistleblower_mille: u32,
+    pub burned_mille: u32,
+}
+
+impl BountyPolicy {
+    /// Reparto histórico: 20 % auditor, 0 % delator, 80 % quemado.
+    pub const LEGACY: Self = Self {
+        auditor_mille: 200,
+        whistleblower_mille: 0,
+        burned_mille: 800,
+    };
+    /// Reparto con bounty al delator: 10 % auditor, 10 % delator, 80 % quemado.
+    pub const WHISTLEBLOWER: Self = Self {
+        auditor_mille: 100,
+        whistleblower_mille: 100,
+        burned_mille: 800,
+    };
+
+    /// `true` si las tres fracciones suman exactamente `1.000` per-mille.
+    #[must_use]
+    pub const fn conserves(self) -> bool {
+        self.auditor_mille
+            .saturating_add(self.whistleblower_mille)
+            .saturating_add(self.burned_mille)
+            == 1_000
+    }
+}
+
+/// Parámetros enteros de la regla OIM de auditoría por colateral
+/// (`arXiv:2611.01865`, Proposiciones 1–2 y Corolarios 1–2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OimAuditParams {
+    /// Ganancia privada del tramposo como fracción del pago (`γ`, per-mille).
+    pub gain_mille: u32,
+    /// Probabilidad de que un juez detecte un cheat auditado (`d`, per-mille).
+    pub detection_mille: u32,
+    /// Factor de seguridad `κ` (per-mille; `2.000` = 2×).
+    pub safety_mille: u32,
+    /// Ventana de confirmación `W` en segundos.
+    pub window_secs: u64,
+}
+
+impl Default for OimAuditParams {
+    fn default() -> Self {
+        Self {
+            gain_mille: OIM_GAIN_MILLE,
+            detection_mille: OIM_DETECTION_MILLE,
+            safety_mille: OIM_SAFETY_MILLE,
+            window_secs: OIM_WINDOW_SECS,
+        }
+    }
+}
+
+impl OimAuditParams {
+    /// Probabilidad mínima de auditoría en partes por millón (ppm) que hace
+    /// que trampear no tenga ganancia esperada positiva con colateral `B + E`.
+    ///
+    /// `p_ppm = ceil(1.000 · κ·γ·r / (d·(B + E)))`, saturada a `1.000.000`.
+    /// Sin colateral (`B + E = 0`) o sin detección (`d = 0`) se falla cerrado
+    /// auditando siempre.
+    #[must_use]
+    pub fn probability_ppm(&self, reward_milli: u64, bond_milli: u64, pending_milli: u64) -> u32 {
+        let collateral = bond_milli.saturating_add(pending_milli);
+        if collateral == 0 || self.detection_mille == 0 {
+            return 1_000_000;
+        }
+        let num = u128::from(self.safety_mille)
+            .saturating_mul(u128::from(self.gain_mille))
+            .saturating_mul(u128::from(reward_milli))
+            .saturating_mul(1_000);
+        let den = u128::from(self.detection_mille).saturating_mul(u128::from(collateral));
+        if den == 0 {
+            return 1_000_000;
+        }
+        let p = num.saturating_add(den - 1) / den;
+        u32::try_from(p.min(1_000_000)).unwrap_or(1_000_000)
+    }
+
+    /// Probabilidad mínima de auditoría en per-mille (derivada de
+    /// [`Self::probability_ppm`], redondeada hacia arriba y saturada a 1.000).
+    #[must_use]
+    pub fn probability_mille(&self, reward_milli: u64, bond_milli: u64, pending_milli: u64) -> u32 {
+        let ppm = self.probability_ppm(reward_milli, bond_milli, pending_milli);
+        let mille = u128::from(ppm).saturating_add(999) / 1_000;
+        u32::try_from(mille.min(1_000)).unwrap_or(1_000)
+    }
+
+    /// Probabilidad de arranque en frío en ppm para el `job_index`-ésimo
+    /// trabajo (1-based): `E_j = j·r`, `p_j = min{1, κγ/(d(j + B/r))}`.
+    #[must_use]
+    pub fn cold_start_probability_ppm(
+        &self,
+        job_index: u64,
+        reward_milli: u64,
+        bond_milli: u64,
+    ) -> u32 {
+        let j = job_index.max(1);
+        let pending = reward_milli.saturating_mul(j);
+        self.probability_ppm(reward_milli, bond_milli, pending)
+    }
+
+    /// Probabilidad de arranque en frío para el `job_index`-ésimo trabajo
+    /// (1-based; `0` se trata como el primero): el pago del trabajo actual ya
+    /// está en la ventana, `E_j = j · r`, y `p_j = min{1, κγ/(d(j + B/r))}`
+    /// (Corolario 2 de OIM). La primera tarea con `B = 0` puede no quedar
+    /// deterrada si `d < γ`; para eso está [`Self::required_bond_milli`].
+    #[must_use]
+    pub fn cold_start_probability_mille(
+        &self,
+        job_index: u64,
+        reward_milli: u64,
+        bond_milli: u64,
+    ) -> u32 {
+        let j = job_index.max(1);
+        let pending = reward_milli.saturating_mul(j);
+        let ppm = self.probability_ppm(reward_milli, bond_milli, pending);
+        let mille = u128::from(ppm).saturating_add(999) / 1_000;
+        u32::try_from(mille.min(1_000)).unwrap_or(1_000)
+    }
+
+    /// Fianza mínima para que la primera tarea sea auditable con probabilidad
+    /// `≤ 1`: `B ≥ max(0, γ/d − 1) · r` (Corolario 2). Devuelve `u64::MAX` si
+    /// `d = 0` (fail-closed).
+    #[must_use]
+    pub fn required_bond_milli(&self, reward_milli: u64) -> u64 {
+        if self.detection_mille == 0 {
+            return u64::MAX;
+        }
+        if self.gain_mille <= self.detection_mille {
+            return 0;
+        }
+        let num = u128::from(self.gain_mille - self.detection_mille)
+            .saturating_mul(u128::from(reward_milli));
+        let den = u128::from(self.detection_mille);
+        u64::try_from(num.saturating_add(den - 1) / den).unwrap_or(u64::MAX)
+    }
+
+    /// Comprueba la condición de deterrencia de la Proposición 1:
+    /// `p_mille · d_mille · (B + E) ≥ γ_mille · r · 1.000` (aritmética entera).
+    #[must_use]
+    pub fn deters(
+        &self,
+        p_mille: u32,
+        reward_milli: u64,
+        bond_milli: u64,
+        pending_milli: u64,
+    ) -> bool {
+        let lhs = u128::from(p_mille.min(1_000))
+            .saturating_mul(u128::from(self.detection_mille))
+            .saturating_mul(u128::from(bond_milli.saturating_add(pending_milli)));
+        let rhs = u128::from(self.gain_mille)
+            .saturating_mul(u128::from(reward_milli))
+            .saturating_mul(1_000);
+        lhs >= rhs
+    }
+
+    /// Carga de auditoría en régimen (Corolario 1): `p·λ = κγ/(d·W_days)`
+    /// auditorías por trabajador y día, en mili-auditorías/día. Devuelve
+    /// `u64::MAX` si `d = 0` o `W = 0`.
+    #[must_use]
+    pub fn steady_audits_per_day_milli(&self) -> u64 {
+        if self.detection_mille == 0 || self.window_secs == 0 {
+            return u64::MAX;
+        }
+        let num = u128::from(self.safety_mille)
+            .saturating_mul(u128::from(self.gain_mille))
+            .saturating_mul(86_400);
+        let den = u128::from(self.detection_mille).saturating_mul(u128::from(self.window_secs));
+        u64::try_from(num.saturating_add(den - 1) / den).unwrap_or(u64::MAX)
+    }
+
+    /// Participación (Proposición 2): existe tasa factible si `f/d ≤ ε/γ`,
+    /// es decir `f_mille · γ_mille ≤ ε_mille · d_mille`.
+    #[must_use]
+    pub fn feasible(&self, false_flag_mille: u32, epsilon_mille: u32) -> bool {
+        u128::from(false_flag_mille).saturating_mul(u128::from(self.gain_mille))
+            <= u128::from(epsilon_mille).saturating_mul(u128::from(self.detection_mille))
+    }
+}
+
+/// Estrato de una cartera de auditoría muestreada por coste y riesgo
+/// (estratificación cost-weighting de `FlashProve-Next` arXiv:2611.33741).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuditStratum {
+    /// Número de unidades auditables del estrato.
+    pub count: u64,
+    /// Coste comprometido total del estrato (`mCU` o unidades de coste).
+    pub cost_milli: u64,
+    /// Riesgo relativo del estrato en per-mille (`0..=1.000`).
+    pub risk_mille: u32,
+}
+
 /// Errores de auditoría y slashing (fail-closed).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuditError {
@@ -91,6 +311,8 @@ pub enum AuditError {
     UnknownAuditor(u64),
     /// Certificado con veredictos que no son `Valid` (no es prueba de cumplimiento).
     CertificateNotClean,
+    /// Política de reparto de slash inválida (fracciones no suman 1.000‰).
+    BadBountyPolicy,
 }
 
 impl fmt::Display for AuditError {
@@ -127,6 +349,12 @@ impl fmt::Display for AuditError {
                 write!(
                     f,
                     "certificado AUDC1 con veredicto no válido (no es prueba de cumplimiento)"
+                )
+            }
+            Self::BadBountyPolicy => {
+                write!(
+                    f,
+                    "política de bounty inválida: las fracciones no suman 1.000‰"
                 )
             }
         }
@@ -220,6 +448,149 @@ impl SamplingPolicy {
         let draw = u64::from_le_bytes(buf) % 1_000;
         (draw < u64::from(p_mille), p_mille)
     }
+
+    /// Decisión determinista con resolución micro (`p_ppm` en partes por millón,
+    /// `0..=1.000.000`), necesaria para la regla OIM en alto caudal donde la
+    /// probabilidad baja de 1‰ (p. ej. 16 ppm con `λ = 20.000/d`, `W = 7 d`).
+    #[must_use]
+    pub fn should_audit_ppm(
+        &self,
+        beacon: &[u8; 32],
+        receipt_id: &[u8],
+        p_ppm: u32,
+    ) -> (bool, u32) {
+        let p_ppm = p_ppm.min(1_000_000);
+        let mut h = Hasher::new();
+        h.update(PRF_DOMAIN);
+        h.update(beacon);
+        h.update(receipt_id);
+        let digest = h.finalize();
+        let mut buf = [0_u8; 8];
+        buf.copy_from_slice(&digest.as_bytes()[..8]);
+        let draw = u64::from_le_bytes(buf) % 1_000_000;
+        (draw < u64::from(p_ppm), p_ppm)
+    }
+}
+
+/// Deriva los factores de riesgo `S-15` que un recibo expone objetivamente.
+///
+/// `high_value_mille` crece con `cu_used_milli` hasta `1.000` en
+/// [`HIGH_VALUE_FULL_CU_MILLI`]. El resto de factores (nodo nuevo, reputación,
+/// anomalía, colusión, crisis) requieren estado persistido por trabajador y no
+/// se inventan aquí; el gateway usa este riesgo de valor para muestrear.
+#[must_use]
+pub fn risk_factors_for_value(cu_used_milli: u64) -> RiskFactors {
+    let capped = cu_used_milli.min(HIGH_VALUE_FULL_CU_MILLI);
+    let high_value_mille = u32::try_from(capped / 1_000).unwrap_or(1_000).min(1_000);
+    RiskFactors {
+        high_value_mille,
+        ..RiskFactors::default()
+    }
+}
+
+/// Reparte `budget_samples` entre estratos de coste/riesgo de forma determinista.
+///
+/// Mínimo 1 muestra por estrato no vacío si el presupuesto lo
+/// permite, y el resto proporcional a `count · cost_milli · max(risk, 1)` con
+/// resto mayor (desempate por peso y orden). Evita que un estrato pequeño pero
+/// caro (p. ej. generación, ~5 % del coste en `FlashProve-Next`) quede diluido
+/// a cero en presupuestos pequeños. Devuelve un vector paralelo a `strata`.
+#[must_use]
+pub fn allocate_stratified_samples(budget_samples: u64, strata: &[AuditStratum]) -> Vec<u64> {
+    let mut alloc = vec![0_u64; strata.len()];
+    if budget_samples == 0 || strata.is_empty() {
+        return alloc;
+    }
+    let active: Vec<usize> = strata
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.count > 0)
+        .map(|(i, _)| i)
+        .collect();
+    if active.is_empty() {
+        return alloc;
+    }
+    let weight = |i: usize| -> u128 {
+        let s = &strata[i];
+        let risk = u128::from(s.risk_mille.clamp(1, 1_000));
+        u128::from(s.count)
+            .saturating_mul(u128::from(s.cost_milli))
+            .saturating_mul(risk)
+    };
+    let mut remaining = budget_samples;
+    let Ok(active_len) = u64::try_from(active.len()) else {
+        return alloc;
+    };
+    if remaining < active_len {
+        let mut order = active;
+        order.sort_by(|&a, &b| weight(b).cmp(&weight(a)).then(a.cmp(&b)));
+        let take = usize::try_from(remaining).unwrap_or(usize::MAX);
+        for &i in order.iter().take(take) {
+            alloc[i] = 1;
+        }
+        return alloc;
+    }
+    for &i in &active {
+        alloc[i] = 1;
+        remaining -= 1;
+    }
+    while remaining > 0 {
+        let eligible: Vec<usize> = active
+            .iter()
+            .copied()
+            .filter(|&i| alloc[i] < strata[i].count)
+            .collect();
+        if eligible.is_empty() {
+            break;
+        }
+        let total_w = eligible
+            .iter()
+            .fold(0_u128, |acc, &i| acc.saturating_add(weight(i)));
+        if total_w == 0 {
+            for &i in &eligible {
+                if remaining == 0 {
+                    break;
+                }
+                alloc[i] += 1;
+                remaining -= 1;
+            }
+            continue;
+        }
+        let mut assigned = 0_u64;
+        let mut remainders: Vec<(u128, usize)> = Vec::with_capacity(eligible.len());
+        for &i in &eligible {
+            let w = weight(i);
+            let numerator = u128::from(remaining).saturating_mul(w);
+            let cap = strata[i].count - alloc[i];
+            let share = u64::try_from(numerator / total_w).unwrap_or(cap).min(cap);
+            alloc[i] += share;
+            assigned = assigned.saturating_add(share);
+            remainders.push((numerator % total_w, i));
+        }
+        remaining = remaining.saturating_sub(assigned);
+        if remaining > 0 {
+            remainders.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| weight(b.1).cmp(&weight(a.1)))
+                    .then(a.1.cmp(&b.1))
+            });
+            let mut progressed = false;
+            for (_, i) in remainders {
+                if remaining == 0 {
+                    break;
+                }
+                if alloc[i] < strata[i].count {
+                    alloc[i] += 1;
+                    remaining -= 1;
+                    progressed = true;
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+    }
+    alloc
 }
 
 /// Selecciona `n = 2 + risk_extra` auditores homogéneos y estrictamente
@@ -544,6 +915,7 @@ pub enum SlashOutcome {
     Slashed {
         amount_milli: u64,
         auditor_reward_milli: u64,
+        whistleblower_reward_milli: u64,
         burned_milli: u64,
     },
 }
@@ -599,18 +971,15 @@ impl EscrowLedger {
         self.accounts.get(&node_id).copied().unwrap_or_default()
     }
 
-    /// Aplica un veredicto firmado respetando `S-18` y gracia `S-31`.
+    /// Aplica un veredicto firmado respetando `S-18` y gracia `S-31`
+    /// (reparto histórico 20 % auditor / 80 % quemado, sin delator).
     ///
-    /// Conservación exacta en `Slashed`: `auditor_reward_milli + burned_milli == amount_milli`.
+    /// Conservación exacta en `Slashed`: `auditor_reward_milli +
+    /// whistleblower_reward_milli + burned_milli == amount_milli`.
     ///
     /// # Errors
     /// [`AuditError::BadSignature`], [`AuditError::NotDisjoint`], o
     /// [`AuditError::WindowExpired`] si está fuera de `T_fraude`.
-    ///
-    /// # Seguridad (`iter-70`, P0)
-    /// Falla cerrado si `self.auditor_keys` está vacío (nunca acepta un
-    /// veredicto auto-firmado sin registro previo) y actualiza
-    /// `last_activity_ts_secs` del auditor al acreditar recompensa.
     pub fn apply_verdict(
         &mut self,
         verdict: &AuditVerdict,
@@ -618,6 +987,48 @@ impl EscrowLedger {
         receipt_ts_secs: u64,
         slash_fraction_mille: u32,
     ) -> Result<SlashOutcome, AuditError> {
+        self.apply_verdict_with_bounty(
+            verdict,
+            auditor_vk,
+            receipt_ts_secs,
+            slash_fraction_mille,
+            None,
+            BountyPolicy::LEGACY,
+        )
+    }
+
+    /// Aplica un veredicto firmado con reparto de bounty explícito (`iter-85`,
+    /// `MUT-E1`). Si `challenger_node_id` es `Some`, el delator debe ser
+    /// disjunto del acusado y del auditor y recibe `bounty.whistleblower_mille`
+    /// del importe slasheado; el resto se reparte entre auditor y quema con
+    /// conservación exacta (el polvo de redondeo va a quema).
+    ///
+    /// # Errors
+    /// Además de las de [`Self::apply_verdict`], devuelve
+    /// [`AuditError::BadBountyPolicy`] si las fracciones no suman 1.000‰ y
+    /// [`AuditError::NotDisjoint`] si el delator coincide con acusado/auditor.
+    ///
+    /// # Seguridad (`iter-70`, P0)
+    /// Falla cerrado si `self.auditor_keys` está vacío (nunca acepta un
+    /// veredicto auto-firmado sin registro previo) y actualiza
+    /// `last_activity_ts_secs` del auditor al acreditar recompensa.
+    pub fn apply_verdict_with_bounty(
+        &mut self,
+        verdict: &AuditVerdict,
+        auditor_vk: &VerifyingKey,
+        receipt_ts_secs: u64,
+        slash_fraction_mille: u32,
+        challenger_node_id: Option<u64>,
+        bounty: BountyPolicy,
+    ) -> Result<SlashOutcome, AuditError> {
+        if !bounty.conserves() {
+            return Err(AuditError::BadBountyPolicy);
+        }
+        if let Some(ch) = challenger_node_id {
+            if ch == verdict.accused_node_id || ch == verdict.auditor_node_id {
+                return Err(AuditError::NotDisjoint(ch));
+            }
+        }
         let Some(expected_vk) = self.auditor_keys.get(&verdict.auditor_node_id) else {
             return Err(AuditError::BadSignature);
         };
@@ -677,16 +1088,33 @@ impl EscrowLedger {
                     .min(acct.balance_milli);
                 acct.balance_milli -= amount_milli;
                 acct.frozen = true;
-                // 20 % recompensa al auditor honesto; 80 % quemado/fondo (conservación exacta).
-                let auditor_reward_milli = amount_milli / 5;
-                let burned_milli = amount_milli - auditor_reward_milli;
+                let share = |mille: u32| -> u64 {
+                    u64::try_from(u128::from(amount_milli) * u128::from(mille.min(1_000)) / 1_000)
+                        .unwrap_or(amount_milli)
+                        .min(amount_milli)
+                };
+                let auditor_reward_milli = share(bounty.auditor_mille);
+                let whistleblower_reward_milli = if challenger_node_id.is_some() {
+                    share(bounty.whistleblower_mille)
+                } else {
+                    0
+                };
+                let burned_milli = amount_milli
+                    .saturating_sub(auditor_reward_milli)
+                    .saturating_sub(whistleblower_reward_milli);
                 self.burned_total_milli = self.burned_total_milli.saturating_add(burned_milli);
                 let aud = self.accounts.entry(verdict.auditor_node_id).or_default();
                 aud.balance_milli = aud.balance_milli.saturating_add(auditor_reward_milli);
                 aud.last_activity_ts_secs = aud.last_activity_ts_secs.max(verdict.ts_secs);
+                if let Some(ch) = challenger_node_id {
+                    let wb = self.accounts.entry(ch).or_default();
+                    wb.balance_milli = wb.balance_milli.saturating_add(whistleblower_reward_milli);
+                    wb.last_activity_ts_secs = wb.last_activity_ts_secs.max(verdict.ts_secs);
+                }
                 Ok(SlashOutcome::Slashed {
                     amount_milli,
                     auditor_reward_milli,
+                    whistleblower_reward_milli,
                     burned_milli,
                 })
             }
@@ -1037,6 +1465,156 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
+    fn oim_colateral_bounty_y_muestreo_estratificado() {
+        let oim = OimAuditParams::default();
+        assert_eq!(oim.probability_mille(1_000, 0, 0), 1_000);
+        assert_eq!(oim.cold_start_probability_mille(0, 1_000, 0), 1_000);
+        // Tras 20 tareas de 1 CU, E = 20 CU: p = ceil(2·1·1 / (0,9·20)) = 112‰.
+        assert_eq!(oim.cold_start_probability_mille(20, 1_000, 0), 112);
+        assert_eq!(oim.cold_start_probability_ppm(20, 1_000, 0), 111_112);
+        // A λ=20.000/d la tasa OIM baja de 1‰; ppm conserva 112 ppm.
+        assert_eq!(oim.cold_start_probability_ppm(20_000, 1_000, 0), 112);
+        assert_eq!(oim.cold_start_probability_mille(20_000, 1_000, 0), 1);
+        assert!(oim.deters(112, 1_000, 0, 20_000));
+        assert_eq!(oim.required_bond_milli(1_000), 112);
+        // Primera tarea: con B=0 no deterra a γ=1,d=0.9; con B=112 mCU sí.
+        assert_eq!(oim.cold_start_probability_mille(1, 1_000, 0), 1_000);
+        assert!(!oim.deters(1_000, 1_000, 0, 1_000));
+        assert!(oim.deters(1_000, 1_000, 112, 1_000));
+        assert_eq!(oim.steady_audits_per_day_milli(), 2_223);
+        let oim_7d = OimAuditParams {
+            window_secs: 7 * 86_400,
+            ..OimAuditParams::default()
+        };
+        assert_eq!(oim_7d.steady_audits_per_day_milli(), 318);
+        // Prop 2: f/d <= ε/γ; con ε = 1 %, d = 0,9, γ = 1 → f <= 0,9 %.
+        assert!(oim.feasible(9, 10));
+        assert!(!oim.feasible(10, 10));
+        // Riesgo por valor del recibo: 0 → 0; 40 CU → 40‰; 1.000 CU → 1.000‰.
+        assert_eq!(risk_factors_for_value(0).high_value_mille, 0);
+        assert_eq!(risk_factors_for_value(40_000).high_value_mille, 40);
+        assert_eq!(risk_factors_for_value(1_000_000).high_value_mille, 1_000);
+        assert_eq!(risk_factors_for_value(9_000_000).high_value_mille, 1_000);
+        let pol = SamplingPolicy::default();
+        assert_eq!(pol.probability_mille(&risk_factors_for_value(0)), 20);
+        assert_eq!(
+            pol.probability_mille(&risk_factors_for_value(1_000_000)),
+            30
+        );
+        // PRF micro: 10.000 muestras a 500.000 ppm (50 %) → ~5.000 positivas.
+        let mut hits = 0_u32;
+        for i in 0..10_000_u32 {
+            let beacon = *blake3::hash(&i.to_le_bytes()).as_bytes();
+            if pol.should_audit_ppm(&beacon, b"rcpt-ppm", 500_000).0 {
+                hits += 1;
+            }
+        }
+        assert!((4_700..=5_300).contains(&hits), "hits ppm: {hits}");
+
+        // Estratificación por coste/riesgo: no diluir el estrato pequeño.
+        let strata = [
+            AuditStratum {
+                count: 1_000,
+                cost_milli: 950_000,
+                risk_mille: 1_000,
+            },
+            AuditStratum {
+                count: 50,
+                cost_milli: 50_000,
+                risk_mille: 1_000,
+            },
+        ];
+        assert_eq!(allocate_stratified_samples(1, &strata), vec![1, 0]);
+        assert_eq!(allocate_stratified_samples(2, &strata), vec![1, 1]);
+        assert_eq!(allocate_stratified_samples(10, &strata), vec![9, 1]);
+        assert_eq!(allocate_stratified_samples(20, &strata), vec![19, 1]);
+        let full = allocate_stratified_samples(5_000, &strata);
+        assert_eq!(full, vec![1_000, 50]);
+        assert_eq!(full.iter().sum::<u64>(), 1_050);
+        let risk = [
+            AuditStratum {
+                count: 100,
+                cost_milli: 10_000,
+                risk_mille: 1_000,
+            },
+            AuditStratum {
+                count: 100,
+                cost_milli: 10_000,
+                risk_mille: 100,
+            },
+        ];
+        let risk_alloc = allocate_stratified_samples(50, &risk);
+        assert!(risk_alloc[0] > risk_alloc[1]);
+        assert_eq!(risk_alloc.iter().sum::<u64>(), 50);
+
+        // Bounty al delator: 10 % auditor + 10 % delator + 80 % quema.
+        let k_aud = SigningKey::from_bytes(&[0x21; 32]);
+        let vk_aud = k_aud.verifying_key();
+        let mut ledger = EscrowLedger::default();
+        ledger.register_auditor(99, vk_aud);
+        ledger.deposit(10, 10_000, 1_000);
+        let v = AuditVerdict::sign(
+            [0x77; 32],
+            10,
+            99,
+            VerdictKind::FraudAttributed,
+            5,
+            1_500,
+            &k_aud,
+        )
+        .expect("veredicto");
+        assert_eq!(
+            ledger.apply_verdict_with_bounty(
+                &v,
+                &vk_aud,
+                1_000,
+                1_000,
+                Some(10),
+                BountyPolicy::WHISTLEBLOWER,
+            ),
+            Err(AuditError::NotDisjoint(10))
+        );
+        assert_eq!(
+            ledger.apply_verdict_with_bounty(
+                &v,
+                &vk_aud,
+                1_000,
+                1_000,
+                Some(77),
+                BountyPolicy {
+                    auditor_mille: 100,
+                    whistleblower_mille: 100,
+                    burned_mille: 700,
+                },
+            ),
+            Err(AuditError::BadBountyPolicy)
+        );
+        let out = ledger
+            .apply_verdict_with_bounty(
+                &v,
+                &vk_aud,
+                1_000,
+                1_000,
+                Some(77),
+                BountyPolicy::WHISTLEBLOWER,
+            )
+            .expect("slash con delator");
+        assert_eq!(
+            out,
+            SlashOutcome::Slashed {
+                amount_milli: 10_000,
+                auditor_reward_milli: 1_000,
+                whistleblower_reward_milli: 1_000,
+                burned_milli: 8_000,
+            }
+        );
+        assert_eq!(ledger.account(99).balance_milli, 1_000);
+        assert_eq!(ledger.account(77).balance_milli, 1_000);
+        assert_eq!(ledger.burned_total_milli, 8_000);
+    }
+
+    #[test]
     fn select_disjoint_auditors_exige_disjuncion_y_homogeneidad() {
         let cands = vec![
             CommitteeCandidate {
@@ -1162,6 +1740,7 @@ mod tests {
             SlashOutcome::Slashed {
                 amount_milli: 10_000,
                 auditor_reward_milli: 2_000,
+                whistleblower_reward_milli: 0,
                 burned_milli: 8_000,
             }
         );
