@@ -1,0 +1,11 @@
+ITER88 SIM — recovery AUDV1→COLS1 al arrancar, idempotente y con firma
+Modelo entero mCU; W=86400 s; slash=100%; bounty 10/10/80 o 10/0/90
+Recovery: 1 COLS1 (500 auditor + 500 delator + 4000 quema); forjado/no registrado/Valid ignorados
+Segundo reinicio: 0 COLS1 nuevos, 1 COLS1 persistido, pendiente 0
+Sin recovery: pendiente 5000 mCU impune (pérdida = 5000 mCU por crash)
+Sin AUCH1 (desafío sintético): 500 auditor + 0 delator + 4500 quema
+Ventanas: pre-AUDV1 0; entre AUDV1 y COLS1 recovery=1; post-COLS1 recovery=0
+Pérdida esperada por crash: antigua 5000·p; nueva 0 (la ventana media se recupera)
+Coste de arranque: 20000 decodes lineales (10000 AUDV1 + 10000 AUCH1), 0 I/O extra
+Límite: si COLS1 se persiste y falla apply_recorded_slash, el reinicio siguiente repara el replay
+SIM_ITER88_PASS
