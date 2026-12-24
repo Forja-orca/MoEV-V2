@@ -101,7 +101,8 @@ de la ventana de 24 h.
 - **Sin retiro de bounties ni de colateral:** `GET /v1/earnings/collateral`
   expone saldos; no existe aún endpoint de retiro/transferencia.
 - **Miri:** la reducción de 50× en llamadas PRF es una cota de trabajo; el
-  tiempo real de CI se anota tras ejecutar el PR.
+  run de CI del PR #64 (`51562380742`) midió Miri 11m22s frente a 15m12s y
+  21m33s de los PR de `iter-85`, sin aislar sólo el test ppm.
 - `MUT-L4` (PLE SSD/Qwen4), `MUT-V1` (tolerancia hardware), B-4 (portátil
   4–6 GB + FFI) y los bloqueos externos (TEE real, soak 24 h WAN, auditoría
   externa, HSM físico, multi-máquina real, P2P cifrado) siguen pendientes.
