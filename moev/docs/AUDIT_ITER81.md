@@ -121,7 +121,7 @@ efectivo: A = 0,58 TFLOP/s; B = 10,97 TFLOP/s (86 % del pico FP16 de 2× RTX 306
   `CLIPPY_EXIT=0` (core+prefill+node, pedantic+nursery), `TESTS_PREFILL_DEBUG_EXIT=0`
   y `TESTS_PREFILL_RELEASE_EXIT=0` (24 passed / 0 failed cada uno), `PYCOMPILE_EXIT=0`,
   `SIM_B_ADAPTIVE_EXIT=0`, `SIM_EXIT=0` (18 dominios), `SIM_O_EXIT=0`.
-- CI de GitHub: se registra en el PR y en el PR de docs posterior (6/6 requerido).
+- CI de GitHub del PR [#54](https://github.com/Forja-orca/MoEV-V2/pull/54): run `51499898330` **6/6 `success`** (gates 11m4s, Miri 16m47s, aarch64 QEMU 6m41s, Windows MSVC 5m53s, consensus 1m12s, cargo-audit 17s); merge squash `6841ff9` (`iter-81-mut-l2-placement`).
 
 ## 6. Límites declarados y siguiente
 
