@@ -4351,7 +4351,14 @@ async fn fund_audit_pool_y_mint_receipt(
             .unwrap(),
     )
     .await;
-    let job = &work["jobs"][0];
+    // La petición de financiación también puede salir muestreada (800_000
+    // mCU): hay que localizar el receipt de 40_000 mCU, no asumir jobs[0].
+    let job = work["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .find(|j| j["receipt"]["cu_used_milli"] == 40_000)
+        .expect("job muestreado de 40_000 mCU");
     (
         job["receipt_hash_hex"].as_str().expect("rh").to_string(),
         job["receipt_ts_secs"].as_u64().expect("ts"),
@@ -5619,7 +5626,17 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
             .expect("decode AUCH1");
     assert_eq!(auch_last.challenge_id, ch_frozen.challenge_id);
     assert_eq!(auch_last.accused_node_id, 13);
-    assert_eq!(auch_last.seen_at_secs, now);
+    // El servidor toma `now` al atender la petición: puede cruzar el segundo
+    // respecto al `now` capturado por el test; la respuesta y el registro
+    // deben coincidir exactamente.
+    assert!(
+        auch_last.seen_at_secs >= now,
+        "seen_at no puede ser anterior a now"
+    );
+    assert_eq!(
+        ch_frozen_json["challenge_seen_at_secs"].as_u64(),
+        Some(auch_last.seen_at_secs)
+    );
     let col13 = body_json(
         router
             .clone()

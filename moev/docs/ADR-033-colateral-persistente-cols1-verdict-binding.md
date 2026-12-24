@@ -106,3 +106,30 @@ de la ventana de 24 h.
 - `MUT-L4` (PLE SSD/Qwen4), `MUT-V1` (tolerancia hardware), B-4 (portátil
   4–6 GB + FFI) y los bloqueos externos (TEE real, soak 24 h WAN, auditoría
   externa, HSM físico, multi-máquina real, P2P cifrado) siguen pendientes.
+
+## Addendum `iter-87` — desafíos persistidos `AUCH1`, frescura y borde estricto
+
+Este addendum actualiza los puntos 5 y 6 y levanta el límite de «desafíos en
+memoria»:
+
+- **`AUCH1` (`kind = 15`, 205 B firmados):** los desafíos aceptados se
+  persisten con `spawn_blocking` y `sync_all` antes del ACK y de hacerse
+  visibles; `from_quota` hidrata solo los frescos (`now - seen_at <= 24 h`). Un
+  reinicio conserva deduplicación, congelación y resolución `FraudAttributed`.
+  La firma Ed25519 + pubkey del retador permiten verificar el desafío al
+  hidratar.
+- **Frescura obligatoria:** `post_audit_verdict`, `challenge_freeze_open` y
+  `maybe_build_certificate` exigen `challenge_entry_fresh`; un desafío viejo
+  ya no autoriza `FraudAttributed`, no congela y no certifica.
+- **Liberación estricta:** `release_matured` y `can_release_bond` liberan solo
+  con `now > ts + 24 h`; en el borde exacto aún se puede desafiar y no se
+  libera. Se elimina la carrera de 1 s.
+- **Observabilidad:** `/v1/audit/status` publica desafíos persistidos/frescos,
+  `kind = 15`, TTL y reglas; `POST /v1/audit/challenge` declara
+  `challenge_persisted`, `persisted_kind` y `seen_at`.
+- **Límites que siguen:** desafíos sintéticos de `/v1/audit/work` no
+  persistidos, `SessionLog` CRC-32 no tamper-proof, auditor sin quórum de
+  slash, delator autodeclarado, crash `AUDV1`→`COLS1` (dual-write;
+  `arXiv:2608.00501`), sin retiro de colateral/bounties. Ver `ADR-034` y
+  `docs/AUDIT_ITER87.md §7`.
+
