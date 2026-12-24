@@ -5626,7 +5626,17 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
             .expect("decode AUCH1");
     assert_eq!(auch_last.challenge_id, ch_frozen.challenge_id);
     assert_eq!(auch_last.accused_node_id, 13);
-    assert_eq!(auch_last.seen_at_secs, now);
+    // El servidor toma `now` al atender la petición: puede cruzar el segundo
+    // respecto al `now` capturado por el test; la respuesta y el registro
+    // deben coincidir exactamente.
+    assert!(
+        auch_last.seen_at_secs >= now,
+        "seen_at no puede ser anterior a now"
+    );
+    assert_eq!(
+        ch_frozen_json["challenge_seen_at_secs"].as_u64(),
+        Some(auch_last.seen_at_secs)
+    );
     let col13 = body_json(
         router
             .clone()

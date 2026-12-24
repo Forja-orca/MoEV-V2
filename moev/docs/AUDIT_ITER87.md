@@ -173,7 +173,9 @@ sha256 `06ad6e2a53b43bb77feaaf6e2f9c97e2926e0d4f57ba6230472653937b901dcb`):
   `jobs[0]` es el receipt de 40 000 mCU: la petición de financiación (800 000
   mCU) también puede salir muestreada (~29‰), como destaparon los CI de
   `iter-87` (iter78 en el PR #66 e iter79 en el PR #67); ahora seleccionan el
-  job por cu:
+  job por cu. El E2E de colateral también dejó de exigir `seen_at == now`
+  exacto (el servidor puede cruzar el segundo): exige `seen_at >= now` y que
+  coincida con `challenge_seen_at_secs` de la respuesta:
   `challenge_persisted`, `AUCH1` decodificado, `/v1/audit/status` con 3
   desafíos persistidos/frescos, tras reinicio freeze del nodo 13 y del nodo 7
   con su lote tardío no slasheado, re-post duplicado 400, `FraudAttributed`
