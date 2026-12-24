@@ -2448,6 +2448,7 @@ dependencies = [
  "moev-ffi",
  "moev-gateway",
  "moev-net",
+ "moev-prefill",
  "moev-relay",
  "prost",
  "serde",

@@ -31,6 +31,7 @@ daemon = [
 [dependencies]
 moev-core = { path = "../moev-core" }
 moev-ffi = { path = "../moev-ffi" }
+moev-prefill = { path = "../moev-prefill" }
 moev-gateway = { path = "../moev-gateway", default-features = false, optional = true }
 moev-consensus = { path = "../moev-consensus", optional = true }
 moev-dht = { path = "../moev-dht", optional = true }
