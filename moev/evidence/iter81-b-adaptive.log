@@ -1,0 +1,64 @@
+# iter-81 — MUT-L2: bloque especulativo adaptativo `b` con alpha medido online (EMA)
+# Fecha: 2026-12-24 (UTC). Simulación determinista, sin hardware ni modelo real.
+# Semilla: b = 1 + k·alpha con k=4, alpha en {0.3, 0.5, 0.7, 0.9}, 1000 tokens,
+# EMA alpha = 0.985·anterior + 0.015·muestra (ventana efectiva ~67 rondas).
+# Estimador: razón de medias E[aceptados]/(E[aceptados]+E[rechazo]) con dos EMAs
+# (el cociente por ronda a/(a+1) está sesgado a la baja; se probó y se descartó).
+# PRNG: splitmix64. Rust y Python usan la misma aritmética entera.
+
+## 1. Script Python reproducible (scripts/sim_iter81_b_adaptive.py)
+$ python scripts/sim_iter81_b_adaptive.py
+MUT-L2 b adaptativo (EMA alpha, k=4, 1000 tokens, 1 semilla por alpha)
+
+alpha_true  seed          rounds tokens alpha_ema b_med b_lin b_levi err_lin% err_levi% verdict_lin verdict_levi
+decay_mille=985 (beta=0.015)
+       0.3  0x0081a000     718   1000     0.289  1.39  2.16   1.40     54.7       0.7        FAIL         PASS
+       0.5  0x0081a001     526   1002     0.481  1.91  2.92   1.88     53.4       1.5        FAIL         PASS
+       0.7  0x0081a002     378   1001     0.690  2.65  3.76   2.72     41.9       2.7        FAIL         PASS
+       0.9  0x0081a003     242   1001     0.906  4.14  4.62   4.14     11.7       0.2        FAIL         PASS
+
+Resumen por alpha (teórico E[b] Leviathan):
+  alpha=0.3: E[b]=1.425 | b_med=1.393 | b_levi(ema)=1.404 | b_lin(ema)=2.156 | err_levi=0.7% | err_lin=54.7%
+  alpha=0.5: E[b]=1.938 | b_med=1.905 | b_levi(ema)=1.876 | b_lin(ema)=2.924 | err_levi=1.5% | err_lin=53.4%
+  alpha=0.7: E[b]=2.773 | b_med=2.648 | b_levi(ema)=2.720 | b_lin(ema)=3.760 | err_levi=2.7% | err_lin=41.9%
+  alpha=0.9: E[b]=4.095 | b_med=4.136 | b_levi(ema)=4.145 | b_lin(ema)=4.624 | err_levi=0.2% | err_lin=11.7%
+
+Robustez: 32 semillas por alpha, error vs E[b] teorico (limite 10%):
+  alpha=0.3: levi mean=3.6% max=11.2% (30/32 <=10%) | lin mean=51.9% min=28.8% (0/32 <=10%)
+  alpha=0.5: levi mean=3.9% max=11.5% (31/32 <=10%) | lin mean=55.7% min=43.0% (0/32 <=10%)
+  alpha=0.7: levi mean=5.1% max=13.5% (29/32 <=10%) | lin mean=37.3% min=25.6% (0/32 <=10%)
+  alpha=0.9: levi mean=2.3% max=8.7% (32/32 <=10%) | lin mean=13.0% min=10.6% (0/32 <=10%)
+
+MUT_L2_LINEAR_ALL_PASS=no
+MUT_L2_LEVIATHAN_ALL_PASS=yes
+MUT_L2_ROBUST_MEAN_OK=yes
+MUT_L2_VERDICT=PASS
+exit=0
+
+## 2. Tests Rust (misma aritmética; crates/moev-prefill/src/adaptive.rs)
+$ cargo test --locked -p moev-prefill --lib adaptive --profile ci-debug
+running 4 tests
+test adaptive::tests::mut_l2_cuatro_alpha_leviathan_pasa_y_lineal_falla ... ok
+test adaptive::tests::tracker_converge_y_b_sigue_la_formula ... ok
+test adaptive::tests::scheduler_usa_b_adaptativo_en_latencia_y_kmax ... ok
+test adaptive::tests::mut_l2_robusto_en_32_semillas_media_bajo_10_por_ciento ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
+
+## 3. Simulación del mundo no confiable (dominio 18)
+$ python scripts/simulate_untrusted_world.py   → SIMULATE_UNTRUSTED_WORLD_PASS (exit=0)
+$ python -O scripts/simulate_untrusted_world.py → SIMULATE_UNTRUSTED_WORLD_PASS (exit=0)
+
+## 4. Veredicto por predicción
+- Predicción MUT-L2 con b = 1 + k·alpha_ema (semilla): FAIL en los 4 alpha
+  (error 11,7–54,7 % > 10 %). El modelo lineal sobreestima b.
+- Predicción con b exacto de Leviathan E[b] = sum_{j=0..k} alpha^j: PASS en los 4 alpha
+  (error 0,2–2,7 % con las semillas canónicas; media 2,3–5,1 % en 32 semillas).
+  En 32 semillas, 122/128 casos quedan ≤ 10 %; los 6 casos restantes (alpha 0,3–0,7)
+  llegan a 11,2–13,5 % por ruido de muestra finita (≈378–718 rondas en 1000 tokens).
+- El tracker EMA converge: alpha_ema = 0,289/0,481/0,690/0,906 frente a
+  0,3/0,5/0,7/0,9 reales; el sesgo del cociente por ronda se corrigió con la razón de medias.
+- Scheduler: `AdaptiveBScheduler::b_eff_mille()` usa Leviathan con alpha_ema;
+  latencia (Tabla 12, MoE-20B K=10 RTT=20 ms) = 70,4 ms (vs 51,3 ms con b lineal 3,8);
+  `k_max_latency` se deriva del mismo b_eff.
+- Límite: la simulación inyecta alpha Bernoulli constante; no mide alpha real de un
+  modelo borrador ni el coste del draft. No sustituye a una medición con modelo real.

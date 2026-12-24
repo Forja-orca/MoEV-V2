@@ -2,7 +2,7 @@
 """Simulaciones matemáticas, físicas y adversariales para MoEV en un mundo no confiable.
 
 Deterministic, seeded, zero third-party deps, no `assert` statements (safe under `python -O`).
-Modela 17 dominios críticos verificados por las auditorías iter-63..79:
+Modela 18 dominios críticos verificados por las auditorías iter-63..81:
   1. Speculative decoding exacto (Leviathan et al. 2023) vs aproximación ingenua 1+k*alpha
      y ahorro de ancho de banda DISCO (KAIST, Oct 2026) sobre WAN heterogénea.
   2. Verificación híbrida TOPLOC (arXiv:2501.16007) + VeriLLM OHV (arXiv:2509.24257):
@@ -26,6 +26,9 @@ Modela 17 dominios críticos verificados por las auditorías iter-63..79:
      mayoría estricta, pago 10 % del CU auditado por verificador `Valid`, tope
      duro, doble entrada extendida y probabilidad hipergeométrica de detección
      por muestreo determinista de chunks.
+  18. `MUT-L2` (iter-81): bloque especulativo adaptativo `b` con `alpha` medido
+     por EMA (razón de medias `E[aceptados]/E[aceptados]+E[rechazo]`); Leviathan
+     exacto frente a la aproximación lineal `1+k*alpha` en 4 valores de `alpha`.
 """
 
 from __future__ import annotations
@@ -835,6 +838,94 @@ def sim_correctness_certificate() -> None:
     check(p1 < 0.6 and p2 < 0.9, "muestreo parcial no garantiza detección")
 
 
+def sim_mut_l2_adaptive_b() -> None:
+    """18. MUT-L2 (iter-81): b adaptativo (EMA de alpha) vs b lineal fijo."""
+    mask64 = (1 << 64) - 1
+
+    def splitmix64(state: int) -> tuple[int, int]:
+        state = (state + 0x9E3779B97F4A7C15) & mask64
+        z = state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & mask64
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask64
+        return state, (z ^ (z >> 31)) & mask64
+
+    def b_lin(a: int, k: int = 4) -> int:
+        return 1000 + k * a
+
+    def b_lev(a: int, k: int = 4) -> int:
+        a = min(a, 1000)
+        total, term = 1000, 1000
+        for _ in range(k):
+            term = (term * a + 500) // 1000
+            total += term
+        return total
+
+    def ema(prev: int, sample: int, decay: int = 985) -> int:
+        return (prev * decay + sample * (1000 - decay)) // 1000
+
+    def init_emas(a: int, k: int = 4) -> tuple[int, int]:
+        term, acc = 1000, 0
+        for _ in range(k):
+            term = term * a // 1000
+            acc += term
+        return acc, 1000 - term
+
+    def simulate(alpha: int, seed: int, k: int = 4, target: int = 1000) -> dict:
+        state = seed & mask64
+        acc, rej = init_emas(700, k)
+        rounds, tokens = 0, 0
+        while tokens < target:
+            accepted = 0
+            for _ in range(k):
+                state, z = splitmix64(state)
+                if z % 1000 < alpha:
+                    accepted += 1
+                else:
+                    break
+            tokens += accepted + 1
+            acc = ema(acc, accepted * 1000)
+            rej = ema(rej, 1000 if accepted < k else 0)
+            rounds += 1
+        denom = max(1, acc + rej)
+        a_ema = min(1000, (acc * 1000 + denom // 2) // denom)
+        b_meas = (tokens * 1000 + rounds // 2) // rounds
+        bl, blv = b_lin(a_ema), b_lev(a_ema)
+        return {
+            "rounds": rounds,
+            "tokens": tokens,
+            "a_ema": a_ema,
+            "b_meas": b_meas,
+            "b_lin": bl,
+            "b_lev": blv,
+            "err_lin": abs(bl - b_meas) * 1000 // b_meas,
+            "err_lev": abs(blv - b_meas) * 1000 // b_meas,
+        }
+
+    canonical_rounds = [718, 526, 378, 242]
+    for idx, alpha in enumerate((300, 500, 700, 900)):
+        r = simulate(alpha, 0x81A000 + idx)
+        # Redondeo a entero con la misma fórmula que Rust para alpha_ema exacto.
+        check(r["rounds"] == canonical_rounds[idx], f"MUT-L2 rondas alpha={alpha}")
+        check(r["tokens"] >= 1000, "MUT-L2 tokens")
+        check(r["err_lev"] <= 100, f"MUT-L2 Leviathan <=10% alpha={alpha} err={r['err_lev']}")
+        check(r["err_lin"] > 100, f"MUT-L2 lineal falla >10% alpha={alpha} err={r['err_lin']}")
+        print(
+            f"MUT-L2 alpha={alpha / 1000:.1f}: rounds={r['rounds']} tokens={r['tokens']} "
+            f"alpha_ema={r['a_ema'] / 1000:.3f} b_med={r['b_meas'] / 1000:.2f} "
+            f"b_levi={r['b_lev'] / 1000:.2f} ({r['err_lev'] / 10:.1f}%) "
+            f"b_lin={r['b_lin'] / 1000:.2f} ({r['err_lin'] / 10:.1f}% FAIL)"
+        )
+    for alpha in (300, 500, 700, 900):
+        theo = b_lev(alpha)
+        errs = []
+        for i in range(32):
+            r = simulate(alpha, 0x81A000 + i * 17 + alpha)
+            errs.append(abs(r["b_lev"] - theo) * 1000 // theo)
+        mean = sum(errs) // len(errs)
+        check(mean <= 100, f"MUT-L2 media robusta alpha={alpha} mean={mean}")
+        print(f"MUT-L2 robustez alpha={alpha / 1000:.1f}: media={mean / 10:.1f}% max={max(errs) / 10:.1f}%")
+
+
 def main() -> int:
     sim_speculative_and_disco()
     sim_toploc_verillm()
@@ -853,6 +944,7 @@ def main() -> int:
     sim_audit_fund_settlement()
     sim_audit_recovery_and_multicall()
     sim_correctness_certificate()
+    sim_mut_l2_adaptive_b()
     print("\nSIMULATE_UNTRUSTED_WORLD_PASS")
     return 0
 

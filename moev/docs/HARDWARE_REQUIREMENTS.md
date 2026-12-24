@@ -89,6 +89,22 @@ El perfil que hace MoEV accesible a portátiles de 4-8 GB RAM.
   evidence/T1-iss7-replica.log. Punto de operación recomendado: 16 nodos +
   réplica adaptiva.
 
+## Perfil `high` — medido en 2× RTX 3060 12 GiB con Qwen3-30B-A3B Q4_K_M (`iter-81`)
+
+Medición real de `PLAN1` con `llama-server` LM Studio 2.89.0 (CUDA 13, commit
+`b4db4eb`; el pin `7de1119` es CPU-only), `-c 8192`, `-fa on`, `--fit off`,
+`--load-mode mmap`, Windows, 224 GiB RAM. Log: `evidence/iter81-placement-real.log`.
+
+| Configuración | Plan (`PLAN1`) | Medido |
+| --- | --- | --- |
+| 1 GPU 12 GiB, `-ncmoe 20`, `--moe-cache-mib 128` | VRAM 12 225 MiB; RAM 7 385 MiB | delta VRAM proceso 10 267 MiB (−16 %); privada 12 790 MiB (+73 %); decode 5,04–5,09 tok/s; prefill 88,2 tok/s; TTFT 2081 tok 23,59 s |
+| 2 GPUs 24 GiB, `n_cpu_moe = 0` | VRAM 19 072 MiB; RAM 410 MiB | delta VRAM proceso 18 880 MiB (−1 %); total bruto 20 209 MiB (incluye 1,3 GiB de escritorio); privada 19 901 MiB; decode 62,35–64,33 tok/s; prefill 1661,7 tok/s; TTFT 2081 tok 1,25 s (10,97 TFLOP/s efectivos, 86 % del pico FP16) |
+
+Lectura: `PLAN1` acierta la VRAM por bytes; para RAM añade margen al host
+(el plan no incluye buffers de cómputo/CUDA ni `mmap`). Con expertos en CPU
+(`-ncmoe`), el plan no predice tok/s: 12 GiB es modo degradado en esta máquina.
+Qwen4-35B-A3B (PLE en SSD) sigue sin parte 2/2 y sin medición.
+
 ## Verificación de requisitos antes de descargar (bootstrap.sh)
 
 - `bash bootstrap.sh --model <perfil> --dry-run` muestra el plan completo

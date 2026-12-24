@@ -22,6 +22,7 @@
 //! [Mooncake, arXiv 2407.00079]: https://arxiv.org/abs/2407.00079
 //! [KIVI, arXiv 2402.02750]: https://arxiv.org/abs/2402.02750
 
+pub mod adaptive;
 pub mod chunk;
 pub mod executor;
 pub mod gguf;
@@ -33,6 +34,11 @@ pub mod sched;
 pub mod sim;
 pub mod transfer;
 
+pub use adaptive::{
+    simulate_adaptive_decode, AdaptiveBScheduler, AdaptiveSimResult, AlphaTracker,
+    MUT_L2_DECAY_MILLE, MUT_L2_INITIAL_ALPHA_MILLE, MUT_L2_K_DRAFTS, MUT_L2_TARGET_TOKENS,
+    MUT_L2_TOLERANCE_PERMILLE,
+};
 pub use chunk::{ChunkError, ChunkPlan};
 pub use executor::{
     monolithic_attention, run_tcp_ring_prefill, KvChunk, OnlineSoftmaxState, PrimaSchedulePlan,

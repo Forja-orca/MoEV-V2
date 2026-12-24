@@ -145,6 +145,25 @@ cargo run -p moev-node -- saldo --data-dir ./datos-nodo
 3. Nadie ha ejecutado aún este perfil; si lo haces, documenta el resultado en
    `evidence/` siguiendo la regla del proyecto: sin log no se afirma.
 
+## 7bis · Placement real con `moev placement` + `llama-server` CUDA (`iter-81`)
+
+1. Plan: `moev placement --model RUTA.gguf --id MODELO --vram-gib 24 --ram-gib 32
+   --reserve-mib 1024 --ctx 8192` (repite `--model` si hay shards; suma la VRAM de
+   todas las GPUs en `--vram-gib`). Copia la línea `llama-server ...` que imprime y
+   añade `--host 127.0.0.1 --port PUERTO_LIBRE`.
+2. Arranca un `llama-server` con CUDA (comprueba `--list-devices` → CUDA0/CUDA1). En
+   esta máquina funciona el backend LM Studio 2.89.0
+   `llama.cpp-win-x86_64-nvidia-cuda13-avx2-2.89.0` con
+   `vendor/win-llama-cuda13-vendor-v1` en `PATH`; el pin `7de1119` es CPU-only.
+   Para una sola GPU usa `CUDA_VISIBLE_DEVICES=0` (presupuesto 12 GiB).
+3. Mide: `python scripts/measure_placement_llamaserver.py --url http://127.0.0.1:18099`
+   y compara `nvidia-smi --query-gpu=index,memory.used --format=csv` y
+   `Get-Process llama-server | Select WorkingSet64,PrivateMemorySize64` con
+   `vram_planned_mib`/`ram_planned_mib`.
+4. Límites: el plan es cota de bytes (no modela CPU, RAM de host ni baseline de GPU);
+   con expertos en CPU (`-ncmoe`) espera menos tok/s (medido: 5,05 vs 63,2 tok/s);
+   añade margen de RAM al presupuesto. Qwen4-35B requiere la parte 2/2 (`MissingPleTable`).
+
 ## 8 · Guía histórica iter-14 (release candidate) — sigue vigente donde aplica
 
 - Build de release reproducible: dos builds con el mismo toolchain/Cargo.lock
