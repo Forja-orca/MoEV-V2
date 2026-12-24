@@ -349,6 +349,10 @@ struct AuditReplayGuard {
     /// Serializa check→persistencia `AUCH1`→alta en memoria de desafíos
     /// (`iter-87`): dos POST concurrentes del mismo desafío no duplican append.
     challenge_write_lock: tokio::sync::Mutex<()>,
+    /// `challenge_id` de `AUCH1` ya persistidos (hidratados desde
+    /// `audit_challenge_records`); permite que el recovery de desafíos
+    /// sintéticos de `/v1/audit/work` sea idempotente (`iter-89`, MUT-E5).
+    persisted_challenges: Mutex<HashSet<[u8; 32]>>,
 }
 
 impl AuditReplayGuard {
@@ -356,11 +360,13 @@ impl AuditReplayGuard {
     fn from_quota(quota: &dyn QuotaReader) -> Self {
         let now = unix_now();
         let mut seen_challenges = HashMap::new();
+        let mut persisted_challenges = HashSet::new();
         for raw in quota.audit_challenge_records() {
             if seen_challenges.len() >= MAX_AUDIT_EVENTS {
                 break;
             }
             if let Ok(rec) = moev_core::audit::AuditChallengeRecord::decode_strict(&raw) {
+                persisted_challenges.insert(rec.challenge_id);
                 let entry = ChallengeEntry {
                     seen_at: rec.seen_at_secs,
                     receipt_hash: rec.receipt_hash,
@@ -498,6 +504,7 @@ impl AuditReplayGuard {
             collateral_slashes_recovered: AtomicU64::new(0),
             collateral_write_lock: tokio::sync::Mutex::new(()),
             challenge_write_lock: tokio::sync::Mutex::new(()),
+            persisted_challenges: Mutex::new(persisted_challenges),
         }
     }
 
@@ -2632,8 +2639,13 @@ pub const MAX_WORK_JOBS: usize = 64;
 /// (`p0 = 20‰`, decisión determinista `S-15`) aún sin `AUDC1` y dentro de la
 /// ventana de fraude de 24 h. El desafío es determinista por receipt:
 /// `challenger_node_id = SAMPLING_CHALLENGER_ID`, `created_ts_secs = receipt.ts_secs`.
-fn build_audit_jobs(st: &AppState, guard: &AuditReplayGuard, now: u64) -> Vec<Value> {
+fn build_audit_jobs(
+    st: &AppState,
+    guard: &AuditReplayGuard,
+    now: u64,
+) -> (Vec<Value>, Vec<([u8; 32], ChallengeEntry)>) {
     let mut jobs = Vec::new();
+    let mut new_challenges = Vec::new();
     let certified = guard
         .certificates_by_receipt
         .lock()
@@ -2660,19 +2672,29 @@ fn build_audit_jobs(st: &AppState, guard: &AuditReplayGuard, now: u64) -> Vec<Va
         let created = receipt.ts_secs;
         let challenge_id =
             moev_core::audit::challenge_id_for(receipt_hash, accused, challenger, created);
-        {
+        let entry = ChallengeEntry {
+            seen_at: now,
+            receipt_hash,
+            accused_node_id: accused,
+            challenger_node_id: challenger,
+            created_ts_secs: created,
+        };
+        let is_new = {
             let mut seen = guard
                 .seen_challenges
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             prune_seen_challenges(&mut seen, now, CHALLENGE_TTL_SECS);
-            seen.entry(challenge_id).or_insert_with(|| ChallengeEntry {
-                seen_at: now,
-                receipt_hash,
-                accused_node_id: accused,
-                challenger_node_id: challenger,
-                created_ts_secs: created,
-            });
+            match seen.entry(challenge_id) {
+                std::collections::hash_map::Entry::Vacant(v) => {
+                    v.insert(entry.clone());
+                    true
+                }
+                std::collections::hash_map::Entry::Occupied(_) => false,
+            }
+        };
+        if is_new {
+            new_challenges.push((challenge_id, entry));
         }
         jobs.push(json!({
             "challenge_id_hex": crate::receipts::encode_hex(&challenge_id),
@@ -2685,7 +2707,7 @@ fn build_audit_jobs(st: &AppState, guard: &AuditReplayGuard, now: u64) -> Vec<Va
             "inclusion": bundle,
         }));
     }
-    jobs
+    (jobs, new_challenges)
 }
 
 /// `GET /v1/audit/work` — trabajos de auditoría muestreados pendientes para el
@@ -2695,7 +2717,67 @@ async fn get_audit_work(
     Extension(guard): Extension<Arc<AuditReplayGuard>>,
 ) -> Json<Value> {
     let now = unix_now();
-    let jobs = build_audit_jobs(&st, &guard, now);
+    let (jobs, new_challenges) = build_audit_jobs(&st, &guard, now);
+    // Persiste los desafíos sintéticos recién creados como `AUCH1` para que
+    // sobrevivan al reinicio (freeze de retirada, `FraudAttributed`,
+    // auto-certificado). Idempotente por `challenge_id` (`iter-89`, MUT-E5).
+    if !new_challenges.is_empty() {
+        let _lock = guard.challenge_write_lock.lock().await;
+        let synth_key = ed25519_dalek::SigningKey::from_bytes(&[0x53; 32]);
+        let synth_pk = synth_key.verifying_key().to_bytes();
+        for (challenge_id, entry) in &new_challenges {
+            {
+                let persisted = guard
+                    .persisted_challenges
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if persisted.contains(challenge_id) {
+                    continue;
+                }
+            }
+            let Ok(challenge) = moev_core::audit::AuditChallenge::sign(
+                entry.receipt_hash,
+                entry.accused_node_id,
+                entry.challenger_node_id,
+                entry.created_ts_secs,
+                entry.created_ts_secs,
+                &synth_key,
+            ) else {
+                continue;
+            };
+            let rec = moev_core::audit::AuditChallengeRecord {
+                challenge_id: *challenge_id,
+                receipt_hash: entry.receipt_hash,
+                accused_node_id: entry.accused_node_id,
+                challenger_node_id: entry.challenger_node_id,
+                receipt_ts_secs: entry.created_ts_secs,
+                created_ts_secs: entry.created_ts_secs,
+                seen_at_secs: entry.seen_at,
+                challenger_pubkey: synth_pk,
+                sig: challenge.sig,
+            };
+            let encoded = rec.encode();
+            let quota_bg = Arc::clone(&st.quota);
+            let persist_res = match tokio::task::spawn_blocking(move || {
+                quota_bg.record_audit_challenge(&encoded)
+            })
+            .await
+            {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(err)) => Err(err),
+                Err(e) => Err(GatewayError::Storage(format!(
+                    "worker de desafío sintético abortó: {e}"
+                ))),
+            };
+            if persist_res.is_ok() {
+                let mut persisted = guard
+                    .persisted_challenges
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                persisted.insert(*challenge_id);
+            }
+        }
+    }
     Json(json!({
         "node_id": st.config.node_id,
         "count": jobs.len(),
