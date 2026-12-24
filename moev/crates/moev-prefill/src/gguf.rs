@@ -298,11 +298,31 @@ fn skip_value(r: &mut impl Read, ty: u32) -> Result<(), GgufError> {
     Ok(())
 }
 
+fn signed_to_meta(v: i64) -> MetaValue {
+    u64::try_from(v).map_or(MetaValue::Other, MetaValue::U64)
+}
+
 fn read_meta_value(r: &mut impl Read, ty: u32) -> Result<MetaValue, GgufError> {
     match ty {
         0 => Ok(MetaValue::U64(u64::from(rd_u8(r)?))),
+        1 => Ok(signed_to_meta(i64::from(i8::from_le_bytes([rd_u8(r)?])))),
         2 => Ok(MetaValue::U64(u64::from(rd_u16(r)?))),
+        3 => {
+            let mut b = [0_u8; 2];
+            read_exact(r, &mut b)?;
+            Ok(signed_to_meta(i64::from(i16::from_le_bytes(b))))
+        }
         4 => Ok(MetaValue::U64(u64::from(rd_u32(r)?))),
+        5 => {
+            let mut b = [0_u8; 4];
+            read_exact(r, &mut b)?;
+            Ok(signed_to_meta(i64::from(i32::from_le_bytes(b))))
+        }
+        6 => {
+            let mut b = [0_u8; 8];
+            read_exact(r, &mut b)?;
+            Ok(signed_to_meta(i64::from_le_bytes(b)))
+        }
         10 => Ok(MetaValue::U64(rd_u64(r)?)),
         7 => Ok(MetaValue::Bool(rd_u8(r)? != 0)),
         8 => Ok(MetaValue::Str(rd_string(r)?)),
@@ -341,7 +361,7 @@ fn read_meta_value(r: &mut impl Read, ty: u32) -> Result<MetaValue, GgufError> {
                 }
             }
         }
-        1 | 3 | 5 | 6 | 11 | 12 => {
+        11 | 12 => {
             skip_value(r, ty)?;
             Ok(MetaValue::Other)
         }
@@ -548,6 +568,12 @@ mod tests {
         put_str(out, v);
     }
 
+    fn kv_i32(out: &mut Vec<u8>, key: &str, v: i32) {
+        put_str(out, key);
+        out.extend_from_slice(&5_u32.to_le_bytes());
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
     fn kv_bool_array(out: &mut Vec<u8>, key: &str, v: &[bool]) {
         put_str(out, key);
         out.extend_from_slice(&9_u32.to_le_bytes());
@@ -575,7 +601,7 @@ mod tests {
         out.extend_from_slice(&GGUF_MAGIC);
         out.extend_from_slice(&3_u32.to_le_bytes());
         out.extend_from_slice(&2_u64.to_le_bytes()); // tensores
-        out.extend_from_slice(&12_u64.to_le_bytes()); // metadatos
+        out.extend_from_slice(&15_u64.to_le_bytes()); // metadatos
         kv_str(&mut out, "general.architecture", "qwen4exp");
         kv_str(&mut out, "general.name", "Qwen4 test");
         kv_u32(&mut out, "qwen4exp.block_count", 2);
@@ -591,6 +617,10 @@ mod tests {
             &[true, false],
         );
         kv_u32_array(&mut out, "qwen4exp.ple.layers", &[1]);
+        // `split.tensors.count` real es i32 (tipo 5): debe leerse, no saltarse.
+        kv_i32(&mut out, "split.no", 0);
+        kv_i32(&mut out, "split.count", 2);
+        kv_i32(&mut out, "split.tensors.count", 9);
         // Array ignorado (tipo cadena) para probar el salto sin materializar.
         put_str(&mut out, "tokenizer.ggml.tokens");
         out.extend_from_slice(&9_u32.to_le_bytes());
@@ -652,7 +682,14 @@ mod tests {
         assert_eq!(t1.ggml_type, 8);
         assert_eq!(t1.n_bytes, 136);
         assert_eq!(t1.offset, 128);
-        assert!(h.split.is_none());
+        assert_eq!(
+            h.split,
+            Some(super::GgufSplit {
+                no: 0,
+                count: 2,
+                tensors_count: 9
+            })
+        );
     }
 
     #[test]

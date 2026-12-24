@@ -456,6 +456,186 @@ impl PlacementPlan {
     }
 }
 
+/// Perfil de coste del nodo para el modelo de rendimiento (`iter-82`).
+///
+/// Los valores de `iter81_node` están calibrados con la medición real de
+/// `evidence/iter81-placement-real.log` (2× RTX 3060 12 GiB, Xeon E5-2680 v4,
+/// 224 GiB RAM); no son constantes universales.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CostProfile {
+    /// Tasa efectiva de cómputo GPU en mili-TFLOP/s (`1_000` = 1 TFLOP/s).
+    pub gpu_effective_tflops_milli: u64,
+    /// Tasa efectiva de servicio de expertos en RAM en MB/s (`1 MB` = 10^6 B).
+    pub ram_bandwidth_mb_s: u64,
+    /// RAM del host que ocupa el contexto CUDA (G1).
+    pub cuda_context_ram_bytes: u64,
+    /// VRAM que ocupan otros procesos antes de cargar el modelo (G2).
+    pub gpu_baseline_vram_bytes: u64,
+}
+
+impl CostProfile {
+    /// Perfil medido en el nodo de `iter-81`.
+    ///
+    /// - `gpu_effective_tflops_milli = 10_110`: Plan B, 12,66 TFLOP de prefill en
+    ///   1,252 s con 3,04B parámetros activos.
+    /// - `ram_bandwidth_mb_s = 40_323`: Plan A, 951,25 GB de tráfico de expertos
+    ///   (`tokens × expertos_activos × bytes_offloaded / expert_count`) en 23,591 s.
+    ///   Es una tasa efectiva: el benchmark sintético (`dot` de dos arrays) dio
+    ///   22,6–27,5 GB/s en esta máquina (`evidence/iter82-ram-bw.log`); el tráfico
+    ///   de peor caso sobrecuenta ~1,5–1,8× porque no modela la reutilización de
+    ///   expertos dentro de un lote.
+    /// - `cuda_context_ram_bytes = 1,5 GiB` (G1).
+    /// - `gpu_baseline_vram_bytes = 1_354 MiB` medidos con `nvidia-smi` antes del Plan A (G2).
+    #[must_use]
+    pub const fn iter81_node() -> Self {
+        Self {
+            gpu_effective_tflops_milli: 10_110,
+            ram_bandwidth_mb_s: 40_323,
+            cuda_context_ram_bytes: 1_610_612_736,
+            gpu_baseline_vram_bytes: 1_419_771_904,
+        }
+    }
+}
+
+/// Entradas del modelo de coste que no están en `PLAN1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CostInputs {
+    /// Tokens de entrada del prefill para predecir el TTFT.
+    pub prompt_tokens: u32,
+    /// Parámetros activos por token (densos + expertos activos + cabeza de salida).
+    pub active_params: u64,
+    /// Expertos enrutados por capa.
+    pub expert_count: u32,
+    /// Expertos activos por token.
+    pub expert_used_count: u32,
+    /// Bytes de expertos enrutados que están en RAM.
+    pub routed_offloaded_bytes: u64,
+    /// Bytes de pesos mapeados con `mmap` (sin la tabla `PLE` perezosa).
+    pub mmap_weights_bytes: u64,
+}
+
+/// Cuello de botella dominante del TTFT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CostBottleneck {
+    /// El prefill está limitado por el cómputo GPU.
+    GpuCompute,
+    /// El prefill está limitado por los expertos en RAM.
+    RamBandwidth,
+}
+
+impl CostBottleneck {
+    /// Nombre corto para informes.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::GpuCompute => "gpu_compute",
+            Self::RamBandwidth => "ram_bandwidth",
+        }
+    }
+}
+
+/// Predicción de coste para un plan (`iter-82`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CostEstimate {
+    /// Tiempo de cómputo GPU del prefill (ms).
+    pub gpu_compute_ms: u64,
+    /// Tiempo de expertos descargados a RAM (ms); `0` si no hay offload.
+    pub ram_experts_ms: u64,
+    /// TTFT previsto: máximo de los dos términos anteriores (ms).
+    pub ttft_ms: u64,
+    /// Cuello de botella dominante.
+    pub bottleneck: CostBottleneck,
+    /// Tráfico estimado de expertos en RAM (bytes).
+    pub expert_traffic_bytes: u64,
+    /// Bytes de `KV` para el contexto del plan (G5).
+    pub kv_total_bytes: u64,
+    /// VRAM del plan más el baseline de otros procesos (G2).
+    pub vram_with_baseline_bytes: u64,
+    /// RAM del plan más contexto CUDA (G1) y pesos mapeados (G3).
+    pub ram_with_overhead_bytes: u64,
+    /// `true` si `vram_with_baseline_bytes` cabe en el presupuesto (0 = sin tope).
+    pub fits_vram_with_baseline: bool,
+    /// `true` si `ram_with_overhead_bytes` cabe en el presupuesto (0 = sin tope).
+    pub fits_ram_with_overhead: bool,
+}
+
+fn div_round_u64(num: u128, den: u128) -> u64 {
+    let q = (num + den / 2) / den;
+    u64::try_from(q).unwrap_or(u64::MAX)
+}
+
+/// Estima TTFT, VRAM con baseline y RAM con sobrecoste para un plan.
+///
+/// - **G4 (RAM bandwidth):** `TTFT = max(2·params_activos·tokens / GPU, tráfico_expertos_RAM / BW)`,
+///   con `tráfico = tokens · expertos_activos · bytes_offloaded / expert_count`.
+/// - **G1 (contexto CUDA):** suma `cuda_context_ram_bytes` a la RAM.
+/// - **G2 (baseline GPU):** suma `gpu_baseline_vram_bytes` a la VRAM.
+/// - **G3 (mmap):** suma `mmap_weights_bytes` a la RAM (cota conservadora; los
+///   pesos mapeados cuentan en el `WorkingSet` aunque no siempre en la RAM privada).
+/// - **G5 (KV):** `kv_total_bytes = kv_bytes_per_token · ctx_tokens`.
+///
+/// # Errors
+/// Devuelve [`PlacementError::BadField`] si el perfil tiene tasas cero o las
+/// entradas de expertos son incoherentes, y las invariantes de [`PlacementPlan`].
+pub fn estimate_cost(
+    plan: &PlacementPlan,
+    inputs: &CostInputs,
+    profile: &CostProfile,
+) -> Result<CostEstimate, PlacementError> {
+    plan.validate()?;
+    if profile.gpu_effective_tflops_milli == 0 {
+        return Err(PlacementError::BadField("gpu_effective_tflops_milli"));
+    }
+    if profile.ram_bandwidth_mb_s == 0 {
+        return Err(PlacementError::BadField("ram_bandwidth_mb_s"));
+    }
+    if inputs.routed_offloaded_bytes > 0 && inputs.expert_used_count > 0 {
+        if inputs.expert_count == 0 {
+            return Err(PlacementError::BadField("expert_count"));
+        }
+        if u64::from(inputs.expert_used_count) > u64::from(inputs.expert_count) {
+            return Err(PlacementError::BadField("expert_used_count"));
+        }
+    }
+    let prompt = u128::from(inputs.prompt_tokens);
+    let flops = 2_u128 * u128::from(inputs.active_params) * prompt;
+    let gpu_den = u128::from(profile.gpu_effective_tflops_milli) * 1_000_000;
+    let gpu_compute_ms = div_round_u64(flops, gpu_den);
+    let expert_traffic = if inputs.expert_count == 0 || inputs.expert_used_count == 0 {
+        0_u128
+    } else {
+        prompt * u128::from(inputs.routed_offloaded_bytes) * u128::from(inputs.expert_used_count)
+            / u128::from(inputs.expert_count)
+    };
+    let ram_den = u128::from(profile.ram_bandwidth_mb_s) * 1_000;
+    let ram_experts_ms = div_round_u64(expert_traffic, ram_den);
+    let (ttft_ms, bottleneck) = if ram_experts_ms > gpu_compute_ms {
+        (ram_experts_ms, CostBottleneck::RamBandwidth)
+    } else {
+        (gpu_compute_ms, CostBottleneck::GpuCompute)
+    };
+    let kv_total = u128::from(plan.kv_bytes_per_token) * u128::from(plan.ctx_tokens);
+    let vram_with_baseline =
+        u128::from(plan.vram_planned_bytes) + u128::from(profile.gpu_baseline_vram_bytes);
+    let ram_with_overhead = u128::from(plan.ram_planned_bytes)
+        + u128::from(profile.cuda_context_ram_bytes)
+        + u128::from(inputs.mmap_weights_bytes);
+    let vram = u64::try_from(vram_with_baseline).unwrap_or(u64::MAX);
+    let ram = u64::try_from(ram_with_overhead).unwrap_or(u64::MAX);
+    Ok(CostEstimate {
+        gpu_compute_ms,
+        ram_experts_ms,
+        ttft_ms,
+        bottleneck,
+        expert_traffic_bytes: u64::try_from(expert_traffic).unwrap_or(u64::MAX),
+        kv_total_bytes: u64::try_from(kv_total).unwrap_or(u64::MAX),
+        vram_with_baseline_bytes: vram,
+        ram_with_overhead_bytes: ram,
+        fits_vram_with_baseline: plan.vram_budget_bytes == 0 || vram <= plan.vram_budget_bytes,
+        fits_ram_with_overhead: plan.ram_budget_bytes == 0 || ram <= plan.ram_budget_bytes,
+    })
+}
+
 /// Hexadecimal minúsculo de un array de bytes.
 #[must_use]
 pub fn hex_encode(bytes: &[u8]) -> String {
@@ -479,9 +659,9 @@ impl From<PlacementError> for CoreError {
 #[cfg(test)]
 mod tests {
     use super::{
-        hex_encode, PlacementError, PlacementPlan, LAYER_MEDIUM_DENSE_VRAM,
-        LAYER_MEDIUM_EXPERTS_RAM, LAYER_MEDIUM_PLE_SSD, PLACEMENT_PLAN_MAGIC,
-        PLACEMENT_PLAN_VERSION,
+        estimate_cost, hex_encode, CostBottleneck, CostInputs, CostProfile, PlacementError,
+        PlacementPlan, LAYER_MEDIUM_DENSE_VRAM, LAYER_MEDIUM_EXPERTS_RAM, LAYER_MEDIUM_PLE_SSD,
+        PLACEMENT_PLAN_MAGIC, PLACEMENT_PLAN_VERSION,
     };
 
     fn plan_base() -> PlacementPlan {
@@ -597,5 +777,149 @@ mod tests {
             Err(PlacementError::BadField("moe_cache_cpu_share_bps"))
         ));
         assert_eq!(hex_encode(&[0x00, 0xab, 0xff]), "00abff");
+    }
+
+    fn qwen3_like_plan(
+        n_cpu_moe: u16,
+        vram_gib: u64,
+        vram_planned_mib: u64,
+        ram_planned_mib: u64,
+    ) -> PlacementPlan {
+        const MIB: u64 = 1024 * 1024;
+        let mut layers = vec![LAYER_MEDIUM_DENSE_VRAM; 48];
+        for bits in layers.iter_mut().take(usize::from(n_cpu_moe)) {
+            *bits |= LAYER_MEDIUM_EXPERTS_RAM;
+        }
+        PlacementPlan {
+            model_id: "qwen3-30b-a3b".into(),
+            architecture: "qwen3moe".into(),
+            block_count: 48,
+            moe_layer_count: 48,
+            n_cpu_moe,
+            gpu_layers: 48,
+            ctx_tokens: 8192,
+            kv_bytes_per_token: 98_304,
+            ple_bytes_per_token: 0,
+            vram_budget_bytes: vram_gib * 1024 * MIB,
+            ram_budget_bytes: 32 * 1024 * MIB,
+            reserve_vram_bytes: 1024 * MIB,
+            dense_bytes: 567_263_232,
+            routed_expert_bytes: 17_553_162_240,
+            ple_table_bytes: 0,
+            embed_head_bytes: 430_282_752,
+            mtp_bytes: 0,
+            vram_planned_bytes: vram_planned_mib * MIB,
+            ram_planned_bytes: ram_planned_mib * MIB,
+            moe_cache_mib: if n_cpu_moe > 0 { 128 } else { 0 },
+            moe_cache_cpu_share_bps: 0,
+            lazy_ple: false,
+            layers,
+            sig: None,
+        }
+    }
+
+    /// Reproduce la medición de iter-81: Plan A (20/48 capas en CPU) = 23,59 s
+    /// de TTFT limitado por RAM; Plan B (todo en GPU) = 1,25 s limitado por GPU.
+    #[test]
+    fn coste_iter81_plan_a_23_59_s_y_plan_b_1_25_s() {
+        const MIB: u64 = 1024 * 1024;
+        let profile = CostProfile::iter81_node();
+        let plan_a = qwen3_like_plan(20, 12, 12_225, 7_385);
+        let plan_b = qwen3_like_plan(0, 24, 19_072, 410);
+        let base = CostInputs {
+            prompt_tokens: 2081,
+            active_params: 3_041_865_728,
+            expert_count: 128,
+            expert_used_count: 8,
+            routed_offloaded_bytes: 0,
+            mmap_weights_bytes: 18_550_716_416,
+        };
+        let inputs_a = CostInputs {
+            routed_offloaded_bytes: 7_313_817_600,
+            ..base
+        };
+        let a = estimate_cost(&plan_a, &inputs_a, &profile).expect("coste A");
+        let b = estimate_cost(&plan_b, &base, &profile).expect("coste B");
+        assert_eq!(a.gpu_compute_ms, 1_252);
+        assert_eq!(b.gpu_compute_ms, 1_252);
+        assert_eq!(a.ram_experts_ms, 23_591);
+        assert_eq!(b.ram_experts_ms, 0);
+        assert_eq!(a.ttft_ms, 23_591);
+        assert_eq!(b.ttft_ms, 1_252);
+        assert_eq!(a.bottleneck, CostBottleneck::RamBandwidth);
+        assert_eq!(b.bottleneck, CostBottleneck::GpuCompute);
+        assert_eq!(a.bottleneck.as_str(), "ram_bandwidth");
+        assert_eq!(b.bottleneck.as_str(), "gpu_compute");
+        // G4: el tráfico de expertos coincide con la medición (951,25 GB).
+        assert_eq!(a.expert_traffic_bytes, 951_253_401_600);
+        // G5: KV lineal ya modelada; 8192 tokens × 98 304 B = 768 MiB.
+        assert_eq!(a.kv_total_bytes, 768 * MIB);
+        assert_eq!(b.kv_total_bytes, 768 * MIB);
+        // G2: baseline GPU de 1354 MiB.
+        assert_eq!(a.vram_with_baseline_bytes, (12_225 + 1_354) * MIB);
+        assert_eq!(b.vram_with_baseline_bytes, (19_072 + 1_354) * MIB);
+        assert!(!a.fits_vram_with_baseline);
+        assert!(b.fits_vram_with_baseline);
+        // G1 + G3: RAM con contexto CUDA (1,5 GiB) y mmap de pesos.
+        assert_eq!(
+            a.ram_with_overhead_bytes,
+            7_385 * MIB + profile.cuda_context_ram_bytes + base.mmap_weights_bytes
+        );
+        assert_eq!(
+            b.ram_with_overhead_bytes,
+            410 * MIB + profile.cuda_context_ram_bytes + base.mmap_weights_bytes
+        );
+        assert!(a.fits_ram_with_overhead);
+        assert!(b.fits_ram_with_overhead);
+    }
+
+    #[test]
+    fn coste_rechaza_perfil_o_expertos_incoherentes() {
+        let plan = qwen3_like_plan(20, 12, 12_225, 7_385);
+        let inputs = CostInputs {
+            prompt_tokens: 16,
+            active_params: 1_000_000,
+            expert_count: 128,
+            expert_used_count: 8,
+            routed_offloaded_bytes: 1_000_000,
+            mmap_weights_bytes: 0,
+        };
+        let mut bad = CostProfile::iter81_node();
+        bad.gpu_effective_tflops_milli = 0;
+        assert_eq!(
+            estimate_cost(&plan, &inputs, &bad),
+            Err(PlacementError::BadField("gpu_effective_tflops_milli"))
+        );
+        let mut bad = CostProfile::iter81_node();
+        bad.ram_bandwidth_mb_s = 0;
+        assert_eq!(
+            estimate_cost(&plan, &inputs, &bad),
+            Err(PlacementError::BadField("ram_bandwidth_mb_s"))
+        );
+        let no_count = CostInputs {
+            expert_count: 0,
+            ..inputs
+        };
+        assert_eq!(
+            estimate_cost(&plan, &no_count, &CostProfile::iter81_node()),
+            Err(PlacementError::BadField("expert_count"))
+        );
+        let too_many = CostInputs {
+            expert_used_count: 129,
+            ..inputs
+        };
+        assert_eq!(
+            estimate_cost(&plan, &too_many, &CostProfile::iter81_node()),
+            Err(PlacementError::BadField("expert_used_count"))
+        );
+        // Sin offload, expert_count = 0 no es un error (no hay tráfico RAM).
+        let no_offload = CostInputs {
+            routed_offloaded_bytes: 0,
+            expert_count: 0,
+            ..inputs
+        };
+        let e =
+            estimate_cost(&plan, &no_offload, &CostProfile::iter81_node()).expect("sin offload");
+        assert_eq!(e.ram_experts_ms, 0);
     }
 }

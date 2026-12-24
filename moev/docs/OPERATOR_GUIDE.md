@@ -164,6 +164,26 @@ cargo run -p moev-node -- saldo --data-dir ./datos-nodo
    con expertos en CPU (`-ncmoe`) espera menos tok/s (medido: 5,05 vs 63,2 tok/s);
    añade margen de RAM al presupuesto. Qwen4-35B requiere la parte 2/2 (`MissingPleTable`).
 
+## 7ter · Modelo de coste del planner (G1–G5) y Qwen4 con `--ple` (`iter-82`)
+
+1. `moev placement` acepta `--prompt-tokens N` (default 512) y añade al informe:
+   `ttft_ms`, `bottleneck` (`gpu_compute` o `ram_bandwidth`), `gpu_compute_ms`,
+   `ram_experts_ms`, `vram_with_baseline_mib`, `ram_with_overhead_mib`, `kv_total_mib`,
+   `fits_vram_with_baseline`, `fits_ram_with_overhead`. Usa el perfil medido en esta
+   máquina (`CostProfile::iter81_node()`); en otro hardware las tasas cambian.
+2. `--prompt-tokens` debe ser el tamaño real del prefill: con 2081 tokens, Qwen3-30B-A3B
+   en 12 GiB (20/48 capas en CPU) predice `ttft_ms=23591` y en 24 GiB `1252`.
+3. Para Qwen4-35B-A3B, pasa la tabla n-gram como segundo shard:
+   `moev placement --model Q4-...-00001-of-00002.gguf --ple Q4-...-ngram-Q8_0.gguf --id qwen4-35b-a3b
+   --vram-gib 24 --ram-gib 128 --reserve-mib 1024 --ctx 8192 --prompt-tokens 2081`.
+   La CLI lee la cabecera de `--ple`; sin ella el split 2/2 falla cerrado con
+   `IncompleteSplit` (antes daba `MissingPleTable` por un fallo de lectura de `i32`).
+   Lanza el servidor con la línea `llama-server ...` impresa (incluye `--ple`,
+   `--lazy-mode on`, `-ot per_layer_token_embd=CPU`).
+4. Límites: el perfil de RAM es una tasa efectiva calibrada (40,3 GB/s; el benchmark
+   sintético da 22,6–27,5 GB/s); G3 (mmap) es cota conservadora en planes con expertos en
+   CPU; `PLAN1` no modela ancho de banda de SSD para la tabla PLE.
+
 ## 8 · Guía histórica iter-14 (release candidate) — sigue vigente donde aplica
 
 - Build de release reproducible: dos builds con el mismo toolchain/Cargo.lock

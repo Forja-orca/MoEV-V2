@@ -105,6 +105,30 @@ Lectura: `PLAN1` acierta la VRAM por bytes; para RAM añade margen al host
 (`-ncmoe`), el plan no predice tok/s: 12 GiB es modo degradado en esta máquina.
 Qwen4-35B-A3B (PLE en SSD) sigue sin parte 2/2 y sin medición.
 
+### Modelo de coste G1–G5 sobre esta medición (`iter-82`)
+
+`moev placement --prompt-tokens 2081` añade TTFT, cuello de botella y presupuestos con
+sobrecoste (`evidence/iter82-cost-model.log`). Perfil `CostProfile::iter81_node()`:
+GPU efectiva 10,11 TFLOP/s; expertos en RAM 40,323 GB/s efectivos; contexto CUDA 1,5 GiB;
+baseline GPU 1 354 MiB (`S-78..S-81`).
+
+| Magnitud | Predicho | Medido | Desvío |
+| --- | --- | --- | --- |
+| A: TTFT 2081 tok (ms) | 23 591 | 23 590,9 | +0,00 % |
+| B: TTFT 2081 tok (ms) | 1 252 | 1 252,3 | −0,02 % |
+| A: VRAM total con baseline (MiB) | 13 579 | 11 621 | +16,8 % (conservador) |
+| B: VRAM total con baseline (MiB) | 20 426 | 20 209 | +1,1 % PASS |
+| A: RAM con sobrecoste (MiB) | 26 612 | 12 790 | +108 % (cota conservadora) |
+| B: RAM con sobrecoste (MiB) | 19 637 | 19 901 | −1,3 % PASS |
+
+El benchmark sintético de lectura de RAM (`scripts/bench_ram_bw.py`, Xeon E5-2680 v4) dio
+3,28 GB/s con 1 hilo, 17,11 GB/s con 28 hilos (`sum`) y 22,62–27,45 GB/s con `dot` de dos
+arrays; la tasa efectiva de 40,3 GB/s es 1,5–1,8× la lectura sintética porque el tráfico de
+peor caso no modela la reutilización de expertos dentro de un lote (`S-79`).
+
+Qwen4-35B-A3B: descarga de la parte 1 Q3_K_XL y de la tabla n-gram Q8_0 en curso; sin
+medición real todavía (`AUDIT_ITER82.md §5`).
+
 ## Verificación de requisitos antes de descargar (bootstrap.sh)
 
 - `bash bootstrap.sh --model <perfil> --dry-run` muestra el plan completo
