@@ -188,8 +188,9 @@ Evidencia local `evidence/iter85-gates.log` (10 líneas, 1 201 B, 0 CR, sha256
 - `python -m py_compile scripts/sim_iter85_oim_collateral.py` → 0; simulación
   normal y `-O` → `SIM_ITER85_PASS`; `cargo +1.100.1 build --locked --release
   --workspace` → `BUILD=0` (2m 01s).
-- CI del PR funcional y merge: pendientes de registrar tras el merge (ver
-  `LEDGER.md` y el PR de esta iteración).
+- CI del PR funcional #62: run `51547988046` sobre `22e7ed4`, **6/6
+  `success`** (Miri 15m12s, gates 12m2s, aarch64 QEMU 8m27s, Windows MSVC
+  4m33s, consensus 1m17s, cargo-audit 16s); merge squash `10a4b4a`.
 
 ## 7. Límites declarados y siguiente
 
