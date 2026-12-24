@@ -4,7 +4,7 @@
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--79-brightgreen.svg)
 
-![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
+![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-banner-latency.jpg)
 
 MoEV is a distributed inference engine for Mixture-of-Experts (MoE) models
 with cryptographic verification of work: every inference stage produces
@@ -14,6 +14,46 @@ Rust with bit-for-bit determinism within the same hardware/backend class
 (`CPU↔CPU` or `GPU↔GPU`; `x86_64` vs `aarch64` verified for the integer/Int8
 core; `CPU↔CUDA sm_75` diverges per `iter-57e` / `ADR-024 §5`): `#![forbid(unsafe_code)]` in moev-core,
 all `unsafe` confined to moev-ffi, and declared-scale Int8 quantization.
+
+## Network latency is not a wall: it is amortized
+
+Distributing a model across machines does not mean paying the network RTT on
+every token. MoEV combines three mechanisms, formalized in
+[docs/MATH_ONPATH.md](docs/MATH_ONPATH.md):
+
+```text
+T_token = ((K − 1)·RTT + T_comp + T_proto) / b
+```
+
+1. **Prefill amortizes the RTT.** For a 131k-token prompt plus 500 decoded
+   tokens on a ~3B-active MoE, prefill is ≈ 2·3·10⁹·131,072 ≈ **786 TFLOP**
+   versus ≈ **3 TFLOP** for decode: ~262× more compute (99.6 % vs 0.4 %). It
+   is compute-bound (≈ 196 s at an aggregate 4 TFLOP/s) and split into
+   stateless chunks (32 × 4,096), so the RTT is paid per chunk: 32 × 10 ms ≈
+   0.32 s, ~0.16 % of that TTFT. `moev-prefill::multicall` is wired into the
+   gateway since iter-79.
+2. **Speculative decode divides the RTT by `b`.** With `b = 1 + k·α`
+   (k = 4, α = 0.7 → b = 3.8) the committee verifies several tokens per round.
+3. **`K` is derived, not arbitrary.** Bounded below by memory
+   (`K ≥ ⌈W / (0.7·V_u)⌉`) and above by the latency budget; the committee is
+   kept short.
+
+| Scenario (design bound) | Per-token latency |
+| --- | --- |
+| MoE-20B, K = 10, RTT = 20 ms, b = 3.8 | 51.3 ms |
+| MoE-20B, K = 10, RTT = 100 ms, b = 3.8 | 240.8 ms |
+| MoE-8B, K = 4, RTT = 100 ms (degraded) | 81.0 ms GPU / 455.9 ms CPU 1 thread |
+| Dense pipeline, 64 stages, RTT = 20 ms, b = 1 | 1,260 ms |
+
+Physical limits remain: RTT > 0, `K ≥ 1` by memory, and `b ≤ 1 + k·α`. A dense
+pipeline of hundreds of stages is still unviable; MoEV avoids it by design.
+
+> **Design bounds, not measurements.** The table uses α = 0.7 (S-6). What is
+> measured today is `INFORME-B9` with `b = 1`: 8.65–10.63 tok/s, K = 2,
+> 100BASE-TX. Multi-host speculative decode (`b = 3.8`) and chunked prefill
+> over QUIC TLS 1.3 have library and design but still lack real measurements.
+> Prefill TTFT on long contexts is minutes, not milliseconds: the win is that
+> the network does not add to it, not that it becomes interactive.
 
 ## What it is and what it is NOT
 
@@ -261,7 +301,7 @@ This project states explicitly what is verified and what is not.
   `OpenAiJson<T>` (OpenAI JSON errors on `400`/`413`/`415`/`422`) + explicit
   `DefaultBodyLimit::max(2 MiB)` (RFC 9110 `413` / OWASP API4:2023); added
   `RoutingTable::evict_and_promote` + `insert_admitted_lru` in `moev-dht`;
-  replaced `docs/moev-hero.png` with a photorealistic scientific optical-bench
+  replaced `docs/moev-banner-latency.jpg` with a photorealistic scientific optical-bench
   cover (`1344×756`, zero text). **69 suites, 304 passed, 0 failed, 2 ignored**
   ci-debug; **45 suites, 246 passed, 0 failed** release core; **11/11 pins**
   wired in `ci-raiz.yml`; live HTTP smoke

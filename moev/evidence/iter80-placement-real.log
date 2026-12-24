@@ -1,0 +1,81 @@
+# iter-80 moev placement sobre GGUF MoE reales (solo cabecera GGUF; presupuesto declarado, sin ejecutar el modelo)
+
+## olmoe-1b-7b vram=6GiB ram=32GiB ctx=8192
+ERROR placement: Inconsistent("KV desconocida; indica --kv-bytes-per-token")
+exit=2
+
+## olmoe-1b-7b vram=12GiB ram=32GiB ctx=8192
+ERROR placement: Inconsistent("KV desconocida; indica --kv-bytes-per-token")
+exit=2
+
+## gpt-oss-20b vram=6GiB ram=32GiB ctx=8192
+PLAN1 model_id=gpt-oss-20b arch=gpt-oss blocks=24 moe_layers=24
+gpu_layers=24 n_cpu_moe=14 moe_cache_mib=0
+vram_planned_mib=6107 ram_planned_mib=6836
+plan_hash=9711344fd92e3c649e9e531278b4c69e868c6df585276077c481b935af8d1303
+llama-server -m D:\Models\lmstudio-community\gpt-oss-20b-GGUF\gpt-oss-20b-MXFP4.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap -ncmoe 14
+exit=0
+
+## gpt-oss-20b vram=12GiB ram=32GiB ctx=8192
+PLAN1 model_id=gpt-oss-20b arch=gpt-oss blocks=24 moe_layers=24
+gpu_layers=24 n_cpu_moe=0 moe_cache_mib=0
+vram_planned_mib=11770 ram_planned_mib=1173
+plan_hash=c8902eebb6810f13483181826b4022f37685cc46e51ec0e075e81df13382b80b
+llama-server -m D:\Models\lmstudio-community\gpt-oss-20b-GGUF\gpt-oss-20b-MXFP4.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap
+exit=0
+
+## qwen3-30b-a3b vram=6GiB ram=32GiB ctx=8192
+PLAN1 model_id=qwen3-30b-a3b arch=qwen3moe blocks=48 moe_layers=48
+gpu_layers=48 n_cpu_moe=38 moe_cache_mib=128
+vram_planned_mib=6096 ram_planned_mib=13514
+plan_hash=9c3a3ed71ac09d25f3e2c06f650dd653a110829f0a13e0bca798a9a167473165
+llama-server -m D:\moev-prueba-20261213\models\Qwen3-30B-A3B-Q4_K_M.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap -ncmoe 38 --moe-cache-mib 128 --moe-cache-cpu-share 0.0000
+exit=0
+
+## qwen3-30b-a3b vram=12GiB ram=32GiB ctx=8192
+PLAN1 model_id=qwen3-30b-a3b arch=qwen3moe blocks=48 moe_layers=48
+gpu_layers=48 n_cpu_moe=20 moe_cache_mib=128
+vram_planned_mib=12225 ram_planned_mib=7385
+plan_hash=0f84d02d89fd925d7d25676cbf919fc8c8ed7588788b45dafa2d75b7c7710125
+llama-server -m D:\moev-prueba-20261213\models\Qwen3-30B-A3B-Q4_K_M.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap -ncmoe 20 --moe-cache-mib 128 --moe-cache-cpu-share 0.0000
+exit=0
+
+## minicpm5-15b-a2.5b vram=6GiB ram=32GiB ctx=8192
+PLAN1 model_id=minicpm5-15b-a2.5b arch=minicpm5_moe blocks=28 moe_layers=27
+gpu_layers=28 n_cpu_moe=19 moe_cache_mib=256
+vram_planned_mib=6117 ram_planned_mib=8094
+plan_hash=8fffde1b9b3ae63a39b4cd33a36791496c2b9734ea0de977651e623b5fcc674a
+llama-server -m D:\Models\bartowski\MiniCPM5-15B-A2.5B-GGUF\MiniCPM5-15B-A2.5B-Q6_K.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap -ncmoe 19 --moe-cache-mib 256 --moe-cache-cpu-share 0.0000
+exit=0
+
+## minicpm5-15b-a2.5b vram=12GiB ram=32GiB ctx=8192
+PLAN1 model_id=minicpm5-15b-a2.5b arch=minicpm5_moe blocks=28 moe_layers=27
+gpu_layers=28 n_cpu_moe=4 moe_cache_mib=256
+vram_planned_mib=12256 ram_planned_mib=1955
+plan_hash=8c045d6a8c4d623a3133c46ad50194224fa9bc45e1a6496f7fce1a785ea4df46
+llama-server -m D:\Models\bartowski\MiniCPM5-15B-A2.5B-GGUF\MiniCPM5-15B-A2.5B-Q6_K.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap -ncmoe 4 --moe-cache-mib 256 --moe-cache-cpu-share 0.0000
+exit=0
+
+## qwen4-35b-a3b-part1 vram=6GiB ram=32GiB ctx=8192
+ERROR placement: MissingPleTable
+exit=2
+
+## qwen4-35b-a3b-part1 vram=12GiB ram=32GiB ctx=8192
+ERROR placement: MissingPleTable
+exit=2
+
+## olmoe-1b-7b vram=6GiB ram=32GiB ctx=8192 kv=131072 (16 capas x 2 x 2048 x 2 B, f16, declarado)
+PLAN1 model_id=olmoe-1b-7b arch=olmoe blocks=16 moe_layers=16
+gpu_layers=16 n_cpu_moe=0 moe_cache_mib=0
+vram_planned_mib=5928 ram_planned_mib=135
+plan_hash=2e8353fb1caab231bc3dff4660ce40eec7ccc9ddcb40469f69246e4149d712ab
+llama-server -m D:\moev-prueba-20261213\models\olmoe-1b-7b-0924-instruct-q4_k_m.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap
+exit=0
+
+## olmoe-1b-7b vram=12GiB ram=32GiB ctx=8192 kv=131072 (16 capas x 2 x 2048 x 2 B, f16, declarado)
+PLAN1 model_id=olmoe-1b-7b arch=olmoe blocks=16 moe_layers=16
+gpu_layers=16 n_cpu_moe=0 moe_cache_mib=0
+vram_planned_mib=5928 ram_planned_mib=135
+plan_hash=1ea4f76a3f1998067c61258b1364ba88e22e2676926307277117ed28b8b88bdc
+llama-server -m D:\moev-prueba-20261213\models\olmoe-1b-7b-0924-instruct-q4_k_m.gguf -ngl 99 -fa on -c 8192 --fit off --load-mode mmap
+exit=0

@@ -24,6 +24,7 @@ fn main() {
         "bench" => bench(&parse_opts(&args)),
         "profile" => profile(&args),
         "saldo" => saldo(&parse_opts(&args)),
+        "placement" => std::process::exit(moev_node::placement_cli::run_cli(&args)),
         #[cfg(feature = "auditor")]
         "auditor" => auditor(&args),
         #[cfg(not(feature = "auditor"))]
@@ -40,7 +41,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "uso: moev <selftest|bench|profile|saldo|auditor|daemon> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N] [--config RUTA.toml]"
+                "uso: moev <selftest|bench|profile|saldo|placement|auditor|daemon> [--data-dir RUTA] [--k N] [--rounds N] [--rtt-ms N] [--config RUTA.toml]"
             );
             std::process::exit(2);
         }

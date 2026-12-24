@@ -32,6 +32,8 @@ pub mod merkle;
 pub mod mock_qwen4;
 /// Modelo TinyMoE del fixture.
 pub mod model;
+/// Plan de colocación intra-nodo por medio (`PLAN1`, `iter-80`).
+pub mod placement;
 /// Planificador determinista on-path (`S-1..S-6`, `RD4`, `Tabla 2/11/12/14`).
 pub mod planner;
 /// Niveles de privacidad y modelo de amenaza honesto (`ADR-025`, `S-26`).

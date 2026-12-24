@@ -24,8 +24,10 @@
 
 pub mod chunk;
 pub mod executor;
+pub mod gguf;
 pub mod kv;
 pub mod multicall;
+pub mod placement;
 pub mod ring;
 pub mod sched;
 pub mod sim;
@@ -36,12 +38,20 @@ pub use executor::{
     monolithic_attention, run_tcp_ring_prefill, KvChunk, OnlineSoftmaxState, PrimaSchedulePlan,
     RingExecReport, TensorChunk,
 };
+pub use gguf::{
+    ggml_bytes_per_element, ggml_tensor_bytes, ggml_type_layout, read_gguf_header, GgufError,
+    GgufHeader, GgufSplit, GgufTensor, MetaValue, GGUF_MAGIC,
+};
 pub use kv::{KvBlob, KvCompressor, KvEncoding, KvLayout};
 pub use multicall::{
     audit_coverage_ratio, open_chunks, select_chunks, tally_pool, verify_claim_activations,
     ChunkClaim, ChunkCost, ChunkOpening, McpError, McpPolicy, McpVerdict, PrefillCostModel,
     TraceCommitment, VerifierVote, DEFAULT_MCP_CALLS, DEFAULT_MCP_CHUNK_TOKENS,
     DEFAULT_MCP_THRESHOLD, DEFAULT_MCP_TOP_K, DEFAULT_MCP_VERIFIERS,
+};
+pub use placement::{
+    llama_server_args, plan_intranode, summarize_model, verify_plan, ModelSummary, NodeBudget,
+    PlanError, MIB, MOE_CACHE_STEP_MIB, PLE_ROWS_PER_TOKEN,
 };
 pub use ring::{RingPlan, DEFAULT_D_KV, DEFAULT_D_MODEL, DEFAULT_LAYERS, DEFAULT_P_ACTIVE};
 pub use sched::{assign_lpt, NodeClass, NodeSpec};

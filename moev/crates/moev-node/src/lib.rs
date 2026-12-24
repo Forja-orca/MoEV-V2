@@ -5,3 +5,6 @@
 
 #[cfg(feature = "daemon")]
 pub mod daemon;
+
+/// CLI moev placement (PLAN1, iter-80).
+pub mod placement_cli;
