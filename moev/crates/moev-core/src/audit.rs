@@ -34,6 +34,14 @@ pub const AUDIT_CERT_MAGIC: &[u8; 5] = b"AUDC1";
 pub const AUDIT_CHALLENGE_MAGIC: &[u8; 5] = b"AUCH1";
 /// Tamaño fijo de un registro `AUCH1` (`5 + 32×2 + 8×5 + 32 + 64`).
 pub const AUDIT_CHALLENGE_BYTES: usize = 205;
+/// Dominio de firma para reclamos de delator (`DELA1`, `iter-92`, `MUT-E7`).
+const DELATOR_DOMAIN: &[u8] = b"MOEV-DELA-V1";
+/// Cabecera mágica del reclamo firmado de delator `DELA1` (`kind = 16`).
+pub const DELATOR_CLAIM_MAGIC: &[u8; 5] = b"DELA1";
+/// Tamaño máximo de la evidencia opcional embebida en un `DELA1` (cota `DoS`).
+pub const MAX_DELATOR_EVIDENCE_BYTES: usize = 256;
+/// Tamaño mínimo de un `DELA1`: magia 5 + challenge 32 + `node_id` 8 + pk 32 + ts 8 + `ev_len` u16 + sig 64.
+pub const DELATOR_CLAIM_MIN_BYTES: usize = 5 + 32 + 8 + 32 + 8 + 2 + 64;
 /// Mínimo de auditores disjuntos para un certificado válido (`2-de-N` como mínimo).
 pub const AUDIT_CERT_MIN_AUDITORS: usize = 2;
 /// Umbral por defecto de certificados (`3-de-5`, mayoría estricta; `iter-79`).
@@ -1279,6 +1287,214 @@ impl AuditChallengeRecord {
     }
 }
 
+/// Reclamo firmado de delator (`DELA1` / `DelaV1`, `SessionLog kind = 16`,
+/// `iter-92`, `MUT-E7`).
+///
+/// Impide el cobro de bounty por delatores autodeclarados: exige firma
+/// Ed25519 estricta del nodo delator, registro previo (nunca anónimo),
+/// disjunción respecto al acusado y a los auditores, y unicidad por
+/// `challenge_id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DelatorClaim {
+    pub challenge_id: [u8; 32],
+    pub delator_node_id: u64,
+    pub delator_pubkey: [u8; 32],
+    pub evidence: Vec<u8>,
+    pub ts_secs: u64,
+    pub sig: [u8; 64],
+}
+
+/// Alias público de [`DelatorClaim`] conforme a la nomenclatura de `ADR-037`.
+pub type DelaV1 = DelatorClaim;
+
+impl DelatorClaim {
+    /// Bytes canónicos firmados (separación de dominio `MOEV-DELA-V1`).
+    #[must_use]
+    pub fn signing_bytes(
+        challenge_id: [u8; 32],
+        delator_node_id: u64,
+        delator_pubkey: [u8; 32],
+        evidence: &[u8],
+        ts_secs: u64,
+    ) -> Vec<u8> {
+        let mut msg =
+            Vec::with_capacity(DELATOR_DOMAIN.len() + 32 + 8 + 32 + 2 + evidence.len() + 8);
+        msg.extend_from_slice(DELATOR_DOMAIN);
+        msg.extend_from_slice(&challenge_id);
+        msg.extend_from_slice(&delator_node_id.to_le_bytes());
+        msg.extend_from_slice(&delator_pubkey);
+        let ev_len = u16::try_from(evidence.len()).unwrap_or(u16::MAX);
+        msg.extend_from_slice(&ev_len.to_le_bytes());
+        msg.extend_from_slice(evidence);
+        msg.extend_from_slice(&ts_secs.to_le_bytes());
+        msg
+    }
+
+    /// Construye y firma un reclamo `DELA1`.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] si `delator_node_id` está reservado o
+    /// `evidence` excede [`MAX_DELATOR_EVIDENCE_BYTES`].
+    pub fn sign(
+        challenge_id: [u8; 32],
+        delator_node_id: u64,
+        evidence: Vec<u8>,
+        ts_secs: u64,
+        key: &SigningKey,
+    ) -> Result<Self, AuditError> {
+        if delator_node_id == 0 || delator_node_id == SAMPLING_CHALLENGER_ID {
+            return Err(AuditError::BadRecord("DELA1 delator_node_id reservado"));
+        }
+        if evidence.len() > MAX_DELATOR_EVIDENCE_BYTES {
+            return Err(AuditError::BadRecord("DELA1 evidencia excede límite"));
+        }
+        let delator_pubkey = key.verifying_key().to_bytes();
+        let msg = Self::signing_bytes(
+            challenge_id,
+            delator_node_id,
+            delator_pubkey,
+            &evidence,
+            ts_secs,
+        );
+        let sig = key.sign(&msg).to_bytes();
+        Ok(Self {
+            challenge_id,
+            delator_node_id,
+            delator_pubkey,
+            evidence,
+            ts_secs,
+            sig,
+        })
+    }
+
+    /// Verifica identidad y firma Ed25519 estricta contra `expected_vk`.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] o [`AuditError::BadSignature`].
+    pub fn verify_signature(&self, expected_vk: &VerifyingKey) -> Result<(), AuditError> {
+        if self.delator_node_id == 0 || self.delator_node_id == SAMPLING_CHALLENGER_ID {
+            return Err(AuditError::BadRecord("DELA1 delator_node_id reservado"));
+        }
+        if self.evidence.len() > MAX_DELATOR_EVIDENCE_BYTES {
+            return Err(AuditError::BadRecord("DELA1 evidencia excede límite"));
+        }
+        if expected_vk.to_bytes() != self.delator_pubkey {
+            return Err(AuditError::BadSignature);
+        }
+        let msg = Self::signing_bytes(
+            self.challenge_id,
+            self.delator_node_id,
+            self.delator_pubkey,
+            &self.evidence,
+            self.ts_secs,
+        );
+        let sig = Signature::from_bytes(&self.sig);
+        expected_vk
+            .verify_strict(&msg, &sig)
+            .map_err(|_| AuditError::BadSignature)
+    }
+
+    /// Codifica en binario canónico `DELA1`.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] si la evidencia excede el máximo.
+    pub fn encode(&self) -> Result<Vec<u8>, AuditError> {
+        if self.evidence.len() > MAX_DELATOR_EVIDENCE_BYTES {
+            return Err(AuditError::BadRecord("DELA1 evidencia excede límite"));
+        }
+        let ev_len = u16::try_from(self.evidence.len())
+            .map_err(|_| AuditError::BadRecord("DELA1 longitud evidencia"))?;
+        let mut out = Vec::with_capacity(DELATOR_CLAIM_MIN_BYTES + self.evidence.len());
+        out.extend_from_slice(DELATOR_CLAIM_MAGIC);
+        out.extend_from_slice(&self.challenge_id);
+        out.extend_from_slice(&self.delator_node_id.to_le_bytes());
+        out.extend_from_slice(&self.delator_pubkey);
+        out.extend_from_slice(&self.ts_secs.to_le_bytes());
+        out.extend_from_slice(&ev_len.to_le_bytes());
+        out.extend_from_slice(&self.evidence);
+        out.extend_from_slice(&self.sig);
+        Ok(out)
+    }
+
+    /// Decodifica estrictamente un `DELA1` y verifica su firma Ed25519.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] o [`AuditError::BadSignature`].
+    pub fn decode_strict(buf: &[u8]) -> Result<Self, AuditError> {
+        if buf.len() < DELATOR_CLAIM_MIN_BYTES {
+            return Err(AuditError::BadRecord("DELA1 truncado"));
+        }
+        if &buf[..5] != DELATOR_CLAIM_MAGIC {
+            return Err(AuditError::BadRecord("magia != DELA1"));
+        }
+        let ev_len = u16::from_le_bytes([buf[85], buf[86]]) as usize;
+        if ev_len > MAX_DELATOR_EVIDENCE_BYTES {
+            return Err(AuditError::BadRecord("DELA1 evidencia excede límite"));
+        }
+        let expected_len = DELATOR_CLAIM_MIN_BYTES + ev_len;
+        if buf.len() != expected_len {
+            return Err(AuditError::BadRecord("DELA1 longitud no exacta"));
+        }
+        let mut challenge_id = [0_u8; 32];
+        challenge_id.copy_from_slice(&buf[5..37]);
+        let delator_node_id = u64::from_le_bytes(
+            buf[37..45]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("DELA1 node_id"))?,
+        );
+        let mut delator_pubkey = [0_u8; 32];
+        delator_pubkey.copy_from_slice(&buf[45..77]);
+        let ts_secs = u64::from_le_bytes(
+            buf[77..85]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("DELA1 ts_secs"))?,
+        );
+        let ev_end = 87 + ev_len;
+        let evidence = buf[87..ev_end].to_vec();
+        let mut sig = [0_u8; 64];
+        sig.copy_from_slice(&buf[ev_end..ev_end + 64]);
+        let rec = Self {
+            challenge_id,
+            delator_node_id,
+            delator_pubkey,
+            evidence,
+            ts_secs,
+            sig,
+        };
+        let vk =
+            VerifyingKey::from_bytes(&rec.delator_pubkey).map_err(|_| AuditError::BadSignature)?;
+        rec.verify_signature(&vk)?;
+        Ok(rec)
+    }
+}
+
+/// Comprueba elegibilidad completa de un reclamo `DELA1` (`MUT-E7`):
+/// firma Ed25519 estricta, no auto-reporte del acusado, no colusión con
+/// auditores y ausencia de doble reclamo sobre el mismo `challenge_id`.
+///
+/// # Errors
+/// [`AuditError::BadSignature`], [`AuditError::NotDisjoint`] o
+/// [`AuditError::BadRecord`].
+pub fn verify_delator_eligibility(
+    claim: &DelatorClaim,
+    expected_vk: &VerifyingKey,
+    accused_node_id: u64,
+    auditor_ids: &BTreeSet<u64>,
+    already_claimed: bool,
+) -> Result<(), AuditError> {
+    claim.verify_signature(expected_vk)?;
+    if claim.delator_node_id == accused_node_id {
+        return Err(AuditError::NotDisjoint(claim.delator_node_id));
+    }
+    if auditor_ids.contains(&claim.delator_node_id) {
+        return Err(AuditError::NotDisjoint(claim.delator_node_id));
+    }
+    if already_claimed {
+        return Err(AuditError::BadRecord("delator ya reclamó este challenge"));
+    }
+    Ok(())
+}
+
 /// Registro binario canónico `AUDV1` para `SessionLog kind = 4` (`KIND_AUDIT_EVENT`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditEventRecord {
@@ -2172,5 +2388,58 @@ mod tests {
         let mut bad_kind = bytes;
         bad_kind[63 + 48] = 9;
         assert!(AuditCertificate::decode_strict(&bad_kind).is_err());
+    }
+
+    #[test]
+    fn dela_v1_roundtrip_elegibilidad_y_falsacion() {
+        let challenge_id = [0xA1_u8; 32];
+        let accused = 7_u64;
+        let k9 = SigningKey::from_bytes(&[0x91_u8; 32]);
+        let vk9 = k9.verifying_key();
+        let claim = DelatorClaim::sign(challenge_id, 9, b"proof-bytes".to_vec(), 1_000, &k9)
+            .expect("sign DELA1");
+        let encoded = claim.encode().expect("encode DELA1");
+        assert_eq!(
+            DelatorClaim::decode_strict(&encoded).expect("decode DELA1"),
+            claim
+        );
+
+        let mut auditors = BTreeSet::new();
+        auditors.insert(2_u64);
+        auditors.insert(3_u64);
+        assert!(verify_delator_eligibility(&claim, &vk9, accused, &auditors, false).is_ok());
+        assert_eq!(
+            verify_delator_eligibility(&claim, &vk9, 9, &auditors, false),
+            Err(AuditError::NotDisjoint(9))
+        );
+        auditors.insert(9);
+        assert_eq!(
+            verify_delator_eligibility(&claim, &vk9, accused, &auditors, false),
+            Err(AuditError::NotDisjoint(9))
+        );
+        auditors.remove(&9);
+        assert!(verify_delator_eligibility(&claim, &vk9, accused, &auditors, true).is_err());
+
+        // Falsación: 100 intentos de firma inválida / clave incorrecta (5 en Miri).
+        let n = if cfg!(miri) { 5_u8 } else { 100_u8 };
+        let mut accepted = 0_u32;
+        for i in 0..n {
+            let mut mutated = encoded.clone();
+            let last = mutated.len() - 1;
+            mutated[last] ^= 1_u8.wrapping_add(i);
+            if DelatorClaim::decode_strict(&mutated).is_ok() {
+                accepted += 1;
+            }
+        }
+        assert_eq!(accepted, 0);
+        // Evidencia por encima del máximo se rechaza.
+        assert!(DelatorClaim::sign(
+            challenge_id,
+            9,
+            vec![0_u8; MAX_DELATOR_EVIDENCE_BYTES + 1],
+            1_000,
+            &k9
+        )
+        .is_err());
     }
 }

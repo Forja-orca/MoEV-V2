@@ -171,6 +171,23 @@ pub trait QuotaReader: Send + Sync {
         self.audit_challenge_records().len()
     }
 
+    /// Persiste un reclamo firmado de delator (`kind = 16`,
+    /// `KIND_DELATOR_CLAIM`, formato binario canónico `DELA1`, `iter-92`).
+    fn record_delator_claim(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 16` (`DELA1`) persistidos en el ledger.
+    fn delator_claim_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de reclamos `kind = 16` sin clonar payloads.
+    fn delator_claim_count(&self) -> usize {
+        self.delator_claim_records().len()
+    }
+
     /// Persiste un certificado de auditoría (`kind = 8`, `AUDC1`). Default: no-op.
     fn record_audit_certificate(&self, payload: &[u8]) -> Result<(), GatewayError> {
         let _ = payload;
@@ -845,6 +862,24 @@ impl QuotaReader for SessionLogQuota {
 
     fn audit_challenge_count(&self) -> usize {
         self.count_of(moev_core::storage::KIND_AUDIT_CHALLENGE)
+    }
+
+    fn record_delator_claim(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_DELATOR_CLAIM, payload)?;
+        Ok(())
+    }
+
+    fn delator_claim_records(&self) -> Vec<Vec<u8>> {
+        self.records_of(moev_core::storage::KIND_DELATOR_CLAIM)
+    }
+
+    fn delator_claim_count(&self) -> usize {
+        self.count_of(moev_core::storage::KIND_DELATOR_CLAIM)
     }
 
     fn record_audit_certificate(&self, payload: &[u8]) -> Result<(), GatewayError> {

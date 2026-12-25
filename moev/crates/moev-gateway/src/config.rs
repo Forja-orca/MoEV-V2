@@ -182,6 +182,9 @@ pub struct GatewayConfig {
     /// Claves públicas Ed25519 de auditores autorizados por `node_id`
     /// (`"2" = "<64 hex>"`) para verificar certificados `AUDC1`.
     pub audit_auditor_pubkeys: std::collections::BTreeMap<u64, String>,
+    /// Claves públicas Ed25519 de delatores registrados por `node_id`
+    /// (`"9" = "<64 hex>"`) para reclamos `DELA1` (`iter-92`, `MUT-E7`).
+    pub audit_delator_pubkeys: std::collections::BTreeMap<u64, String>,
     /// Umbral mínimo de auditores distintos para aceptar un `AUDC1` (`≥ 2`, `≤ 64`).
     pub audit_certificate_threshold: usize,
     /// Clave pública Ed25519 pineada del coordinador para `POST /v1/cluster/receipt`.
@@ -222,6 +225,7 @@ impl Default for GatewayConfig {
             node_role: moev_core::role::NodeRole::Inference,
             node_id: 1,
             audit_auditor_pubkeys: std::collections::BTreeMap::new(),
+            audit_delator_pubkeys: std::collections::BTreeMap::new(),
             audit_certificate_threshold: moev_core::audit::AUDIT_CERT_DEFAULT_THRESHOLD,
             cluster_coordinator_pubkey: None,
             cluster_worker_pubkeys: std::collections::BTreeMap::new(),
@@ -404,6 +408,29 @@ impl GatewayConfig {
                 "audit_certificate_threshold supera el número de audit_auditor_pubkeys".into(),
             ));
         }
+        let mut seen_delator_pks = std::collections::BTreeSet::new();
+        for (nid, pk_hex) in &self.audit_delator_pubkeys {
+            if *nid == 0 || *nid == moev_core::audit::SAMPLING_CHALLENGER_ID {
+                return Err(GatewayError::Config(format!(
+                    "audit_delator_pubkeys[{nid}] usa un node_id reservado"
+                )));
+            }
+            let Some(bytes) = crate::receipts::decode_hex::<32>(pk_hex) else {
+                return Err(GatewayError::Config(format!(
+                    "audit_delator_pubkeys[{nid}] inválida (64 hex minúsculas)"
+                )));
+            };
+            if ed25519_dalek::VerifyingKey::from_bytes(&bytes).is_err() {
+                return Err(GatewayError::Config(format!(
+                    "audit_delator_pubkeys[{nid}] contiene una clave Ed25519 inválida"
+                )));
+            }
+            if !seen_delator_pks.insert(bytes) {
+                return Err(GatewayError::Config(format!(
+                    "audit_delator_pubkeys[{nid}] repite la clave de otro node_id"
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -545,6 +572,16 @@ impl GatewayConfig {
                 c.audit_auditor_pubkeys.insert(nid, v);
             }
         }
+        if let Some(pks) = f.audit_delator_pubkeys {
+            for (k, v) in pks {
+                let nid: u64 = k.parse().map_err(|_| {
+                    GatewayError::Config(format!(
+                        "clave node_id inválida en audit_delator_pubkeys: {k}"
+                    ))
+                })?;
+                c.audit_delator_pubkeys.insert(nid, v);
+            }
+        }
         if let Some(t) = f.audit_certificate_threshold {
             c.audit_certificate_threshold = t;
         }
@@ -635,6 +672,7 @@ struct ConfigFile {
     role: Option<String>,
     node_id: Option<u64>,
     audit_auditor_pubkeys: Option<std::collections::BTreeMap<String, String>>,
+    audit_delator_pubkeys: Option<std::collections::BTreeMap<String, String>>,
     audit_certificate_threshold: Option<usize>,
     cluster_coordinator_pubkey: Option<String>,
     cluster_worker_pubkeys: Option<std::collections::BTreeMap<String, String>>,

@@ -48,6 +48,8 @@ pub const KIND_AUDIT_CORRECTNESS_PAYOUT: u8 = 13;
 pub const KIND_COLLATERAL_SLASH: u8 = 14;
 /// Tipo de registro: desafío de auditoría persistido (`AUCH1`, `iter-87`).
 pub const KIND_AUDIT_CHALLENGE: u8 = 15;
+/// Tipo de registro: reclamo firmado de delator (`DELA1`, `iter-92`, `MUT-E7`).
+pub const KIND_DELATOR_CLAIM: u8 = 16;
 
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]

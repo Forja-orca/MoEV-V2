@@ -5365,12 +5365,15 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
     auditor_pks.insert(2_u64, k2_hex.clone());
     auditor_pks.insert(3_u64, k3_hex.clone());
     auditor_pks.insert(4_u64, k4_hex.clone());
+    let mut delator_pks = std::collections::BTreeMap::new();
+    delator_pks.insert(9_u64, challenger_hex.clone());
     let cfg = GatewayConfig {
         models: vec!["tiny".into()],
         volatile_keys: true,
         quota_mode: QuotaMode::SessionLog,
         quota_log_path: log_path.clone(),
         audit_auditor_pubkeys: auditor_pks,
+        audit_delator_pubkeys: delator_pks,
         audit_certificate_threshold: 2,
         ..GatewayConfig::default()
     };
@@ -5558,6 +5561,32 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
         &k3,
     )
     .expect("verdict fraud quorum");
+    // MUT-E7: reclamo firmado DELA1 del delator registrado 9 antes del slash.
+    let claim9 = moev_core::audit::DelatorClaim::sign(
+        ch_fraud.challenge_id,
+        9,
+        b"proof-iter86".to_vec(),
+        now,
+        &challenger_key,
+    )
+    .expect("dela9");
+    let claim_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&claim9.challenge_id),
+        "delator_node_id": claim9.delator_node_id,
+        "pubkey_hex": challenger_hex,
+        "evidence_hex": encode_hex(&claim9.evidence),
+        "ts_secs": claim9.ts_secs,
+        "sig_hex": encode_hex(&claim9.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/delator", &key, &claim_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
     let fraud_res = router
         .clone()
         .oneshot(req_post(
@@ -5898,6 +5927,7 @@ async fn iter88_recovery_audv1_sin_cols1_al_reiniciar() {
     let k9 = SigningKey::from_bytes(&[0xE9; 32]);
     let pk2 = encode_hex(k2.verifying_key().as_bytes());
     let pk4 = encode_hex(k4.verifying_key().as_bytes());
+    let pk9 = encode_hex(k9.verifying_key().as_bytes());
     let cfg = || {
         let mut c = GatewayConfig {
             models: vec!["tiny".into(), "high".into()],
@@ -5911,6 +5941,7 @@ async fn iter88_recovery_audv1_sin_cols1_al_reiniciar() {
         };
         c.audit_auditor_pubkeys.insert(2, pk2.clone());
         c.audit_auditor_pubkeys.insert(4, pk4.clone());
+        c.audit_delator_pubkeys.insert(9, pk9.clone());
         c.validate().expect("config válida");
         c
     };
@@ -6010,6 +6041,18 @@ async fn iter88_recovery_audv1_sin_cols1_al_reiniciar() {
     // MUT-E6: segundo auditor registrado (4) para alcanzar el quórum de slash.
     persist_verdict(&quota1, &ch7, 7, 4, &k4);
     persist_verdict(&quota1, &ch8, 8, 3, &k3);
+    // MUT-E7: reclamo DELA1 firmado por el delator registrado 9 antes del crash.
+    let dela9 = moev_core::audit::DelatorClaim::sign(
+        ch7.challenge_id,
+        9,
+        b"proof-iter88".to_vec(),
+        now,
+        &k9,
+    )
+    .expect("dela9");
+    quota1
+        .record_delator_claim(&dela9.encode().expect("encode DELA1"))
+        .expect("DELA1");
     assert_eq!(quota1.collateral_slash_count(), 0, "crash antes de COLS1");
     drop(quota1);
 
@@ -6084,5 +6127,499 @@ async fn iter88_recovery_audv1_sin_cols1_al_reiniciar() {
     assert_eq!(status3["collateral_slashes_recovered"], 0);
     assert_eq!(status3["collateral_slashes_persisted"], 1);
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[allow(clippy::too_many_lines)]
+async fn setup_dela_v1_harness(
+    tag: &str,
+) -> (
+    axum::Router,
+    String,
+    Arc<SessionLogQuota>,
+    std::path::PathBuf,
+    u64,
+    u64,
+    moev_core::audit::AuditChallenge,
+    ed25519_dalek::SigningKey,
+    ed25519_dalek::SigningKey,
+    ed25519_dalek::SigningKey,
+    ed25519_dalek::SigningKey,
+) {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::AuditChallenge;
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, HardwareClass,
+        NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-dela-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("dela.moevlog");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    let quota = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota"));
+    let c_hw = NodeHardware::new(HardwareClass::Coordinator, false);
+    let w_hw = NodeHardware::new(HardwareClass::Worker8GB, false);
+    let members = vec![
+        ClusterMember {
+            node_id: 10,
+            hw: c_hw,
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 7,
+            hw: w_hw,
+            rol: Rol::Decode,
+        },
+        ClusterMember {
+            node_id: 8,
+            hw: w_hw,
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(1_000_000, &members, scaled_coord_bonus_mille(2)).expect("alloc");
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+        .collect::<Vec<_>>();
+    let share_7 = participants.iter().find(|p| p.0 == 7).expect("nodo 7").3;
+    let clcr = ClusterCreditRecord {
+        session_id: u128::from(now),
+        cluster_id: [0x41; 32],
+        coordinator_id: 10,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs: now - 50,
+        shards_merkle_root: [0x42; 32],
+        participants,
+    };
+    quota.record_cluster_credit(&clcr.encode()).expect("CLCR1");
+    let k2 = SigningKey::from_bytes(&[0xD2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xD3; 32]);
+    let k7 = SigningKey::from_bytes(&[0xD7; 32]);
+    let k9 = SigningKey::from_bytes(&[0xD9; 32]);
+    let mut cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        rate_limit_per_min: 10_000,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys
+        .insert(2, encode_hex(k2.verifying_key().as_bytes()));
+    cfg.audit_auditor_pubkeys
+        .insert(3, encode_hex(k3.verifying_key().as_bytes()));
+    cfg.audit_delator_pubkeys
+        .insert(7, encode_hex(k7.verifying_key().as_bytes()));
+    cfg.audit_delator_pubkeys
+        .insert(9, encode_hex(k9.verifying_key().as_bytes()));
+    let (st, key) = session_state(cfg, &quota, 0xD0);
+    let router = app(st);
+    let ch = AuditChallenge::sign([0x44; 32], 7, 9, now - 50, now, &k9).expect("challenge");
+    let ch_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+        "accused_node_id": ch.accused_node_id,
+        "challenger_node_id": ch.challenger_node_id,
+        "receipt_ts_secs": ch.receipt_ts_secs,
+        "created_ts_secs": ch.created_ts_secs,
+        "pubkey_hex": encode_hex(k9.verifying_key().as_bytes()),
+        "sig_hex": encode_hex(&ch.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    (router, key, quota, dir, now, share_7, ch, k2, k3, k7, k9)
+}
+
+fn dela_json(claim: &moev_core::audit::DelatorClaim, pk_hex: &str) -> serde_json::Value {
+    use moev_gateway::receipts::encode_hex;
+    serde_json::json!({
+        "challenge_id_hex": encode_hex(&claim.challenge_id),
+        "delator_node_id": claim.delator_node_id,
+        "pubkey_hex": pk_hex,
+        "evidence_hex": encode_hex(&claim.evidence),
+        "ts_secs": claim.ts_secs,
+        "sig_hex": encode_hex(&claim.sig),
+    })
+}
+
+fn verdict_json_dela(v: &moev_core::audit::AuditVerdict, pk_hex: &str) -> serde_json::Value {
+    use moev_gateway::receipts::encode_hex;
+    serde_json::json!({
+        "challenge_id_hex": encode_hex(&v.challenge_id),
+        "accused_node_id": v.accused_node_id,
+        "auditor_node_id": v.auditor_node_id,
+        "kind": v.kind as u8,
+        "max_delta": v.max_delta,
+        "ts_secs": v.ts_secs,
+        "pubkey_hex": pk_hex,
+        "sig_hex": encode_hex(&v.sig),
+    })
+}
+
+#[tokio::test]
+async fn test_dela_v1_firma_valida_paga_10pct() {
+    use moev_core::audit::{AuditVerdict, DelatorClaim, VerdictKind};
+    use moev_gateway::receipts::encode_hex;
+    let (router, key, quota, dir, now, share_7, ch, k2, k3, _k7, k9) =
+        setup_dela_v1_harness("ok").await;
+    let claim = DelatorClaim::sign(ch.challenge_id, 9, b"ev".to_vec(), now, &k9).expect("claim");
+    let res = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/delator",
+            &key,
+            &dela_json(&claim, &encode_hex(k9.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(quota.delator_claim_count(), 1);
+    let v2 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        2,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k2,
+    )
+    .expect("v2");
+    let v3 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        3,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k3,
+    )
+    .expect("v3");
+    let _ = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key,
+            &verdict_json_dela(&v2, &encode_hex(k2.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    let r3 = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key,
+            &verdict_json_dela(&v3, &encode_hex(k3.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r3.status(), StatusCode::OK);
+    let j = body_json(r3).await;
+    assert_eq!(j["collateral_slashed"], true);
+    assert_eq!(j["whistleblower_bounty_milli"], share_7 / 10);
+    assert_eq!(j["auditor_bounty_milli"], share_7 / 10);
+    assert_eq!(j["burned_milli"], share_7 - 2 * (share_7 / 10));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_dela_v1_auto_report_rechazado() {
+    use moev_core::audit::DelatorClaim;
+    use moev_gateway::receipts::encode_hex;
+    let (router, key, quota, dir, now, _share_7, ch, _k2, _k3, k7, _k9) =
+        setup_dela_v1_harness("autoreport").await;
+    let self_claim = DelatorClaim::sign(ch.challenge_id, 7, vec![], now, &k7).expect("self");
+    let res = router
+        .oneshot(req_post(
+            "/v1/audit/delator",
+            &key,
+            &dela_json(&self_claim, &encode_hex(k7.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(quota.delator_claim_count(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_dela_v1_colusion_rechazada() {
+    use moev_core::audit::DelatorClaim;
+    use moev_gateway::receipts::encode_hex;
+    let (router, key, quota, dir, now, _share_7, ch, k2, _k3, _k7, _k9) =
+        setup_dela_v1_harness("colusion").await;
+    let auditor_claim = DelatorClaim::sign(ch.challenge_id, 2, vec![], now, &k2).expect("aud");
+    let res = router
+        .oneshot(req_post(
+            "/v1/audit/delator",
+            &key,
+            &dela_json(&auditor_claim, &encode_hex(k2.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(quota.delator_claim_count(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_dela_v1_doble_reclamo_rechazado() {
+    use moev_core::audit::DelatorClaim;
+    use moev_gateway::receipts::encode_hex;
+    let (router, key, quota, dir, now, _share_7, ch, _k2, _k3, _k7, k9) =
+        setup_dela_v1_harness("dup").await;
+    let c1 = DelatorClaim::sign(ch.challenge_id, 9, b"first".to_vec(), now, &k9).expect("c1");
+    let c2 = DelatorClaim::sign(ch.challenge_id, 9, b"second".to_vec(), now, &k9).expect("c2");
+    let pk9 = encode_hex(k9.verifying_key().as_bytes());
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/delator", &key, &dela_json(&c1, &pk9)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        router
+            .oneshot(req_post("/v1/audit/delator", &key, &dela_json(&c2, &pk9)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(quota.delator_claim_count(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_dela_v1_no_registrado_rechazado() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::DelatorClaim;
+    use moev_gateway::receipts::encode_hex;
+    let (router, key, quota, dir, now, _share_7, ch, _k2, _k3, _k7, _k9) =
+        setup_dela_v1_harness("unreg").await;
+    let anon_key = SigningKey::from_bytes(&[0xFA; 32]);
+    let anon = DelatorClaim::sign(ch.challenge_id, 99, vec![], now, &anon_key).expect("anon");
+    let res = router
+        .oneshot(req_post(
+            "/v1/audit/delator",
+            &key,
+            &dela_json(&anon, &encode_hex(anon_key.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(quota.delator_claim_count(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_dela_v1_firma_invalida_rechazado() {
+    use moev_core::audit::DelatorClaim;
+    use moev_gateway::receipts::encode_hex;
+    let (router, key, quota, dir, now, _share_7, ch, _k2, _k3, _k7, k9) =
+        setup_dela_v1_harness("badsig").await;
+    let mut bad = DelatorClaim::sign(ch.challenge_id, 9, b"ok".to_vec(), now, &k9).expect("bad");
+    bad.sig[0] ^= 0xFF;
+    let res = router
+        .oneshot(req_post(
+            "/v1/audit/delator",
+            &key,
+            &dela_json(&bad, &encode_hex(k9.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(quota.delator_claim_count(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn test_quorum_slash_con_delator_verificado_paga_todo() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{AuditVerdict, DelatorClaim, VerdictKind};
+    use moev_gateway::receipts::encode_hex;
+    // Primero verificamos que SIN DELA1 el 10 % del delator es 0 y se quema (90 %).
+    let (
+        router_no,
+        key_no,
+        quota_no,
+        dir_no,
+        now_no,
+        share_no,
+        ch_no,
+        k2_no,
+        k3_no,
+        _k7_no,
+        _k9_no,
+    ) = setup_dela_v1_harness("sin-dela").await;
+    let mut false_paid = 0_usize;
+    for i in 0_u8..100 {
+        let mut seed = [0x60; 32];
+        seed[0] = i;
+        let fake_key = SigningKey::from_bytes(&seed);
+        let fake_id = 1_000 + u64::from(i);
+        let fake = DelatorClaim::sign(ch_no.challenge_id, fake_id, vec![i], now_no, &fake_key)
+            .expect("fake");
+        let r = router_no
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/delator",
+                &key_no,
+                &dela_json(&fake, &encode_hex(fake_key.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap();
+        if r.status() == StatusCode::OK {
+            false_paid += 1;
+        }
+    }
+    assert_eq!(false_paid, 0, "0/100 falsos delatores cobran");
+    assert_eq!(quota_no.delator_claim_count(), 0);
+    let v2 = AuditVerdict::sign(
+        ch_no.challenge_id,
+        7,
+        2,
+        VerdictKind::FraudAttributed,
+        10,
+        now_no,
+        &k2_no,
+    )
+    .expect("v2");
+    let v3 = AuditVerdict::sign(
+        ch_no.challenge_id,
+        7,
+        3,
+        VerdictKind::FraudAttributed,
+        10,
+        now_no,
+        &k3_no,
+    )
+    .expect("v3");
+    let _ = router_no
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key_no,
+            &verdict_json_dela(&v2, &encode_hex(k2_no.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    let j_no = body_json(
+        router_no
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &key_no,
+                &verdict_json_dela(&v3, &encode_hex(k3_no.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(j_no["collateral_slashed"], true);
+    assert_eq!(j_no["whistleblower_bounty_milli"], 0);
+    assert_eq!(j_no["auditor_bounty_milli"], share_no / 10);
+    assert_eq!(j_no["burned_milli"], share_no - share_no / 10);
+    let _ = std::fs::remove_dir_all(&dir_no);
+
+    // Ahora con quórum 2/2 + DELA1 válido se paga 10 % auditor + 10 % delator + 80 % quema.
+    let (router, key, _quota, dir, now, share_7, ch, k2, k3, _k7, k9) =
+        setup_dela_v1_harness("todo").await;
+    let claim = DelatorClaim::sign(ch.challenge_id, 9, b"proof".to_vec(), now, &k9).expect("claim");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/delator",
+                &key,
+                &dela_json(&claim, &encode_hex(k9.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let v2 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        2,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k2,
+    )
+    .expect("v2");
+    let v3 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        3,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k3,
+    )
+    .expect("v3");
+    let j1 = body_json(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &key,
+                &verdict_json_dela(&v2, &encode_hex(k2.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(j1["collateral_slashed"], false);
+    let j2 = body_json(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &key,
+                &verdict_json_dela(&v3, &encode_hex(k3.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let b10 = share_7 / 10;
+    assert_eq!(j2["collateral_slashed"], true);
+    assert_eq!(j2["auditor_bounty_milli"], b10);
+    assert_eq!(j2["whistleblower_bounty_milli"], b10);
+    assert_eq!(j2["burned_milli"], share_7 - 2 * b10);
+    let col9 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/9", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col9["bounty_milli"], b10);
+    assert_eq!(col9["conserves"], true);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -359,6 +359,12 @@ struct AuditReplayGuard {
     /// `audit_challenge_records`); permite que el recovery de desafíos
     /// sintéticos de `/v1/audit/work` sea idempotente (`iter-89`, MUT-E5).
     persisted_challenges: Mutex<HashSet<[u8; 32]>>,
+    /// Reclamos firmados de delator `DELA1` (`kind = 16`) por `challenge_id`
+    /// (`iter-92`, `MUT-E7`). Primero válido gana; sin `DELA1` no hay bounty
+    /// de delator.
+    delator_claims: Mutex<HashMap<[u8; 32], moev_core::audit::DelatorClaim>>,
+    /// Serializa check→persistencia `DELA1`→alta en memoria de reclamos.
+    delator_write_lock: tokio::sync::Mutex<()>,
 }
 
 impl AuditReplayGuard {
@@ -499,6 +505,15 @@ impl AuditReplayGuard {
                 }
             }
         }
+        let mut delator_claims: HashMap<[u8; 32], moev_core::audit::DelatorClaim> = HashMap::new();
+        for raw in quota.delator_claim_records() {
+            if delator_claims.len() >= MAX_AUDIT_EVENTS {
+                break;
+            }
+            if let Ok(claim) = moev_core::audit::DelatorClaim::decode_strict(&raw) {
+                delator_claims.entry(claim.challenge_id).or_insert(claim);
+            }
+        }
         Self {
             seen_challenges: Mutex::new(seen_challenges),
             seen_verdicts: Mutex::new(seen_verdicts),
@@ -523,6 +538,8 @@ impl AuditReplayGuard {
             collateral_write_lock: tokio::sync::Mutex::new(()),
             challenge_write_lock: tokio::sync::Mutex::new(()),
             persisted_challenges: Mutex::new(persisted_challenges),
+            delator_claims: Mutex::new(delator_claims),
+            delator_write_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -621,6 +638,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/metrics", get(get_metrics))
         .route("/v1/audit/status", get(get_audit_status))
         .route("/v1/audit/challenge", post(post_audit_challenge))
+        .route("/v1/audit/delator", post(post_audit_delator))
         .route("/v1/audit/verdict", post(post_audit_verdict))
         .route("/v1/audit/work", get(get_audit_work))
         .route(
@@ -1277,6 +1295,14 @@ async fn get_audit_status(
             json!(st.quota.audit_challenge_count()),
         );
         obj.insert(
+            "delator_claims_persisted".into(),
+            json!(st.quota.delator_claim_count()),
+        );
+        obj.insert(
+            "delator_persisted_kind".into(),
+            json!(moev_core::storage::KIND_DELATOR_CLAIM),
+        );
+        obj.insert(
             "audit_challenge_kind".into(),
             json!(moev_core::storage::KIND_AUDIT_CHALLENGE),
         );
@@ -1380,6 +1406,222 @@ struct AuditVerdictReq {
     ts_secs: u64,
     pubkey_hex: String,
     sig_hex: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditDelatorReq {
+    challenge_id_hex: String,
+    delator_node_id: u64,
+    pubkey_hex: String,
+    #[serde(default)]
+    evidence_hex: String,
+    ts_secs: u64,
+    sig_hex: String,
+}
+
+/// Decodifica hex de longitud variable acotado a `max_bytes`.
+fn decode_hex_var(s: &str, max_bytes: usize) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) || s.len() / 2 > max_bytes || !s.is_ascii() {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for pair in bytes.as_chunks::<2>().0 {
+        let hi = hex_nibble(pair[0])?;
+        let lo = hex_nibble(pair[1])?;
+        out.push((hi << 4) | lo);
+    }
+    Some(out)
+}
+
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        _ => None,
+    }
+}
+
+/// Comprueba que `(node_id, pk_bytes)` sea un delator registrado (en
+/// `audit_delator_pubkeys` o `cluster_worker_pubkeys`) y que no coluda con
+/// ningún auditor registrado (`MUT-E7`).
+fn registered_delator_vk(
+    cfg: &GatewayConfig,
+    node_id: u64,
+    pk_bytes: &[u8; 32],
+) -> Result<ed25519_dalek::VerifyingKey, GatewayError> {
+    if node_id == 0 || node_id == moev_core::audit::SAMPLING_CHALLENGER_ID {
+        return Err(GatewayError::InvalidRequest(
+            "delator_node_id reservado o inválido".into(),
+        ));
+    }
+    let pk_hex = crate::receipts::encode_hex(pk_bytes);
+    if cfg.audit_auditor_pubkeys.contains_key(&node_id)
+        || cfg.audit_auditor_pubkeys.values().any(|apk| apk == &pk_hex)
+    {
+        return Err(GatewayError::InvalidRequest(
+            "delator no puede ser un auditor registrado (colusión)".into(),
+        ));
+    }
+    let expected_hex = cfg
+        .audit_delator_pubkeys
+        .get(&node_id)
+        .or_else(|| cfg.cluster_worker_pubkeys.get(&node_id))
+        .ok_or_else(|| {
+            GatewayError::InvalidRequest(format!(
+                "delator_node_id {node_id} no registrado en el ledger"
+            ))
+        })?;
+    let expected = crate::receipts::decode_hex::<32>(expected_hex)
+        .ok_or_else(|| GatewayError::Config(format!("clave de delator[{node_id}] inválida")))?;
+    if &expected != pk_bytes {
+        return Err(GatewayError::InvalidRequest(
+            "pubkey_hex no corresponde al delator_node_id registrado".into(),
+        ));
+    }
+    ed25519_dalek::VerifyingKey::from_bytes(pk_bytes)
+        .map_err(|_| GatewayError::InvalidRequest("pubkey Ed25519 del delator inválida".into()))
+}
+
+/// Resuelve el delator verificable para el pago del 10 % en un slash
+/// (`MUT-E7`). Nunca es opcional con pago por defecto: si falta `DELA1` o
+/// falla cualquiera de las comprobaciones, devuelve `None` y el 10 % se quema.
+fn verified_delator_for_slash(
+    cfg: &GatewayConfig,
+    claim_opt: Option<&moev_core::audit::DelatorClaim>,
+    accused_node_id: u64,
+    fraud_auditors: &std::collections::BTreeSet<u64>,
+) -> Option<u64> {
+    let claim = claim_opt?;
+    let vk = registered_delator_vk(cfg, claim.delator_node_id, &claim.delator_pubkey).ok()?;
+    moev_core::audit::verify_delator_eligibility(
+        claim,
+        &vk,
+        accused_node_id,
+        fraud_auditors,
+        false,
+    )
+    .ok()?;
+    Some(claim.delator_node_id)
+}
+
+/// `POST /v1/audit/delator` — registra un reclamo firmado `DELA1` (`kind = 16`,
+/// `iter-92`, `MUT-E7`) exigiendo firma Ed25519, registro previo, no
+/// auto-reporte, no colusión con auditores y no doble reclamo.
+#[allow(clippy::too_many_lines)]
+async fn post_audit_delator(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    OpenAiJson(req): OpenAiJson<AuditDelatorReq>,
+) -> Result<Json<Value>, GatewayError> {
+    let challenge_id = crate::receipts::decode_hex::<32>(&req.challenge_id_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("challenge_id_hex inválido".into()))?;
+    let pk_bytes = crate::receipts::decode_hex::<32>(&req.pubkey_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("pubkey_hex inválido".into()))?;
+    let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
+    let evidence = decode_hex_var(
+        &req.evidence_hex,
+        moev_core::audit::MAX_DELATOR_EVIDENCE_BYTES,
+    )
+    .ok_or_else(|| GatewayError::InvalidRequest("evidence_hex inválido o excede límite".into()))?;
+    let now = unix_now();
+    if req.ts_secs > now.saturating_add(MAX_CHALLENGE_FUTURE_SKEW_SECS)
+        || now.saturating_sub(req.ts_secs) > moev_core::audit::T_FRAUDE_SECS
+    {
+        return Err(GatewayError::InvalidRequest(
+            "timestamp del reclamo fuera de la ventana de fraude (24 h)".into(),
+        ));
+    }
+    let Some(entry) = lookup_fresh_challenge(&guard, &challenge_id, now) else {
+        return Err(GatewayError::InvalidRequest(
+            "el reclamo DELA1 exige un desafío conocido y vigente (TTL 24 h)".into(),
+        ));
+    };
+    let vk = registered_delator_vk(&st.config, req.delator_node_id, &pk_bytes)?;
+    let mut auditor_ids = std::collections::BTreeSet::new();
+    {
+        let fva = guard
+            .fraud_verdict_auditors
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(set) = fva.get(&challenge_id) {
+            auditor_ids.extend(set.iter().copied());
+        }
+    }
+    {
+        let seen_v = guard
+            .seen_verdicts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for &(cid, aid) in seen_v.iter() {
+            if cid == challenge_id {
+                auditor_ids.insert(aid);
+            }
+        }
+    }
+    let claim = moev_core::audit::DelatorClaim {
+        challenge_id,
+        delator_node_id: req.delator_node_id,
+        delator_pubkey: pk_bytes,
+        evidence,
+        ts_secs: req.ts_secs,
+        sig,
+    };
+    let _write_guard = guard.delator_write_lock.lock().await;
+    let already_claimed = guard
+        .delator_claims
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains_key(&challenge_id);
+    moev_core::audit::verify_delator_eligibility(
+        &claim,
+        &vk,
+        entry.accused_node_id,
+        &auditor_ids,
+        already_claimed,
+    )
+    .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    {
+        let already_slashed = guard
+            .collateral_slashes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&challenge_id);
+        if already_slashed {
+            return Err(GatewayError::InvalidRequest(
+                "el desafío ya fue slasheado; reclamo DELA1 tardío".into(),
+            ));
+        }
+        let len = guard
+            .delator_claims
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len();
+        if len >= MAX_AUDIT_EVENTS || st.quota.delator_claim_count() >= MAX_AUDIT_EVENTS {
+            return Err(GatewayError::Overloaded);
+        }
+    }
+    let encoded = claim
+        .encode()
+        .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    let quota_bg = Arc::clone(&st.quota);
+    let persist_res = tokio::task::spawn_blocking(move || quota_bg.record_delator_claim(&encoded))
+        .await
+        .map_err(|e| GatewayError::Storage(format!("worker de delator abortó: {e}")))?;
+    persist_res?;
+    guard
+        .delator_claims
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(challenge_id, claim);
+    Ok(Json(json!({
+        "accepted": true,
+        "persisted_kind": moev_core::storage::KIND_DELATOR_CLAIM,
+        "challenge_id_hex": req.challenge_id_hex,
+        "delator_node_id": req.delator_node_id,
+    })))
 }
 
 /// Recomputa el `challenge_id` canónico de `moev_core::audit::AuditChallenge`.
@@ -1669,15 +1911,30 @@ async fn post_audit_verdict(
             .contains(&challenge_id);
         if already {
             collateral_already_slashed = true;
-        } else if let Some(entry) = challenge_entry.as_ref() {
-            let challenger = if entry.challenger_node_id == moev_core::audit::SAMPLING_CHALLENGER_ID
-                || entry.challenger_node_id == req.accused_node_id
-                || entry.challenger_node_id == req.auditor_node_id
+        } else if let Some(_entry) = challenge_entry.as_ref() {
+            let mut fraud_auditors = std::collections::BTreeSet::new();
             {
-                None
-            } else {
-                Some(entry.challenger_node_id)
-            };
+                let fva = guard
+                    .fraud_verdict_auditors
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(set) = fva.get(&challenge_id) {
+                    fraud_auditors.extend(set.iter().copied());
+                }
+            }
+            fraud_auditors.insert(req.auditor_node_id);
+            let claim_opt = guard
+                .delator_claims
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&challenge_id)
+                .cloned();
+            let challenger = verified_delator_for_slash(
+                &st.config,
+                claim_opt.as_ref(),
+                req.accused_node_id,
+                &fraud_auditors,
+            );
             let quote = {
                 let col = guard
                     .collateral
@@ -2136,6 +2393,15 @@ fn recover_pending_collateral_slashes(
                 .or_insert((rec.accused_node_id, rec.challenger_node_id));
         }
     }
+    let mut delator_claims: HashMap<[u8; 32], moev_core::audit::DelatorClaim> = HashMap::new();
+    for raw in quota.delator_claim_records() {
+        if delator_claims.len() >= MAX_AUDIT_EVENTS {
+            break;
+        }
+        if let Ok(claim) = moev_core::audit::DelatorClaim::decode_strict(&raw) {
+            delator_claims.entry(claim.challenge_id).or_insert(claim);
+        }
+    }
     let mut recovered = 0_usize;
     for rec in events {
         let already = guard
@@ -2170,19 +2436,24 @@ fn recover_pending_collateral_slashes(
         if verdict.verify(&vk).is_err() {
             continue;
         }
-        let whistleblower = challenges
+        let mut fraud_auditors = std::collections::BTreeSet::new();
+        if let Some(set) = distinct_by_challenge.get(&rec.challenge_id) {
+            fraud_auditors.extend(set.iter().copied());
+        }
+        fraud_auditors.insert(rec.auditor_node_id);
+        let challenge_ok = challenges
             .get(&rec.challenge_id)
-            .and_then(|&(accused, candidate)| {
-                if accused != rec.accused_node_id
-                    || candidate == moev_core::audit::SAMPLING_CHALLENGER_ID
-                    || candidate == rec.accused_node_id
-                    || candidate == rec.auditor_node_id
-                {
-                    None
-                } else {
-                    Some(candidate)
-                }
-            });
+            .is_none_or(|&(accused, _)| accused == rec.accused_node_id);
+        let whistleblower = if challenge_ok {
+            verified_delator_for_slash(
+                cfg,
+                delator_claims.get(&rec.challenge_id),
+                rec.accused_node_id,
+                &fraud_auditors,
+            )
+        } else {
+            None
+        };
         let quoted = {
             let col = guard
                 .collateral
