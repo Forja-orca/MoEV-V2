@@ -8105,3 +8105,198 @@ async fn test_mut_e10_slash_quorum_configurable_3_de_5() {
     assert_eq!(j3["slash_quorum_required"], 3);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn test_q6_c2_cols1_persistido_sin_apply_en_memoria_hidrata_al_reiniciar() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{
+        AuditChallenge, AuditChallengeRecord, AuditEventRecord, AuditVerdict, BountyPolicy,
+        DelatorClaim, VerdictKind,
+    };
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, CollateralSlashRecord,
+        HardwareClass, NodeHardware, Rol, COLLATERAL_FRAUD_SLASH_MILLE,
+    };
+    use moev_gateway::receipts::encode_hex;
+    let dir = std::env::temp_dir().join(format!(
+        "moev-q6-c2-crash-after-cols1-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let log_path = dir.join("moev.moevlog");
+    let key_path = dir.join("gw.key");
+    let k2 = SigningKey::from_bytes(&[0x72; 32]);
+    let k3 = SigningKey::from_bytes(&[0x73; 32]);
+    let k9 = SigningKey::from_bytes(&[0x79; 32]);
+    let mut cfg = GatewayConfig {
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        receipt_key_path: Some(key_path),
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys
+        .insert(2, encode_hex(k2.verifying_key().as_bytes()));
+    cfg.audit_auditor_pubkeys
+        .insert(3, encode_hex(k3.verifying_key().as_bytes()));
+    cfg.audit_delator_pubkeys
+        .insert(9, encode_hex(k9.verifying_key().as_bytes()));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+
+    let st1 = AppState::from_config(&cfg).expect("open MOEVLOG2");
+    let members = vec![
+        ClusterMember {
+            node_id: 10,
+            hw: NodeHardware::new(HardwareClass::Coordinator, false),
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 7,
+            hw: NodeHardware::new(HardwareClass::Worker8GB, false),
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(400_000, &members, scaled_coord_bonus_mille(1)).expect("alloc");
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+        .collect::<Vec<_>>();
+    let share_7 = participants.iter().find(|p| p.0 == 7).expect("7").3;
+    let clcr = ClusterCreditRecord {
+        session_id: u128::from(now),
+        cluster_id: [0x70; 32],
+        coordinator_id: 10,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs: now - 60,
+        shards_merkle_root: [0x71; 32],
+        participants,
+    };
+    st1.quota
+        .record_cluster_credit(&clcr.encode())
+        .expect("CLCR1");
+
+    let ch = AuditChallenge::sign([0x74; 32], 7, 9, now - 50, now, &k9).expect("ch");
+    let auch = AuditChallengeRecord {
+        challenge_id: ch.challenge_id,
+        receipt_hash: ch.receipt_hash,
+        accused_node_id: 7,
+        challenger_node_id: 9,
+        receipt_ts_secs: ch.receipt_ts_secs,
+        created_ts_secs: ch.created_ts_secs,
+        seen_at_secs: now,
+        challenger_pubkey: k9.verifying_key().to_bytes(),
+        sig: ch.sig,
+    };
+    st1.quota
+        .record_audit_challenge(&auch.encode())
+        .expect("AUCH1");
+    let dela = DelatorClaim::sign(ch.challenge_id, 9, b"w".to_vec(), now, &k9).expect("dela");
+    st1.quota
+        .record_delator_claim(&dela.encode().expect("enc dela"))
+        .expect("DELA1");
+    for (nid, sk) in [(2_u64, &k2), (3_u64, &k3)] {
+        let v = AuditVerdict::sign(
+            ch.challenge_id,
+            7,
+            nid,
+            VerdictKind::FraudAttributed,
+            10,
+            now,
+            sk,
+        )
+        .expect("v");
+        let rec = AuditEventRecord {
+            challenge_id: v.challenge_id,
+            accused_node_id: 7,
+            auditor_node_id: nid,
+            kind: VerdictKind::FraudAttributed,
+            max_delta: v.max_delta,
+            ts_secs: v.ts_secs,
+            sig: v.sig,
+        };
+        st1.quota.record_audit_event(&rec.encode()).expect("AUDV1");
+    }
+    // Simula crash exacto entre paso 2 (record_collateral_slash) y paso 3
+    // (apply_recorded_slash): COLS1 queda durable en MOEVLOG2 pero nunca se
+    // aplica al ledger en memoria del proceso caído.
+    let b10 = share_7 / 10;
+    let burned = share_7 - 2 * b10;
+    let cols = CollateralSlashRecord {
+        challenge_id: ch.challenge_id,
+        accused_node_id: 7,
+        auditor_node_id: 3,
+        challenger_node_id: Some(9),
+        fraction_mille: COLLATERAL_FRAUD_SLASH_MILLE,
+        slashed_milli: share_7,
+        auditor_reward_milli: b10,
+        whistleblower_reward_milli: b10,
+        burned_milli: burned,
+        ts_secs: now,
+        bounty: BountyPolicy::WHISTLEBLOWER,
+    };
+    st1.quota
+        .record_collateral_slash(&cols.encode())
+        .expect("COLS1 durable sin apply en memoria");
+    drop(st1);
+
+    // Reinicio: AuditReplayGuard::from_quota escanea TODO collateral_replay_records(),
+    // aplica el COLS1 existente y NO vuelve a ejecutar recovery ni doble slash.
+    let st2 = AppState::from_config(&cfg).expect("reopen");
+    let key2 = generar_key(&st2);
+    let r2 = app(st2);
+    let c7 = body_json(
+        r2.clone()
+            .oneshot(req_get("/v1/earnings/collateral/7", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(c7["pending_milli"], 0);
+    assert_eq!(c7["burned_total_milli"], burned);
+    assert_eq!(c7["conserves"], true);
+
+    let c3 = body_json(
+        r2.clone()
+            .oneshot(req_get("/v1/earnings/collateral/3", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(c3["bounty_milli"], b10);
+
+    let c9 = body_json(
+        r2.clone()
+            .oneshot(req_get("/v1/earnings/collateral/9", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(c9["bounty_milli"], b10);
+
+    let status = body_json(
+        r2.oneshot(req_get("/v1/audit/status", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status["collateral_slashes_persisted"], 1);
+    assert_eq!(status["collateral_slashes_recovered"], 0);
+    assert_eq!(status["collateral_pending_reconcile"], 0);
+    assert_eq!(status["collateral_conserves"], true);
+    let _ = std::fs::remove_dir_all(&dir);
+}

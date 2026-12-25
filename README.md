@@ -5,7 +5,7 @@
 [![CI](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml/badge.svg)](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml)
 ![Rust pinned](https://img.shields.io/badge/rust-1.100.1-orange.svg)
 ![moev-core](https://img.shields.io/badge/moev--core-forbid(unsafe__code)-blue.svg)
-![Status](https://img.shields.io/badge/status-iter--94-brightgreen.svg)
+![Status](https://img.shields.io/badge/status-iter--95-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 
 > **Canonical repository**: `Forja-orca/MoEV-V2` is the single active, public repository (legacy `Forja-orca/MoEV` is archived and read-only).
@@ -61,6 +61,8 @@ Configured in [`moev/config/models.toml`](moev/config/models.toml) — details i
 Deterministic local smoke model (bit-for-bit `CPU↔CPU` committee via `moev-ffi`, not run in CI): `Qwen/Qwen2.5-0.5B-Instruct-GGUF` (`Q2_K`, 395.8 MiB, SHA-256 `9ee36184…`).
 
 ## Zero-friction quick start
+
+> **New here or running on a modest laptop / old phone?** Start with the 5-step guide: **[QUICKSTART.md](QUICKSTART.md)** (`linux-x86_64`, `windows-x86_64`, `linux-aarch64` signed releases, Sigstore verification, `MOEVLOG2`, `COLW1`, and 24 h soak).
 
 ```bash
 git clone https://github.com/Forja-orca/MoEV-V2.git
