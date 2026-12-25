@@ -22,9 +22,9 @@
 //! comité (S > 600 per-mille y requisitos del plan); prefill/almacenamiento
 //! con umbrales menores (D-32: 400/300, calibración del operador pendiente).
 
-use crate::audit::{AuditError, BountyPolicy, T_FRAUDE_SECS};
+use crate::audit::{AuditError, BountyPolicy, SAMPLING_CHALLENGER_ID, T_FRAUDE_SECS};
 use blake3::Hasher;
-use ed25519_dalek::Signer;
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use std::collections::{BTreeMap, VecDeque};
 
 /// Peso del modelo en per-mille (§8.1): 8B → 0,4; 20B → 1,0; 230B → 8,0.
@@ -1377,9 +1377,11 @@ pub struct EarningsCollateralLedger {
     lots: BTreeMap<u64, VecDeque<EarningLot>>,
     withdrawable: BTreeMap<u64, u64>,
     bounties: BTreeMap<u64, u64>,
+    withdrawn: BTreeMap<u64, u64>,
     accrued_total_milli: u64,
     burned_total_milli: u64,
     slashed_total_milli: u64,
+    withdrawn_total_milli: u64,
 }
 
 impl EarningsCollateralLedger {
@@ -1427,6 +1429,75 @@ impl EarningsCollateralLedger {
     #[must_use]
     pub fn bounty_milli(&self, node_id: u64) -> u64 {
         self.bounties.get(&node_id).copied().unwrap_or(0)
+    }
+
+    /// Total ya retirado por el nodo (`COLW1`, `mCU`).
+    #[must_use]
+    pub fn withdrawn_milli(&self, node_id: u64) -> u64 {
+        self.withdrawn.get(&node_id).copied().unwrap_or(0)
+    }
+
+    /// Valida sin mutar el libro que el nodo pueda retirar `earnings_milli`
+    /// de saldo retirable y `bounty_milli` de bounties (`MUT-E9`).
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] si el importe total es 0 o
+    /// [`AuditError::InsufficientBond`] si falta saldo disponible.
+    pub fn quote_withdrawal(
+        &self,
+        node_id: u64,
+        earnings_milli: u64,
+        bounty_milli: u64,
+    ) -> Result<u64, AuditError> {
+        let total = earnings_milli
+            .checked_add(bounty_milli)
+            .ok_or(AuditError::BadRecord("COLW1 overflow en importe"))?;
+        if total == 0 {
+            return Err(AuditError::BadRecord("COLW1 importe debe ser > 0"));
+        }
+        let avail_earnings = self.withdrawable_milli(node_id);
+        if earnings_milli > avail_earnings {
+            return Err(AuditError::InsufficientBond {
+                have_milli: avail_earnings,
+                needed_milli: earnings_milli,
+            });
+        }
+        let avail_bounty = self.bounty_milli(node_id);
+        if bounty_milli > avail_bounty {
+            return Err(AuditError::InsufficientBond {
+                have_milli: avail_bounty,
+                needed_milli: bounty_milli,
+            });
+        }
+        Ok(total)
+    }
+
+    /// Aplica un retiro firmado `COLW1` (madurando primero los lotes vencidos
+    /// a `rec.ts_secs` para replay determinista al reiniciar).
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] o [`AuditError::InsufficientBond`].
+    pub fn apply_recorded_withdrawal(
+        &mut self,
+        rec: &CollateralWithdrawalRecord,
+    ) -> Result<u64, AuditError> {
+        rec.validate_fields()?;
+        if rec.earnings_milli > 0 {
+            let _ = self.release_matured(rec.node_id, rec.ts_secs);
+        }
+        let total = self.quote_withdrawal(rec.node_id, rec.earnings_milli, rec.bounty_milli)?;
+        if rec.earnings_milli > 0 {
+            let entry = self.withdrawable.entry(rec.node_id).or_insert(0);
+            *entry = entry.saturating_sub(rec.earnings_milli);
+        }
+        if rec.bounty_milli > 0 {
+            let entry = self.bounties.entry(rec.node_id).or_insert(0);
+            *entry = entry.saturating_sub(rec.bounty_milli);
+        }
+        let wd = self.withdrawn.entry(rec.node_id).or_insert(0);
+        *wd = wd.saturating_add(total);
+        self.withdrawn_total_milli = self.withdrawn_total_milli.saturating_add(total);
+        Ok(total)
     }
 
     /// Mueve a `withdrawable` los lotes cuya ventana de confirmación
@@ -1627,7 +1698,7 @@ impl EarningsCollateralLedger {
             .fold(0_u64, u64::saturating_add)
     }
 
-    /// Cuadre de conservación: `accrued = pending + withdrawable + bounties + burned`.
+    /// Cuadre de conservación: `accrued = pending + withdrawable + bounties + withdrawn + burned`.
     #[must_use]
     pub fn conserves(&self) -> bool {
         self.accrued_total_milli
@@ -1635,7 +1706,14 @@ impl EarningsCollateralLedger {
                 .pending_total_milli()
                 .saturating_add(self.withdrawable_total_milli())
                 .saturating_add(self.bounties_total_milli())
+                .saturating_add(self.withdrawn_total_milli)
                 .saturating_add(self.burned_total_milli)
+    }
+
+    /// Total retirado histórico (`COLW1`, `mCU`).
+    #[must_use]
+    pub const fn withdrawn_total_milli(&self) -> u64 {
+        self.withdrawn_total_milli
     }
 
     /// Total acumulado histórico (`mCU`).
@@ -1809,6 +1887,176 @@ impl CollateralSlashRecord {
             bounty,
         };
         rec.validate()?;
+        Ok(rec)
+    }
+}
+
+/// Cabecera mágica del registro de retiro de colateral/bounties (`COLW1`, `kind = 17`).
+pub const COLLATERAL_WITHDRAWAL_MAGIC: &[u8; 5] = b"COLW1";
+/// Dominio de firma para retiros `COLW1`.
+const WITHDRAWAL_DOMAIN: &[u8] = b"MOEV-COLW-V1";
+/// Tamaño exacto de un registro `COLW1`: `5 + 32 + 8×4 + 32 + 64 = 165 B`.
+pub const COLLATERAL_WITHDRAWAL_BYTES: usize = 5 + 32 + 8 + 8 + 8 + 8 + 32 + 64;
+
+/// Registro canónico firmado `COLW1` (`SessionLog kind = 17`, `MUT-E9`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollateralWithdrawalRecord {
+    pub withdrawal_id: [u8; 32],
+    pub node_id: u64,
+    pub earnings_milli: u64,
+    pub bounty_milli: u64,
+    pub ts_secs: u64,
+    pub node_pubkey: [u8; 32],
+    pub sig: [u8; 64],
+}
+
+impl CollateralWithdrawalRecord {
+    fn validate_fields(&self) -> Result<(), AuditError> {
+        if self.node_id == 0 || self.node_id == SAMPLING_CHALLENGER_ID {
+            return Err(AuditError::BadRecord("COLW1 node_id reservado"));
+        }
+        let total = self
+            .earnings_milli
+            .checked_add(self.bounty_milli)
+            .ok_or(AuditError::BadRecord("COLW1 overflow en importe"))?;
+        if total == 0 {
+            return Err(AuditError::BadRecord("COLW1 importe debe ser > 0"));
+        }
+        Ok(())
+    }
+
+    /// Bytes canónicos firmados (`108 B`, dominio `MOEV-COLW-V1`).
+    #[must_use]
+    pub fn signing_bytes(
+        withdrawal_id: [u8; 32],
+        node_id: u64,
+        earnings_milli: u64,
+        bounty_milli: u64,
+        ts_secs: u64,
+        node_pubkey: [u8; 32],
+    ) -> [u8; 108] {
+        let mut msg = [0_u8; 12 + 32 + 8 + 8 + 8 + 8 + 32];
+        msg[..12].copy_from_slice(WITHDRAWAL_DOMAIN);
+        msg[12..44].copy_from_slice(&withdrawal_id);
+        msg[44..52].copy_from_slice(&node_id.to_le_bytes());
+        msg[52..60].copy_from_slice(&earnings_milli.to_le_bytes());
+        msg[60..68].copy_from_slice(&bounty_milli.to_le_bytes());
+        msg[68..76].copy_from_slice(&ts_secs.to_le_bytes());
+        msg[76..108].copy_from_slice(&node_pubkey);
+        msg
+    }
+
+    /// Firma un retiro `COLW1`.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] si `node_id` está reservado o el importe es inválido.
+    pub fn sign(
+        withdrawal_id: [u8; 32],
+        node_id: u64,
+        earnings_milli: u64,
+        bounty_milli: u64,
+        ts_secs: u64,
+        key: &SigningKey,
+    ) -> Result<Self, AuditError> {
+        let node_pubkey = key.verifying_key().to_bytes();
+        let rec = Self {
+            withdrawal_id,
+            node_id,
+            earnings_milli,
+            bounty_milli,
+            ts_secs,
+            node_pubkey,
+            sig: [0_u8; 64],
+        };
+        rec.validate_fields()?;
+        let msg = Self::signing_bytes(
+            withdrawal_id,
+            node_id,
+            earnings_milli,
+            bounty_milli,
+            ts_secs,
+            node_pubkey,
+        );
+        Ok(Self {
+            sig: key.sign(&msg).to_bytes(),
+            ..rec
+        })
+    }
+
+    /// Verifica identidad, campos y firma Ed25519 estricta contra `expected_vk`.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] o [`AuditError::BadSignature`].
+    pub fn verify_signature(&self, expected_vk: &VerifyingKey) -> Result<(), AuditError> {
+        self.validate_fields()?;
+        if expected_vk.to_bytes() != self.node_pubkey {
+            return Err(AuditError::BadSignature);
+        }
+        let msg = Self::signing_bytes(
+            self.withdrawal_id,
+            self.node_id,
+            self.earnings_milli,
+            self.bounty_milli,
+            self.ts_secs,
+            self.node_pubkey,
+        );
+        let sig = Signature::from_bytes(&self.sig);
+        expected_vk
+            .verify_strict(&msg, &sig)
+            .map_err(|_| AuditError::BadSignature)
+    }
+
+    /// Codifica en exactamente [`COLLATERAL_WITHDRAWAL_BYTES`] bytes (`165 B`).
+    #[must_use]
+    pub fn encode(&self) -> [u8; COLLATERAL_WITHDRAWAL_BYTES] {
+        let mut out = [0_u8; COLLATERAL_WITHDRAWAL_BYTES];
+        out[..5].copy_from_slice(COLLATERAL_WITHDRAWAL_MAGIC);
+        out[5..37].copy_from_slice(&self.withdrawal_id);
+        out[37..45].copy_from_slice(&self.node_id.to_le_bytes());
+        out[45..53].copy_from_slice(&self.earnings_milli.to_le_bytes());
+        out[53..61].copy_from_slice(&self.bounty_milli.to_le_bytes());
+        out[61..69].copy_from_slice(&self.ts_secs.to_le_bytes());
+        out[69..101].copy_from_slice(&self.node_pubkey);
+        out[101..165].copy_from_slice(&self.sig);
+        out
+    }
+
+    /// Decodifica estrictamente un `COLW1` verificando magia, longitud, campos
+    /// y firma Ed25519 estricta.
+    ///
+    /// # Errors
+    /// [`AuditError::BadRecord`] o [`AuditError::BadSignature`].
+    pub fn decode_strict(buf: &[u8]) -> Result<Self, AuditError> {
+        if buf.len() != COLLATERAL_WITHDRAWAL_BYTES {
+            return Err(AuditError::BadRecord("COLW1 longitud != 165 B"));
+        }
+        if &buf[..5] != COLLATERAL_WITHDRAWAL_MAGIC {
+            return Err(AuditError::BadRecord("magia != COLW1"));
+        }
+        let u64_at = |off: usize| -> Result<u64, AuditError> {
+            let arr: [u8; 8] = buf[off..off + 8]
+                .try_into()
+                .map_err(|_| AuditError::BadRecord("COLW1 truncado"))?;
+            Ok(u64::from_le_bytes(arr))
+        };
+        let mut withdrawal_id = [0_u8; 32];
+        withdrawal_id.copy_from_slice(&buf[5..37]);
+        let mut node_pubkey = [0_u8; 32];
+        node_pubkey.copy_from_slice(&buf[69..101]);
+        let mut sig = [0_u8; 64];
+        sig.copy_from_slice(&buf[101..165]);
+        let rec = Self {
+            withdrawal_id,
+            node_id: u64_at(37)?,
+            earnings_milli: u64_at(45)?,
+            bounty_milli: u64_at(53)?,
+            ts_secs: u64_at(61)?,
+            node_pubkey,
+            sig,
+        };
+        let vk =
+            VerifyingKey::from_bytes(&rec.node_pubkey).map_err(|_| AuditError::BadSignature)?;
+        rec.verify_signature(&vk)?;
         Ok(rec)
     }
 }
@@ -3160,5 +3408,69 @@ mod collateral_record_tests {
             l4.apply_recorded_slash(&same),
             Err(AuditError::NotDisjoint(7))
         ));
+    }
+
+    #[test]
+    fn colw1_roundtrip_retiro_conservacion_y_replay() {
+        let mut l = EarningsCollateralLedger::default();
+        let k7 = SigningKey::from_bytes(&[0x77_u8; 32]);
+        let k2 = SigningKey::from_bytes(&[0x22_u8; 32]);
+        l.accrue(7, 20_000, 1_000);
+        l.accrue(8, 10_000, 1_000);
+        let slash = l
+            .slash_fraud(8, 1_000, 2, None, BountyPolicy::WHISTLEBLOWER)
+            .expect("slash 8");
+        assert_eq!(slash.auditor_reward_milli, 1_000);
+        assert!(l.conserves());
+
+        // Antes de madurar (> 24 h estricto) no se puede retirar ganancias.
+        let early = CollateralWithdrawalRecord::sign(
+            [0x11_u8; 32],
+            7,
+            20_000,
+            0,
+            1_000 + T_FRAUDE_SECS,
+            &k7,
+        )
+        .expect("early");
+        assert!(l.apply_recorded_withdrawal(&early).is_err());
+
+        // Tras madurar estrictamente se retiran ganancias y se conserva el libro.
+        let wd7 = CollateralWithdrawalRecord::sign(
+            [0x12_u8; 32],
+            7,
+            20_000,
+            0,
+            1_000 + T_FRAUDE_SECS + 1,
+            &k7,
+        )
+        .expect("wd7");
+        let bytes7 = wd7.encode();
+        assert_eq!(bytes7.len(), COLLATERAL_WITHDRAWAL_BYTES);
+        assert_eq!(
+            CollateralWithdrawalRecord::decode_strict(&bytes7).expect("decode wd7"),
+            wd7
+        );
+        assert_eq!(
+            l.apply_recorded_withdrawal(&wd7).expect("apply wd7"),
+            20_000
+        );
+        assert_eq!(l.withdrawable_milli(7), 0);
+        assert_eq!(l.withdrawn_milli(7), 20_000);
+        assert!(l.conserves());
+
+        // Retiro de bounty del auditor 2.
+        let wd2 = CollateralWithdrawalRecord::sign([0x13_u8; 32], 2, 0, 1_000, 1_000 + 100, &k2)
+            .expect("wd2");
+        assert_eq!(l.apply_recorded_withdrawal(&wd2).expect("apply wd2"), 1_000);
+        assert_eq!(l.bounty_milli(2), 0);
+        assert_eq!(l.withdrawn_total_milli(), 21_000);
+        assert!(l.conserves());
+
+        // Sobregiro y manipulación de firma rechazados.
+        assert!(l.quote_withdrawal(2, 0, 1).is_err());
+        let mut bad = bytes7;
+        bad[COLLATERAL_WITHDRAWAL_BYTES - 1] ^= 0xFF;
+        assert!(CollateralWithdrawalRecord::decode_strict(&bad).is_err());
     }
 }

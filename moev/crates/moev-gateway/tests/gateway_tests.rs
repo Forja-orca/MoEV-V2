@@ -7331,3 +7331,421 @@ async fn test_mut_e8_enospc_entre_audv1_y_cols1_reconcilia_on_read_sin_doble_sla
     assert_eq!(s2["collateral_slashes_persisted"], 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[allow(clippy::too_many_lines)]
+async fn setup_colw1_harness(
+    tag: &str,
+) -> (
+    axum::Router,
+    String,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    GatewayConfig,
+    u64,
+    u64,
+    u64,
+    ed25519_dalek::SigningKey,
+    ed25519_dalek::SigningKey,
+    ed25519_dalek::SigningKey,
+    ed25519_dalek::SigningKey,
+    ed25519_dalek::SigningKey,
+) {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{
+        AuditChallenge, AuditVerdict, DelatorClaim, VerdictKind, T_FRAUDE_SECS,
+    };
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, HardwareClass,
+        NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-colw1-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("colw1.moevlog");
+    let key_path = dir.join("gw.key");
+    let k2 = SigningKey::from_bytes(&[0xA2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xA3; 32]);
+    let k7 = SigningKey::from_bytes(&[0xA7; 32]);
+    let k9 = SigningKey::from_bytes(&[0xA9; 32]);
+    let k12 = SigningKey::from_bytes(&[0xAC; 32]);
+    let mut cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path.clone(),
+        receipt_key_path: Some(key_path),
+        rate_limit_per_min: 10_000,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys
+        .insert(2, encode_hex(k2.verifying_key().as_bytes()));
+    cfg.audit_auditor_pubkeys
+        .insert(3, encode_hex(k3.verifying_key().as_bytes()));
+    cfg.audit_delator_pubkeys
+        .insert(9, encode_hex(k9.verifying_key().as_bytes()));
+    cfg.cluster_worker_pubkeys
+        .insert(7, encode_hex(k7.verifying_key().as_bytes()));
+    cfg.cluster_worker_pubkeys
+        .insert(12, encode_hex(k12.verifying_key().as_bytes()));
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    let st = AppState::from_config(&cfg).expect("open MOEVLOG2");
+    let api_key = generar_key(&st);
+    let make_clcr = |workers: &[u64], ts: u64, sid: u128| {
+        let mut members = vec![ClusterMember {
+            node_id: 10,
+            hw: NodeHardware::new(HardwareClass::Coordinator, false),
+            rol: Rol::Coordinator,
+        }];
+        for w in workers {
+            members.push(ClusterMember {
+                node_id: *w,
+                hw: NodeHardware::new(HardwareClass::Worker8GB, false),
+                rol: Rol::Decode,
+            });
+        }
+        let alloc =
+            distribuir_cluster_cu(400_000, &members, scaled_coord_bonus_mille(workers.len()))
+                .expect("alloc");
+        let participants = members
+            .iter()
+            .zip(alloc.shares.iter())
+            .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+            .collect::<Vec<_>>();
+        ClusterCreditRecord {
+            session_id: sid,
+            cluster_id: [0x66; 32],
+            coordinator_id: 10,
+            gross_milli: alloc.gross_milli,
+            fee_milli: alloc.fee_milli,
+            net_pool_milli: alloc.net_pool_milli,
+            dust_milli: alloc.dust_milli,
+            coord_bonus_milli: alloc.coord_bonus_milli,
+            ts_secs: ts,
+            shards_merkle_root: [0x67; 32],
+            participants,
+        }
+    };
+    let clcr_fresh = make_clcr(&[7], now - 30, u128::from(now));
+    let share_7 = clcr_fresh
+        .participants
+        .iter()
+        .find(|p| p.0 == 7)
+        .expect("7")
+        .3;
+    let clcr_matured = make_clcr(&[12], now - T_FRAUDE_SECS - 60, u128::from(now) + 1);
+    let share_12 = clcr_matured
+        .participants
+        .iter()
+        .find(|p| p.0 == 12)
+        .expect("12")
+        .3;
+    st.quota
+        .record_cluster_credit(&clcr_fresh.encode())
+        .expect("CLCR fresh");
+    st.quota
+        .record_cluster_credit(&clcr_matured.encode())
+        .expect("CLCR matured");
+    let router = app(st);
+
+    let ch = AuditChallenge::sign([0x68; 32], 7, 9, now - 30, now, &k9).expect("ch");
+    let ch_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+        "accused_node_id": ch.accused_node_id,
+        "challenger_node_id": ch.challenger_node_id,
+        "receipt_ts_secs": ch.receipt_ts_secs,
+        "created_ts_secs": ch.created_ts_secs,
+        "pubkey_hex": encode_hex(k9.verifying_key().as_bytes()),
+        "sig_hex": encode_hex(&ch.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &api_key, &ch_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let claim = DelatorClaim::sign(ch.challenge_id, 9, b"w".to_vec(), now, &k9).expect("dela");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/delator",
+                &api_key,
+                &dela_json(&claim, &encode_hex(k9.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let v2 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        2,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k2,
+    )
+    .expect("v2");
+    let v3 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        3,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k3,
+    )
+    .expect("v3");
+    let _ = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &api_key,
+            &verdict_json_dela(&v2, &encode_hex(k2.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    let _ = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &api_key,
+            &verdict_json_dela(&v3, &encode_hex(k3.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    (
+        router, api_key, dir, log_path, cfg, now, share_7, share_12, k2, k3, k7, k9, k12,
+    )
+}
+
+fn colw_json(rec: &moev_core::credit::CollateralWithdrawalRecord) -> serde_json::Value {
+    use moev_gateway::receipts::encode_hex;
+    serde_json::json!({
+        "withdrawal_id_hex": encode_hex(&rec.withdrawal_id),
+        "node_id": rec.node_id,
+        "earnings_milli": rec.earnings_milli,
+        "bounty_milli": rec.bounty_milli,
+        "ts_secs": rec.ts_secs,
+        "pubkey_hex": encode_hex(&rec.node_pubkey),
+        "sig_hex": encode_hex(&rec.sig),
+    })
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn test_colw1_retiro_ganancias_maduras_y_bounty_ok() {
+    use moev_core::credit::CollateralWithdrawalRecord;
+    let (router, key, dir, _log_path, cfg, now, share_7, share_12, _k2, k3, _k7, k9, k12) =
+        setup_colw1_harness("ok").await;
+    let b10 = share_7 / 10;
+
+    let w12 =
+        CollateralWithdrawalRecord::sign([0x21; 32], 12, share_12, 0, now, &k12).expect("w12");
+    let j12 = body_json(
+        router
+            .clone()
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w12)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(j12["accepted"], true);
+    assert_eq!(j12["persisted_kind"], 17);
+    assert_eq!(j12["withdrawn_total_now_milli"], share_12);
+    assert_eq!(j12["remaining_withdrawable_milli"], 0);
+    assert_eq!(j12["conserves"], true);
+
+    let w9 = CollateralWithdrawalRecord::sign([0x22; 32], 9, 0, b10, now, &k9).expect("w9");
+    let j9 = body_json(
+        router
+            .clone()
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w9)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(j9["accepted"], true);
+    assert_eq!(j9["remaining_bounty_milli"], 0);
+    assert_eq!(j9["conserves"], true);
+
+    let w3 = CollateralWithdrawalRecord::sign([0x23; 32], 3, 0, b10, now, &k3).expect("w3");
+    let j3 = body_json(
+        router
+            .clone()
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w3)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(j3["accepted"], true);
+    assert_eq!(j3["conserves"], true);
+    drop(router);
+
+    // Reinicio desde MOEVLOG2: replay exacto de CLCR1 + COLS1 + COLW1.
+    let st2 = AppState::from_config(&cfg).expect("reopen MOEVLOG2");
+    let key2 = generar_key(&st2);
+    let r2 = app(st2);
+    let s2 = body_json(
+        r2.clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s2["collateral_withdrawals_persisted"], 3);
+    assert_eq!(s2["collateral_withdrawn_total_milli"], share_12 + 2 * b10);
+    assert_eq!(s2["collateral_conserves"], true);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_colw1_retiro_congelado_por_desafio_rechazado() {
+    use moev_core::audit::AuditChallenge;
+    use moev_core::credit::CollateralWithdrawalRecord;
+    use moev_gateway::receipts::encode_hex;
+    let (router, key, dir, _log_path, _cfg, now, _share_7, share_12, _k2, _k3, _k7, k9, k12) =
+        setup_colw1_harness("frozen").await;
+    // Abrir desafío fresco contra nodo 12 (aunque su lote ya venció hace 60 s).
+    let ch = AuditChallenge::sign([0x69; 32], 12, 9, now - 60, now, &k9).expect("ch12");
+    let ch_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+        "accused_node_id": ch.accused_node_id,
+        "challenger_node_id": ch.challenger_node_id,
+        "receipt_ts_secs": ch.receipt_ts_secs,
+        "created_ts_secs": ch.created_ts_secs,
+        "pubkey_hex": encode_hex(k9.verifying_key().as_bytes()),
+        "sig_hex": encode_hex(&ch.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let w12 =
+        CollateralWithdrawalRecord::sign([0x24; 32], 12, share_12, 0, now, &k12).expect("w12");
+    assert_eq!(
+        router
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w12)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_colw1_retiro_sobre_saldo_o_no_maduro_rechazado() {
+    use moev_core::credit::CollateralWithdrawalRecord;
+    let (router, key, dir, _log_path, _cfg, now, share_7, share_12, _k2, _k3, k7, k9, k12) =
+        setup_colw1_harness("over").await;
+    let over_e =
+        CollateralWithdrawalRecord::sign([0x25; 32], 12, share_12 + 1, 0, now, &k12).expect("over");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&over_e)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let over_b = CollateralWithdrawalRecord::sign([0x26; 32], 9, 0, share_7, now, &k9).expect("ob");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&over_b)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    // Nodo 7 no tiene ganancias retirables (slasheadas y además no maduras).
+    let imm = CollateralWithdrawalRecord::sign([0x27; 32], 7, 1, 0, now, &k7).expect("imm");
+    assert_eq!(
+        router
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&imm)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_colw1_doble_retiro_y_firma_invalida_rechazados() {
+    use moev_core::credit::CollateralWithdrawalRecord;
+    let (router, key, dir, _log_path, _cfg, now, share_7, _share_12, _k2, _k3, _k7, k9, _k12) =
+        setup_colw1_harness("dup").await;
+    let b10 = share_7 / 10;
+    let w9 = CollateralWithdrawalRecord::sign([0x28; 32], 9, 0, b10 / 2, now, &k9).expect("w9");
+    let mut bad = w9;
+    bad.sig[0] ^= 0xFF;
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&bad)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w9)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    // Mismo withdrawal_id → 400.
+    assert_eq!(
+        router
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w9)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_colw1_no_registrado_rechazado() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::credit::CollateralWithdrawalRecord;
+    let (router, key, dir, _log_path, _cfg, now, _share_7, _share_12, _k2, _k3, _k7, _k9, _k12) =
+        setup_colw1_harness("unreg").await;
+    let anon = SigningKey::from_bytes(&[0xFE; 32]);
+    let w = CollateralWithdrawalRecord::sign([0x29; 32], 999, 100, 0, now, &anon).expect("w");
+    assert_eq!(
+        router
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

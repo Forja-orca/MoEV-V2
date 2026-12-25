@@ -73,6 +73,8 @@ pub const KIND_COLLATERAL_SLASH: u8 = 14;
 pub const KIND_AUDIT_CHALLENGE: u8 = 15;
 /// Tipo de registro: reclamo firmado de delator (`DELA1`, `iter-92`, `MUT-E7`).
 pub const KIND_DELATOR_CLAIM: u8 = 16;
+/// Tipo de registro: retiro firmado de colateral/bounties (`COLW1`, `iter-93`, `MUT-E9`).
+pub const KIND_COLLATERAL_WITHDRAWAL: u8 = 17;
 
 /// Registro del ledger de sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]
