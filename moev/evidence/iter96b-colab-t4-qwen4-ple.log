@@ -1,0 +1,328 @@
+===== BLOQUE 0: ENTORNO Y PREBUILT LLAMA-B13712 CUDA 12.8 (2026-12-25T19:30:55Z) =====
+Fri Dec 25 19:30:55 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 580.82.07              Driver Version: 580.82.07      CUDA Version: 13.0     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  Tesla T4                       Off |   00000000:00:04.0 Off |                    0 |
+| N/A   55C    P8             11W /   70W |       0MiB /  15360MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           46 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  2
+On-line CPU(s) list:                     0,1
+Vendor ID:                               GenuineIntel
+Model name:                              Intel(R) Xeon(R) CPU @ 2.00GHz
+CPU family:                              6
+Model:                                   85
+Thread(s) per core:                      2
+Core(s) per socket:                      1
+Socket(s):                               1
+Stepping:                                3
+BogoMIPS:                                4000.40
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm mpx avx512f avx512dq rdseed adx smap clflushopt clwb avx512cd avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves arat md_clear arch_capabilities
+Hypervisor vendor:                       KVM
+Virtualization type:                     full
+L1d cache:                               32 KiB (1 instance)
+L1i cache:                               32 KiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:            12Gi       1.1Gi       8.8Gi       2.6Mi       3.2Gi        11Gi
+Swap:             0B          0B          0B
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         236G   86M  236G   1% /
+[B0] Downloading llama-b13712 CUDA 12.8 prebuilt...
+Cloning into '/content/MoEV-V2'...
+info: downloading installer
+info: profile set to minimal
+info: default host tuple is x86_64-unknown-linux-gnu
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 3 components
+info: default toolchain set to 1.100.1-x86_64-unknown-linux-gnu
+
+  1.100.1-x86_64-unknown-linux-gnu installed - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+
+Rust is installed now. Great!
+
+To get started you may need to restart your current shell.
+This would reload your PATH environment variable to include
+Cargo's bin directory ($HOME/.cargo/bin).
+
+To configure your current shell, you need to source the
+corresponding env file under $HOME/.cargo.
+
+Consider running the right command for your shell (note the leading DOT):
+. "$HOME/.cargo/env" # For sh/ash/dash/pdksh/bash
+cargo:rerun-if-env-changed=CC_x86_64-unknown-linux-gnu
+CC_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=CC_x86_64_unknown_linux_gnu
+CC_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=HOST_CC
+HOST_CC = None
+cargo:rerun-if-env-changed=CC
+CC = None
+cargo:rerun-if-env-changed=CC_ENABLE_DEBUG_OUTPUT
+cargo:rerun-if-env-changed=CPATH
+cargo:rerun-if-env-changed=C_INCLUDE_PATH
+cargo:rerun-if-env-changed=CPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJC_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJCPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=COMPILER_PATH
+cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH
+cargo:rerun-if-env-changed=GCC_EXEC_PREFIX
+cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+CRATE_CC_NO_DEFAULTS = None
+cargo:rerun-if-env-changed=CPPFLAGS
+CPPFLAGS = None
+cargo:rerun-if-env-changed=HOST_CPPFLAGS
+HOST_CPPFLAGS = None
+cargo:rerun-if-env-changed=CPPFLAGS_x86_64_unknown_linux_gnu
+CPPFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=CPPFLAGS_x86_64-unknown-linux-gnu
+CPPFLAGS_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=CFLAGS
+CFLAGS = None
+cargo:rerun-if-env-changed=HOST_CFLAGS
+HOST_CFLAGS = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64_unknown_linux_gnu
+CFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64-unknown-linux-gnu
+CFLAGS_x86_64-unknown-linux-gnu = None
+rustc 1.100.1 (20ddd0171 2026-11-25)
+9686631d2b88a158401ae71408744d289c443bc5
+LLAMA_BIN_DIR=/content/llama-b13712/llama-b13712
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 14912 MiB):
+ggml_cuda_init: driver 13.0, runtime 12.8
+  Device 0: Tesla T4, compute capability 7.5, VMM: yes, VRAM: 14912 MiB
+load_backend: loaded CUDA backend from /content/llama-b13712/llama-b13712/libggml-cuda.so
+load_backend: loaded RPC backend from /content/llama-b13712/llama-b13712/libggml-rpc.so
+load_backend: loaded CPU backend from /content/llama-b13712/llama-b13712/libggml-cpu-skylakex.so
+version: 1.2.0-dev (build 13712, commit 0376b39f9)
+built with GNU 13.3.0 for Linux x86_64
+[B0 DONE] elapsed=43s
+===== BLOQUE 1: QWEN4-35B-A3B IQ2_S + PLE NGRAM-Q8_0 (2026-12-25T19:31:38Z) =====
+[B1 DOWNLOADS DONE] elapsed=327s
+total 33G
+-rw-r--r-- 1 root root 13G Dec 25 19:35 Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf
+-rw-r--r-- 1 root root 21G Dec 25 19:36 Qwen4-35B-A3B-ngram-Q8_0.gguf
+[B1 MOEV BUILD RC=0] elapsed=505s
+   Compiling linux-keyutils v0.2.6
+   Compiling serde_path_to_error v0.1.20
+   Compiling matchit v0.8.4
+   Compiling base64 v0.22.1
+   Compiling ureq v2.12.1
+   Compiling axum v0.8.9
+   Compiling keyring v3.6.3
+   Compiling prost v0.13.5
+   Compiling tokio-stream v0.1.19
+   Compiling tower-http v0.6.11
+   Compiling moev-prefill v0.1.0 (/content/MoEV-V2/moev/crates/moev-prefill)
+   Compiling moev-relay v0.1.0 (/content/MoEV-V2/moev/crates/moev-relay)
+   Compiling moev-ffi v0.1.0 (/content/MoEV-V2/moev/crates/moev-ffi)
+   Compiling moev-gateway v0.1.0 (/content/MoEV-V2/moev/crates/moev-gateway)
+   Compiling moev-net v0.1.0 (/content/MoEV-V2/moev/crates/moev-net)
+   Compiling moev-dht v0.1.0 (/content/MoEV-V2/moev/crates/moev-dht)
+   Compiling moev-agent v0.1.0 (/content/MoEV-V2/moev/crates/moev-agent)
+   Compiling moev-consensus v0.1.0 (/content/MoEV-V2/moev/crates/moev-consensus)
+   Compiling moev-node v0.1.0 (/content/MoEV-V2/moev/crates/moev-node)
+    Finished `release` profile [optimized] target(s) in 7m 22s
+--- MOEV PLACEMENT QWEN4-35B-A3B IQ2_S + PLE ---
+PLAN1 model_id=qwen4-35b-a3b-iq2s arch=qwen4exp blocks=41 moe_layers=41
+gpu_layers=41 n_cpu_moe=0 moe_cache_mib=0
+vram_planned_mib=12541 ram_planned_mib=1318
+ttft_ms=724 bottleneck=gpu_compute gpu_compute_ms=724 ram_experts_ms=0
+vram_with_baseline_mib=13895 ram_with_overhead_mib=15610 kv_total_mib=80
+fits_vram_with_baseline=true fits_ram_with_overhead=false
+cost_profile=qwen4_iter82
+plan_hash=85502b9f11245cd5420c2542bf982fe06864f0931041e9253e151ee0ba5767c9
+llama-server -m /content/qwen4/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf --ple /content/qwen4/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf -ngl 99 -fa on -c 4096 --fit off --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
+--- LLAMA-BENCH QWEN4-35B-A3B (-ngl 99, fallback -ncmoe 8 / -ngl 32) ---
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 14912 MiB):
+ggml_cuda_init: driver 13.0, runtime 12.8
+  Device 0: Tesla T4, compute capability 7.5, VMM: yes, VRAM: 14912 MiB
+load_backend: loaded CUDA backend from /content/llama-b13712/llama-b13712/libggml-cuda.so
+load_backend: loaded RPC backend from /content/llama-b13712/llama-b13712/libggml-rpc.so
+load_backend: loaded CPU backend from /content/llama-b13712/llama-b13712/libggml-cpu-skylakex.so
+[
+  {
+    "build_commit": "0376b39f9",
+    "build_number": 13712,
+    "cpu_info": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "gpu_info": "Tesla T4",
+    "backends": "CUDA",
+    "model_filename": "/content/qwen4/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf",
+    "model_type": "qwen4exp 35B.A3B IQ2_S - 2.5 bpw",
+    "model_size": 35135872512,
+    "model_n_params": 56376690560,
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "n_threads": 1,
+    "cpu_mask": "0x0",
+    "cpu_strict": false,
+    "poll": 50,
+    "type_k": "f16",
+    "type_v": "f16",
+    "n_gpu_layers": 99,
+    "n_cpu_moe": 0,
+    "split_mode": "layer",
+    "main_gpu": 0,
+    "no_kv_offload": false,
+    "flash_attn": -1,
+    "devices": "auto",
+    "tensor_split": "0.00",
+    "tensor_buft_overrides": "none",
+    "load_mode": "auto",
+    "lazy_mode": "auto",
+    "embeddings": false,
+    "no_op_offload": 0,
+    "no_host": false,
+    "repack": true,
+    "fit_target": 0,
+    "fit_min_ctx": 0,
+    "n_prompt": 512,
+    "n_gen": 0,
+    "n_depth": 0,
+    "test_time": "2026-12-25T19:40:59Z",
+    "avg_ns": 5166855661,
+    "stddev_ns": 251454551,
+    "avg_ts": 99.246694,
+    "stddev_ts": 4.733397,
+    "samples_ns": [ 5448681624, 5086440462, 4965444898 ],
+    "samples_ts": [ 93.9677, 100.66, 103.113 ]
+  },
+  {
+    "build_commit": "0376b39f9",
+    "build_number": 13712,
+    "cpu_info": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "gpu_info": "Tesla T4",
+    "backends": "CUDA",
+    "model_filename": "/content/qwen4/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf",
+    "model_type": "qwen4exp 35B.A3B IQ2_S - 2.5 bpw",
+    "model_size": 35135872512,
+    "model_n_params": 56376690560,
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "n_threads": 1,
+    "cpu_mask": "0x0",
+    "cpu_strict": false,
+    "poll": 50,
+    "type_k": "f16",
+    "type_v": "f16",
+    "n_gpu_layers": 99,
+    "n_cpu_moe": 0,
+    "split_mode": "layer",
+    "main_gpu": 0,
+    "no_kv_offload": false,
+    "flash_attn": -1,
+    "devices": "auto",
+    "tensor_split": "0.00",
+    "tensor_buft_overrides": "none",
+    "load_mode": "auto",
+    "lazy_mode": "auto",
+    "embeddings": false,
+    "no_op_offload": 0,
+    "no_host": false,
+    "repack": true,
+    "fit_target": 0,
+    "fit_min_ctx": 0,
+    "n_prompt": 2048,
+    "n_gen": 0,
+    "n_depth": 0,
+    "test_time": "2026-12-25T19:46:48Z",
+    "avg_ns": 16064405169,
+    "stddev_ns": 3084565733,
+    "avg_ts": 127.581018,
+    "stddev_ts": 4.206370,
+    "samples_ns": [ 16685488345, 15710672411, 15797054752 ],
+    "samples_ts": [ 122.741, 130.357, 129.644 ]
+  },
+  {
+    "build_commit": "0376b39f9",
+    "build_number": 13712,
+    "cpu_info": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "gpu_info": "Tesla T4",
+    "backends": "CUDA",
+    "model_filename": "/content/qwen4/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf",
+    "model_type": "qwen4exp 35B.A3B IQ2_S - 2.5 bpw",
+    "model_size": 35135872512,
+    "model_n_params": 56376690560,
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "n_threads": 1,
+    "cpu_mask": "0x0",
+    "cpu_strict": false,
+    "poll": 50,
+    "type_k": "f16",
+    "type_v": "f16",
+    "n_gpu_layers": 99,
+    "n_cpu_moe": 0,
+    "split_mode": "layer",
+    "main_gpu": 0,
+    "no_kv_offload": false,
+    "flash_attn": -1,
+    "devices": "auto",
+    "tensor_split": "0.00",
+    "tensor_buft_overrides": "none",
+    "load_mode": "auto",
+    "lazy_mode": "auto",
+    "embeddings": false,
+    "no_op_offload": 0,
+    "no_host": false,
+    "repack": true,
+    "fit_target": 0,
+    "fit_min_ctx": 0,
+    "n_prompt": 0,
+    "n_gen": 128,
+    "n_depth": 0,
+    "test_time": "2026-12-25T19:47:55Z",
+    "avg_ns": 3531684846,
+    "stddev_ns": 77803826,
+    "avg_ts": 36.254910,
+    "stddev_ts": 0.788843,
+    "samples_ns": [ 3621359244, 3482124078, 3491571216 ],
+    "samples_ts": [ 35.3458, 36.7592, 36.6597 ]
+  }
+]
+--- QWEN4 LLAMA-SERVER + MOEV-GATEWAY MOEVLOG2 E2E ---
+memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+11973 MiB, 2940 MiB, 0 %
+--- SSD IO BEFORE GENERATION ---
+rchar: 160700686
+wchar: 4382
+syscr: 8410
+syscw: 144
+read_bytes: 24492752896
+write_bytes: 16384
+cancelled_write_bytes: 0
+{"active_nodes":1,"audit_pubkey_allowlist_configured":false,"base_mcu_per_rh":14400,"beacon_source":"single-gateway-blake3-fallback","billing_formula":"legacy-8.1-min-1mcu","bind":"127.0.0.1","can_audit":false,"can_infer":true,"chat_output":"raw","chat_template":"llama-server","cluster_id":null,"cluster_rh_per_hour_mille":8000,"cluster_settlement_spec":"ADR-023","drand_latest_round":null,"drand_randomness_hex":null,"economics_spec":"ADR-023","enable_thinking":null,"fee_total_mille":50,"hardware_class":"gpu-t4","max_audit_events":10000,"max_concurrent_streams":64,"models":["qwen4-35b-a3b"],"node_id":1,"node_role":"inference","port":8787,"privacy_default_tier":"tier-b","privacy_tier_b_disclosure":"Tier B protects transport and rotates session_id every 50 rounds (S-26), NOT plaintext privacy against the executing node (see arXiv:2507.16372, arXiv:2606.16461, ADR-025).","quota_mode":"session-log","reasoning_effort":null,"receipt_key_persistent":true,"receipt_pubkey":"62d5f450eead0574e3159b28535512774823b94dfad39e511e2a6460df5b689f","resource_unit":"resource-hour","session_log_tamper_proof":true,"status":"ok","tee_attested":false,"tee_tier_a":false,"transparency_log_persisted":true,"transparency_spec":"RFC-6962-BLAKE3","transparency_tree_size":0,"version":"iter-72-final","volatile_keys":true}
+
+{"audit_auditor_pubkeys_configured":false,"audit_certificate_threshold":3,"audit_certificates_persisted":0,"audit_challenge_kind":15,"audit_challenges_fresh":0,"audit_challenges_persisted":0,"audit_correctness_certificate_kind":10,"audit_correctness_certificates_persisted":0,"audit_correctness_paid_total_milli":0,"audit_correctness_payouts_persisted":0,"audit_correctness_payouts_recovered":0,"audit_correctness_reward_per_mille":100,"audit_correctness_strict_majority":false,"audit_correctness_threshold":3,"audit_correctness_verdicts_persisted":0,"audit_events_persisted":0,"audit_gross_settled_milli":0,"audit_net_pool_settled_milli":0,"audit_paid_total_milli":0,"audit_payout_kind":9,"audit_payouts_persisted":0,"audit_payouts_recovered":0,"audit_pool_conserves":true,"audit_pool_mirror_fee_milli":0,"audit_pool_no_debt":true,"audit_pool_remaining_milli":0,"audit_pool_retained_milli":0,"audit_pubkey_allowlist_configured":false,"audit_reward_per_mille":100,"audit_traces_persisted":0,"auditor_balances_milli":{},"auditor_correctness_balances_milli":{},"beacon_scope":"single-gateway-blake3-fallback","bounty_auditor_mille":100,"bounty_burned_mille":800,"bounty_whistleblower_mille":100,"challe
+--- SSD IO AFTER GENERATION ---
+rchar: 160700686
+wchar: 4382
+syscr: 8410
+syscw: 144
+read_bytes: 24492752896
+write_bytes: 16384
+cancelled_write_bytes: 0
+memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+11973 MiB, 2940 MiB, 0 %
+[B1 DONE] elapsed=1187s (qwen4 deleted)
+[B2 SKIPPED] elapsed=1187s >= 1080s
+===== DONE (2026-12-25T19:50:42Z) elapsed=1187s =====
+e475fd97ab052f54e3573b5918768ced4b41a9ffaf3f4a79dd30f2a5d7e3271b  /content/iter96b-colab-t4-full.log
