@@ -3942,10 +3942,13 @@ async fn r28_transparencia_persistente_y_hwm_anti_rollback() {
     };
     let _ = rid;
 
-    // Ahora con backend mock real sobre SessionLog persistente.
+    // Ahora con backend mock real sobre SessionLog persistente (MOEVLOG2).
     let rcpt_id = {
-        let quota = Arc::new(SessionLogQuota::open(&log_path, 1_000_000).unwrap());
         let mut receipts = moev_gateway::ReceiptSigner::load_or_create_file(&key_path).unwrap();
+        let quota = Arc::new(
+            SessionLogQuota::open_signed(&log_path, 1_000_000, receipts.clone_signing_key())
+                .unwrap(),
+        );
         let pk = receipts.signing_pubkey_bytes();
         let state_ct = quota.persisted_transparency_state(&pk).unwrap().unwrap();
         receipts.hydrate_persisted(state_ct).unwrap();
@@ -6621,5 +6624,219 @@ async fn test_quorum_slash_con_delator_verificado_paga_todo() {
     .await;
     assert_eq!(col9["bounty_milli"], b10);
     assert_eq!(col9["conserves"], true);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn iter92_sessionlog_tamper_proof_cols1_y_rollback_falla_cerrado() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{AuditChallenge, AuditVerdict, DelatorClaim, VerdictKind};
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, HardwareClass,
+        NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-sl-tp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("tp.moevlog");
+    let key_path = dir.join("gw.key");
+    let k2 = SigningKey::from_bytes(&[0xC2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xC3; 32]);
+    let k9 = SigningKey::from_bytes(&[0xC9; 32]);
+    let mut cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path.clone(),
+        receipt_key_path: Some(key_path),
+        rate_limit_per_min: 10_000,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys
+        .insert(2, encode_hex(k2.verifying_key().as_bytes()));
+    cfg.audit_auditor_pubkeys
+        .insert(3, encode_hex(k3.verifying_key().as_bytes()));
+    cfg.audit_delator_pubkeys
+        .insert(9, encode_hex(k9.verifying_key().as_bytes()));
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+
+    let (snap_pre_slash, hwm_after_slash);
+    {
+        let st = AppState::from_config(&cfg).expect("arranque 1 MOEVLOG2");
+        let api_key = generar_key(&st);
+        let members = vec![
+            ClusterMember {
+                node_id: 10,
+                hw: NodeHardware::new(HardwareClass::Coordinator, false),
+                rol: Rol::Coordinator,
+            },
+            ClusterMember {
+                node_id: 7,
+                hw: NodeHardware::new(HardwareClass::Worker8GB, false),
+                rol: Rol::Decode,
+            },
+        ];
+        let alloc =
+            distribuir_cluster_cu(500_000, &members, scaled_coord_bonus_mille(1)).expect("alloc");
+        let participants = members
+            .iter()
+            .zip(alloc.shares.iter())
+            .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+            .collect::<Vec<_>>();
+        let clcr = ClusterCreditRecord {
+            session_id: u128::from(now),
+            cluster_id: [0x77; 32],
+            coordinator_id: 10,
+            gross_milli: alloc.gross_milli,
+            fee_milli: alloc.fee_milli,
+            net_pool_milli: alloc.net_pool_milli,
+            dust_milli: alloc.dust_milli,
+            coord_bonus_milli: alloc.coord_bonus_milli,
+            ts_secs: now - 30,
+            shards_merkle_root: [0x78; 32],
+            participants,
+        };
+        st.quota
+            .record_cluster_credit(&clcr.encode())
+            .expect("CLCR1");
+        snap_pre_slash = std::fs::read(&log_path).expect("snap pre-slash");
+        let router = app(st);
+        let h = body_json(
+            router
+                .clone()
+                .oneshot(req_get("/health", None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(h["session_log_tamper_proof"], true);
+        let s = body_json(
+            router
+                .clone()
+                .oneshot(req_get("/v1/audit/status", Some(&api_key)))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(s["session_log_tamper_proof"], true);
+
+        let ch = AuditChallenge::sign([0x79; 32], 7, 9, now - 30, now, &k9).expect("ch");
+        let ch_body = serde_json::json!({
+            "challenge_id_hex": encode_hex(&ch.challenge_id),
+            "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+            "accused_node_id": ch.accused_node_id,
+            "challenger_node_id": ch.challenger_node_id,
+            "receipt_ts_secs": ch.receipt_ts_secs,
+            "created_ts_secs": ch.created_ts_secs,
+            "pubkey_hex": encode_hex(k9.verifying_key().as_bytes()),
+            "sig_hex": encode_hex(&ch.sig),
+        });
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(req_post("/v1/audit/challenge", &api_key, &ch_body))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let claim = DelatorClaim::sign(ch.challenge_id, 9, b"tp".to_vec(), now, &k9).expect("dela");
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(req_post(
+                    "/v1/audit/delator",
+                    &api_key,
+                    &dela_json(&claim, &encode_hex(k9.verifying_key().as_bytes())),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let v2 = AuditVerdict::sign(
+            ch.challenge_id,
+            7,
+            2,
+            VerdictKind::FraudAttributed,
+            10,
+            now,
+            &k2,
+        )
+        .expect("v2");
+        let v3 = AuditVerdict::sign(
+            ch.challenge_id,
+            7,
+            3,
+            VerdictKind::FraudAttributed,
+            10,
+            now,
+            &k3,
+        )
+        .expect("v3");
+        let _ = router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &api_key,
+                &verdict_json_dela(&v2, &encode_hex(k2.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap();
+        let j = body_json(
+            router
+                .oneshot(req_post(
+                    "/v1/audit/verdict",
+                    &api_key,
+                    &verdict_json_dela(&v3, &encode_hex(k3.verifying_key().as_bytes())),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(j["collateral_slashed"], true);
+        hwm_after_slash =
+            std::fs::read(moev_core::storage::session_log_hwm_path(&log_path)).expect("hwm");
+    }
+
+    // 1) Reinicio limpio OK.
+    {
+        let st = AppState::from_config(&cfg).expect("reinicio limpio MOEVLOG2");
+        assert!(st.quota.is_tamper_proof());
+        assert_eq!(st.quota.collateral_slash_count(), 1);
+    }
+
+    // 2) Manipulación de 1 byte en disco → falla cerrado.
+    let orig = std::fs::read(&log_path).expect("orig");
+    let mut tampered = orig.clone();
+    let mid = tampered.len() / 2;
+    tampered[mid] ^= 0x40;
+    std::fs::write(&log_path, &tampered).expect("tamper");
+    assert!(AppState::from_config(&cfg).is_err());
+
+    // 3) Rollback al snapshot pre-slash manteniendo .sl.hwm → falla cerrado.
+    std::fs::write(&log_path, &snap_pre_slash).expect("rollback");
+    std::fs::write(
+        moev_core::storage::session_log_hwm_path(&log_path),
+        &hwm_after_slash,
+    )
+    .expect("hwm keep");
+    let err = AppState::from_config(&cfg)
+        .err()
+        .expect("rollback debe fallar cerrado");
+    assert!(err.to_string().contains("rollback"), "error: {err}");
+
+    // 4) Restaurar log intacto vuelve a arrancar.
+    std::fs::write(&log_path, &orig).expect("restore");
+    assert!(AppState::from_config(&cfg).is_ok());
     let _ = std::fs::remove_dir_all(&dir);
 }

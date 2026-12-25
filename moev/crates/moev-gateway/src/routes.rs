@@ -173,15 +173,33 @@ impl AppState {
             }
         };
         let auth = Arc::new(AuthService::new(store)?);
-        // Cuota (B8): session-log = saldo persistente sobre el ledger de
-        // sesión (un ledger corrupto RECHAZA el arranque — fail-closed);
-        // volatile = saldo en memoria (tests/sandbox).
+        // Clave de receipts: persistente si hay ruta configurada (los receipts
+        // y el SessionLog MOEVLOG2 siguen verificando tras reiniciar); si no,
+        // efímera (dev/tests).
+        let mut receipts = match &cfg.receipt_key_path {
+            Some(path) => ReceiptSigner::load_or_create_file(path).map_err(GatewayError::Config)?,
+            None => ReceiptSigner::generate(),
+        };
+        // Cuota (B8 + iter-92 ADR-038): con clave persistente, `SessionLog`
+        // usa `MOEVLOG2` tamper-proof (firma Ed25519 + Merkle RFC 6962 + `.sl.hwm`);
+        // sin clave persistente mantiene `MOEVLOG1`. Un ledger manipulado o con
+        // rollback RECHAZA el arranque (fail-closed).
         let quota: Arc<dyn QuotaReader> = match cfg.quota_mode {
             QuotaMode::Volatile => Arc::new(VolatileQuota::new(cfg.quota_initial_milli)),
-            QuotaMode::SessionLog => Arc::new(SessionLogQuota::open(
-                &cfg.quota_log_path,
-                cfg.quota_initial_milli,
-            )?),
+            QuotaMode::SessionLog => {
+                if cfg.receipt_key_path.is_some() {
+                    Arc::new(SessionLogQuota::open_signed(
+                        &cfg.quota_log_path,
+                        cfg.quota_initial_milli,
+                        receipts.clone_signing_key(),
+                    )?)
+                } else {
+                    Arc::new(SessionLogQuota::open(
+                        &cfg.quota_log_path,
+                        cfg.quota_initial_milli,
+                    )?)
+                }
+            }
         };
         let backend: Arc<dyn InferenceBackend> = match &cfg.backend_url {
             Some(url) => Arc::new(
@@ -192,12 +210,6 @@ impl AppState {
                     .with_timeout_secs(cfg.backend_timeout_secs),
             ),
             None => Arc::new(crate::backend::DisabledBackend),
-        };
-        // Clave de receipts: persistente si hay ruta configurada (los receipts
-        // siguen verificando tras reiniciar); si no, efímera (dev/tests).
-        let mut receipts = match &cfg.receipt_key_path {
-            Some(path) => ReceiptSigner::load_or_create_file(path).map_err(GatewayError::Config)?,
-            None => ReceiptSigner::generate(),
         };
         // R-28 (`iter-66`): si hay clave persistente + `SessionLog`, hidratar y
         // verificar estrictamente `CTLF1` + `CTSH1` + `<log>.hwm` anti-rollback.
@@ -749,6 +761,7 @@ async fn health(State(st): State<Arc<AppState>>) -> Json<Value> {
         "transparency_spec": crate::receipts::TRANSPARENCY_SPEC,
         "transparency_log_persisted": st.receipts.is_log_persisted(),
         "transparency_tree_size": st.receipts.tree_size(),
+        "session_log_tamper_proof": st.quota.is_tamper_proof(),
         "economics_spec": "ADR-023",
         "billing_formula": "legacy-8.1-min-1mcu",
         "cluster_settlement_spec": "ADR-023",
@@ -1301,6 +1314,10 @@ async fn get_audit_status(
         obj.insert(
             "delator_persisted_kind".into(),
             json!(moev_core::storage::KIND_DELATOR_CLAIM),
+        );
+        obj.insert(
+            "session_log_tamper_proof".into(),
+            json!(st.quota.is_tamper_proof()),
         );
         obj.insert(
             "audit_challenge_kind".into(),
