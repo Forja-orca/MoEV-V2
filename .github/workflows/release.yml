@@ -54,9 +54,10 @@ jobs:
           if [ -f target/release/libmoev_ffi.so ]; then
             cp target/release/libmoev_ffi.so ../dist/libmoev_ffi-linux-x86_64.so
           fi
-          cargo cyclonedx --format json --all-features --output-prefix sbom
-          cp sbom.cdx.json ../dist/moev-linux-x86_64.cdx.json 2>/dev/null || \
-            cp crates/moev-node/sbom.cdx.json ../dist/moev-linux-x86_64.cdx.json
+          cargo cyclonedx --format json --all-features --override-filename sbom
+          SBOM_FILE="$(find . -maxdepth 3 -name 'sbom.json' -print -quit)"
+          test -n "$SBOM_FILE"
+          cp "$SBOM_FILE" ../dist/moev-linux-x86_64.cdx.json
           (cd ../dist && sha256sum * > SHA256SUMS.linux-x86_64)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -8300,3 +8300,97 @@ async fn test_q6_c2_cols1_persistido_sin_apply_en_memoria_hidrata_al_reiniciar()
     assert_eq!(status["collateral_conserves"], true);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_q6_c3_cols1_corrupto_en_log_rechaza_arranque_fail_closed() {
+    use moev_core::audit::BountyPolicy;
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, CollateralSlashRecord,
+        HardwareClass, NodeHardware, Rol, COLLATERAL_FRAUD_SLASH_MILLE,
+    };
+    let dir = std::env::temp_dir().join(format!(
+        "moev-q6-c3-fail-closed-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = GatewayConfig {
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: dir.join("moev.moevlog"),
+        receipt_key_path: Some(dir.join("gw.key")),
+        ..GatewayConfig::default()
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    let st1 = AppState::from_config(&cfg).expect("open MOEVLOG2");
+    let members = vec![
+        ClusterMember {
+            node_id: 10,
+            hw: NodeHardware::new(HardwareClass::Coordinator, false),
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 7,
+            hw: NodeHardware::new(HardwareClass::Worker8GB, false),
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(400_000, &members, scaled_coord_bonus_mille(1)).expect("alloc");
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+        .collect::<Vec<_>>();
+    let share_7 = participants.iter().find(|p| p.0 == 7).expect("7").3;
+    let clcr = ClusterCreditRecord {
+        session_id: u128::from(now),
+        cluster_id: [0x80; 32],
+        coordinator_id: 10,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs: now - 60,
+        shards_merkle_root: [0x81; 32],
+        participants,
+    };
+    st1.quota
+        .record_cluster_credit(&clcr.encode())
+        .expect("CLCR1");
+    // COLS1 firmado válidamente en MOEVLOG2 pero lógicamente inválido
+    // (`slashed_milli > pending_milli` -> `InsufficientBond`).
+    let bad_slash = share_7 + 1_000;
+    let b10 = bad_slash / 10;
+    let cols_bad = CollateralSlashRecord {
+        challenge_id: [0x82; 32],
+        accused_node_id: 7,
+        auditor_node_id: 3,
+        challenger_node_id: Some(9),
+        fraction_mille: COLLATERAL_FRAUD_SLASH_MILLE,
+        slashed_milli: bad_slash,
+        auditor_reward_milli: b10,
+        whistleblower_reward_milli: b10,
+        burned_milli: bad_slash - 2 * b10,
+        ts_secs: now,
+        bounty: BountyPolicy::WHISTLEBLOWER,
+    };
+    st1.quota
+        .record_collateral_slash(&cols_bad.encode())
+        .expect("persist COLS1 incoherente");
+    drop(st1);
+
+    let Err(err) = AppState::from_config(&cfg) else {
+        panic!("arranque debe fallar cerrado ante COLS1 no aplicable");
+    };
+    assert!(err.to_string().contains("COLS1"), "error inesperado: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
