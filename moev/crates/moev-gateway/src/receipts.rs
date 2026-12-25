@@ -313,6 +313,13 @@ impl ReceiptSigner {
         self.signing_key.verifying_key().to_bytes()
     }
 
+    /// Clona la clave privada Ed25519 para firmar `SessionLog` `MOEVLOG2`
+    /// (`iter-92`, `ADR-038`).
+    #[must_use]
+    pub fn clone_signing_key(&self) -> SigningKey {
+        self.signing_key.clone()
+    }
+
     /// `true` cuando el log de transparencia está respaldado por `.moevlog` + `.hwm`.
     #[must_use]
     pub const fn is_log_persisted(&self) -> bool {

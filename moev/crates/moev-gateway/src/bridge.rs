@@ -99,6 +99,12 @@ pub trait QuotaReader: Send + Sync {
         false
     }
 
+    /// `true` si el ledger subyacente usa `MOEVLOG2` tamper-proof
+    /// (firma Ed25519 + Merkle RFC 6962 + `.sl.hwm`, `iter-92`, `ADR-038`).
+    fn is_tamper_proof(&self) -> bool {
+        false
+    }
+
     /// Descarga al disco lo que quede pendiente (hook de cierre, B8/F2).
     /// Default: no-op honesta (el volátil no tiene disco). El append de
     /// [`SessionLog`] ya hace `sync_all` por registro, así que en la
@@ -571,7 +577,7 @@ impl SessionLogQuota {
         }
         // Tolerancia SOLO a una cola de escritura parcial (corte de energía a
         // mitad de `append`) bajo lock asesor exclusivo (`<path>.lock`, `iter-66`).
-        let mut log = if path.exists() {
+        let log = if path.exists() {
             let (log, removed) = SessionLog::open_recover_exclusive(path)?;
             if removed > 0 {
                 eprintln!(
@@ -583,6 +589,46 @@ impl SessionLogQuota {
         } else {
             SessionLog::create_exclusive(path)?
         };
+        Self::from_opened_log(log, initial_milli)
+    }
+
+    /// Abre un `SessionLogQuota` en modo `MOEVLOG2` tamper-proof (firma Ed25519
+    /// + Merkle incremental RFC 6962 + `.sl.hwm`, `iter-92`, `ADR-038`).
+    ///
+    /// # Errors
+    /// [`GatewayError::Storage`] ante manipulación, clave distinta, downgrade
+    /// desde `MOEVLOG1`, rollback o fallo de I/O.
+    pub fn open_signed(
+        path: &Path,
+        initial_milli: u64,
+        signing_key: ed25519_dalek::SigningKey,
+    ) -> Result<Self, GatewayError> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    GatewayError::Storage(format!(
+                        "crear directorio ledger {}: {e}",
+                        parent.display()
+                    ))
+                })?;
+            }
+        }
+        let log = if path.exists() {
+            let (log, removed) = SessionLog::open_signed_recover_exclusive(path, signing_key)?;
+            if removed > 0 {
+                eprintln!(
+                    "AVISO ledger MOEVLOG2: cola parcial truncada ({removed} bytes); registros íntegros: {}",
+                    log.records().len()
+                );
+            }
+            log
+        } else {
+            SessionLog::create_signed_exclusive(path, signing_key)?
+        };
+        Self::from_opened_log(log, initial_milli)
+    }
+
+    fn from_opened_log(mut log: SessionLog, initial_milli: u64) -> Result<Self, GatewayError> {
         let mut aporte_milli = 0u64;
         let mut consumo_milli = 0u64;
         let mut hay_aporte = false;
@@ -747,6 +793,14 @@ impl QuotaReader for SessionLogQuota {
 
     fn is_persistent(&self) -> bool {
         true
+    }
+
+    fn is_tamper_proof(&self) -> bool {
+        let e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log.is_tamper_proof()
     }
 
     fn flush_ledger(&self) -> Result<(), GatewayError> {

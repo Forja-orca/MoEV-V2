@@ -1,0 +1,252 @@
+# iter-92 PR-B SessionLog tamper-proof (MOEVLOG2 + .sl.hwm, ADR-038) evidence
+# base_pr_a=ed2930b (PR #74 CI 51713069966 6/6)
+--- sim_iter92_tamper_proof.py ---
+attacks=100 rejected=100 rejected_pct=100.00%
+SIM_ITER92_TAMPER_PASS
+--- cargo test moev-core test_sessionlog (release) ---
+   Compiling moev-core v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-core)
+    Finished `release` profile [optimized] target(s) in 45.98s
+     Running unittests src\lib.rs (D:/cargo-target/deep2\release\build\moev-core/3d98c7799814ba86\out\moev_core-3d98c7799814ba86.exe)
+
+running 5 tests
+test storage::tests::test_sessionlog_firma_valida_ok ... ok
+test storage::tests::test_sessionlog_merkle_chain_falla ... ok
+test storage::tests::test_sessionlog_rollback_falla ... ok
+test storage::tests::test_sessionlog_merkle_chain_ok ... ok
+test storage::tests::test_sessionlog_modificar_registro_falla ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 105 filtered out; finished in 0.41s
+
+     Running tests\chaos_iter11.rs (D:/cargo-target/deep2\release\build\moev-core/fd087109c024a421\out\chaos_iter11-fd087109c024a421.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests\handoff_in_process.rs (D:/cargo-target/deep2\release\build\moev-core/a29a714a6b68af73\out\handoff_in_process-a29a714a6b68af73.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests\iss7_adaptive_replica.rs (D:/cargo-target/deep2\release\build\moev-core/308fe89767f6d969\out\iss7_adaptive_replica-308fe89767f6d969.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests\iter33_dolores_cierre.rs (D:/cargo-target/deep2\release\build\moev-core/08c89d1f2cd025c6\out\iter33_dolores_cierre-08c89d1f2cd025c6.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests\mock_qwen4_hotspots.rs (D:/cargo-target/deep2\release\build\moev-core/13d33d16a0453981\out\mock_qwen4_hotspots-13d33d16a0453981.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests\mock_qwen4_routing.rs (D:/cargo-target/deep2\release\build\moev-core/2d11e1e4d398ad93\out\mock_qwen4_routing-2d11e1e4d398ad93.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests\pentest_receipts.rs (D:/cargo-target/deep2\release\build\moev-core/2a6c975d1f9f3ff0\out\pentest_receipts-2a6c975d1f9f3ff0.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests\properties.rs (D:/cargo-target/deep2\release\build\moev-core/5d5306ad463d67fc\out\properties-5d5306ad463d67fc.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests\real_model.rs (D:/cargo-target/deep2\release\build\moev-core/3dad5026497a2304\out\real_model-3dad5026497a2304.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests\rotation_adversarial.rs (D:/cargo-target/deep2\release\build\moev-core/f28b9dc86b9d32da\out\rotation_adversarial-f28b9dc86b9d32da.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests\rotation_cierre_iss8.rs (D:/cargo-target/deep2\release\build\moev-core/1af60d4297e2d106\out\rotation_cierre_iss8-1af60d4297e2d106.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests\rotation_iss8b_mbb.rs (D:/cargo-target/deep2\release\build\moev-core/98be2e4fff6bc3c2\out\rotation_iss8b_mbb-98be2e4fff6bc3c2.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+   Doc-tests moev_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- cargo test moev-gateway (release) ---
+   Compiling moev-core v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-core)
+   Compiling moev-prefill v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-prefill)
+   Compiling moev-gateway v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-gateway)
+    Finished `release` profile [optimized] target(s) in 2m 10s
+     Running tests\gateway_tests.rs (D:/cargo-target/deep2\release\build\moev-gateway/23ab2bdd0068cbc3\out\gateway_tests-23ab2bdd0068cbc3.exe)
+
+running 2 tests
+test r28_transparencia_persistente_y_hwm_anti_rollback ... ok
+test iter92_sessionlog_tamper_proof_cols1_y_rollback_falla_cerrado ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 87 filtered out; finished in 0.15s
+
+--- ci-debug gateway_tests ---
+   Compiling stable_deref_trait v1.2.1
+   Compiling smallvec v1.16.6
+   Compiling log v0.4.35
+   Compiling hashbrown v0.17.2
+   Compiling slab v0.4.12
+   Compiling windows-sys v0.61.2
+   Compiling syn v2.0.119
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling tracing v0.1.44
+   Compiling rustls v0.23.48
+   Compiling keyring v3.6.3
+   Compiling futures-util v0.3.34
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling axum-core v0.5.6
+   Compiling indexmap v2.14.2
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling toml_edit v0.22.27
+   Compiling icu_provider v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling mio v1.2.5
+   Compiling socket2 v0.6.5
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling tokio v1.54.1
+   Compiling curve25519-dalek v4.1.3
+   Compiling toml v0.8.23
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling url v2.5.9
+   Compiling ed25519-dalek v2.2.0
+   Compiling ureq v2.12.1
+   Compiling moev-core v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-core)
+   Compiling hyper v1.13.1
+   Compiling tower v0.5.3
+   Compiling tokio-util v0.7.20
+   Compiling moev-prefill v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-prefill)
+   Compiling tokio-stream v0.1.19
+   Compiling hyper-util v0.1.22
+   Compiling axum v0.8.9
+   Compiling moev-gateway v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-gateway)
+    Finished `ci-debug` profile [optimized + debuginfo] target(s) in 1m 47s
+     Running tests\gateway_tests.rs (D:/cargo-target/deep2\ci-debug\build\moev-gateway/d220f2cf8ff61047\out\gateway_tests-d220f2cf8ff61047.exe)
+
+running 89 tests
+test catalogo_moe_apache2_resuelve_alias_y_ids_reales ... ok
+test audit_line_sin_secretos ... ok
+test catalogo_olmoe_0924_instruct_resuelve ... ok
+test config_default_es_loopback_8787 ... ok
+test config_parsea_chat_template ... ok
+test config_rechaza_imds_y_unspecified_backend_url ... ok
+test config_rechaza_seccion_auth ... ok
+test chat_backend_olmo_rol_invalido_400 ... ok
+test config_adr023_cluster_fields_y_validacion_fail_closed ... ok
+test config_rechaza_claves_compuestas_y_metadata_dns ... ok
+test config_rechaza_secretos_en_toml ... ok
+test config_rechaza_bind_no_loopback_sin_flag ... ok
+test config_parsea_chat_output_y_reasoning_effort ... ok
+test config_rechaza_claves_desconocidas_flat_y_en_quota ... ok
+test cuota_reserva_atomica_impide_sobrepasar_saldo ... ok
+test iter76_rol_auditor_y_config_de_certificados_fail_closed ... ok
+test chat_model_desconocido_404 ... ok
+test auth_esquema_no_bearer_401 ... ok
+test content_type_ausente_devuelve_415_openai ... ok
+test chat_stream_harmony_reconcilia_tokens_ocultos ... ok
+test health_sin_auth_200 ... ok
+test chat_stream_cierra_con_done ... ok
+test chat_backend_harmony_filtra_solo_canal_final ... ok
+test chat_stream_panico_en_iterador_libera_hold ... ok
+test chat_stream_devuelve_sse_valido ... ok
+test chat_backend_harmony_stream_filtra_analysis ... ok
+test chat_backend_modo_llama_server_usa_apply_template ... ok
+test auth_key_invalida_401 ... ok
+test chat_fluye_y_descuenta_cu_real ... ok
+test chat_backend_harmony_stop_con_texto_drena_cola ... ok
+test configs_de_referencia_cargan_con_esquema_estricto ... ok
+test chat_stream_usage_cero_cae_a_estimacion ... ok
+test chat_stream_raw_un_byte_no_sobrecobra ... ok
+test chat_backend_envia_stop_seed_y_usa_tokens_evaluated ... ok
+test models_sin_auth_401 ... ok
+test chat_stream_sin_backend_devuelve_503 ... ok
+test chat_backend_no_configurado_503 ... ok
+test chat_campos_openai_desconocidos_ignorados ... ok
+test iter76_rol_auditor_no_sirve_inferencia_y_lista_modelos_vacia ... ok
+test models_con_auth_200_y_formato_key ... ok
+test rotate_falla_en_store_conserva_key_anterior ... ok
+test receipt_signer_reserve_slot_bloquea_toctou_fe01 ... ok
+test metrics_openmetrics_normaliza_rutas_y_message_rechaza_vacio ... ok
+test cuota_agotada_429_insufficient_quota ... ok
+test chat_stream_usa_tokens_reales_menores_que_estimacion ... ok
+test rotate_invalida_la_anterior ... ok
+test rate_limit_429_y_retry_after ... ok
+test chat_stream_include_usage_emite_chunk_final ... ok
+test json_malformado_devuelve_sobre_openai ... ok
+test message_fluye_y_reporta_saldo ... ok
+test log_capped_rechaza_fail_closed_503 ... ok
+test peticion_sin_auth_con_cuerpo_gigante_devuelve_401_antes_de_buffer ... ok
+test cuerpo_mayor_a_2mib_devuelve_413_openai ... ok
+test chat_backend_olmo_envia_prompt_con_plantilla ... ok
+test privacy_tier_y_hardware_class_headers_fail_closed ... ok
+test iter65_hardening_tee_message_headers_imds_y_auditoria ... ok
+test chat_y_sse_y_message_emiten_receipt_firmado_verificable ... ok
+test m8b_minimo_1_mcu_rechazo_saldo_cero_y_receipt_id_invalido ... ok
+test volatile_store_no_persiste ... ok
+test iter79_correctness_exige_mayoria_estricta ... ok
+test validacion_rechaza_parametros_fuera_de_contrato ... ok
+test message_rechaza_prompt_gigante_y_max_tokens_cero ... ok
+test transparency_rfc6962_checkpoint_e_inclusion ... ok
+test transparency_rfc6962_consistencia_y_negativos_http ... ok
+test gateway_quota_session_log_corrupto_se_rechaza ... ok
+test audit_endpoints_challenge_verdict_kind4_y_negativos ... ok
+test iter76_certificado_audc1_2_de_3_persistencia_y_negativos ... ok
+test receipt_se_consulta_desde_ledger_si_no_esta_en_memoria ... ok
+test clave_receipts_persistente_y_receipt_en_ledger ... ok
+test test_dela_v1_colusion_rechazada ... ok
+test test_dela_v1_auto_report_rechazado ... ok
+test test_dela_v1_firma_invalida_rechazado ... ok
+test test_dela_v1_no_registrado_rechazado ... ok
+test test_dela_v1_doble_reclamo_rechazado ... ok
+test cluster_header_x_cluster_id_y_kind3_en_gateway ... ok
+test post_cluster_receipt_verifica_claves_rechaza_merkle_cero_y_replay ... ok
+test gateway_quota_persiste_tras_reinicio ... ok
+test test_dela_v1_firma_valida_paga_10pct ... ok
+test iter88_recovery_audv1_sin_cols1_al_reiniciar ... ok
+test test_quorum_slash_con_delator_verificado_paga_todo ... ok
+test iter86_colateral_ganancias_slash_bounty_replay_y_poisoning ... ok
+test r28_transparencia_persistente_y_hwm_anti_rollback ... ok
+test iter92_sessionlog_tamper_proof_cols1_y_rollback_falla_cerrado ... ok
+test rate_limit_map_acotado ... ok
+test iter79_correctness_e2e_3_de_5_certifica_paga_y_negativos ... ok
+test iter77b_liquidacion_doble_entrada_get_certificado_y_etag ... ok
+test iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read ... ok
+test iter77_loop_auditor_2_auditores_auto_certifica_y_work_vacio ... ok
+test iter79_recovery_aucc1_sin_aupc1_al_reiniciar ... ok
+
+test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.14s
+
