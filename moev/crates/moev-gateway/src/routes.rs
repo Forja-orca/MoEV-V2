@@ -378,6 +378,8 @@ struct AuditReplayGuard {
     /// `challenge_id` con quórum `AUDV1` `FraudAttributed` cuyo `COLS1` aún
     /// no se persistió (p. ej. `ENOSPC` transitorio entre appends; `MUT-E8`).
     pending_slash_challenges: Mutex<HashSet<[u8; 32]>>,
+    /// `withdrawal_id` de retiros `COLW1` (`kind = 17`) ya aplicados (anti doble retiro; `MUT-E9`).
+    collateral_withdrawals: Mutex<HashSet<[u8; 32]>>,
     /// Serializa check→persistencia `DELA1`→alta en memoria de reclamos.
     delator_write_lock: tokio::sync::Mutex<()>,
 }
@@ -490,6 +492,7 @@ impl AuditReplayGuard {
         }
         let mut collateral = moev_core::credit::EarningsCollateralLedger::default();
         let mut collateral_slashes = HashSet::new();
+        let mut collateral_withdrawals = HashSet::new();
         for (kind, raw) in quota.collateral_replay_records() {
             match kind {
                 moev_core::storage::KIND_CLUSTER_CREDIT => {
@@ -503,6 +506,15 @@ impl AuditReplayGuard {
                     if let Ok(rec) = moev_core::credit::CollateralSlashRecord::decode_strict(&raw) {
                         if collateral_slashes.insert(rec.challenge_id) {
                             let _ = collateral.apply_recorded_slash(&rec);
+                        }
+                    }
+                }
+                moev_core::storage::KIND_COLLATERAL_WITHDRAWAL => {
+                    if let Ok(rec) =
+                        moev_core::credit::CollateralWithdrawalRecord::decode_strict(&raw)
+                    {
+                        if collateral_withdrawals.insert(rec.withdrawal_id) {
+                            let _ = collateral.apply_recorded_withdrawal(&rec);
                         }
                     }
                 }
@@ -561,6 +573,7 @@ impl AuditReplayGuard {
             persisted_challenges: Mutex::new(persisted_challenges),
             delator_claims: Mutex::new(delator_claims),
             pending_slash_challenges: Mutex::new(pending_slash_challenges),
+            collateral_withdrawals: Mutex::new(collateral_withdrawals),
             delator_write_lock: tokio::sync::Mutex::new(()),
         }
     }
@@ -667,6 +680,7 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/earnings/collateral/{node_id}",
             get(get_earnings_collateral),
         )
+        .route("/v1/earnings/withdraw", post(post_earnings_withdraw))
         .route("/v1/audit/certificate", post(post_audit_certificate))
         .route(
             "/v1/audit/certificate/{receipt_hash}",
@@ -1301,6 +1315,22 @@ async fn get_audit_status(
             json!(pending_reconcile),
         );
         obj.insert(
+            "collateral_withdrawals_persisted".into(),
+            json!(st.quota.collateral_withdrawal_count()),
+        );
+        obj.insert(
+            "collateral_withdrawal_kind".into(),
+            json!(moev_core::storage::KIND_COLLATERAL_WITHDRAWAL),
+        );
+        obj.insert(
+            "collateral_withdrawn_total_milli".into(),
+            json!(guard
+                .collateral
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .withdrawn_total_milli()),
+        );
+        obj.insert(
             "collateral_slash_kind".into(),
             json!(moev_core::storage::KIND_COLLATERAL_SLASH),
         );
@@ -1403,10 +1433,12 @@ async fn get_earnings_collateral(
     let pending = col.pending_milli(node_id);
     let withdrawable = col.withdrawable_milli(node_id);
     let bounty = col.bounty_milli(node_id);
+    let withdrawn = col.withdrawn_milli(node_id);
     let body = json!({
         "node_id": node_id,
         "pending_milli": pending,
         "withdrawable_milli": withdrawable,
+        "withdrawn_milli": withdrawn,
         "released_milli": released,
         "release_frozen_by_challenge": frozen,
         "collateral_pending_reconcile": pending_reconcile,
@@ -1419,13 +1451,180 @@ async fn get_earnings_collateral(
         "burned_total_milli": col.burned_total_milli(),
         "pending_total_milli": col.pending_total_milli(),
         "withdrawable_total_milli": col.withdrawable_total_milli(),
+        "withdrawn_total_milli": col.withdrawn_total_milli(),
         "bounties_total_milli": col.bounties_total_milli(),
         "conserves": col.conserves(),
         "persisted_kind": moev_core::storage::KIND_COLLATERAL_SLASH,
+        "withdrawal_kind": moev_core::storage::KIND_COLLATERAL_WITHDRAWAL,
         "gateway_node_id": st.config.node_id,
     });
     drop(col);
     Ok(Json(body))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EarningsWithdrawReq {
+    withdrawal_id_hex: String,
+    node_id: u64,
+    earnings_milli: u64,
+    bounty_milli: u64,
+    ts_secs: u64,
+    pubkey_hex: String,
+    sig_hex: String,
+}
+
+/// Comprueba que `(node_id, pk_bytes)` esté registrado como auditor, delator o
+/// worker pineado (`MUT-E9`, nunca anónimo).
+fn registered_withdrawal_vk(
+    cfg: &GatewayConfig,
+    node_id: u64,
+    pk_bytes: &[u8; 32],
+) -> Result<ed25519_dalek::VerifyingKey, GatewayError> {
+    if node_id == 0 || node_id == moev_core::audit::SAMPLING_CHALLENGER_ID {
+        return Err(GatewayError::InvalidRequest(
+            "node_id reservado o inválido".into(),
+        ));
+    }
+    let expected_hex = cfg
+        .audit_auditor_pubkeys
+        .get(&node_id)
+        .or_else(|| cfg.audit_delator_pubkeys.get(&node_id))
+        .or_else(|| cfg.cluster_worker_pubkeys.get(&node_id))
+        .ok_or_else(|| {
+            GatewayError::InvalidRequest(format!("node_id {node_id} no registrado para retiro"))
+        })?;
+    let expected = crate::receipts::decode_hex::<32>(expected_hex)
+        .ok_or_else(|| GatewayError::Config(format!("clave registrada[{node_id}] inválida")))?;
+    if &expected != pk_bytes {
+        return Err(GatewayError::InvalidRequest(
+            "pubkey_hex no corresponde al node_id registrado".into(),
+        ));
+    }
+    ed25519_dalek::VerifyingKey::from_bytes(pk_bytes)
+        .map_err(|_| GatewayError::InvalidRequest("pubkey Ed25519 inválida".into()))
+}
+
+/// `POST /v1/earnings/withdraw` — retiro firmado `COLW1` (`kind = 17`,
+/// `iter-93`, `MUT-E9`) con persist-before-commit en `MOEVLOG2`, reconciliación
+/// `MUT-E8` previa, dedup por `withdrawal_id` y bloqueo ante desafío abierto.
+#[allow(clippy::too_many_lines)]
+async fn post_earnings_withdraw(
+    State(st): State<Arc<AppState>>,
+    Extension(guard): Extension<Arc<AuditReplayGuard>>,
+    OpenAiJson(req): OpenAiJson<EarningsWithdrawReq>,
+) -> Result<Json<Value>, GatewayError> {
+    let withdrawal_id = crate::receipts::decode_hex::<32>(&req.withdrawal_id_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("withdrawal_id_hex inválido".into()))?;
+    let pk_bytes = crate::receipts::decode_hex::<32>(&req.pubkey_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("pubkey_hex inválido".into()))?;
+    let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
+        .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
+    let now = unix_now();
+    if req.ts_secs > now.saturating_add(MAX_CHALLENGE_FUTURE_SKEW_SECS)
+        || now.saturating_sub(req.ts_secs) > moev_core::audit::T_FRAUDE_SECS
+    {
+        return Err(GatewayError::InvalidRequest(
+            "timestamp del retiro fuera de la ventana permitida (24 h)".into(),
+        ));
+    }
+    let vk = registered_withdrawal_vk(&st.config, req.node_id, &pk_bytes)?;
+    let rec = moev_core::credit::CollateralWithdrawalRecord {
+        withdrawal_id,
+        node_id: req.node_id,
+        earnings_milli: req.earnings_milli,
+        bounty_milli: req.bounty_milli,
+        ts_secs: req.ts_secs,
+        node_pubkey: pk_bytes,
+        sig,
+    };
+    rec.verify_signature(&vk)
+        .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+
+    let _ = reconcile_pending_collateral_slashes(&st, &guard).await;
+    let pending_reconcile = guard
+        .pending_slash_challenges
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len();
+    if pending_reconcile > 0 {
+        return Err(GatewayError::Storage(
+            "reconciliación de slash pendiente; retiro bloqueado fail-closed".into(),
+        ));
+    }
+
+    let _write_guard = guard.collateral_write_lock.lock().await;
+    {
+        let seen = guard
+            .collateral_withdrawals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if seen.contains(&withdrawal_id) {
+            return Err(GatewayError::InvalidRequest(
+                "withdrawal_id duplicado (doble retiro rechazado)".into(),
+            ));
+        }
+        if seen.len() >= MAX_AUDIT_EVENTS
+            || st.quota.collateral_withdrawal_count() >= MAX_AUDIT_EVENTS
+        {
+            return Err(GatewayError::Overloaded);
+        }
+    }
+    if req.earnings_milli > 0 && challenge_freeze_open(&guard, req.node_id, now) {
+        return Err(GatewayError::InvalidRequest(
+            "retiro de ganancias congelado por desafío abierto".into(),
+        ));
+    }
+    // Persist-before-commit: valida maduración + saldo sobre un clon antes de tocar disco.
+    {
+        let mut preview = guard
+            .collateral
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        preview
+            .apply_recorded_withdrawal(&rec)
+            .map_err(|e| GatewayError::InvalidRequest(e.to_string()))?;
+    }
+    let encoded = rec.encode().to_vec();
+    let quota_bg = Arc::clone(&st.quota);
+    tokio::task::spawn_blocking(move || quota_bg.record_collateral_withdrawal(&encoded))
+        .await
+        .map_err(|e| GatewayError::Storage(format!("worker de retiro abortó: {e}")))??;
+    let (withdrawn_now, remaining_withdrawable, remaining_bounty, withdrawn_node_total, conserves) = {
+        let mut col = guard
+            .collateral
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let amt = col
+            .apply_recorded_withdrawal(&rec)
+            .map_err(|e| GatewayError::Storage(format!("COLW1 no aplicable: {e}")))?;
+        (
+            amt,
+            col.withdrawable_milli(req.node_id),
+            col.bounty_milli(req.node_id),
+            col.withdrawn_milli(req.node_id),
+            col.conserves(),
+        )
+    };
+    guard
+        .collateral_withdrawals
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(withdrawal_id);
+    Ok(Json(json!({
+        "accepted": true,
+        "persisted_kind": moev_core::storage::KIND_COLLATERAL_WITHDRAWAL,
+        "withdrawal_id_hex": req.withdrawal_id_hex,
+        "node_id": req.node_id,
+        "earnings_withdrawn_milli": req.earnings_milli,
+        "bounty_withdrawn_milli": req.bounty_milli,
+        "withdrawn_total_now_milli": withdrawn_now,
+        "remaining_withdrawable_milli": remaining_withdrawable,
+        "remaining_bounty_milli": remaining_bounty,
+        "withdrawn_node_total_milli": withdrawn_node_total,
+        "conserves": conserves,
+    })))
 }
 
 #[derive(Debug, Deserialize)]

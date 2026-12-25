@@ -244,6 +244,23 @@ pub trait QuotaReader: Send + Sync {
         self.collateral_slash_records().len()
     }
 
+    /// Persiste un retiro firmado de colateral/bounties (`kind = 17`, `COLW1`,
+    /// `iter-93`, `MUT-E9`). Default: no-op.
+    fn record_collateral_withdrawal(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let _ = payload;
+        Ok(())
+    }
+
+    /// Registros `kind = 17` (`COLW1`) persistidos en el ledger.
+    fn collateral_withdrawal_records(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    /// Conteo ligero de retiros de colateral `kind = 17`.
+    fn collateral_withdrawal_count(&self) -> usize {
+        self.collateral_withdrawal_records().len()
+    }
+
     /// Registros `CLCR1` (`kind = 3`) y `COLS1` (`kind = 14`) en orden de
     /// append del `SessionLog`, para que el replay reproduzca exactamente el
     /// libro de colateral aunque un recibo llegue tarde. Default: vacío.
@@ -1024,6 +1041,24 @@ impl QuotaReader for SessionLogQuota {
         self.count_of(moev_core::storage::KIND_COLLATERAL_SLASH)
     }
 
+    fn record_collateral_withdrawal(&self, payload: &[u8]) -> Result<(), GatewayError> {
+        let mut e = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        e.log
+            .append(moev_core::storage::KIND_COLLATERAL_WITHDRAWAL, payload)?;
+        Ok(())
+    }
+
+    fn collateral_withdrawal_records(&self) -> Vec<Vec<u8>> {
+        self.records_of(moev_core::storage::KIND_COLLATERAL_WITHDRAWAL)
+    }
+
+    fn collateral_withdrawal_count(&self) -> usize {
+        self.count_of(moev_core::storage::KIND_COLLATERAL_WITHDRAWAL)
+    }
+
     fn collateral_replay_records(&self) -> Vec<(u8, Vec<u8>)> {
         let e = self
             .inner
@@ -1035,6 +1070,7 @@ impl QuotaReader for SessionLogQuota {
             .filter(|r| {
                 r.kind == moev_core::storage::KIND_CLUSTER_CREDIT
                     || r.kind == moev_core::storage::KIND_COLLATERAL_SLASH
+                    || r.kind == moev_core::storage::KIND_COLLATERAL_WITHDRAWAL
             })
             .map(|r| (r.kind, r.payload.clone()))
             .collect()
