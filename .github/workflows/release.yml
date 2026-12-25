@@ -1,8 +1,10 @@
-# Release reproducible con firma keyless Sigstore OIDC (Fulcio + Rekor) y
-# atestación SLSA de procedencia de GitHub (Paso 3, iter-66).
+# Release reproducible multi-plataforma con firma keyless Sigstore OIDC
+# (Fulcio + Rekor) y atestación SLSA de procedencia de GitHub.
 #
-# Sustituye el par ad-hoc de scripts/release.sh por identidad verificable
-# ligada al repositorio y tag `v*` sin almacenar claves privadas ni secretos.
+# Targets (iter-95):
+# - linux-x86_64: moev, moev-gateway, moev-desktop, libmoev_ffi (+ SBOM CycloneDX)
+# - windows-x86_64: moev.exe, moev-gateway.exe, moev-desktop.exe
+# - linux-aarch64 (musl estático): moev (ARM64 Linux, SBCs y Android Termux/proot)
 name: release
 
 permissions:
@@ -61,9 +63,76 @@ jobs:
           name: dist-linux-x86_64
           path: dist/
 
+  build-windows-x86_64:
+    name: release windows-x86_64 (moev, moev-gateway, moev-desktop)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: moev
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: moev
+      - name: build release multi-binario Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
+          cargo build --locked --release -p moev-node -p moev-gateway -p moev-desktop
+          Copy-Item target\release\moev.exe ..\dist\moev-windows-x86_64.exe
+          Copy-Item target\release\moev-gateway.exe ..\dist\moev-gateway-windows-x86_64.exe
+          Copy-Item target\release\moev-desktop.exe ..\dist\moev-desktop-windows-x86_64.exe
+          $lines = Get-ChildItem ..\dist -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          }
+          [System.IO.File]::WriteAllText((Resolve-Path ..\dist).Path + "\SHA256SUMS.windows-x86_64", ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-windows-x86_64
+          path: dist/
+
+  build-linux-aarch64:
+    name: release linux-aarch64 musl estático (SBCs / ARM64 / Android Termux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: moev
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: moev
+      - name: build release estático aarch64 musl
+        env:
+          SOURCE_DATE_EPOCH: "1735689600"
+          RUSTFLAGS: "-C target-feature=+crt-static -C linker=rust-lld"
+        run: |
+          mkdir -p ../dist
+          cargo build --locked --release --target aarch64-unknown-linux-musl -p moev-node --no-default-features
+          cp target/aarch64-unknown-linux-musl/release/moev ../dist/moev-linux-aarch64
+          (cd ../dist && sha256sum moev-linux-aarch64 > SHA256SUMS.linux-aarch64)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-linux-aarch64
+          path: dist/
+
   sign-and-publish:
     name: firma Sigstore OIDC keyless + atestación SLSA
-    needs: [build-linux-x86_64]
+    needs: [build-linux-x86_64, build-windows-x86_64, build-linux-aarch64]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -75,10 +144,20 @@ jobs:
         with:
           name: dist-linux-x86_64
           path: dist/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist-windows-x86_64
+          path: dist/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist-linux-aarch64
+          path: dist/
       - uses: sigstore/cosign-installer@3454372f43399081ed03b604cb2d021dabca52bb # v3.8.2
-      - name: firmar artefactos keyless (Fulcio + Rekor) y verificar online
+      - name: combinar y verificar SHA256SUMS + firmar keyless (Fulcio + Rekor)
         run: |
           cd dist
+          cat SHA256SUMS.linux-x86_64 SHA256SUMS.windows-x86_64 SHA256SUMS.linux-aarch64 > SHA256SUMS
+          sha256sum -c SHA256SUMS
           for f in *; do
             case "$f" in
               *.sigstore.json) continue ;;
