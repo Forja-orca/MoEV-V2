@@ -221,6 +221,9 @@ impl AppState {
                     .map_err(GatewayError::Storage)?;
             }
         }
+        // Q6-C3 (`iter-96`): validación fail-closed del replay completo de
+        // colateral (`CLCR1` + `COLS1` + `COLW1`) y conservación exacta al arrancar.
+        validate_collateral_replay_strict(quota.as_ref())?;
         // PR-K / iter-72: escanear DRND1 desde el final (evita verificar BLS12-381
         // en todos los registros históricos lineales al arrancar).
         let mut initial_beacon: Option<moev_core::drand::DrandBeaconRecord> = None;
@@ -1476,6 +1479,60 @@ struct EarningsWithdrawReq {
     ts_secs: u64,
     pubkey_hex: String,
     sig_hex: String,
+}
+
+/// Valida de forma fail-closed el replay completo del colateral
+/// (`CLCR1` + `COLS1` + `COLW1`) en el arranque (`Q6-C3`, `iter-96`).
+///
+/// Aunque `MOEVLOG2` ya impide la manipulación externa del archivo, un error
+/// lógico o registro incompatible no se ignora silenciosamente: aborta la
+/// apertura de [`AppState::from_config`] con [`GatewayError::Storage`].
+fn validate_collateral_replay_strict(quota: &dyn QuotaReader) -> Result<(), GatewayError> {
+    let mut collateral = moev_core::credit::EarningsCollateralLedger::default();
+    let mut slashes = HashSet::new();
+    let mut withdrawals = HashSet::new();
+    for (kind, raw) in quota.collateral_replay_records() {
+        match kind {
+            moev_core::storage::KIND_CLUSTER_CREDIT => {
+                let rec =
+                    moev_core::cluster::ClusterCreditRecord::decode_strict(&raw).map_err(|e| {
+                        GatewayError::Storage(format!("CLCR1 inválido en SessionLog: {e}"))
+                    })?;
+                for (nid, _, _, share) in &rec.participants {
+                    collateral.accrue(*nid, *share, rec.ts_secs);
+                }
+            }
+            moev_core::storage::KIND_COLLATERAL_SLASH => {
+                let rec =
+                    moev_core::credit::CollateralSlashRecord::decode_strict(&raw).map_err(|e| {
+                        GatewayError::Storage(format!("COLS1 inválido en SessionLog: {e}"))
+                    })?;
+                if slashes.insert(rec.challenge_id) {
+                    collateral.apply_recorded_slash(&rec).map_err(|e| {
+                        GatewayError::Storage(format!("COLS1 no aplicable en SessionLog: {e}"))
+                    })?;
+                }
+            }
+            moev_core::storage::KIND_COLLATERAL_WITHDRAWAL => {
+                let rec = moev_core::credit::CollateralWithdrawalRecord::decode_strict(&raw)
+                    .map_err(|e| {
+                        GatewayError::Storage(format!("COLW1 inválido en SessionLog: {e}"))
+                    })?;
+                if withdrawals.insert(rec.withdrawal_id) {
+                    collateral.apply_recorded_withdrawal(&rec).map_err(|e| {
+                        GatewayError::Storage(format!("COLW1 no aplicable en SessionLog: {e}"))
+                    })?;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !collateral.conserves() {
+        return Err(GatewayError::Storage(
+            "descuadre de conservación en SessionLog de colateral".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Comprueba que `(node_id, pk_bytes)` esté registrado como auditor, delator o
