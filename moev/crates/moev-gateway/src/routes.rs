@@ -251,9 +251,6 @@ pub const MAX_AUDIT_EVENTS: usize = 10_000;
 
 /// Ventana máxima de reloj adelantado admitida en desafíos (segundos).
 const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
-/// `MUT-E6`: auditores registrados distintos que deben confirmar
-/// `FraudAttributed` sobre un mismo `challenge_id` antes de slashear.
-const SLASH_QUORUM: usize = 2;
 
 /// TTL de un desafío (segundos): igual a la ventana de fraude (`24 h`) para
 /// que un veredicto `FraudAttributed` dentro de ventana encuentre el desafío
@@ -386,7 +383,7 @@ struct AuditReplayGuard {
 
 impl AuditReplayGuard {
     #[allow(clippy::too_many_lines)]
-    fn from_quota(quota: &dyn QuotaReader) -> Self {
+    fn from_quota(quota: &dyn QuotaReader, slash_quorum: usize) -> Self {
         let now = unix_now();
         let mut seen_challenges = HashMap::new();
         let mut persisted_challenges = HashSet::new();
@@ -543,7 +540,7 @@ impl AuditReplayGuard {
         }
         let mut pending_slash_challenges = HashSet::new();
         for (cid, auditors) in &fraud_verdict_auditors {
-            if auditors.len() >= SLASH_QUORUM && !collateral_slashes.contains(cid) {
+            if auditors.len() >= slash_quorum && !collateral_slashes.contains(cid) {
                 pending_slash_challenges.insert(*cid);
             }
         }
@@ -653,7 +650,10 @@ async fn auth_mw(
 
 /// Router completo (sin bind: `run`/`moev-desktop` deciden el transporte).
 pub fn build_router(state: AppState) -> Router {
-    let audit_guard = Arc::new(AuditReplayGuard::from_quota(state.quota.as_ref()));
+    let audit_guard = Arc::new(AuditReplayGuard::from_quota(
+        state.quota.as_ref(),
+        state.config.audit_slash_quorum,
+    ));
     let recovered = recover_pending_audit_payouts(state.quota.as_ref(), &audit_guard);
     if recovered > 0 {
         eprintln!("recuperación auditoría: {recovered} AUPA1 creados al arrancar");
@@ -1335,6 +1335,10 @@ async fn get_audit_status(
             json!(moev_core::storage::KIND_COLLATERAL_SLASH),
         );
         obj.insert(
+            "collateral_slash_quorum".into(),
+            json!(st.config.audit_slash_quorum),
+        );
+        obj.insert(
             "collateral_fraud_slash_mille".into(),
             json!(moev_core::credit::COLLATERAL_FRAUD_SLASH_MILLE),
         );
@@ -1475,7 +1479,8 @@ struct EarningsWithdrawReq {
 }
 
 /// Comprueba que `(node_id, pk_bytes)` esté registrado como auditor, delator o
-/// worker pineado (`MUT-E9`, nunca anónimo).
+/// worker pineado (`MUT-E9`, nunca anónimo) y que no exista conflicto de clave
+/// entre registros (`E-94b`).
 fn registered_withdrawal_vk(
     cfg: &GatewayConfig,
     node_id: u64,
@@ -1486,16 +1491,30 @@ fn registered_withdrawal_vk(
             "node_id reservado o inválido".into(),
         ));
     }
-    let expected_hex = cfg
-        .audit_auditor_pubkeys
-        .get(&node_id)
-        .or_else(|| cfg.audit_delator_pubkeys.get(&node_id))
-        .or_else(|| cfg.cluster_worker_pubkeys.get(&node_id))
-        .ok_or_else(|| {
-            GatewayError::InvalidRequest(format!("node_id {node_id} no registrado para retiro"))
-        })?;
-    let expected = crate::receipts::decode_hex::<32>(expected_hex)
-        .ok_or_else(|| GatewayError::Config(format!("clave registrada[{node_id}] inválida")))?;
+    let mut expected_opt: Option<([u8; 32], &'static str)> = None;
+    for (label, map) in [
+        ("audit_auditor_pubkeys", &cfg.audit_auditor_pubkeys),
+        ("audit_delator_pubkeys", &cfg.audit_delator_pubkeys),
+        ("cluster_worker_pubkeys", &cfg.cluster_worker_pubkeys),
+    ] {
+        if let Some(hex) = map.get(&node_id) {
+            let decoded = crate::receipts::decode_hex::<32>(hex).ok_or_else(|| {
+                GatewayError::Config(format!("clave registrada[{node_id}] inválida en {label}"))
+            })?;
+            if let Some((prev, prev_label)) = expected_opt {
+                if prev != decoded {
+                    return Err(GatewayError::Config(format!(
+                        "conflicto de clave pública para node_id {node_id} entre {prev_label} y {label}"
+                    )));
+                }
+            } else {
+                expected_opt = Some((decoded, label));
+            }
+        }
+    }
+    let (expected, _) = expected_opt.ok_or_else(|| {
+        GatewayError::InvalidRequest(format!("node_id {node_id} no registrado para retiro"))
+    })?;
     if &expected != pk_bytes {
         return Err(GatewayError::InvalidRequest(
             "pubkey_hex no corresponde al node_id registrado".into(),
@@ -1521,9 +1540,15 @@ async fn post_earnings_withdraw(
     let sig = crate::receipts::decode_hex::<64>(&req.sig_hex)
         .ok_or_else(|| GatewayError::InvalidRequest("sig_hex inválido".into()))?;
     let now = unix_now();
-    if req.ts_secs > now.saturating_add(MAX_CHALLENGE_FUTURE_SKEW_SECS)
-        || now.saturating_sub(req.ts_secs) > moev_core::audit::T_FRAUDE_SECS
-    {
+    // E-94a: no permitir timestamps futuros en COLW1 para impedir adelantar la
+    // maduración de 24 h (apply_recorded_withdrawal usa rec.ts_secs).
+    if req.ts_secs > now {
+        return Err(GatewayError::InvalidRequest(
+            "timestamp del retiro en el futuro no permitido (evita adelantar ventana de 24 h)"
+                .into(),
+        ));
+    }
+    if now.saturating_sub(req.ts_secs) > moev_core::audit::T_FRAUDE_SECS {
         return Err(GatewayError::InvalidRequest(
             "timestamp del retiro fuera de la ventana permitida (24 h)".into(),
         ));
@@ -1554,6 +1579,18 @@ async fn post_earnings_withdraw(
     }
 
     let _write_guard = guard.collateral_write_lock.lock().await;
+    // E-94b: re-comprobar dentro del lock para cerrar la ventana TOCTOU entre
+    // reconciliación MUT-E8 y un nuevo AUDV1 con quórum.
+    if !guard
+        .pending_slash_challenges
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_empty()
+    {
+        return Err(GatewayError::Storage(
+            "reconciliación de slash pendiente; retiro bloqueado fail-closed".into(),
+        ));
+    }
     {
         let seen = guard
             .collateral_withdrawals
@@ -2150,7 +2187,7 @@ async fn post_audit_verdict(
                 set.insert(req.auditor_node_id);
                 set.len()
             };
-            count >= SLASH_QUORUM
+            count >= st.config.audit_slash_quorum
         } else {
             false
         };
@@ -2323,6 +2360,7 @@ async fn post_audit_verdict(
         "burned_milli": collateral_burned_milli,
         "collateral_persisted_kind": moev_core::storage::KIND_COLLATERAL_SLASH,
         "collateral_bounty_policy": "whistleblower",
+        "slash_quorum_required": st.config.audit_slash_quorum,
     })))
 }
 
@@ -2661,7 +2699,7 @@ fn recover_pending_collateral_slashes(
     }
     let quorum_challenges: HashSet<[u8; 32]> = distinct_by_challenge
         .iter()
-        .filter(|(_, auditors)| auditors.len() >= SLASH_QUORUM)
+        .filter(|(_, auditors)| auditors.len() >= cfg.audit_slash_quorum)
         .map(|(cid, _)| *cid)
         .collect();
     let mut challenges: HashMap<[u8; 32], (u64, u64)> = HashMap::new();

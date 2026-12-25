@@ -7749,3 +7749,359 @@ async fn test_colw1_no_registrado_rechazado() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_colw1_ts_futuro_no_adelanta_maduracion() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, CollateralWithdrawalRecord,
+        HardwareClass, NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+    let dir = std::env::temp_dir().join(format!(
+        "moev-colw1-future-skew-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let log_path = dir.join("moev.moevlog");
+    let key_path = dir.join("gw.key");
+    let k15 = SigningKey::from_bytes(&[0x15; 32]);
+    let mut cfg = GatewayConfig {
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        receipt_key_path: Some(key_path),
+        ..GatewayConfig::default()
+    };
+    cfg.cluster_worker_pubkeys
+        .insert(15, encode_hex(k15.verifying_key().as_bytes()));
+    let st = AppState::from_config(&cfg).expect("open MOEVLOG2");
+    let key = generar_key(&st);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    // Faltan 120 s para que venza la ventana de 24 h.
+    let members = vec![
+        ClusterMember {
+            node_id: 10,
+            hw: NodeHardware::new(HardwareClass::Coordinator, false),
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 15,
+            hw: NodeHardware::new(HardwareClass::Worker8GB, false),
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(400_000, &members, scaled_coord_bonus_mille(1)).expect("alloc");
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+        .collect::<Vec<_>>();
+    let share_15 = participants.iter().find(|p| p.0 == 15).expect("15").3;
+    let clcr = ClusterCreditRecord {
+        session_id: u128::from(now),
+        cluster_id: [0x31; 32],
+        coordinator_id: 10,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs: now - moev_core::audit::T_FRAUDE_SECS + 120,
+        shards_merkle_root: [0x33; 32],
+        participants,
+    };
+    st.quota
+        .record_cluster_credit(&clcr.encode())
+        .expect("persist CLCR");
+    let router = app(st);
+    // ts_secs = now + 200 adelantaría artificialmente la maduración (+80 s sobre T_FRAUDE_SECS).
+    let w =
+        CollateralWithdrawalRecord::sign([0x32; 32], 15, share_15, 0, now + 200, &k15).expect("w");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let info = body_json(
+        router
+            .oneshot(req_get("/v1/earnings/collateral/15", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(info["withdrawn_milli"], 0);
+    assert_eq!(info["pending_milli"], share_15);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_colw1_conflicto_pubkey_entre_registros_rechazado() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::credit::CollateralWithdrawalRecord;
+    use moev_gateway::receipts::encode_hex;
+    let dir = std::env::temp_dir().join(format!(
+        "moev-colw1-conflict-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let k_a = SigningKey::from_bytes(&[0x41; 32]);
+    let k_b = SigningKey::from_bytes(&[0x42; 32]);
+    let k_c = SigningKey::from_bytes(&[0x44; 32]);
+    let k_d = SigningKey::from_bytes(&[0x45; 32]);
+    let mut cfg = GatewayConfig {
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: dir.join("moev.moevlog"),
+        receipt_key_path: Some(dir.join("gw.key")),
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys
+        .insert(20, encode_hex(k_a.verifying_key().as_bytes()));
+    cfg.audit_auditor_pubkeys
+        .insert(21, encode_hex(k_c.verifying_key().as_bytes()));
+    cfg.audit_auditor_pubkeys
+        .insert(22, encode_hex(k_d.verifying_key().as_bytes()));
+    cfg.cluster_worker_pubkeys
+        .insert(20, encode_hex(k_b.verifying_key().as_bytes()));
+    let err = cfg
+        .validate()
+        .expect_err("GatewayConfig::validate debe rechazar claves en conflicto");
+    assert!(
+        err.to_string().contains("conflicto"),
+        "error inesperado: {err}"
+    );
+    // Defensa en profundidad: aunque se construya AppState en memoria sin validate(),
+    // POST /v1/earnings/withdraw también debe fallar cerrado.
+    let st = AppState::from_config(&cfg).expect("open MOEVLOG2");
+    let key = generar_key(&st);
+    let router = app(st);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    let w = CollateralWithdrawalRecord::sign([0x43; 32], 20, 100, 0, now, &k_a).expect("w");
+    let resp = router
+        .oneshot(req_post("/v1/earnings/withdraw", &key, &colw_json(&w)))
+        .await
+        .unwrap();
+    assert!(
+        resp.status().is_server_error() || resp.status().is_client_error(),
+        "conflicto entre registros debe rechazarse, obtenido {}",
+        resp.status()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn test_mut_e10_slash_quorum_configurable_3_de_5() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{AuditChallenge, AuditVerdict, VerdictKind};
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, HardwareClass,
+        NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+    let dir = std::env::temp_dir().join(format!(
+        "moev-mut-e10-q3-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let log_path = dir.join("moev.moevlog");
+    let key_path = dir.join("gw.key");
+    let auditors: Vec<(u64, SigningKey)> = (2_u64..=6_u64)
+        .map(|id| {
+            let id_b = u8::try_from(id).expect("id byte");
+            (id, SigningKey::from_bytes(&[0x50 + id_b; 32]))
+        })
+        .collect();
+    let k_del = SigningKey::from_bytes(&[0x59; 32]);
+    let mut cfg = GatewayConfig {
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        receipt_key_path: Some(key_path),
+        audit_slash_quorum: 3,
+        ..GatewayConfig::default()
+    };
+    for (nid, sk) in &auditors {
+        cfg.audit_auditor_pubkeys
+            .insert(*nid, encode_hex(sk.verifying_key().as_bytes()));
+    }
+    cfg.audit_delator_pubkeys
+        .insert(9, encode_hex(k_del.verifying_key().as_bytes()));
+    cfg.validate().expect("config 3-de-5 válida");
+    let st = AppState::from_config(&cfg).expect("open MOEVLOG2");
+    let key = generar_key(&st);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    let members = vec![
+        ClusterMember {
+            node_id: 10,
+            hw: NodeHardware::new(HardwareClass::Coordinator, false),
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 7,
+            hw: NodeHardware::new(HardwareClass::Worker8GB, false),
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(400_000, &members, scaled_coord_bonus_mille(1)).expect("alloc");
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+        .collect::<Vec<_>>();
+    let clcr = ClusterCreditRecord {
+        session_id: u128::from(now),
+        cluster_id: [0x61; 32],
+        coordinator_id: 10,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs: now - 60,
+        shards_merkle_root: [0x63; 32],
+        participants,
+    };
+    st.quota
+        .record_cluster_credit(&clcr.encode())
+        .expect("persist CLCR");
+    let router = app(st);
+
+    let status0 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status0["collateral_slash_quorum"], 3);
+
+    let ch = AuditChallenge::sign([0x62; 32], 7, 9, now - 30, now, &k_del).expect("ch");
+    let ch_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+        "accused_node_id": ch.accused_node_id,
+        "challenger_node_id": ch.challenger_node_id,
+        "receipt_ts_secs": ch.receipt_ts_secs,
+        "created_ts_secs": ch.created_ts_secs,
+        "pubkey_hex": encode_hex(k_del.verifying_key().as_bytes()),
+        "sig_hex": encode_hex(&ch.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    // 1.º y 2.º veredicto FraudAttributed NO slashean con audit_slash_quorum = 3.
+    for (nid, sk) in auditors.iter().take(2) {
+        let v = AuditVerdict::sign(
+            ch.challenge_id,
+            7,
+            *nid,
+            VerdictKind::FraudAttributed,
+            10,
+            now,
+            sk,
+        )
+        .expect("v");
+        let j = body_json(
+            router
+                .clone()
+                .oneshot(req_post(
+                    "/v1/audit/verdict",
+                    &key,
+                    &verdict_json_dela(&v, &encode_hex(sk.verifying_key().as_bytes())),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(j["collateral_slashed"], false);
+        assert_eq!(j["slash_quorum_required"], 3);
+    }
+    let s_mid = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s_mid["collateral_slashes_persisted"], 0);
+    drop(router);
+
+    // Reinicio con solo 2 veredictos: recovery respeta audit_slash_quorum = 3.
+    let st2 = AppState::from_config(&cfg).expect("reopen");
+    let key2 = generar_key(&st2);
+    let r2 = app(st2);
+    let s_reopen = body_json(
+        r2.clone()
+            .oneshot(req_get("/v1/audit/status", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s_reopen["collateral_slashes_persisted"], 0);
+
+    // 3.º auditor distinto sí dispara COLS1.
+    let (nid3, sk3) = &auditors[2];
+    let v3 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        *nid3,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        sk3,
+    )
+    .expect("v3");
+    let j3 = body_json(
+        r2.oneshot(req_post(
+            "/v1/audit/verdict",
+            &key2,
+            &verdict_json_dela(&v3, &encode_hex(sk3.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(j3["collateral_slashed"], true);
+    assert_eq!(j3["slash_quorum_required"], 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}

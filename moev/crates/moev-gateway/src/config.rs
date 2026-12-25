@@ -187,6 +187,9 @@ pub struct GatewayConfig {
     pub audit_delator_pubkeys: std::collections::BTreeMap<u64, String>,
     /// Umbral mínimo de auditores distintos para aceptar un `AUDC1` (`≥ 2`, `≤ 64`).
     pub audit_certificate_threshold: usize,
+    /// Quórum mínimo de auditores registrados distintos con `FraudAttributed`
+    /// antes de emitir `COLS1` (`MUT-E10`, default `2`, `2..=64`).
+    pub audit_slash_quorum: usize,
     /// Clave pública Ed25519 pineada del coordinador para `POST /v1/cluster/receipt`.
     pub cluster_coordinator_pubkey: Option<String>,
     /// Claves públicas Ed25519 pineadas por `node_id` (`"1" = "<64 hex>"`) para shards.
@@ -227,6 +230,7 @@ impl Default for GatewayConfig {
             audit_auditor_pubkeys: std::collections::BTreeMap::new(),
             audit_delator_pubkeys: std::collections::BTreeMap::new(),
             audit_certificate_threshold: moev_core::audit::AUDIT_CERT_DEFAULT_THRESHOLD,
+            audit_slash_quorum: DEFAULT_AUDIT_SLASH_QUORUM,
             cluster_coordinator_pubkey: None,
             cluster_worker_pubkeys: std::collections::BTreeMap::new(),
             drand_relays: Vec::new(),
@@ -431,6 +435,45 @@ impl GatewayConfig {
                 )));
             }
         }
+        if self.audit_slash_quorum < moev_core::audit::AUDIT_CERT_MIN_AUDITORS
+            || self.audit_slash_quorum > moev_core::audit::MAX_CERT_VERDICTS
+        {
+            return Err(GatewayError::Config(format!(
+                "audit_slash_quorum debe estar en {}..={}",
+                moev_core::audit::AUDIT_CERT_MIN_AUDITORS,
+                moev_core::audit::MAX_CERT_VERDICTS
+            )));
+        }
+        if !self.audit_auditor_pubkeys.is_empty()
+            && self.audit_slash_quorum > self.audit_auditor_pubkeys.len()
+        {
+            return Err(GatewayError::Config(
+                "audit_slash_quorum supera el número de audit_auditor_pubkeys".into(),
+            ));
+        }
+        // E-94b: si un node_id aparece en varios registros, debe compartir la misma pubkey.
+        let mut by_node: std::collections::BTreeMap<u64, ([u8; 32], &'static str)> =
+            std::collections::BTreeMap::new();
+        for (label, map) in [
+            ("audit_auditor_pubkeys", &self.audit_auditor_pubkeys),
+            ("audit_delator_pubkeys", &self.audit_delator_pubkeys),
+            ("cluster_worker_pubkeys", &self.cluster_worker_pubkeys),
+        ] {
+            for (&nid, pk_hex) in map {
+                let Some(bytes) = crate::receipts::decode_hex::<32>(pk_hex) else {
+                    continue;
+                };
+                if let Some((prev, prev_label)) = by_node.get(&nid) {
+                    if prev != &bytes {
+                        return Err(GatewayError::Config(format!(
+                            "conflicto de clave pública para node_id {nid} entre {prev_label} y {label}"
+                        )));
+                    }
+                } else {
+                    by_node.insert(nid, (bytes, label));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -585,6 +628,9 @@ impl GatewayConfig {
         if let Some(t) = f.audit_certificate_threshold {
             c.audit_certificate_threshold = t;
         }
+        if let Some(q) = f.audit_slash_quorum {
+            c.audit_slash_quorum = q;
+        }
         if let Some(cpk) = f.cluster_coordinator_pubkey {
             c.cluster_coordinator_pubkey = Some(cpk);
         }
@@ -674,6 +720,7 @@ struct ConfigFile {
     audit_auditor_pubkeys: Option<std::collections::BTreeMap<String, String>>,
     audit_delator_pubkeys: Option<std::collections::BTreeMap<String, String>>,
     audit_certificate_threshold: Option<usize>,
+    audit_slash_quorum: Option<usize>,
     cluster_coordinator_pubkey: Option<String>,
     cluster_worker_pubkeys: Option<std::collections::BTreeMap<String, String>>,
     drand_relays: Option<Vec<String>>,
@@ -835,5 +882,65 @@ fn is_blocked_drand_host(host: &str) -> bool {
             v4.is_loopback() || v4.is_private() || (o[0] == 100 && (64..=127).contains(&o[1]))
         }
         IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+    }
+}
+
+/// Quórum por defecto de auditores registrados distintos para disparar `COLS1`
+/// (`MUT-E6` / `MUT-E10`).
+pub const DEFAULT_AUDIT_SLASH_QUORUM: usize = 2;
+
+#[cfg(test)]
+mod iter94_config_tests {
+    use super::GatewayConfig;
+
+    fn hex_pk(seed: u8) -> String {
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
+        crate::receipts::encode_hex(sk.verifying_key().as_bytes())
+    }
+
+    #[test]
+    fn audit_slash_quorum_validation_and_toml() {
+        let mut cfg = GatewayConfig::default();
+        cfg.audit_auditor_pubkeys.insert(2, hex_pk(2));
+        cfg.audit_auditor_pubkeys.insert(3, hex_pk(3));
+        cfg.audit_auditor_pubkeys.insert(4, hex_pk(4));
+
+        cfg.audit_slash_quorum = 1;
+        assert!(cfg.validate().is_err(), "quórum 1 debe rechazarse");
+
+        cfg.audit_slash_quorum = 4;
+        assert!(
+            cfg.validate().is_err(),
+            "quórum > auditores registrados debe rechazarse"
+        );
+
+        let toml = format!(
+            "audit_slash_quorum = 3\n\
+             [audit_auditor_pubkeys]\n\
+             \"2\" = \"{}\"\n\
+             \"3\" = \"{}\"\n\
+             \"4\" = \"{}\"\n",
+            hex_pk(2),
+            hex_pk(3),
+            hex_pk(4),
+        );
+        let parsed = GatewayConfig::load_from_str(&toml).expect("TOML válido");
+        assert_eq!(parsed.audit_slash_quorum, 3);
+    }
+
+    #[test]
+    fn cross_registry_pubkey_conflict_rejected() {
+        let mut cfg = GatewayConfig::default();
+        cfg.audit_auditor_pubkeys.insert(7, hex_pk(7));
+        cfg.audit_auditor_pubkeys.insert(8, hex_pk(9));
+        cfg.audit_auditor_pubkeys.insert(9, hex_pk(10));
+        cfg.cluster_worker_pubkeys.insert(7, hex_pk(8));
+        let err = cfg
+            .validate()
+            .expect_err("conflicto entre registros debe rechazarse");
+        assert!(
+            err.to_string().contains("conflicto"),
+            "error inesperado: {err}"
+        );
     }
 }
