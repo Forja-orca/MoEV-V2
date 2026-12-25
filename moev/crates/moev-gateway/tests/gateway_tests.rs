@@ -6840,3 +6840,494 @@ async fn iter92_sessionlog_tamper_proof_cols1_y_rollback_falla_cerrado() {
     assert!(AppState::from_config(&cfg).is_ok());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn test_dela_v1_front_running_rechazado() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{AuditChallenge, AuditVerdict, DelatorClaim, VerdictKind};
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, HardwareClass,
+        NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-q4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("q4.moevlog");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    let quota = Arc::new(SessionLogQuota::open(&log_path, 50_000_000).expect("quota"));
+    let c_hw = NodeHardware::new(HardwareClass::Coordinator, false);
+    let w_hw = NodeHardware::new(HardwareClass::Worker8GB, false);
+    let members = vec![
+        ClusterMember {
+            node_id: 10,
+            hw: c_hw,
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 7,
+            hw: w_hw,
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(600_000, &members, scaled_coord_bonus_mille(1)).expect("alloc");
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+        .collect::<Vec<_>>();
+    let share_7 = participants.iter().find(|p| p.0 == 7).expect("nodo 7").3;
+    let clcr = ClusterCreditRecord {
+        session_id: u128::from(now),
+        cluster_id: [0x55; 32],
+        coordinator_id: 10,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs: now - 40,
+        shards_merkle_root: [0x56; 32],
+        participants,
+    };
+    quota.record_cluster_credit(&clcr.encode()).expect("CLCR1");
+    let k2 = SigningKey::from_bytes(&[0xB2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xB3; 32]);
+    let k9 = SigningKey::from_bytes(&[0xB9; 32]);
+    let k11 = SigningKey::from_bytes(&[0xBB; 32]);
+    let mut cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path,
+        rate_limit_per_min: 10_000,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys
+        .insert(2, encode_hex(k2.verifying_key().as_bytes()));
+    cfg.audit_auditor_pubkeys
+        .insert(3, encode_hex(k3.verifying_key().as_bytes()));
+    cfg.audit_delator_pubkeys
+        .insert(9, encode_hex(k9.verifying_key().as_bytes()));
+    cfg.audit_delator_pubkeys
+        .insert(11, encode_hex(k11.verifying_key().as_bytes()));
+    let (st, key) = session_state(cfg, &quota, 0xB8);
+    let router = app(st);
+
+    // Nodo 9 abre el desafío.
+    let ch = AuditChallenge::sign([0x57; 32], 7, 9, now - 40, now, &k9).expect("ch");
+    let ch_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+        "accused_node_id": ch.accused_node_id,
+        "challenger_node_id": ch.challenger_node_id,
+        "receipt_ts_secs": ch.receipt_ts_secs,
+        "created_ts_secs": ch.created_ts_secs,
+        "pubkey_hex": encode_hex(k9.verifying_key().as_bytes()),
+        "sig_hex": encode_hex(&ch.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    // Front-runner registrado (11) distinto de challenger (9) → 400.
+    let fr = DelatorClaim::sign(ch.challenge_id, 11, b"front-run".to_vec(), now, &k11).expect("fr");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/delator",
+                &key,
+                &dela_json(&fr, &encode_hex(k11.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(quota.delator_claim_count(), 0);
+
+    // Retador original (9) sí puede reclamar y cobrar el 10 %.
+    let legit = DelatorClaim::sign(ch.challenge_id, 9, b"orig".to_vec(), now, &k9).expect("legit");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/delator",
+                &key,
+                &dela_json(&legit, &encode_hex(k9.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let v2 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        2,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k2,
+    )
+    .expect("v2");
+    let v3 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        3,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k3,
+    )
+    .expect("v3");
+    let _ = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key,
+            &verdict_json_dela(&v2, &encode_hex(k2.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    let j = body_json(
+        router
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &key,
+                &verdict_json_dela(&v3, &encode_hex(k3.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(j["collateral_slashed"], true);
+    assert_eq!(j["whistleblower_bounty_milli"], share_7 / 10);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+struct FaultInjectingQuota {
+    inner: Arc<SessionLogQuota>,
+    fail_slash: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl moev_gateway::bridge::QuotaReader for FaultInjectingQuota {
+    fn snapshot(&self) -> moev_gateway::bridge::QuotaSnapshot {
+        self.inner.snapshot()
+    }
+    fn consume(&self, milli: u64) -> moev_gateway::bridge::QuotaSnapshot {
+        self.inner.consume(milli)
+    }
+    fn is_persistent(&self) -> bool {
+        self.inner.is_persistent()
+    }
+    fn is_tamper_proof(&self) -> bool {
+        self.inner.is_tamper_proof()
+    }
+    fn record_cluster_credit(&self, payload: &[u8]) -> Result<(), moev_gateway::GatewayError> {
+        self.inner.record_cluster_credit(payload)
+    }
+    fn cluster_credit_records(&self) -> Vec<Vec<u8>> {
+        self.inner.cluster_credit_records()
+    }
+    fn record_audit_event(&self, payload: &[u8]) -> Result<(), moev_gateway::GatewayError> {
+        self.inner.record_audit_event(payload)
+    }
+    fn audit_event_records(&self) -> Vec<Vec<u8>> {
+        self.inner.audit_event_records()
+    }
+    fn audit_event_count(&self) -> usize {
+        self.inner.audit_event_count()
+    }
+    fn record_audit_challenge(&self, payload: &[u8]) -> Result<(), moev_gateway::GatewayError> {
+        self.inner.record_audit_challenge(payload)
+    }
+    fn audit_challenge_records(&self) -> Vec<Vec<u8>> {
+        self.inner.audit_challenge_records()
+    }
+    fn audit_challenge_count(&self) -> usize {
+        self.inner.audit_challenge_count()
+    }
+    fn record_delator_claim(&self, payload: &[u8]) -> Result<(), moev_gateway::GatewayError> {
+        self.inner.record_delator_claim(payload)
+    }
+    fn delator_claim_records(&self) -> Vec<Vec<u8>> {
+        self.inner.delator_claim_records()
+    }
+    fn delator_claim_count(&self) -> usize {
+        self.inner.delator_claim_count()
+    }
+    fn record_collateral_slash(&self, payload: &[u8]) -> Result<(), moev_gateway::GatewayError> {
+        if self.fail_slash.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(moev_gateway::GatewayError::Storage(
+                "ENOSPC inyectado".into(),
+            ));
+        }
+        self.inner.record_collateral_slash(payload)
+    }
+    fn collateral_slash_records(&self) -> Vec<Vec<u8>> {
+        self.inner.collateral_slash_records()
+    }
+    fn collateral_slash_count(&self) -> usize {
+        self.inner.collateral_slash_count()
+    }
+    fn collateral_replay_records(&self) -> Vec<(u8, Vec<u8>)> {
+        self.inner.collateral_replay_records()
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn test_mut_e8_enospc_entre_audv1_y_cols1_reconcilia_on_read_sin_doble_slash() {
+    use ed25519_dalek::SigningKey;
+    use moev_core::audit::{AuditChallenge, AuditVerdict, DelatorClaim, VerdictKind};
+    use moev_core::cluster::ClusterCreditRecord;
+    use moev_core::credit::{
+        distribuir_cluster_cu, scaled_coord_bonus_mille, ClusterMember, HardwareClass,
+        NodeHardware, Rol,
+    };
+    use moev_gateway::receipts::encode_hex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dir = std::env::temp_dir().join(format!("moev-gw-mute8-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let log_path = dir.join("mute8.moevlog");
+    let gw_key = SigningKey::from_bytes(&[0xE1; 32]);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("reloj")
+        .as_secs();
+    let real_quota = Arc::new(
+        SessionLogQuota::open_signed(&log_path, 50_000_000, gw_key.clone()).expect("open_signed"),
+    );
+    let fail_slash = Arc::new(AtomicBool::new(true));
+    let faulty: Arc<dyn moev_gateway::bridge::QuotaReader> = Arc::new(FaultInjectingQuota {
+        inner: Arc::clone(&real_quota),
+        fail_slash: Arc::clone(&fail_slash),
+    });
+
+    let members = vec![
+        ClusterMember {
+            node_id: 10,
+            hw: NodeHardware::new(HardwareClass::Coordinator, false),
+            rol: Rol::Coordinator,
+        },
+        ClusterMember {
+            node_id: 7,
+            hw: NodeHardware::new(HardwareClass::Worker8GB, false),
+            rol: Rol::Decode,
+        },
+    ];
+    let alloc =
+        distribuir_cluster_cu(500_000, &members, scaled_coord_bonus_mille(1)).expect("alloc");
+    let participants = members
+        .iter()
+        .zip(alloc.shares.iter())
+        .map(|(m, &(nid, share))| (nid, m.hw, m.rol, share))
+        .collect::<Vec<_>>();
+    let share_7 = participants.iter().find(|p| p.0 == 7).expect("nodo 7").3;
+    let clcr = ClusterCreditRecord {
+        session_id: u128::from(now),
+        cluster_id: [0x88; 32],
+        coordinator_id: 10,
+        gross_milli: alloc.gross_milli,
+        fee_milli: alloc.fee_milli,
+        net_pool_milli: alloc.net_pool_milli,
+        dust_milli: alloc.dust_milli,
+        coord_bonus_milli: alloc.coord_bonus_milli,
+        ts_secs: now - 30,
+        shards_merkle_root: [0x89; 32],
+        participants,
+    };
+    real_quota
+        .record_cluster_credit(&clcr.encode())
+        .expect("CLCR1");
+
+    let k2 = SigningKey::from_bytes(&[0xC2; 32]);
+    let k3 = SigningKey::from_bytes(&[0xC3; 32]);
+    let k9 = SigningKey::from_bytes(&[0xC9; 32]);
+    let mut cfg = GatewayConfig {
+        models: vec!["tiny".into()],
+        volatile_keys: true,
+        quota_mode: QuotaMode::SessionLog,
+        quota_log_path: log_path.clone(),
+        rate_limit_per_min: 10_000,
+        audit_certificate_threshold: 2,
+        ..GatewayConfig::default()
+    };
+    cfg.audit_auditor_pubkeys
+        .insert(2, encode_hex(k2.verifying_key().as_bytes()));
+    cfg.audit_auditor_pubkeys
+        .insert(3, encode_hex(k3.verifying_key().as_bytes()));
+    cfg.audit_delator_pubkeys
+        .insert(9, encode_hex(k9.verifying_key().as_bytes()));
+    let st = AppState {
+        auth: Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap()),
+        config: Arc::new(cfg.clone()),
+        quota: faulty,
+        backend: Arc::new(FakeBackend { tokens: 5 }),
+        limiter: Arc::new(RateLimiter::new(10_000)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0xE1; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
+    };
+    let key = generar_key(&st);
+    let router = app(st);
+
+    let ch = AuditChallenge::sign([0x8A; 32], 7, 9, now - 30, now, &k9).expect("ch");
+    let ch_body = serde_json::json!({
+        "challenge_id_hex": encode_hex(&ch.challenge_id),
+        "receipt_hash_hex": encode_hex(&ch.receipt_hash),
+        "accused_node_id": ch.accused_node_id,
+        "challenger_node_id": ch.challenger_node_id,
+        "receipt_ts_secs": ch.receipt_ts_secs,
+        "created_ts_secs": ch.created_ts_secs,
+        "pubkey_hex": encode_hex(k9.verifying_key().as_bytes()),
+        "sig_hex": encode_hex(&ch.sig),
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post("/v1/audit/challenge", &key, &ch_body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let claim = DelatorClaim::sign(ch.challenge_id, 9, b"e8".to_vec(), now, &k9).expect("dela");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/delator",
+                &key,
+                &dela_json(&claim, &encode_hex(k9.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let v2 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        2,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k2,
+    )
+    .expect("v2");
+    let v3 = AuditVerdict::sign(
+        ch.challenge_id,
+        7,
+        3,
+        VerdictKind::FraudAttributed,
+        10,
+        now,
+        &k3,
+    )
+    .expect("v3");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req_post(
+                "/v1/audit/verdict",
+                &key,
+                &verdict_json_dela(&v2, &encode_hex(k2.verifying_key().as_bytes())),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    // 1) Fallo ENOSPC inyectado entre AUDV1 #2 y COLS1 → 500, AUDV1 persistido, COLS1=0.
+    let r3 = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key,
+            &verdict_json_dela(&v3, &encode_hex(k3.verifying_key().as_bytes())),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r3.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(real_quota.audit_event_count(), 2);
+    assert_eq!(real_quota.collateral_slash_count(), 0);
+
+    // 2) Mientras persiste ENOSPC: no libera y reporta pendiente = 1.
+    let col_err = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/7", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col_err["collateral_pending_reconcile"], 1);
+    assert_eq!(col_err["released_milli"], 0);
+    assert_eq!(real_quota.collateral_slash_count(), 0);
+
+    // 3) Se recupera el disco: la siguiente lectura reconcilia on-read sin reiniciar.
+    fail_slash.store(false, Ordering::SeqCst);
+    let col_ok = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/7", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col_ok["collateral_pending_reconcile"], 0);
+    assert_eq!(col_ok["pending_milli"], 0);
+    assert_eq!(col_ok["slashed_total_milli"], share_7);
+    assert_eq!(col_ok["conserves"], true);
+    assert_eq!(real_quota.collateral_slash_count(), 1);
+    let col9 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/9", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(col9["bounty_milli"], share_7 / 10);
+    drop(router);
+    drop(real_quota);
+
+    // 4) Reinicio desde disco: idempotente, sin doble slash.
+    let q2 = Arc::new(SessionLogQuota::open_signed(&log_path, 50_000_000, gw_key).expect("reopen"));
+    let (st2, key2) = session_state(cfg, &q2, 0xE2);
+    let r2 = app(st2);
+    assert_eq!(q2.collateral_slash_count(), 1);
+    let s2 = body_json(
+        r2.oneshot(req_get("/v1/audit/status", Some(&key2)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s2["collateral_slashes_recovered"], 0);
+    assert_eq!(s2["collateral_pending_reconcile"], 0);
+    assert_eq!(s2["collateral_slashes_persisted"], 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
