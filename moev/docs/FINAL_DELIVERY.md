@@ -42,11 +42,13 @@ Garantías implementadas:
 - Recovery idempotente de `COLS1` desde `AUDV1` al arrancar.
 - Persistencia de desafíos sintéticos para freeze durable.
 - Muestreo estratificado y bounty al delator (incentivos).
+- Quórum de slash: ≥2 auditores registrados distintos por `challenge_id`
+  (en línea y en recovery).
 
 ## 4. Límites declarados (honestos)
 
 1. `SessionLog` CRC-32 no tamper-proof (sin cadena de hashes).
-2. Auditor puede slashear sin quórum multi-auditor.
+2. Quórum de slash fijo en código (`SLASH_QUORUM = 2`), no configurable en runtime.
 3. Delator autodeclarado (sin prueba de origen).
 4. Sin endpoint de retiro de colateral/bounties.
 5. `AUDV1`→`COLS1` sigue siendo dual-write (outbox pendiente).
@@ -68,5 +70,4 @@ Garantías implementadas:
 - Cadena de hashes en `SessionLog` (tamper-evidence).
 - Outbox transaccional para `AUDV1`→`COLS1`.
 - Endpoint de retiro con freeze checks.
-- Multi-auditor quorum para slash.
 - Hardware tolerance y perfil Qwen4 en portátil 4–6 GB.

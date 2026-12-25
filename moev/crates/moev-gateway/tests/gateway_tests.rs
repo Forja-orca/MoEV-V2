@@ -5353,15 +5353,18 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
 
     let k2 = SigningKey::from_bytes(&[0x52; 32]);
     let k3 = SigningKey::from_bytes(&[0x53; 32]);
+    let k4 = SigningKey::from_bytes(&[0x54; 32]);
     let challenger_key = SigningKey::from_bytes(&[0x59; 32]);
     let rogue_key = SigningKey::from_bytes(&[0x5F; 32]);
     let k2_hex = encode_hex(k2.verifying_key().as_bytes());
     let k3_hex = encode_hex(k3.verifying_key().as_bytes());
+    let k4_hex = encode_hex(k4.verifying_key().as_bytes());
     let challenger_hex = encode_hex(challenger_key.verifying_key().as_bytes());
     let rogue_hex = encode_hex(rogue_key.verifying_key().as_bytes());
     let mut auditor_pks = std::collections::BTreeMap::new();
     auditor_pks.insert(2_u64, k2_hex.clone());
     auditor_pks.insert(3_u64, k3_hex.clone());
+    auditor_pks.insert(4_u64, k4_hex.clone());
     let cfg = GatewayConfig {
         models: vec!["tiny".into()],
         volatile_keys: true,
@@ -5510,8 +5513,10 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
     assert_eq!(valid_json["collateral_slashed"], false, "Valid no slashea");
     assert_eq!(valid_json["auditor_key_registered"], true);
 
-    // 4. FraudAttributed firmado por auditor 2 registrado → slash 100 % con
-    // reparto 10 % auditor / 10 % delator / 80 % quema y COLS1 persistido.
+    // 4. MUT-E6 (quórum de slash): el primer FraudAttributed de un auditor
+    //    registrado NO slashea; el slash ocurre cuando un segundo auditor
+    //    registrado distinto confirma el fraude. Reparto 10 % auditor /
+    //    10 % delator / 80 % quema y COLS1 persistido.
     let fraud2 = AuditVerdict::sign(
         ch_fraud.challenge_id,
         7,
@@ -5521,13 +5526,44 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
         now,
         &k2,
     )
-    .expect("verdict fraud");
-    let fraud_res = router
+    .expect("verdict fraud 2");
+    let fraud2_res = router
         .clone()
         .oneshot(req_post(
             "/v1/audit/verdict",
             &key,
             &verdict_body(&fraud2, &k2_hex),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fraud2_res.status(), StatusCode::OK);
+    let f2j = body_json(fraud2_res).await;
+    assert_eq!(
+        f2j["collateral_slashed"], false,
+        "quórum 1/2 aún no slashea"
+    );
+    assert_eq!(
+        quota.collateral_slash_count(),
+        0,
+        "sin COLS1 con quórum 1/2"
+    );
+
+    let fraud_q = AuditVerdict::sign(
+        ch_fraud.challenge_id,
+        7,
+        3,
+        VerdictKind::FraudAttributed,
+        100,
+        now,
+        &k3,
+    )
+    .expect("verdict fraud quorum");
+    let fraud_res = router
+        .clone()
+        .oneshot(req_post(
+            "/v1/audit/verdict",
+            &key,
+            &verdict_body(&fraud_q, &k3_hex),
         ))
         .await
         .unwrap();
@@ -5549,7 +5585,7 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
     let cols_raw = quota.collateral_slash_records();
     let cols = CollateralSlashRecord::decode_strict(&cols_raw[0]).expect("COLS1");
     assert_eq!(cols.accused_node_id, 7);
-    assert_eq!(cols.auditor_node_id, 2);
+    assert_eq!(cols.auditor_node_id, 3);
     assert_eq!(cols.challenger_node_id, Some(9));
     assert_eq!(cols.slashed_milli, share_7);
     assert_eq!(cols.challenge_id, ch_fraud.challenge_id);
@@ -5581,7 +5617,19 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
             .unwrap(),
     )
     .await;
-    assert_eq!(col2["bounty_milli"], expected_bounty);
+    assert_eq!(col2["bounty_milli"], 0, "auditor 2 no slasheó (quórum 1/2)");
+    let col3 = body_json(
+        router
+            .clone()
+            .oneshot(req_get("/v1/earnings/collateral/3", Some(&key)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        col3["bounty_milli"], expected_bounty,
+        "auditor 3 completa el quórum"
+    );
     let col9 = body_json(
         router
             .clone()
@@ -5778,23 +5826,25 @@ async fn iter86_colateral_ganancias_slash_bounty_replay_y_poisoning() {
         .unwrap();
     assert_eq!(dup2.status(), StatusCode::BAD_REQUEST);
     assert_eq!(quota2.audit_challenge_count(), 3, "sin AUCH1 duplicado");
-    // FraudAttributed directamente usando el desafío hidratado (sin re-post).
-    let fraud3 = AuditVerdict::sign(
+    // FraudAttributed de un auditor registrado nuevo (4) usando el desafío
+    // hidratado (sin re-post): el quórum ya se cumplió y ya slasheó, así que
+    // no hay doble slash.
+    let fraud4 = AuditVerdict::sign(
         ch_fraud.challenge_id,
         7,
-        3,
+        4,
         VerdictKind::FraudAttributed,
         100,
         now,
-        &k3,
+        &k4,
     )
-    .expect("verdict fraud 3");
+    .expect("verdict fraud 4");
     let fraud3_res = router2
         .clone()
         .oneshot(req_post(
             "/v1/audit/verdict",
             &key2,
-            &verdict_body(&fraud3, &k3_hex),
+            &verdict_body(&fraud4, &k4_hex),
         ))
         .await
         .unwrap();
@@ -5957,6 +6007,8 @@ async fn iter88_recovery_audv1_sin_cols1_al_reiniciar() {
         quota.record_audit_event(&rec.encode()).expect("AUDV1");
     };
     persist_verdict(&quota1, &ch7, 7, 2, &k2);
+    // MUT-E6: segundo auditor registrado (4) para alcanzar el quórum de slash.
+    persist_verdict(&quota1, &ch7, 7, 4, &k4);
     persist_verdict(&quota1, &ch8, 8, 3, &k3);
     assert_eq!(quota1.collateral_slash_count(), 0, "crash antes de COLS1");
     drop(quota1);

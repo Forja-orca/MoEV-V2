@@ -341,6 +341,9 @@ struct AuditReplayGuard {
     collateral: Mutex<moev_core::credit::EarningsCollateralLedger>,
     /// `challenge_id` ya slasheados en colateral (anti doble slash).
     collateral_slashes: Mutex<HashSet<[u8; 32]>>,
+    /// Auditores distintos con veredicto `FraudAttributed` por `challenge_id`
+    /// (`MUT-E6`, quórum de slash).
+    fraud_verdict_auditors: Mutex<HashMap<[u8; 32], HashSet<u64>>>,
     /// `COLS1` creados por recovery al arranque desde `AUDV1` sin slash
     /// (`iter-88`): cierra el crash entre ambos appends.
     collateral_slashes_recovered: AtomicU64,
@@ -482,6 +485,17 @@ impl AuditReplayGuard {
                 _ => {}
             }
         }
+        let mut fraud_verdict_auditors: HashMap<[u8; 32], HashSet<u64>> = HashMap::new();
+        for raw in quota.audit_event_records() {
+            if let Ok(rec) = moev_core::audit::AuditEventRecord::decode_strict(&raw) {
+                if rec.kind == moev_core::audit::VerdictKind::FraudAttributed {
+                    fraud_verdict_auditors
+                        .entry(rec.challenge_id)
+                        .or_default()
+                        .insert(rec.auditor_node_id);
+                }
+            }
+        }
         Self {
             seen_challenges: Mutex::new(seen_challenges),
             seen_verdicts: Mutex::new(seen_verdicts),
@@ -501,6 +515,7 @@ impl AuditReplayGuard {
             recovered_correctness_payouts: AtomicU64::new(0),
             collateral: Mutex::new(collateral),
             collateral_slashes: Mutex::new(collateral_slashes),
+            fraud_verdict_auditors: Mutex::new(fraud_verdict_auditors),
             collateral_slashes_recovered: AtomicU64::new(0),
             collateral_write_lock: tokio::sync::Mutex::new(()),
             challenge_write_lock: tokio::sync::Mutex::new(()),
@@ -1618,13 +1633,30 @@ async fn post_audit_verdict(
         seen.remove(&key);
         return Err(err);
     }
+    let mut slash_quorum_reached = false;
+    if kind == moev_core::audit::VerdictKind::FraudAttributed && auditor_key_registered {
+        let count = {
+            let mut fva = guard
+                .fraud_verdict_auditors
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let set = fva.entry(challenge_id).or_default();
+            set.insert(req.auditor_node_id);
+            set.len()
+        };
+        const SLASH_QUORUM: usize = 2;
+        slash_quorum_reached = count >= SLASH_QUORUM;
+    }
     let mut collateral_slashed = false;
     let mut collateral_slashed_milli = 0_u64;
     let mut collateral_already_slashed = false;
     let mut auditor_bounty_milli = 0_u64;
     let mut whistleblower_bounty_milli = 0_u64;
     let mut collateral_burned_milli = 0_u64;
-    if kind == moev_core::audit::VerdictKind::FraudAttributed && auditor_key_registered {
+    if kind == moev_core::audit::VerdictKind::FraudAttributed
+        && auditor_key_registered
+        && slash_quorum_reached
+    {
         let _write_guard = guard.collateral_write_lock.lock().await;
         let already = guard
             .collateral_slashes
@@ -2077,6 +2109,19 @@ fn recover_pending_collateral_slashes(
     if events.is_empty() {
         return 0;
     }
+    const SLASH_QUORUM: usize = 2;
+    let mut distinct_by_challenge: HashMap<[u8; 32], HashSet<u64>> = HashMap::new();
+    for rec in &events {
+        distinct_by_challenge
+            .entry(rec.challenge_id)
+            .or_default()
+            .insert(rec.auditor_node_id);
+    }
+    let quorum_challenges: HashSet<[u8; 32]> = distinct_by_challenge
+        .iter()
+        .filter(|(_, auditors)| auditors.len() >= SLASH_QUORUM)
+        .map(|(cid, _)| *cid)
+        .collect();
     let mut challenges: HashMap<[u8; 32], (u64, u64)> = HashMap::new();
     for raw in quota.audit_challenge_records() {
         if challenges.len() >= MAX_AUDIT_EVENTS {
@@ -2096,6 +2141,9 @@ fn recover_pending_collateral_slashes(
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains(&rec.challenge_id);
         if already {
+            continue;
+        }
+        if !quorum_challenges.contains(&rec.challenge_id) {
             continue;
         }
         let Some(expected_hex) = cfg.audit_auditor_pubkeys.get(&rec.auditor_node_id) else {
