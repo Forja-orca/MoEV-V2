@@ -2,7 +2,7 @@
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--88-brightgreen.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--94-brightgreen.svg)
 
 ![MoEV — motor de inferencia MoE distribuida con verificación criptográfica](docs/moev-banner-latency.jpg)
 
@@ -79,7 +79,7 @@ internamente.
 | Crate | Papel |
 | --- | --- |
 | `moev-core` | Núcleo portable: Merkle, receipts Int8, comité, crédito (CU), ledger `.moevlog`, rotación de carga make-before-break |
-| `moev-prefill` | Presupuesto y medición de prefill |
+| `moev-prefill` | Motor y modelos de prefill: `chunk`, `adaptive` (`MUT-L2`), `placement` (`PLAN1`), `multicall` (`MCP`), `overlap` (`MUT-L4`), ejecutor TCP Ring-Attention |
 | `moev-ffi` | Enlace a llama.cpp PINADO (feature `llama`; sin ella compila y degrada con honestidad) |
 | `moev-node` | Nodo ejecutor (binario `moev` con `selftest`) |
 | `moev-net` | Transporte y handoff entre clusters (`moev-handoff`) |
@@ -87,7 +87,7 @@ internamente.
 | `moev-dht` | DHT de descubrimiento con admisión |
 | `moev-agent` | Acciones del agente y canonicidad de receipts |
 | `moev-relay` | Relay de sesión |
-| `moev-gateway` | Gateway compatible con OpenAI: auth Bearer, cuota en SessionLog CRC32, streaming SSE, proxy a llama-server |
+| `moev-gateway` | Gateway compatible con OpenAI: auth Bearer, `MOEVLOG2` Ed25519+Merkle+`.sl.hwm`, `DELA1`/`COLW1`, quórum de slash configurable (`MUT-E10`), streaming SSE, proxy a llama-server |
 | `moev-desktop` | App de escritorio egui: dashboard, view-models de cuota/seguridad/conexiones, modal de clave de un solo uso |
 
 La rotación fractal de carga (ADR-019) vive en `crates/moev-core/src/rotation/`:

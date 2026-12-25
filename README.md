@@ -5,12 +5,12 @@
 [![CI](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml/badge.svg)](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml)
 ![Rust pinned](https://img.shields.io/badge/rust-1.100.1-orange.svg)
 ![moev-core](https://img.shields.io/badge/moev--core-forbid(unsafe__code)-blue.svg)
-![Status](https://img.shields.io/badge/status-iter--76-brightgreen.svg)
+![Status](https://img.shields.io/badge/status-iter--94-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 
 > **Canonical repository**: `Forja-orca/MoEV-V2` is the single active, public repository (legacy `Forja-orca/MoEV` is archived and read-only).
 
-![MoEV — ordinary and reused computers joined by light into an open, verifiable Mixture-of-Experts network](moev/docs/moev-hero.png)
+![MoEV — distributed MoE inference engine with cryptographic verification](moev/docs/moev-banner-latency.jpg)
 
 > **An open gift for anyone who needs intelligence on the hardware they already have.**
 > People everywhere deserve access to open, capable AI tools regardless of budget, geography, or access to a data center. MoEV is released under **Apache-2.0** with **no hidden commercial agenda, no token, and no paywall** — take it, audit it, run it on aging laptops, mini-PCs, spare desktops, SBCs, or home labs, and improve it freely in whatever way helps your life or community.
@@ -20,18 +20,32 @@ MoEV is an **11-crate Rust workspace** providing the **trust, consensus, transpo
 ```text
 OpenAI-compatible clients / moev-desktop (egui 0.38.1)
                          │
-moev-gateway (iter-72-final · Bearer auth · SessionLog CRC-32 · SSE real usage)
+moev-gateway (iter-94 · Bearer auth · MOEVLOG2 Ed25519+RFC6962+.sl.hwm · DELA1 · COLW1 · configurable slash quorum)
   · Persistent RFC 6962-BLAKE3 transparency log (CTLF1/CTSH1 + external .hwm)
   · drand quicknet BLS12-381 live polling (opt-in, 60 s backoff, DRND1 kind=7)
-  · POST /v1/cluster/receipt (ShardReceipt v1, non-zero Merkle, pinned keys, anti-replay) · /v1/audit/* · /metrics
+  · POST /v1/cluster/receipt (ShardReceipt v1, non-zero Merkle, pinned keys, anti-replay) · /v1/audit/* · /v1/earnings/withdraw · /metrics
                          │
 moev daemon (QUIC TLS 1.3 mTLS, Ed25519 X.509 v3, PeerTrust::Allowlist)
   · HotStuff-2 two-chain (moev-consensus) · DHT (PoW + ASN cap) · Relay E2E · Agent
                          │
 TOPLOC TPLC1 (F_{2^31-1}) · ADR-023/024 resource-hour credit · fractal rotation (ADR-019)
                          │
-real engines underneath: llama.cpp (FFI / GGML_RPC) · moev-prefill TCP Ring-Attention (f32 verifier)
+real engines underneath: llama.cpp (FFI / GGML_RPC) · moev-prefill (chunk, adaptive b, placement, multicall, overlapped pipeline)
 ```
+
+## Network latency is not a wall: it is amortized
+
+Distributing a model across machines does not mean paying the network RTT on every token. MoEV combines three mechanisms formalized in [`moev/docs/MATH_ONPATH.md`](moev/docs/MATH_ONPATH.md):
+
+```text
+T_token = ((K − 1)·RTT + T_comp + T_proto) / b
+```
+
+1. **Prefill amortizes the RTT.** On a ~3B-active MoE, a 131k-token prompt plus 500 decoded tokens is ≈ 2·3·10⁹·131,072 ≈ **786 TFLOP** of prefill versus ≈ **3 TFLOP** of decode (**262×**, 99.6 % vs 0.4 %). Splitting into stateless chunks (32 × 4,096) pays the RTT once per chunk (32 × 10 ms ≈ 0.32 s, ~0.16 % of a ~196 s prefill at 4 TFLOP/s). `moev-prefill::multicall` is wired into the gateway (`iter-79`), and `moev-prefill::overlap` (`iter-94`, `MUT-L4`) overlaps compute of chunk `i + 1` with commit/transfer of chunk `i`.
+2. **Adaptive speculative decode divides RTT by `b`.** `moev-prefill::adaptive` (`iter-81`, `MUT-L2`) estimates `α` online via dual EMA using the exact Leviathan expectation `E[b] = Σ αʲ` (not the naive `1 + k·α` upper bound).
+3. **`K` is derived from memory and latency budgets.** Bounded below by VRAM capacity (`K ≥ ⌈W / (0.7·V_u)⌉`) and above by the latency budget so the committee stays short.
+
+> **Design bounds vs empirical measurements.** Analytical numbers use `α = 0.7` (`S-6`). What is measured over physical hardware today is [`INFORME-B9.md`](moev/docs/INFORME-B9.md) (`b = 1`, `8.65–10.63 tok/s`, `K = 2`, `100BASE-TX`). Multi-host speculative decode and chunked prefill over QUIC TLS 1.3 still await multi-host hardware measurements.
 
 ## Open-license MoE model catalog (Apache-2.0)
 
@@ -78,7 +92,7 @@ For the desktop app, `moev-desktop` (migrated to `eframe`/`egui 0.38.1` in `iter
 | Build, configure, and run the 11 crates | [moev/README.md](moev/README.md) · [moev/README.es.md](moev/README.es.md) |
 | Size a cluster for Apache-2.0 MoE models | [moev/docs/OPEN_MOE_MODELS.md](moev/docs/OPEN_MOE_MODELS.md) · [moev/docs/LAN_WAN_RPC_GUIDE.md](moev/docs/LAN_WAN_RPC_GUIDE.md) |
 | Understand the math, physics & simulations | [moev/docs/MATH_ONPATH.md](moev/docs/MATH_ONPATH.md) · [moev/docs/SIMULATION_UNTRUSTED_WORLD.md](moev/docs/SIMULATION_UNTRUSTED_WORLD.md) · [moev/docs/RESEARCH_SYNTHESIS.md](moev/docs/RESEARCH_SYNTHESIS.md) |
-| Read the architecture decisions (`ADR-020..026`) | [ADR-021](moev/docs/ADR-021-hotstuff2-two-chain.md) · [ADR-022](moev/docs/ADR-022-hotstuff-safenode-tc.md) · [ADR-023](moev/docs/ADR-023-fair-cluster-economics.md) · [ADR-024](moev/docs/ADR-024-gpu-hardware-classes.md) · [ADR-025](moev/docs/ADR-025-privacy-tiers-honest-threat-model.md) · [ADR-026](moev/docs/ADR-026-voluntary-contribution-honest.md) |
+| Read the architecture decisions (`ADR-021..042`) | [ADR-021](moev/docs/ADR-021-hotstuff2-two-chain.md) · [ADR-023](moev/docs/ADR-023-fair-cluster-economics.md) · [ADR-024](moev/docs/ADR-024-gpu-hardware-classes.md) · [ADR-026](moev/docs/ADR-026-voluntary-contribution-honest.md) · [ADR-037](moev/docs/ADR-037-delator-verificado-dela1.md) · [ADR-038](moev/docs/ADR-038-sessionlog-tamper-proof-moevlog2.md) · [ADR-039](moev/docs/ADR-039-reconciliacion-cols1-y-threat-model.md) · [ADR-040](moev/docs/ADR-040-retiro-colateral-colw1.md) · [ADR-041](moev/docs/ADR-041-hardening-colw1-y-quorum-slash.md) · [ADR-042](moev/docs/ADR-042-overlapped-prefill-pipeline.md) |
 | Verify receipts & transparency proofs | [moev/docs/TRANSPARENCY.md](moev/docs/TRANSPARENCY.md) · [SECURITY.md](SECURITY.md) |
 | Inspect physical 2-host LAN proof (`B-9`) | [moev/docs/INFORME-B9.md](moev/docs/INFORME-B9.md) |
 | Trace every claim to a raw log & SHA-256 pin | [moev/LEDGER.md](moev/LEDGER.md) · [moev/evidence/](moev/evidence/) · [moev/pins/](moev/pins/) |
@@ -102,7 +116,9 @@ For the desktop app, `moev-desktop` (migrated to `eframe`/`egui 0.38.1` in `iter
 | **Verifiable proofs, randomness & shards (`PR-K`)** | `TOPLOC TPLC1` Lagrange/Horner over Mersenne prime $p = 2^{31}-1$ (tested at `dim = 151,936`), `drand quicknet` BLS12-381 verifier (`drand-verify 0.6`, official Round 1 mainnet vector, `DRND1` `kind=7` hydration), `ShardReceiptV2` (`SHRD2` + explicit `AttestationMode`) in `moev-core` + `moev-rpc-shim` loopback sidecar, and `POST /v1/cluster/receipt` (V1 `ShardReceipt`, pinned keys, anti-replay). | PR [#35](https://github.com/Forja-orca/MoEV-V2/pull/35) (CI `51377457160` 6/6, Miri 0 UB) |
 | **Persisted transparency (`R-28`) & releases** | Append-only `RFC-6962-BLAKE3` log persisted in `.moevlog` (`CTLF1` `kind=5`, `CTSH1` `kind=6`, `<log>.lock`) with external monotonic `<log>.hwm` anti-rollback check. Keyless **Sigstore OIDC** + SLSA provenance workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml). | PR [#32](https://github.com/Forja-orca/MoEV-V2/pull/32) · pin #22 |
 | **Desktop `egui 0.38.1`, `R-30` closed & `iter-72-final` live `drand` smoke** | `moev-desktop` migrated to `eframe`/`egui 0.38.1` (`glow` backend, `quick-xml 0.30.0` removed, relative `data_dir` paths resolved). `PR-M` closed `TOPLOC` truncation/stuffing P0s, `audit.rs` empty-allowlist fail-closed P0, `consensus` QC dedup/batch tolerance & `prefill` `NaN`/overflow bugs. `PR-N` closed daemon `f=1` view-change deadlock, UTF-8 hex panic DoS, `DaemonRelay` mTLS `peer_id` binding, strict X.509 v3 DER & QUIC caps. Real `OLMoE-1B` smoke (`iter-72-final`) verified **live `drand quicknet` mainnet round `35081333` (`drand-verified`)**, `beacon_scope=drand-verified`, `16.32 tok/s`, `.hwm` (`149 B`), and **offline restart hydration (`drand_relays=[]`)** preserving `tree_size=1`, `log_persisted=true`, and `drand-verified` round `35081333` (`sk-moev-` leaks `= 0`). | `iter69` (pin #22) · `iter72` (pin #23 `93920f03…`) |
-| **6-job SHA-pinned CI & 14-domain models** | GitHub Actions (all actions SHA-pinned per OpenSSF Scorecard) runs `consensus-ci-debug`, `gates` (`moev-core --no-default-features`, fmt, strict pedantic+nursery clippy, `ci-debug`, release tests across **all 11/11 crates**, 4 deterministic Python simulations incl. 14-domain `simulate_untrusted_world.py`, 23 SHA-256 pins), `linux-aarch64` (QEMU static-musl selftest, Q5 cross-arch match, `moev-core`/`moev-consensus` tests), `windows-msvc`, `miri` UB check, and `cargo-audit --deny unsound --deny yanked`. | [`.github/workflows/ci-raiz.yml`](.github/workflows/ci-raiz.yml) · [`SIMULATION_UNTRUSTED_WORLD.md`](moev/docs/SIMULATION_UNTRUSTED_WORLD.md) |
+| **6-job SHA-pinned CI & 14-domain models** | GitHub Actions (all actions SHA-pinned per OpenSSF Scorecard) runs `consensus-ci-debug`, `gates` (`moev-core --no-default-features`, fmt, strict pedantic+nursery clippy, `ci-debug`, release tests across **all 11/11 crates**, deterministic Python simulations incl. 14-domain `simulate_untrusted_world.py`, 23 SHA-256 pins), `linux-aarch64` (QEMU static-musl selftest, Q5 cross-arch match, `moev-core`/`moev-consensus` tests), `windows-msvc`, `miri` UB check, and `cargo-audit --deny unsound --deny yanked`. | [`.github/workflows/ci-raiz.yml`](.github/workflows/ci-raiz.yml) · [`SIMULATION_UNTRUSTED_WORLD.md`](moev/docs/SIMULATION_UNTRUSTED_WORLD.md) |
+| **Tamper-proof ledger, slashing & withdrawals (`iter-85..94`)** | `MOEVLOG2` (`Ed25519` + incremental `RFC 6962-BLAKE3` Merkle + atomic `.sl.hwm` anti-rollback, `ADR-038`), `AUCH1` persisted challenges (`kind=15`), `DELA1` verified whistleblower with anti-front-running (`kind=16`, `Q4`), `COLS1` quorum slashing (`audit_slash_quorum` configurable `2..=64`, `MUT-E10`), `MUT-E8` on-read reconciliation under `collateral_write_lock`, and `COLW1` signed withdrawals (`kind=17`, `POST /v1/earnings/withdraw`, no future skew `E-94a`, cross-registry key consistency `E-94b`). | [`AUDIT_ITER92.md`](moev/docs/AUDIT_ITER92.md) · [`AUDIT_ITER93.md`](moev/docs/AUDIT_ITER93.md) · [`AUDIT_ITER94.md`](moev/docs/AUDIT_ITER94.md) · PR [#74](https://github.com/Forja-orca/MoEV-V2/pull/74)–[#78](https://github.com/Forja-orca/MoEV-V2/pull/78) |
+| **Overlapped prefill & adaptive decode (`iter-79..94`)** | `moev-prefill::multicall` wired into gateway (`iter-79`), `PLAN1` placement (`iter-80`), `MUT-L2` Leviathan adaptive `b` (`iter-81`), and `MUT-L4` double-buffered overlapped chunk pipeline (`overlap.rs`, identical `RFC 6962` Merkle root vs sequential, `-24.5 %` modeled at `W=1`, `-22.1 %` at `W=4` for 131k/32 chunks). | [`ADR-042`](moev/docs/ADR-042-overlapped-prefill-pipeline.md) · [`sim_iter94_overlap_prefill.py`](moev/scripts/sim_iter94_overlap_prefill.py) |
 
 ### Not yet verified (explicitly open — honest boundaries)
 
@@ -111,7 +127,9 @@ For the desktop app, `moev-desktop` (migrated to `eframe`/`egui 0.38.1` in `iter
 - **Real hardware TEE attestation** (SEV-SNP / TDX / SGX / NVIDIA CC) — `PrivacyTier::TierA` always fails closed (`tee_attested: false`) until real hardware quotes are integrated.
 - **External independent third-party security audit** and **physical HSM release signing** (GitHub Actions Sigstore OIDC keyless is configured; no third-party audit has been performed yet).
 - **Upstream `curve25519-dalek` advisory (`R-29`, `RUSTSEC-2026-0620`)** — AVX-512 backend is **not compiled** in this workspace (`default-features = false`), tracked in `moev/.cargo/audit.toml` (review date `2027-03-12`).
-- **Unmeasured / unlinked items**: persistent consensus state across restarts in `moev daemon`, wiring `ShardReceiptV2` (`SHRD2`) into `POST /v1/cluster/receipt` (endpoint currently accepts V1 `ShardReceipt`), deferred gateway hardening (`CTLF1` persist-before-commit on `ENOSPC` modeled in §12, `seen_cluster_sessions` permanent `10,000`-entry cap pending rotation, and bounded SSE `blocking_send` timeout / JSON error frame), `qwen3-235b-a22b` & `Qwen/Qwen4-35B-A3B`, `ConjFormer` (`arXiv:2606.16461`), distributed multi-host speculative decoding over QUIC, and wiring real GPU/GGUF kernels into `moev-prefill::executor` (`prima.cpp` C++ is not linked).
+- **Local ledger vs external settlement & single-TCB gateway**: `COLW1` records and conserves withdrawals in the gateway's local `MOEVLOG2` ledger (no external on-chain/bank settlement); `.sl.hwm` shares the `.moevlog` directory by default and the gateway is single-signer (`ADR-039`); key registries remain static in config.
+- **`Qwen4-35B-A3B` part 2/2 (PLE table)** is not yet downloaded locally (`only 00001-of-00002` + `mmproj` present); real PLE-on-SSD calibration awaits that file.
+- **Unmeasured / unlinked items**: persistent consensus state across restarts in `moev daemon`, wiring `ShardReceiptV2` (`SHRD2`) into `POST /v1/cluster/receipt` (endpoint currently accepts V1 `ShardReceipt`), `qwen3-235b-a22b` & `Qwen/Qwen4-35B-A3B`, `ConjFormer` (`arXiv:2606.16461`), distributed multi-host speculative decoding over QUIC, and wiring real GPU/GGUF kernels into `moev-prefill::executor` (`prima.cpp` C++ is not linked).
 
 ## Community & License
 

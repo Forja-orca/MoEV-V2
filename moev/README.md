@@ -2,7 +2,7 @@
 
 # MoEV — distributed MoE inference engine with cryptographic verification
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--88-brightgreen.svg)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--94-brightgreen.svg)
 
 ![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-banner-latency.jpg)
 
@@ -77,7 +77,7 @@ internally.
 | Crate | Role |
 | --- | --- |
 | `moev-core` | Portable core: Merkle, Int8 receipts, committee, credit (CU), `.moevlog` ledger, make-before-break load rotation |
-| `moev-prefill` | Prefill budget and measurement |
+| `moev-prefill` | Prefill engine & models: `chunk`, `adaptive` (`MUT-L2`), `placement` (`PLAN1`), `multicall` (`MCP`), `overlap` (`MUT-L4`), Ring-Attention TCP executor |
 | `moev-ffi` | Pinned llama.cpp binding (feature `llama`; without it it compiles and degrades honestly) |
 | `moev-node` | Executor node (`moev` binary with `selftest`) |
 | `moev-net` | Transport and handoff between clusters (`moev-handoff`) |
@@ -85,7 +85,7 @@ internally.
 | `moev-dht` | Discovery DHT with admission |
 | `moev-agent` | Agent actions and receipt canonicity |
 | `moev-relay` | Session relay |
-| `moev-gateway` | OpenAI-compatible gateway: Bearer auth, SessionLog CRC32 quota, SSE streaming, llama-server proxy |
+| `moev-gateway` | OpenAI-compatible gateway: Bearer auth, `MOEVLOG2` Ed25519+Merkle+`.sl.hwm`, `DELA1`/`COLW1`, configurable slash quorum (`MUT-E10`), SSE streaming, llama-server proxy |
 | `moev-desktop` | egui desktop app: dashboard, quota/security/connections view-models, one-time key modal |
 
 Fractal load rotation (ADR-019) lives in `crates/moev-core/src/rotation/`:
