@@ -28,6 +28,7 @@ pub mod executor;
 pub mod gguf;
 pub mod kv;
 pub mod multicall;
+pub mod overlap;
 pub mod placement;
 pub mod ring;
 pub mod sched;
@@ -54,6 +55,10 @@ pub use multicall::{
     ChunkClaim, ChunkCost, ChunkOpening, McpError, McpPolicy, McpVerdict, PrefillCostModel,
     TraceCommitment, VerifierVote, DEFAULT_MCP_CALLS, DEFAULT_MCP_CHUNK_TOKENS,
     DEFAULT_MCP_THRESHOLD, DEFAULT_MCP_TOP_K, DEFAULT_MCP_VERIFIERS,
+};
+pub use overlap::{
+    plan_overlap_pipeline, run_overlapped_chunk_pipeline, run_sequential_chunk_pipeline,
+    OverlapError, OverlapPipelineSpec, OverlapSchedule, OverlappedChunkOutcome,
 };
 pub use placement::{
     cost_inputs, llama_server_args, plan_intranode, summarize_model, verify_plan, ModelSummary,

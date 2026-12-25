@@ -1,0 +1,1586 @@
+# iter-94 PR-B (MUT-L4 overlapped prefill pipeline, DOC-94 README sync, ADR-042)
+--- sim_iter94_overlap_prefill.py ---
+Overlapped prefill sweep (N=32 chunks, T_comp=29.5 ms):
+  W=1 T_tx=  1ms -> seq=  976.0ms pipe=  945.0ms saved=  31.0ms ( 3.2%)
+  W=1 T_tx= 10ms -> seq= 1264.0ms pipe=  954.0ms saved= 310.0ms (24.5%)
+  W=1 T_tx= 50ms -> seq= 2544.0ms pipe= 1629.5ms saved= 914.5ms (35.9%)
+  W=1 T_tx=100ms -> seq= 4144.0ms pipe= 3229.5ms saved= 914.5ms (22.1%)
+  W=2 T_tx=  1ms -> seq=  488.0ms pipe=  473.0ms saved=  15.0ms ( 3.1%)
+  W=2 T_tx= 10ms -> seq=  632.0ms pipe=  482.0ms saved= 150.0ms (23.7%)
+  W=2 T_tx= 50ms -> seq= 1272.0ms pipe=  829.5ms saved= 442.5ms (34.8%)
+  W=2 T_tx=100ms -> seq= 2072.0ms pipe= 1629.5ms saved= 442.5ms (21.4%)
+  W=4 T_tx=  1ms -> seq=  244.0ms pipe=  237.0ms saved=   7.0ms ( 2.9%)
+  W=4 T_tx= 10ms -> seq=  316.0ms pipe=  246.0ms saved=  70.0ms (22.2%)
+  W=4 T_tx= 50ms -> seq=  636.0ms pipe=  429.5ms saved= 206.5ms (32.5%)
+  W=4 T_tx=100ms -> seq= 1036.0ms pipe=  829.5ms saved= 206.5ms (19.9%)
+  W=8 T_tx=  1ms -> seq=  122.0ms pipe=  119.0ms saved=   3.0ms ( 2.5%)
+  W=8 T_tx= 10ms -> seq=  158.0ms pipe=  128.0ms saved=  30.0ms (19.0%)
+  W=8 T_tx= 50ms -> seq=  318.0ms pipe=  229.5ms saved=  88.5ms (27.8%)
+  W=8 T_tx=100ms -> seq=  518.0ms pipe=  429.5ms saved=  88.5ms (17.1%)
+SIM_ITER94_PR_B_PASS
+--- cargo test --locked --workspace --profile ci-debug --no-fail-fast ---
+   Compiling moev-core v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-core)
+   Compiling moev-net v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-net)
+   Compiling moev-prefill v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-prefill)
+   Compiling moev-dht v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-dht)
+   Compiling moev-gateway v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-gateway)
+   Compiling moev-ffi v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-ffi)
+   Compiling moev-consensus v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-consensus)
+   Compiling moev-agent v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-agent)
+   Compiling moev-relay v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-relay)
+   Compiling moev-node v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-node)
+   Compiling moev-desktop v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-desktop)
+    Finished `ci-debug` profile [optimized + debuginfo] target(s) in 2m 09s
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/1862947637757025\out\moev_agent-1862947637757025.exe)
+
+running 18 tests
+test actions::tests::enum_cerrado_siete_variantes ... ok
+test egress::tests::endpoint_no_autorizado_se_descarta ... ok
+test actions::tests::rechaza_accion_no_declarada ... ok
+test egress::tests::allowlist_solo_tres_destinos ... ok
+test metrics::tests::esquema_acepta_json_valido ... ok
+test rules::tests::parse_condiciones_toml ... ok
+test metrics::tests::rechaza_nan_y_rango ... ok
+test metrics::tests::rechaza_campos_desconocidos ... ok
+test ledger::tests::mutar_una_entrada_rompe_cadena ... ok
+test metrics::tests::valida_snapshot_sano ... ok
+test ledger::tests::cadena_firmada_y_verificable ... ok
+test verify::tests::golden_accepta_reparacion_buena ... ok
+test verify::tests::revierte_en_menos_de_30s_por_campo_roto ... ok
+test verify::tests::revierte_por_timeout_a_los_30s ... ok
+test plan::tests::fsm_estados_nombres ... ok
+test execute::tests::backend_debil_denega_accion_high ... ok
+test execute::tests::stage1_nunca_ejecuta ... ok
+test plan::tests::backoff_exponencial_y_fsm_por_accion ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\bench_loop.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/6b9a5f0b967bcb90\out\bench_loop-6b9a5f0b967bcb90.exe)
+
+running 1 test
+test bucle_mapek_por_debajo_de_100ms ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\chaos.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/8d13a7b3f2bb2193\out\chaos-8d13a7b3f2bb2193.exe)
+
+running 1 test
+test chaos_5_escenarios ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\fault_sim.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/d0461bdf56f6f249\out\fault_sim-d0461bdf56f6f249.exe)
+
+running 7 tests
+test golden_state_reconstruye_verificador_externo ... ok
+test stage1_observe_only_registra_sin_ejecutar ... ok
+test escenario_actualizacion_rota_revierte_en_menos_de_30s ... ok
+test escenario_subsistema_caido_requiere_recurso_y_stage3 ... ok
+test escenario_par_bizantino_y_red_degradada ... ok
+test escenario_reparacion_fallida_se_revierte_y_escalado_con_breaker ... ok
+test t6_observe_only_1h_reloj_acelerado ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\golden_dataset.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/947da149ca42779b\out\golden_dataset-947da149ca42779b.exe)
+
+running 2 tests
+test dataset_tiene_los_seis_tipos_de_fallo ... ok
+test golden_dataset_precision_mayor_igual_95 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\properties.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/c2d8fc6f333cbf01\out\properties-c2d8fc6f333cbf01.exe)
+
+running 2 tests
+test prop_clasificacion_determinista ... ok
+test prop_bucle_determinista_stage1 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\real_clock.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/4e72a86c5dedfdbf\out\real_clock-4e72a86c5dedfdbf.exe)
+
+running 2 tests
+test t6_real_1h_reloj_real ... ignored, long: MOEV_LONG_TESTS=1 — 1 h de reloj real; lanzar explícitamente con --ignored
+test t6b_real_10min_utc_fix ... ignored, long: MOEV_LONG_TESTS=1 — 10 min de reloj real; lanzar explícitamente con --ignored
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\receipt_canonical.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/f39f86674170412e\out\receipt_canonical-f39f86674170412e.exe)
+
+running 1 test
+test q5_receipt_canonical_cadena_identica_a_referencia ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\regression_utc.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/a9099ac7bec618b0\out\regression_utc-a9099ac7bec618b0.exe)
+
+running 3 tests
+test regutc_caso_central_600s ... ok
+test regutc_fechas_limite ... ok
+test regutc_roundtrip_365_dias ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\runbooks.rs (D:/cargo-target/deep2\ci-debug\build\moev-agent/feb14a66c8c98a0f\out\runbooks-feb14a66c8c98a0f.exe)
+
+running 4 tests
+test runbook_1_nodo_no_arranca ... ok
+test runbook_4_ledger_corrupcion ... ok
+test runbook_2_robot_propone_accion ... ok
+test runbook_3_actualizacion_falla ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/7b8a3338a37c7de6\out\moev_consensus-7b8a3338a37c7de6.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\adversarial_negative.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/44089fe21a9eeffb\out\adversarial_negative-44089fe21a9eeffb.exe)
+
+running 16 tests
+test commit_rule_default_two_chain_documentada ... ok
+test on_qc_rechaza_voto_de_otra_altura ... ok
+test insert_block_from_peer_qc_invalido_rechazado ... ok
+test byzantine_single_fork_vote_does_not_stall_liveness ... ok
+test no_doble_voto_misma_altura_tras_qc ... ok
+test on_vote_acepta_bloque_distinto_en_vista_superior_y_forma_qc ... ok
+test proposal_descendant_of_fork_above_high_qc_rejected ... ok
+test proposal_extiende_fork_a_high_qc_height_rechazada ... ok
+test one_chain_sigue_siendo_opt_in_explicito ... ok
+test apply_view_change_rechaza_high_qc_fabricado ... ok
+test vote_view_binding_impide_replay_y_mezcla_en_qc ... ok
+test qc_conflictivo_misma_altura_de_vista_menor_no_reemplaza_lock ... ok
+test vista_superior_sin_qc_permite_bloque_nuevo_y_veta_equivocacion_en_vista ... ok
+test apply_view_change_rechaza_salto_futuro_y_on_vote_rechaza_altura_comprometida ... ok
+test repropuesta_mismo_bloque_tras_view_change_alcanza_quorum_sin_deadlock ... ok
+test qc_conflictivo_misma_altura_de_vista_mayor_reemplaza_lock_y_converge ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\chaos_30pct_byzantine.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/81e280028556f7c7\out\chaos_30pct_byzantine-81e280028556f7c7.exe)
+
+running 1 test
+test thirty_pct_byzantine_13_nodes_safety_and_liveness ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\chaos_consensus.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/cf419ad337827e9b\out\chaos_consensus-cf419ad337827e9b.exe)
+
+running 6 tests
+test chaos_lider_bizantino ... ok
+test chaos_view_change_lider_caido ... ok
+test q6_vc_caida_durante_prepare ... ok
+test q6_vc_caida_durante_commit ... ok
+test q6_vc_particion_durante_view_change ... ok
+test q6_vc_lider_cascada ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\coordinator_role.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/e0c1c6f2706352b7\out\coordinator_role-e0c1c6f2706352b7.exe)
+
+running 1 test
+test coordinator_participa_y_verifica_sin_modelo ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running tests\hotstuff2_two_chain.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/e9f321bf6df5ab48\out\hotstuff2_two_chain-e9f321bf6df5ab48.exe)
+
+running 4 tests
+test default_commit_rule_es_two_chain_y_one_chain_es_opt_in ... ok
+test hotstuff2_rechaza_high_qc_fabricado_en_view_change ... ok
+test hotstuff2_sin_qc_en_padre_no_commitea_abuelo ... ok
+test hotstuff2_two_chain_requiere_dos_qcs_consecutivos ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\hotstuff_ledger_red.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/70444f4ecde62fa0\out\hotstuff_ledger_red-70444f4ecde62fa0.exe)
+
+running 1 test
+test hotstuff_red_chaos_view_change_ledger ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.01s
+
+     Running tests\iss5_block_sync.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/069d00cc05bfaedc\out\iss5_block_sync-069d00cc05bfaedc.exe)
+
+running 1 test
+test iss5_block_sync_tras_view_change ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\iter49_gc.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/3c74f37dba0cd7b8\out\iter49_gc-3c74f37dba0cd7b8.exe)
+
+running 2 tests
+test view_change_rechaza_lider_foraneo ... ok
+test prune_committed_conserva_ancla_y_descarta_historial ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pentest_consensus.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/a981fa9917c2134b\out\pentest_consensus-a981fa9917c2134b.exe)
+
+running 1 test
+test pentest_consensus ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pr_j_hardening.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/fe037487a6e97fcc\out\pr_j_hardening-fe037487a6e97fcc.exe)
+
+running 2 tests
+test on_timeout_no_adelanta_vista_antes_de_quorum_y_vc_no_muta_high_qc ... ok
+test on_proposal_from_leader_y_quorum_vc_tolera_bizantino_y_qc_unico ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\properties.rs (D:/cargo-target/deep2\ci-debug\build\moev-consensus/fa8025de691aca2c\out\properties-fa8025de691aca2c.exe)
+
+running 6 tests
+test prop_config_validation ... ok
+test prop_checkpoints ... ok
+test prop_convergencia_forks_misma_altura ... ok
+test prop_rejections ... ok
+test prop_view_change_preserves_prefix ... ok
+test prop_safety_contiguous_commits has been running for over 60 seconds
+test prop_safety_contiguous_commits ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 69.00s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/2306885b49d69cb8\out\moev_core-2306885b49d69cb8.exe)
+
+running 111 tests
+test audit::tests::auch1_desafio_persistido_roundtrip_estricto_y_borde ... ok
+test committee::tests::committee_rejects_duplicate_node_ids_and_k_zero ... ok
+test committee::tests::single_node_and_default_cpu_backwards_compat ... ok
+test committee::tests::committee_for_class_selects_homogeneous_gpu_or_cpu ... ok
+test cluster::tests::test_cluster_credit_record_rejects_inflation_and_trailing_bytes ... ok
+test audit::tests::slashing_conservacion_gracia_s31_ventana_24h_y_audv1 ... ok
+test audit::tests::select_disjoint_auditors_exige_disjuncion_y_homogeneidad ... ok
+test audit::tests::certificado_audc1_agrega_validos_y_rechaza_ataques ... ok
+test committee::tests::committee_rejects_mixed_cpu_gpu_roster_58d ... ok
+test credit::tests::gpu_t4_mixed_cluster_conservation_and_cpu_untouched ... ok
+test audit::tests::sampling_policy_multiplicadores_s15_y_curva_deteccion ... ok
+test cluster::tests::test_cluster_receipt_verify ... ok
+test cluster::tests::test_cluster_receipt_tampering ... ok
+test cluster::tests::test_clcr1_overflow_and_pinned_worker_keys_rejected ... ok
+test credit::correctness_tests::liquidacion_correctness_doble_entrada_tope_y_aupc1 ... ok
+test credit::tests::liquidacion_auditoria_doble_entrada_tope_sin_deuda_y_replay_aupa1 ... ok
+test credit::tests::contribution_policy_ocioso_por_defecto_opt_in_y_salida ... ok
+test credit::collateral_record_tests::colw1_roundtrip_retiro_conservacion_y_replay ... ok
+test credit::tests::test_cluster_cu_balance ... ok
+test credit::tests::cu_conversion_exacta_seccion_8_1 ... ok
+test credit::tests::test_cluster_extreme_tee_bonus_cap ... ok
+test cluster::tests::test_shard_v2_shrd2_y_cuatro_huecos_cluster_cerrados ... ok
+test audit::tests::dela_v1_roundtrip_elegibilidad_y_falsacion ... ok
+test credit::tests::test_cluster_rechaza_node_id_duplicado_y_ewma_fc14 ... ok
+test credit::tests::gpu_t4_prefill_decode_parity_1_to_1_and_no_unmeasured_classes ... ok
+test drand::tests::drnd1_codec_roundtrip_y_rechaza_basura ... ok
+test int8::tests::escala_invalida_rechazada ... ok
+test credit::tests::pago_auditoria_fraccion_del_cu_auditado_y_tope_en_fondo ... ok
+test audit::tests::oim_colateral_bounty_y_muestreo_estratificado ... ok
+test credit::tests::score_y_seleccion_determinista_anti_riqueza ... ok
+test credit::tests::sub_mcu_accumulator_y_cuota_altruista ... ok
+test credit::tests::test_cluster_cu_distribution_proportional ... ok
+test credit::tests::credit_entry_firma_y_contra_inflado ... ok
+test cluster::tests::test_cluster_cu_distribution_8_nodes ... ok
+test credit::tests::ewma_hl_cero_no_cuelga ... ok
+test merkle::tests::vacio_rechazado ... ok
+test mock_qwen4::tests::dimensiones_y_rng_deterministas ... ok
+test credit::collateral_record_tests::collateral_slash_record_roundtrip_replay_y_estricto ... ok
+test credit::tests::ewma_sube_lento_baja_rapido ... ok
+test correctness::tests::correctness_aucc1_umbral_firmas_y_codec_estricto ... ok
+test credit::tests::test_resource_hour_decode_breakeven ... ok
+test credit::tests::test_resource_hour_prefill_breakeven ... ok
+test credit::tests::test_resource_hour_zero_rho_and_overflow_safe ... ok
+test credit::tests::test_single_node_penalty_vs_cluster ... ok
+test int8::tests::argmax_estable_primer_maximo ... ok
+test credit::collateral_tests::earnings_collateral_lotes_ventana_slash_y_conservacion ... ok
+test cluster::tests::test_cluster_cu_distribution_16_nodes_scaled_bonus ... ok
+test int8::tests::roundtrip_con_escala_declarada ... ok
+test merkle::tests::hoja_grande_rechazada_en_verificacion ... ok
+test placement::tests::perfil_por_arquitectura_qwen4_vs_iter81 ... ok
+test merkle::tests::rfc6962_separacion_dominio_bloquea_segunda_preimagen_y_valida_n_leaves ... ok
+test merkle::tests::inclusion_exclusion_y_promocion ... ok
+test mock_qwen4::tests::zipf_sin_reemplazo ... ok
+test planner::tests::degraded_mode_nunca_falla_y_plan_es_disjunto ... ok
+test placement::tests::coste_iter81_plan_a_23_59_s_y_plan_b_1_25_s ... ok
+test placement::tests::coste_qwen4_iter82_24g_y_12g_reproducen_medicion_real ... ok
+test placement::tests::coste_rechaza_perfil_o_expertos_incoherentes ... ok
+test placement::tests::plan1_roundtrip_y_hash_estable ... ok
+test int8::tests::saturacion_a_127 ... ok
+test planner::tests::tablas_2_11_12_y_14_reproducidas ... ok
+test placement::tests::plan1_invariantes_y_firma_ed25519 ... ok
+test privacy::tests::tier_a_es_fail_closed_sin_tee_real ... ok
+test privacy::tests::tier_b_rota_cada_50_rondas_y_no_filtra_prompt ... ok
+test receipt::tests::decode_longitud_incorrecta ... ok
+test receipt::tests::layout_y_roundtrip ... ok
+test receipt::tests::firma_y_cadena ... ok
+test replica::tests::release_libera_cola ... ok
+test cluster::tests::test_coordinator_bonus_capped ... ok
+test replica::tests::ventana_deslizante_cuenta_exacta ... ok
+test replica::tests::ruta_al_nodo_menos_cargado ... ok
+test role::tests::roles_duales_capacidades_y_parseo_estricto ... ok
+test rotation::epoch_seq::tests::epochs_independientes ... ok
+test replica::tests::umbral_20pct_replica_solo_al_hotspot ... ok
+test rotation::epoch_seq::tests::orden_monotono_y_huecos ... ok
+test int8::tests::prop_roundtrip ... ok
+test rotation::epoch_seq::tests::replay_no_muta_estado ... ok
+test rotation::erasure::tests::campo_gf28_completo ... ok
+test rotation::erasure::tests::errores_de_uso ... ok
+test rotation::erasure::tests::rs_6_4_mds_exhaustivo ... ok
+test rotation::erasure::tests::rs_30_10_sobrevive_20_perdidas ... ok
+test rotation::fair::tests::cap_y_transitorio_desde_activacion ... ok
+test rotation::fair::tests::rechaza_pesos_vacios_y_quantum_cero ... ok
+test rotation::fair::tests::saturacion_reparto_exacto_y_cota_2q ... ok
+test rotation::mbb::tests::plan_rechaza_b_no_sostenible_frontera_iter35 ... ok
+test rotation::mbb::tests::plan_rechaza_capacidad_y_ventana_insuficientes ... ok
+test rotation::mbb::tests::plan_referencia_matematica ... ok
+test rotation::mbb::tests::xorshift_determinista ... ok
+test rotation::two_choices::tests::rechaza_bins_cero_y_d_cero ... ok
+test drand::tests::drand_quicknet_round1_verifica_bls12_381_rfc9380 ... ok
+test replica::tests::rebalance_determinista ... ok
+test rotation::two_choices::tests::jerarquico_2_niveles_domina_al_plano ... ok
+test rotation::erasure::tests::rs_20_12_sobrevive_8_perdidas ... ok
+test toploc::tests::toploc_rechaza_duplicados_y_salto_4x_con_exp_delta_1_y_normaliza_cero_negativo ... ok
+test toploc::tests::toploc_tolera_deriva_fp_menor_y_rechaza_modelo_distinto ... ok
+test transparency::tests::arbol_vacio_y_separacion_dominio ... ok
+test transparency::tests::checkpoint_firmado_verifica_estricto ... ok
+test toploc::tests::toploc_poly_tplc1_roundtrip_qwen_dim_y_verificacion_horner ... ok
+test merkle::tests::prop_proofs ... ok
+test transparency::tests::consistencia_exhaustiva_y_negativos ... ok
+test transparency::tests::inclusion_exhaustiva_y_negativos ... ok
+test cluster::tests::test_single_node_cluster_still_works ... ok
+test storage::tests::crc_y_truncado ... ok
+test storage::tests::append_frame_unico_layout_y_reapertura ... ok
+test storage::tests::create_append_open_roundtrip ... ok
+test storage::tests::test_sessionlog_firma_valida_ok ... ok
+test storage::tests::open_recover_trunca_solo_cola_parcial ... ok
+test rotation::two_choices::tests::d2_maxima_doble_logaritmica_y_contraste_d1 ... ok
+test storage::tests::test_sessionlog_rollback_falla ... ok
+test storage::tests::test_sessionlog_merkle_chain_falla ... ok
+test storage::tests::test_sessionlog_merkle_chain_ok ... ok
+test storage::tests::test_sessionlog_modificar_registro_falla ... ok
+
+test result: ok. 111 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+
+     Running tests\chaos_iter11.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/ed94b7df48a8523c\out\chaos_iter11-ed94b7df48a8523c.exe)
+
+running 3 tests
+test chaos_anchor_root_mismatch ... ok
+test chaos_receipt_replay_cross_session ... ok
+test chaos_receipt_sig_malleability ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\handoff_in_process.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/55d41055feed651a\out\handoff_in_process-55d41055feed651a.exe)
+
+running 1 test
+test handoff_in_process_7_mensajes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\iss7_adaptive_replica.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/b484f2a4d913d07b\out\iss7_adaptive_replica-b484f2a4d913d07b.exe)
+
+running 1 test
+test throughput_baseline_vs_replica_adaptiva ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests\iter33_dolores_cierre.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/1c36c3535a2da680\out\iter33_dolores_cierre-1c36c3535a2da680.exe)
+
+running 6 tests
+test dolor3_wdrr_on_off_heterogeneo ... ok
+test dolor4_rs_cap_por_dominio_cota_r ... ok
+test dolor1b_mbb_pico_cola_lineal_en_deficit ... ok
+test dolor1_bbm_ley_del_buffer ... ok
+test dolor2_t_verif_medida_y_guard ... ok
+test dolor5_ledger_loopback_dos_endpoints ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+
+     Running tests\mock_qwen4_hotspots.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/fa09adb9c98a2570\out\mock_qwen4_hotspots-fa09adb9c98a2570.exe)
+
+running 2 tests
+test distribucion_zipf_sana ... ok
+test enrutamiento_realista_y_replica ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests\mock_qwen4_routing.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/5e5bacbc603ab082\out\mock_qwen4_routing-5e5bacbc603ab082.exe)
+
+running 4 tests
+test dimensiones_y_tamanos_de_mensaje ... ok
+test enrutamiento_por_capa_estimacion ... ok
+test coste_serializacion ... ok
+test latencia_y_throughput_rtt_20_50_100 ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.06s
+
+     Running tests\pentest_receipts.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/321df57eb511d0db\out\pentest_receipts-321df57eb511d0db.exe)
+
+running 1 test
+test pentest_receipts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\properties.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/025ad253f935dc34\out\properties-025ad253f935dc34.exe)
+
+running 13 tests
+test prop_quant_argmax ... ok
+test prop_quant_roundtrip ... ok
+test prop_merkle_tamper ... ok
+test prop_merkle_inclusion ... ok
+test prop_merkle_forged_proof ... ok
+test prop_merkle_exclusion ... ok
+test prop_receipt_cross_check ... ok
+test prop_receipt_bad_signature ... ok
+test prop_adversarial_regressions ... ok
+test prop_receipt_chain_and_tamper ... ok
+test prop_committee_detects_invalid_receipt ... ok
+test prop_anchor_detects_truncation ... ok
+test prop_committee_session ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.65s
+
+     Running tests\real_model.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/57692161d857cf5d\out\real_model-57692161d857cf5d.exe)
+
+running 1 test
+test modelo_real_bit_a_bit_en_comite ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\rotation_adversarial.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/b075d779cad951e0\out\rotation_adversarial-b075d779cad951e0.exe)
+
+running 3 tests
+test erasure_code_bounds ... ok
+test plan_referencia_rechaza_mu_b_insuficiente_post_ventana ... ok
+test mbb_handoff_new_panics_con_plan_invalido ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\rotation_cierre_iss8.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/d20a5801c593abb6\out\rotation_cierre_iss8-d20a5801c593abb6.exe)
+
+running 4 tests
+test criterio_a_wdrr_cota_2q_en_saturacion ... ok
+test criterio_d_rs_20_12_reconstruye_con_8_perdidas ... ok
+test criterio_b_two_choices_maximo_ln_ln_n ... ok
+test criterio_c_replay_duplicado_no_muta_ledger ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests\rotation_iss8b_mbb.rs (D:/cargo-target/deep2\ci-debug\build\moev-core/f0d082b351a5d3de\out\rotation_iss8b_mbb-f0d082b351a5d3de.exe)
+
+running 4 tests
+test criterio_c_ventana_minima_y_rechazo_de_planes_insuficientes ... ok
+test criterio_b_secuencia_sin_hueco_y_duplicados_inocuos ... ok
+test criterio_d_pico_de_cola_acotado_drift_no_positivo ... ok
+test criterio_a_mbb_cero_perdidas_y_bbm_pierde_lambda_h ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running unittests src\main.rs (D:/cargo-target/deep2\ci-debug\build\moev-desktop/456e3f91fec21bfb\out\moev_desktop-456e3f91fec21bfb.exe)
+
+running 8 tests
+test viewmodel::tests::dashboard_vm_desde_gateway_state ... ok
+test viewmodel::tests::banner_volatil_ausente_si_mode_session_log ... ok
+test key_modal::tests::modal_key_se_muestra_una_vez ... ok
+test key_modal::tests::rotacion_invalida_key_anterior ... ok
+test viewmodel::tests::connections_vm_desde_config ... ok
+test viewmodel::tests::banner_volatil_aparece_si_mode_volatile ... ok
+test viewmodel::tests::quota_vm_desde_ledger ... ok
+test viewmodel::tests::security_vm_desde_keychain ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-dht/ad570a89a31d5d60\out\moev_dht-ad570a89a31d5d60.exe)
+
+running 9 tests
+test attestation::hw_tests::asn_lookup_cache_hit_ttl_y_eviccion ... ok
+test attestation::hw_tests::parse_cymru_whois_real_format ... ok
+test attestation::hw_tests::hardware_attestation_verifica_y_rechaza_replay_o_staleness ... ok
+test attestation::s57_tests::consenso_contra_firmado_es_spoof ... ok
+test lru_tests::insert_lru_ping_vivo_va_a_replacement_y_muerto_evicta_lrs ... ok
+test attestation::s57_tests::consenso_coincidente_confirma ... ok
+test lru_tests::evict_and_promote_reemplaza_desde_cache_y_insert_admitted_lru_exige_pow ... ok
+test attestation::s57_tests::discrepancia_da_incierto_no_spoof ... ok
+test attestation::s57_tests::una_sola_fuente_no_consensa ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\attested_admission.rs (D:/cargo-target/deep2\ci-debug\build\moev-dht/0dc7c65b0ee72331\out\attested_admission-0dc7c65b0ee72331.exe)
+
+running 1 test
+test insert_attested_exige_consenso_asn_y_challenge_hw ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\chaos_asn.rs (D:/cargo-target/deep2\ci-debug\build\moev-dht/4443bc22b1a4df6e\out\chaos_asn-4443bc22b1a4df6e.exe)
+
+running 6 tests
+test chaos_asn_spoof_por_node_id ... ok
+test t8_attestation::t8_attestation_coherente ... ok
+test t8_attestation::t8_attestation_stale ... ok
+test t8_attestation::t8_attestation_spoof_detectado ... ok
+test t8_attestation::t8_attestation_tampered_y_nodeid ... ok
+test t8_attestation::t8_attestation_fuzz_100k ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running tests\iter49_security.rs (D:/cargo-target/deep2\ci-debug\build\moev-dht/71163dd7266a5b7f\out\iter49_security-71163dd7266a5b7f.exe)
+
+running 3 tests
+test closest_to_usa_distancia_xor_al_target ... ok
+test insert_attested_rechaza_perfil_con_node_id_ajeno_a_la_clave ... ok
+test attestations_futuras_se_rechazan ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pentest_sybil.rs (D:/cargo-target/deep2\ci-debug\build\moev-dht/d65e6af6f694243e\out\pentest_sybil-d65e6af6f694243e.exe)
+
+running 1 test
+test pentest_dht_sybil_admision ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\properties.rs (D:/cargo-target/deep2\ci-debug\build\moev-dht/8b3c5f4819295131\out\properties-8b3c5f4819295131.exe)
+
+running 5 tests
+test prop_bootstrap_gate ... ok
+test prop_xor_symmetry ... ok
+test prop_bucket_capacity ... ok
+test prop_closest_to ... ok
+test prop_sybil_capped_by_asn ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-ffi/dfb80332cbf7579c\out\moev_ffi-dfb80332cbf7579c.exe)
+
+running 6 tests
+test buffer::tests::buffer_corto_rechazado ... ok
+test buffer::tests::copia_y_lectura_de_ventana ... ok
+test buffer::tests::sobreescritura_y_reuso ... ok
+test cabi::tests::smoke_desde_rust ... ok
+test buffer::tests::ventana_fuera_de_rango ... ok
+test cabi::tests::contratos_c ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\bonsai_en_comite.rs (D:/cargo-target/deep2\ci-debug\build\moev-ffi/ba50f7fed4aca11d\out\bonsai_en_comite-ba50f7fed4aca11d.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\gpu_en_comite.rs (D:/cargo-target/deep2\ci-debug\build\moev-ffi/4cc06a424ce7ab2a\out\gpu_en_comite-4cc06a424ce7ab2a.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\qwen_en_comite.rs (D:/cargo-target/deep2\ci-debug\build\moev-ffi/10c96aad3829a756\out\qwen_en_comite-10c96aad3829a756.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-gateway/89d10f981b7a3f02\out\moev_gateway-89d10f981b7a3f02.exe)
+
+running 33 tests
+test auditor::tests::validate_rich_url_loopback_https_y_rechazos ... ok
+test chat_template::tests::olmo_ultimo_assistant_sin_prompt_generacion ... ok
+test chat_template::tests::parse_modos ... ok
+test chat_template::tests::olmo_multiturno_con_sistema ... ok
+test harmony::tests::harmony_finish_reinicia_estado ... ok
+test harmony::tests::harmony_channel_final_citado_en_analysis_no_filtra ... ok
+test harmony::tests::harmony_literal_lt_pipe_no_trunca ... ok
+test harmony::tests::harmony_respuesta_plana_pasa_tal_cual ... ok
+test config::iter94_config_tests::cross_registry_pubkey_conflict_rejected ... ok
+test harmony::tests::harmony_extrae_solo_final ... ok
+test harmony::tests::harmony_stream_igual_que_entero_con_cualquier_troceo ... ok
+test auditor::tests::evaluate_job_valido_tamper_y_auto_auditoria ... ok
+test harmony::tests::harmony_header_sin_message_acotado ... ok
+test harmony::tests::harmony_nested_lt_pipe_no_engulle_cierre ... ok
+test backend::tests::stream_superficie_error_json_en_http_200 ... ok
+test harmony::tests::harmony_sin_final_es_vacio ... ok
+test ratelimit::tests::sliding_window_bloquea_rafaga_2x_en_frontera ... ok
+test harmony::tests::harmony_stream_final_directo_sin_start ... ok
+test chat_template::tests::olmo_vacio_y_rol_desconocido_fallan ... ok
+test routes::tests::challenge_entry_fresh_es_inclusivo_en_el_borde_y_estricto_despues ... ok
+test ratelimit::tests::retry_after_analitico_coincide_con_primer_segundo_permitido ... ok
+test routes::tests::seen_challenges_poda_expirados_y_conserva_vigentes ... ok
+test config::iter94_config_tests::audit_slash_quorum_validation_and_toml ... ok
+test receipts::tests::merkle_tokens_soporta_mas_de_255_hojas ... ok
+test chat_template::tests::olmo_un_turno_usuario ... ok
+test receipts::tests::peticiones_identicas_mismo_segundo_no_colisionan ... ok
+test harmony::tests::parse_chat_output ... ok
+test receipts::tests::canonical_bytes_delimita_hashes_y_rechaza_hex_mayusculas ... ok
+test routes::tests::lookup_fresh_challenge_ignora_desafio_caducado_sin_podar ... ok
+test receipts::tests::receipt_ed25519_verifica_y_detecta_alteracion ... ok
+test routes::tests::receipt_audit_decision_pondera_valor_por_cu ... ok
+test backend::tests::stream_acepta_data_sin_espacio_y_estima_raw_bytes_en_harmony ... ok
+test routes::tests::stream_overloaded_503_no_fuga_hold_de_cuota ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\main.rs (D:/cargo-target/deep2\ci-debug\build\moev-gateway/39678e2e40aed2af\out\moev_gateway-39678e2e40aed2af.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\gateway_tests.rs (D:/cargo-target/deep2\ci-debug\build\moev-gateway/5ca1208a85054d85\out\gateway_tests-5ca1208a85054d85.exe)
+
+running 99 tests
+test catalogo_moe_apache2_resuelve_alias_y_ids_reales ... ok
+test catalogo_olmoe_0924_instruct_resuelve ... ok
+test audit_line_sin_secretos ... ok
+test chat_backend_olmo_rol_invalido_400 ... ok
+test config_rechaza_bind_no_loopback_sin_flag ... ok
+test config_rechaza_seccion_auth ... ok
+test config_rechaza_secretos_en_toml ... ok
+test config_parsea_chat_output_y_reasoning_effort ... ok
+test config_parsea_chat_template ... ok
+test config_rechaza_claves_desconocidas_flat_y_en_quota ... ok
+test config_default_es_loopback_8787 ... ok
+test cuota_reserva_atomica_impide_sobrepasar_saldo ... ok
+test config_rechaza_imds_y_unspecified_backend_url ... ok
+test config_rechaza_claves_compuestas_y_metadata_dns ... ok
+test config_adr023_cluster_fields_y_validacion_fail_closed ... ok
+test iter76_rol_auditor_y_config_de_certificados_fail_closed ... ok
+test auth_esquema_no_bearer_401 ... ok
+test chat_model_desconocido_404 ... ok
+test auth_key_invalida_401 ... ok
+test health_sin_auth_200 ... ok
+test cuota_agotada_429_insufficient_quota ... ok
+test content_type_ausente_devuelve_415_openai ... ok
+test iter76_rol_auditor_no_sirve_inferencia_y_lista_modelos_vacia ... ok
+test json_malformado_devuelve_sobre_openai ... ok
+test chat_backend_no_configurado_503 ... ok
+test chat_backend_modo_llama_server_usa_apply_template ... ok
+test chat_campos_openai_desconocidos_ignorados ... ok
+test chat_stream_panico_en_iterador_libera_hold ... ok
+test chat_stream_cierra_con_done ... ok
+test chat_backend_envia_stop_seed_y_usa_tokens_evaluated ... ok
+test chat_backend_harmony_stream_filtra_analysis ... ok
+test chat_backend_harmony_filtra_solo_canal_final ... ok
+test configs_de_referencia_cargan_con_esquema_estricto ... ok
+test chat_stream_sin_backend_devuelve_503 ... ok
+test chat_backend_harmony_stop_con_texto_drena_cola ... ok
+test chat_fluye_y_descuenta_cu_real ... ok
+test models_sin_auth_401 ... ok
+test models_con_auth_200_y_formato_key ... ok
+test chat_stream_include_usage_emite_chunk_final ... ok
+test chat_stream_usa_tokens_reales_menores_que_estimacion ... ok
+test message_fluye_y_reporta_saldo ... ok
+test chat_stream_devuelve_sse_valido ... ok
+test chat_y_sse_y_message_emiten_receipt_firmado_verificable ... ok
+test chat_stream_harmony_reconcilia_tokens_ocultos ... ok
+test chat_stream_raw_un_byte_no_sobrecobra ... ok
+test log_capped_rechaza_fail_closed_503 ... ok
+test chat_stream_usage_cero_cae_a_estimacion ... ok
+test rate_limit_429_y_retry_after ... ok
+test metrics_openmetrics_normaliza_rutas_y_message_rechaza_vacio ... ok
+test receipt_signer_reserve_slot_bloquea_toctou_fe01 ... ok
+test rotate_falla_en_store_conserva_key_anterior ... ok
+test rotate_invalida_la_anterior ... ok
+test peticion_sin_auth_con_cuerpo_gigante_devuelve_401_antes_de_buffer ... ok
+test cuerpo_mayor_a_2mib_devuelve_413_openai ... ok
+test chat_backend_olmo_envia_prompt_con_plantilla ... ok
+test m8b_minimo_1_mcu_rechazo_saldo_cero_y_receipt_id_invalido ... ok
+test iter79_correctness_exige_mayoria_estricta ... ok
+test iter65_hardening_tee_message_headers_imds_y_auditoria ... ok
+test privacy_tier_y_hardware_class_headers_fail_closed ... ok
+test volatile_store_no_persiste ... ok
+test message_rechaza_prompt_gigante_y_max_tokens_cero ... ok
+test validacion_rechaza_parametros_fuera_de_contrato ... ok
+test transparency_rfc6962_consistencia_y_negativos_http ... ok
+test transparency_rfc6962_checkpoint_e_inclusion ... ok
+test audit_endpoints_challenge_verdict_kind4_y_negativos ... ok
+test iter76_certificado_audc1_2_de_3_persistencia_y_negativos ... ok
+test gateway_quota_session_log_corrupto_se_rechaza ... ok
+test clave_receipts_persistente_y_receipt_en_ledger ... ok
+test receipt_se_consulta_desde_ledger_si_no_esta_en_memoria ... ok
+test cluster_header_x_cluster_id_y_kind3_en_gateway ... ok
+test test_dela_v1_colusion_rechazada ... ok
+test test_dela_v1_no_registrado_rechazado ... ok
+test test_dela_v1_auto_report_rechazado ... ok
+test test_dela_v1_firma_invalida_rechazado ... ok
+test test_dela_v1_doble_reclamo_rechazado ... ok
+test gateway_quota_persiste_tras_reinicio ... ok
+test test_colw1_conflicto_pubkey_entre_registros_rechazado ... ok
+test post_cluster_receipt_verifica_claves_rechaza_merkle_cero_y_replay ... ok
+test test_colw1_ts_futuro_no_adelanta_maduracion ... ok
+test test_dela_v1_front_running_rechazado ... ok
+test test_dela_v1_firma_valida_paga_10pct ... ok
+test iter88_recovery_audv1_sin_cols1_al_reiniciar ... ok
+test rate_limit_map_acotado ... ok
+test iter86_colateral_ganancias_slash_bounty_replay_y_poisoning ... ok
+test r28_transparencia_persistente_y_hwm_anti_rollback ... ok
+test test_quorum_slash_con_delator_verificado_paga_todo ... ok
+test test_mut_e8_enospc_entre_audv1_y_cols1_reconcilia_on_read_sin_doble_slash ... ok
+test test_colw1_no_registrado_rechazado ... ok
+test test_mut_e10_slash_quorum_configurable_3_de_5 ... ok
+test iter92_sessionlog_tamper_proof_cols1_y_rollback_falla_cerrado ... ok
+test test_colw1_retiro_sobre_saldo_o_no_maduro_rechazado ... ok
+test test_colw1_retiro_congelado_por_desafio_rechazado ... ok
+test test_colw1_doble_retiro_y_firma_invalida_rechazados ... ok
+test test_colw1_retiro_ganancias_maduras_y_bounty_ok ... ok
+test iter77b_liquidacion_doble_entrada_get_certificado_y_etag ... ok
+test iter77_loop_auditor_2_auditores_auto_certifica_y_work_vacio ... ok
+test iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read ... ok
+test iter79_recovery_aucc1_sin_aupc1_al_reiniciar ... ok
+test iter79_correctness_e2e_3_de_5_certifica_paga_y_negativos ... ok
+
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-net/dbe8c9b392cdeb6a\out\moev_net-dbe8c9b392cdeb6a.exe)
+
+running 2 tests
+test frame::tests::rechaza_varint_oom_y_overlong ... ok
+test quic_config::tests::cert_ed25519_roundtrip_y_detecta_mutacion ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\moev-handoff.rs (D:/cargo-target/deep2\ci-debug\build\moev-net/d207670099f4b3c3\out\moev_handoff-d207670099f4b3c3.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\moev-proc.rs (D:/cargo-target/deep2\ci-debug\build\moev-net/24adf252ca82a018\out\moev_proc-24adf252ca82a018.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pentest_net.rs (D:/cargo-target/deep2\ci-debug\build\moev-net/6e5ea1ee49269630\out\pentest_net-6e5ea1ee49269630.exe)
+
+running 2 tests
+test pentest_protobuf_truncation_y_desconocidos ... ok
+test fuzz_decode_strict_1e6 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests\properties.rs (D:/cargo-target/deep2\ci-debug\build\moev-net/ab5f15ba73001da8\out\properties-ab5f15ba73001da8.exe)
+
+running 3 tests
+test prop_profile_policies ... ok
+test prop_hostile_decode ... ok
+test prop_plan_roundtrip ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\quic_mtls_loopback.rs (D:/cargo-target/deep2\ci-debug\build\moev-net/5125f2b77e2850b5\out\quic_mtls_loopback-5125f2b77e2850b5.exe)
+
+running 1 test
+test quic_mtls_acepta_allowlist_y_rechaza_par_no_autorizado_y_frame_gigante ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\red_multiproceso.rs (D:/cargo-target/deep2\ci-debug\build\moev-net/8fe8e4abcf0fca16\out\red_multiproceso-8fe8e4abcf0fca16.exe)
+
+running 1 test
+test pipeline_cuatro_procesos_por_red ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-node/d7166247089cf56a\out\moev_node-d7166247089cf56a.exe)
+
+running 4 tests
+test placement_cli::tests::parse_ok_y_desconocida ... ok
+test placement_cli::tests::parse_requiere_model ... ok
+test placement_cli::tests::run_falla_cerrado_si_no_existe ... ok
+test daemon::relay_task::tests::chunks_invalidos_no_expulsan_ventanas_legitimas ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src\main.rs (D:/cargo-target/deep2\ci-debug\build\moev-node/a7a37c2db12e358d\out\moev-a7a37c2db12e358d.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\moev-rpc-shim.rs (D:/cargo-target/deep2\ci-debug\build\moev-node/4f673ea4343f0aea\out\moev_rpc_shim-4f673ea4343f0aea.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\daemon_quic_loopback.rs (D:/cargo-target/deep2\ci-debug\build\moev-node/b92ace49d4446a1c\out\daemon_quic_loopback-b92ace49d4446a1c.exe)
+
+running 1 test
+test daemon_cuatro_nodos_quic_mtls_commit_dht_relay_y_ledger ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-prefill/4b97de7bb236f7e7\out\moev_prefill-4b97de7bb236f7e7.exe)
+
+running 30 tests
+test adaptive::tests::mut_l2_cuatro_alpha_leviathan_pasa_y_lineal_falla ... ok
+test adaptive::tests::scheduler_usa_b_adaptativo_en_latencia_y_kmax ... ok
+test executor::tests::kv_decode_rechaza_overflow_y_bytes_sobrantes ... ok
+test adaptive::tests::tracker_converge_y_b_sigue_la_formula ... ok
+test executor::tests::prima_schedule_suma_exacta_de_capas ... ok
+test executor::tests::try_accumulate_rechaza_dimensiones_incompatibles ... ok
+test multicall::tests::mcp_modelo_de_coste_h2_h4_h5_h6_h7 ... ok
+test adaptive::tests::mut_l2_robusto_en_32_semillas_media_bajo_10_por_ciento ... ok
+test multicall::tests::mcp_politica_mayoria_estricta_y_votos ... ok
+test placement::tests::plan_24gb_cabe_todo_en_vram ... ok
+test placement::tests::ple_bytes_por_token_q8_y_bf16 ... ok
+test multicall::tests::mcp_merkle_apertura_y_manipulacion ... ok
+test overlap::tests::overlap_rejects_zero_chunks_or_zero_workers ... ok
+test placement::tests::cost_inputs_qwen4_recalibrado_reproduce_ttft_medido ... ok
+test placement::tests::cost_inputs_y_estimacion_12gb_vs_24gb ... ok
+test placement::tests::plan_12gb_offload_expertos_a_ram_y_cache ... ok
+test placement::tests::plan_rechaza_shard_ausente_ple_ausente_y_vram_corta ... ok
+test multicall::tests::mcp_seleccion_determinista_unica_y_sensible ... ok
+test multicall::tests::mcp_toploc_detecta_activacion_alterada ... ok
+test overlap::tests::overlap_model_matches_131k_32chunks_predictions ... ok
+test placement::tests::plan_cpu_only_y_args_cmoe ... ok
+test placement::tests::plan_detecta_manipulacion_al_verificar ... ok
+test placement::tests::summarize_clasifica_tensores_y_detecta_split ... ok
+test gguf::tests::gguf_lee_shard_ple_secundario_sin_arquitectura ... ok
+test gguf::tests::gguf_v3_lee_metadatos_tensores_y_tamanos ... ok
+test executor::tests::ring_tcp_con_int8_acota_error ... ok
+test gguf::tests::gguf_rechaza_magia_version_y_tipo_desconocido ... ok
+test multicall::tests::mcp_ring_recheck_real_detecta_bloque_alterado ... ok
+test executor::tests::ring_tcp_coincide_con_atencion_monolitica_causal_y_no_causal ... ok
+test overlap::tests::overlap_executor_reduces_wall_clock_ttft_and_preserves_merkle_root ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running unittests src\bin\bench-prefill.rs (D:/cargo-target/deep2\ci-debug\build\moev-prefill/e298b8fd92a7b551\out\bench_prefill-e298b8fd92a7b551.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\prefill_properties.rs (D:/cargo-target/deep2\ci-debug\build\moev-prefill/c9ac34df4e5eebea\out\prefill_properties-c9ac34df4e5eebea.exe)
+
+running 15 tests
+test chunk_errores_validos ... ok
+test flops_formulas_estandar ... ok
+test kv_blob_corrupto_da_error ... ok
+test kv_tamanos_exactos_y_monotonos ... ok
+test kv_roundtrip_int8_error_acotado ... ok
+test sched_asigna_todos_los_chunks ... ok
+test sim_pool_vacio_da_error ... ok
+test sim_mas_ancho_de_banda_ttft_no_crece ... ok
+test ring_acotado_y_monotono ... ok
+test sim_determinista_con_semilla_fija ... ok
+test sim_participacion_y_mix_correctos ... ok
+test kv_roundtrip_splitzip4_error_acotado ... ok
+test prop_transfer_paralela_menor_o_igual_que_serie ... ok
+test prop_chunks_suman_y_acotan ... ok
+test prop_sim_ttft_componentes_ordenados ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\ci-debug\build\moev-relay/2ed600b81e06ca01\out\moev_relay-2ed600b81e06ca01.exe)
+
+running 5 tests
+test tests::chunk_grande_rechazado ... ok
+test tests::attestation_detecta_mutacion ... ok
+test tests::sliding_window_rfc6479_admite_reorden_y_bloquea_replay ... ok
+test tests::accept_with_limit_bloqueante_cuenta_aceptadas_y_rechazadas ... ok
+test tests::accept_with_limit_idle_no_bloquea_sin_cliente_y_corta_en_limite ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests\pentest_relay.rs (D:/cargo-target/deep2\ci-debug\build\moev-relay/9556d019c8b0ddd0\out\pentest_relay-9556d019c8b0ddd0.exe)
+
+running 6 tests
+test chaos_chunk_timeout_reasignacion ... ok
+test pentest_relay_kv_corruption_resolicitud ... ok
+test pentest_relay_replay_guard ... ok
+test chaos_kv_corruption_resolicitud_relog ... ok
+test chaos_handshake_flood_100 ... ok
+test pentest_relay_resource_exhaustion ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.84s
+
+     Running tests\pipeline_integracion.rs (D:/cargo-target/deep2\ci-debug\build\moev-relay/67bee1b67d315554\out\pipeline_integracion-67bee1b67d315554.exe)
+
+running 1 test
+test pipeline_integracion_end_to_end ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\pipeline_l1.rs (D:/cargo-target/deep2\ci-debug\build\moev-relay/c29783da5a48772b\out\pipeline_l1-c29783da5a48772b.exe)
+
+running 1 test
+test pipeline_nivel1_relay_entre_dos_nodos_linux ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests moev_agent
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_consensus
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_dht
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_ffi
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_gateway
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_net
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_node
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_prefill
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_relay
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- cargo test --locked --release -p moev-core -p moev-prefill -p moev-gateway ---
+   Compiling moev-prefill v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-prefill)
+   Compiling moev-core v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-core)
+   Compiling moev-gateway v0.1.0 (C:\Users\FoRJa\Downloads\MoEV_Motor_inferencia_Distribuida\v2-stage\moev\crates\moev-gateway)
+    Finished `release` profile [optimized] target(s) in 2m 20s
+     Running unittests src\lib.rs (D:/cargo-target/deep2\release\build\moev-core/5a124884487c7dc0\out\moev_core-5a124884487c7dc0.exe)
+
+running 111 tests
+test audit::tests::auch1_desafio_persistido_roundtrip_estricto_y_borde ... ok
+test audit::tests::select_disjoint_auditors_exige_disjuncion_y_homogeneidad ... ok
+test committee::tests::committee_rejects_mixed_cpu_gpu_roster_58d ... ok
+test audit::tests::slashing_conservacion_gracia_s31_ventana_24h_y_audv1 ... ok
+test credit::tests::ewma_sube_lento_baja_rapido ... ok
+test committee::tests::committee_rejects_duplicate_node_ids_and_k_zero ... ok
+test committee::tests::single_node_and_default_cpu_backwards_compat ... ok
+test credit::tests::liquidacion_auditoria_doble_entrada_tope_sin_deuda_y_replay_aupa1 ... ok
+test audit::tests::certificado_audc1_agrega_validos_y_rechaza_ataques ... ok
+test credit::tests::sub_mcu_accumulator_y_cuota_altruista ... ok
+test credit::collateral_record_tests::collateral_slash_record_roundtrip_replay_y_estricto ... ok
+test credit::tests::test_resource_hour_zero_rho_and_overflow_safe ... ok
+test credit::correctness_tests::liquidacion_correctness_doble_entrada_tope_y_aupc1 ... ok
+test cluster::tests::test_clcr1_overflow_and_pinned_worker_keys_rejected ... ok
+test credit::tests::test_single_node_penalty_vs_cluster ... ok
+test cluster::tests::test_cluster_receipt_tampering ... ok
+test cluster::tests::test_cluster_credit_record_rejects_inflation_and_trailing_bytes ... ok
+test credit::collateral_record_tests::colw1_roundtrip_retiro_conservacion_y_replay ... ok
+test drand::tests::drnd1_codec_roundtrip_y_rechaza_basura ... ok
+test int8::tests::argmax_estable_primer_maximo ... ok
+test correctness::tests::correctness_aucc1_umbral_firmas_y_codec_estricto ... ok
+test cluster::tests::test_shard_v2_shrd2_y_cuatro_huecos_cluster_cerrados ... ok
+test int8::tests::roundtrip_con_escala_declarada ... ok
+test committee::tests::committee_for_class_selects_homogeneous_gpu_or_cpu ... ok
+test merkle::tests::hoja_grande_rechazada_en_verificacion ... ok
+test credit::tests::pago_auditoria_fraccion_del_cu_auditado_y_tope_en_fondo ... ok
+test merkle::tests::rfc6962_separacion_dominio_bloquea_segunda_preimagen_y_valida_n_leaves ... ok
+test credit::tests::test_cluster_cu_balance ... ok
+test credit::tests::test_cluster_cu_distribution_proportional ... ok
+test credit::tests::test_cluster_rechaza_node_id_duplicado_y_ewma_fc14 ... ok
+test cluster::tests::test_cluster_cu_distribution_16_nodes_scaled_bonus ... ok
+test credit::tests::test_resource_hour_prefill_breakeven ... ok
+test credit::collateral_tests::earnings_collateral_lotes_ventana_slash_y_conservacion ... ok
+test mock_qwen4::tests::zipf_sin_reemplazo ... ok
+test cluster::tests::test_cluster_cu_distribution_8_nodes ... ok
+test credit::tests::cu_conversion_exacta_seccion_8_1 ... ok
+test credit::tests::ewma_hl_cero_no_cuelga ... ok
+test int8::tests::escala_invalida_rechazada ... ok
+test credit::tests::credit_entry_firma_y_contra_inflado ... ok
+test credit::tests::gpu_t4_mixed_cluster_conservation_and_cpu_untouched ... ok
+test int8::tests::saturacion_a_127 ... ok
+test audit::tests::oim_colateral_bounty_y_muestreo_estratificado ... ok
+test cluster::tests::test_cluster_receipt_verify ... ok
+test credit::tests::gpu_t4_prefill_decode_parity_1_to_1_and_no_unmeasured_classes ... ok
+test audit::tests::dela_v1_roundtrip_elegibilidad_y_falsacion ... ok
+test credit::tests::score_y_seleccion_determinista_anti_riqueza ... ok
+test placement::tests::coste_rechaza_perfil_o_expertos_incoherentes ... ok
+test merkle::tests::vacio_rechazado ... ok
+test mock_qwen4::tests::dimensiones_y_rng_deterministas ... ok
+test audit::tests::sampling_policy_multiplicadores_s15_y_curva_deteccion ... ok
+test credit::tests::contribution_policy_ocioso_por_defecto_opt_in_y_salida ... ok
+test placement::tests::plan1_invariantes_y_firma_ed25519 ... ok
+test planner::tests::degraded_mode_nunca_falla_y_plan_es_disjunto ... ok
+test merkle::tests::inclusion_exclusion_y_promocion ... ok
+test credit::tests::test_cluster_extreme_tee_bonus_cap ... ok
+test placement::tests::perfil_por_arquitectura_qwen4_vs_iter81 ... ok
+test placement::tests::coste_iter81_plan_a_23_59_s_y_plan_b_1_25_s ... ok
+test receipt::tests::decode_longitud_incorrecta ... ok
+test placement::tests::coste_qwen4_iter82_24g_y_12g_reproducen_medicion_real ... ok
+test int8::tests::prop_roundtrip ... ok
+test privacy::tests::tier_a_es_fail_closed_sin_tee_real ... ok
+test credit::tests::test_resource_hour_decode_breakeven ... ok
+test privacy::tests::tier_b_rota_cada_50_rondas_y_no_filtra_prompt ... ok
+test placement::tests::plan1_roundtrip_y_hash_estable ... ok
+test receipt::tests::firma_y_cadena ... ok
+test replica::tests::ruta_al_nodo_menos_cargado ... ok
+test planner::tests::tablas_2_11_12_y_14_reproducidas ... ok
+test receipt::tests::layout_y_roundtrip ... ok
+test cluster::tests::test_single_node_cluster_still_works ... ok
+test replica::tests::release_libera_cola ... ok
+test replica::tests::umbral_20pct_replica_solo_al_hotspot ... ok
+test rotation::epoch_seq::tests::epochs_independientes ... ok
+test replica::tests::ventana_deslizante_cuenta_exacta ... ok
+test rotation::epoch_seq::tests::replay_no_muta_estado ... ok
+test rotation::erasure::tests::campo_gf28_completo ... ok
+test role::tests::roles_duales_capacidades_y_parseo_estricto ... ok
+test rotation::epoch_seq::tests::orden_monotono_y_huecos ... ok
+test cluster::tests::test_coordinator_bonus_capped ... ok
+test rotation::erasure::tests::errores_de_uso ... ok
+test rotation::erasure::tests::rs_6_4_mds_exhaustivo ... ok
+test rotation::fair::tests::rechaza_pesos_vacios_y_quantum_cero ... ok
+test rotation::erasure::tests::rs_30_10_sobrevive_20_perdidas ... ok
+test rotation::fair::tests::cap_y_transitorio_desde_activacion ... ok
+test rotation::fair::tests::saturacion_reparto_exacto_y_cota_2q ... ok
+test rotation::mbb::tests::plan_rechaza_b_no_sostenible_frontera_iter35 ... ok
+test drand::tests::drand_quicknet_round1_verifica_bls12_381_rfc9380 ... ok
+test rotation::mbb::tests::plan_rechaza_capacidad_y_ventana_insuficientes ... ok
+test rotation::mbb::tests::plan_referencia_matematica ... ok
+test rotation::mbb::tests::xorshift_determinista ... ok
+test rotation::two_choices::tests::rechaza_bins_cero_y_d_cero ... ok
+test rotation::erasure::tests::rs_20_12_sobrevive_8_perdidas ... ok
+test rotation::two_choices::tests::jerarquico_2_niveles_domina_al_plano ... ok
+test toploc::tests::toploc_rechaza_duplicados_y_salto_4x_con_exp_delta_1_y_normaliza_cero_negativo ... ok
+test merkle::tests::prop_proofs ... ok
+test toploc::tests::toploc_tolera_deriva_fp_menor_y_rechaza_modelo_distinto ... ok
+test transparency::tests::arbol_vacio_y_separacion_dominio ... ok
+test transparency::tests::checkpoint_firmado_verifica_estricto ... ok
+test replica::tests::rebalance_determinista ... ok
+test toploc::tests::toploc_poly_tplc1_roundtrip_qwen_dim_y_verificacion_horner ... ok
+test transparency::tests::consistencia_exhaustiva_y_negativos ... ok
+test storage::tests::crc_y_truncado ... ok
+test transparency::tests::inclusion_exhaustiva_y_negativos ... ok
+test storage::tests::append_frame_unico_layout_y_reapertura ... ok
+test storage::tests::create_append_open_roundtrip ... ok
+test storage::tests::open_recover_trunca_solo_cola_parcial ... ok
+test storage::tests::test_sessionlog_firma_valida_ok ... ok
+test storage::tests::test_sessionlog_rollback_falla ... ok
+test storage::tests::test_sessionlog_merkle_chain_falla ... ok
+test rotation::two_choices::tests::d2_maxima_doble_logaritmica_y_contraste_d1 ... ok
+test storage::tests::test_sessionlog_merkle_chain_ok ... ok
+test storage::tests::test_sessionlog_modificar_registro_falla ... ok
+
+test result: ok. 111 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests\chaos_iter11.rs (D:/cargo-target/deep2\release\build\moev-core/6917738eda566eb3\out\chaos_iter11-6917738eda566eb3.exe)
+
+running 3 tests
+test chaos_receipt_replay_cross_session ... ok
+test chaos_anchor_root_mismatch ... ok
+test chaos_receipt_sig_malleability ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\handoff_in_process.rs (D:/cargo-target/deep2\release\build\moev-core/8bf3c7495ceab953\out\handoff_in_process-8bf3c7495ceab953.exe)
+
+running 1 test
+test handoff_in_process_7_mensajes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\iss7_adaptive_replica.rs (D:/cargo-target/deep2\release\build\moev-core/6acb4c8bd112a740\out\iss7_adaptive_replica-6acb4c8bd112a740.exe)
+
+running 1 test
+test throughput_baseline_vs_replica_adaptiva ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests\iter33_dolores_cierre.rs (D:/cargo-target/deep2\release\build\moev-core/49424c05ba0ea4fc\out\iter33_dolores_cierre-49424c05ba0ea4fc.exe)
+
+running 6 tests
+test dolor3_wdrr_on_off_heterogeneo ... ok
+test dolor4_rs_cap_por_dominio_cota_r ... ok
+test dolor1b_mbb_pico_cola_lineal_en_deficit ... ok
+test dolor1_bbm_ley_del_buffer ... ok
+test dolor2_t_verif_medida_y_guard ... ok
+test dolor5_ledger_loopback_dos_endpoints ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running tests\mock_qwen4_hotspots.rs (D:/cargo-target/deep2\release\build\moev-core/2a595d73b406990f\out\mock_qwen4_hotspots-2a595d73b406990f.exe)
+
+running 2 tests
+test distribucion_zipf_sana ... ok
+test enrutamiento_realista_y_replica ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests\mock_qwen4_routing.rs (D:/cargo-target/deep2\release\build\moev-core/43497124c8cd1b43\out\mock_qwen4_routing-43497124c8cd1b43.exe)
+
+running 4 tests
+test enrutamiento_por_capa_estimacion ... ok
+test dimensiones_y_tamanos_de_mensaje ... ok
+test coste_serializacion ... ok
+test latencia_y_throughput_rtt_20_50_100 ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.13s
+
+     Running tests\pentest_receipts.rs (D:/cargo-target/deep2\release\build\moev-core/0b24e08c60331347\out\pentest_receipts-0b24e08c60331347.exe)
+
+running 1 test
+test pentest_receipts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\properties.rs (D:/cargo-target/deep2\release\build\moev-core/67a56e9c92e15543\out\properties-67a56e9c92e15543.exe)
+
+running 13 tests
+test prop_quant_argmax ... ok
+test prop_quant_roundtrip ... ok
+test prop_merkle_tamper ... ok
+test prop_merkle_inclusion ... ok
+test prop_merkle_forged_proof ... ok
+test prop_merkle_exclusion ... ok
+test prop_receipt_cross_check ... ok
+test prop_receipt_bad_signature ... ok
+test prop_adversarial_regressions ... ok
+test prop_receipt_chain_and_tamper ... ok
+test prop_committee_detects_invalid_receipt ... ok
+test prop_anchor_detects_truncation ... ok
+test prop_committee_session ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+
+     Running tests\real_model.rs (D:/cargo-target/deep2\release\build\moev-core/6a8f0a60bff69085\out\real_model-6a8f0a60bff69085.exe)
+
+running 1 test
+test modelo_real_bit_a_bit_en_comite ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\rotation_adversarial.rs (D:/cargo-target/deep2\release\build\moev-core/e74ac8cde3592116\out\rotation_adversarial-e74ac8cde3592116.exe)
+
+running 3 tests
+test erasure_code_bounds ... ok
+test plan_referencia_rechaza_mu_b_insuficiente_post_ventana ... ok
+test mbb_handoff_new_panics_con_plan_invalido ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\rotation_cierre_iss8.rs (D:/cargo-target/deep2\release\build\moev-core/86ea5ff50f42d178\out\rotation_cierre_iss8-86ea5ff50f42d178.exe)
+
+running 4 tests
+test criterio_a_wdrr_cota_2q_en_saturacion ... ok
+test criterio_d_rs_20_12_reconstruye_con_8_perdidas ... ok
+test criterio_b_two_choices_maximo_ln_ln_n ... ok
+test criterio_c_replay_duplicado_no_muta_ledger ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests\rotation_iss8b_mbb.rs (D:/cargo-target/deep2\release\build\moev-core/7b7952228dad28a2\out\rotation_iss8b_mbb-7b7952228dad28a2.exe)
+
+running 4 tests
+test criterio_c_ventana_minima_y_rechazo_de_planes_insuficientes ... ok
+test criterio_b_secuencia_sin_hueco_y_duplicados_inocuos ... ok
+test criterio_d_pico_de_cola_acotado_drift_no_positivo ... ok
+test criterio_a_mbb_cero_perdidas_y_bbm_pierde_lambda_h ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\release\build\moev-gateway/e25c108ef7ebae33\out\moev_gateway-e25c108ef7ebae33.exe)
+
+running 33 tests
+test auditor::tests::validate_rich_url_loopback_https_y_rechazos ... ok
+test chat_template::tests::olmo_ultimo_assistant_sin_prompt_generacion ... ok
+test chat_template::tests::olmo_multiturno_con_sistema ... ok
+test backend::tests::stream_superficie_error_json_en_http_200 ... ok
+test backend::tests::stream_acepta_data_sin_espacio_y_estima_raw_bytes_en_harmony ... ok
+test harmony::tests::harmony_respuesta_plana_pasa_tal_cual ... ok
+test harmony::tests::harmony_header_sin_message_acotado ... ok
+test chat_template::tests::parse_modos ... ok
+test ratelimit::tests::retry_after_analitico_coincide_con_primer_segundo_permitido ... ok
+test ratelimit::tests::sliding_window_bloquea_rafaga_2x_en_frontera ... ok
+test harmony::tests::harmony_channel_final_citado_en_analysis_no_filtra ... ok
+test harmony::tests::harmony_extrae_solo_final ... ok
+test routes::tests::challenge_entry_fresh_es_inclusivo_en_el_borde_y_estricto_despues ... ok
+test auditor::tests::evaluate_job_valido_tamper_y_auto_auditoria ... ok
+test chat_template::tests::olmo_un_turno_usuario ... ok
+test receipts::tests::receipt_ed25519_verifica_y_detecta_alteracion ... ok
+test chat_template::tests::olmo_vacio_y_rol_desconocido_fallan ... ok
+test harmony::tests::harmony_sin_final_es_vacio ... ok
+test harmony::tests::harmony_stream_final_directo_sin_start ... ok
+test harmony::tests::harmony_stream_igual_que_entero_con_cualquier_troceo ... ok
+test config::iter94_config_tests::cross_registry_pubkey_conflict_rejected ... ok
+test harmony::tests::harmony_finish_reinicia_estado ... ok
+test receipts::tests::peticiones_identicas_mismo_segundo_no_colisionan ... ok
+test routes::tests::lookup_fresh_challenge_ignora_desafio_caducado_sin_podar ... ok
+test receipts::tests::merkle_tokens_soporta_mas_de_255_hojas ... ok
+test routes::tests::receipt_audit_decision_pondera_valor_por_cu ... ok
+test routes::tests::seen_challenges_poda_expirados_y_conserva_vigentes ... ok
+test config::iter94_config_tests::audit_slash_quorum_validation_and_toml ... ok
+test harmony::tests::harmony_nested_lt_pipe_no_engulle_cierre ... ok
+test harmony::tests::parse_chat_output ... ok
+test harmony::tests::harmony_literal_lt_pipe_no_trunca ... ok
+test routes::tests::stream_overloaded_503_no_fuga_hold_de_cuota ... ok
+test receipts::tests::canonical_bytes_delimita_hashes_y_rechaza_hex_mayusculas ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\main.rs (D:/cargo-target/deep2\release\build\moev-gateway/aaf681edf79c60c4\out\moev_gateway-aaf681edf79c60c4.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\gateway_tests.rs (D:/cargo-target/deep2\release\build\moev-gateway/2cc4effc32759f24\out\gateway_tests-2cc4effc32759f24.exe)
+
+running 99 tests
+test catalogo_moe_apache2_resuelve_alias_y_ids_reales ... ok
+test audit_line_sin_secretos ... ok
+test catalogo_olmoe_0924_instruct_resuelve ... ok
+test chat_backend_olmo_rol_invalido_400 ... ok
+test config_parsea_chat_template ... ok
+test config_parsea_chat_output_y_reasoning_effort ... ok
+test config_adr023_cluster_fields_y_validacion_fail_closed ... ok
+test config_rechaza_imds_y_unspecified_backend_url ... ok
+test config_rechaza_claves_desconocidas_flat_y_en_quota ... ok
+test config_rechaza_claves_compuestas_y_metadata_dns ... ok
+test config_rechaza_bind_no_loopback_sin_flag ... ok
+test config_rechaza_secretos_en_toml ... ok
+test config_rechaza_seccion_auth ... ok
+test cuota_reserva_atomica_impide_sobrepasar_saldo ... ok
+test chat_backend_harmony_stop_con_texto_drena_cola ... ok
+test auth_key_invalida_401 ... ok
+test config_default_es_loopback_8787 ... ok
+test auth_esquema_no_bearer_401 ... ok
+test chat_model_desconocido_404 ... ok
+test iter76_rol_auditor_y_config_de_certificados_fail_closed ... ok
+test content_type_ausente_devuelve_415_openai ... ok
+test configs_de_referencia_cargan_con_esquema_estricto ... ok
+test chat_backend_modo_llama_server_usa_apply_template ... ok
+test chat_stream_sin_backend_devuelve_503 ... ok
+test chat_backend_harmony_filtra_solo_canal_final ... ok
+test iter76_rol_auditor_no_sirve_inferencia_y_lista_modelos_vacia ... ok
+test cuota_agotada_429_insufficient_quota ... ok
+test health_sin_auth_200 ... ok
+test chat_fluye_y_descuenta_cu_real ... ok
+test chat_backend_no_configurado_503 ... ok
+test chat_backend_envia_stop_seed_y_usa_tokens_evaluated ... ok
+test chat_backend_harmony_stream_filtra_analysis ... ok
+test chat_stream_panico_en_iterador_libera_hold ... ok
+test chat_stream_usa_tokens_reales_menores_que_estimacion ... ok
+test chat_campos_openai_desconocidos_ignorados ... ok
+test json_malformado_devuelve_sobre_openai ... ok
+test chat_stream_cierra_con_done ... ok
+test chat_stream_raw_un_byte_no_sobrecobra ... ok
+test chat_stream_include_usage_emite_chunk_final ... ok
+test chat_stream_devuelve_sse_valido ... ok
+test chat_stream_harmony_reconcilia_tokens_ocultos ... ok
+test chat_stream_usage_cero_cae_a_estimacion ... ok
+test chat_backend_olmo_envia_prompt_con_plantilla ... ok
+test rotate_falla_en_store_conserva_key_anterior ... ok
+test models_con_auth_200_y_formato_key ... ok
+test receipt_signer_reserve_slot_bloquea_toctou_fe01 ... ok
+test rotate_invalida_la_anterior ... ok
+test log_capped_rechaza_fail_closed_503 ... ok
+test cuerpo_mayor_a_2mib_devuelve_413_openai ... ok
+test models_sin_auth_401 ... ok
+test iter79_correctness_exige_mayoria_estricta ... ok
+test iter65_hardening_tee_message_headers_imds_y_auditoria ... ok
+test message_fluye_y_reporta_saldo ... ok
+test chat_y_sse_y_message_emiten_receipt_firmado_verificable ... ok
+test metrics_openmetrics_normaliza_rutas_y_message_rechaza_vacio ... ok
+test peticion_sin_auth_con_cuerpo_gigante_devuelve_401_antes_de_buffer ... ok
+test rate_limit_429_y_retry_after ... ok
+test privacy_tier_y_hardware_class_headers_fail_closed ... ok
+test m8b_minimo_1_mcu_rechazo_saldo_cero_y_receipt_id_invalido ... ok
+test volatile_store_no_persiste ... ok
+test message_rechaza_prompt_gigante_y_max_tokens_cero ... ok
+test validacion_rechaza_parametros_fuera_de_contrato ... ok
+test transparency_rfc6962_checkpoint_e_inclusion ... ok
+test transparency_rfc6962_consistencia_y_negativos_http ... ok
+test audit_endpoints_challenge_verdict_kind4_y_negativos ... ok
+test gateway_quota_session_log_corrupto_se_rechaza ... ok
+test iter76_certificado_audc1_2_de_3_persistencia_y_negativos ... ok
+test clave_receipts_persistente_y_receipt_en_ledger ... ok
+test cluster_header_x_cluster_id_y_kind3_en_gateway ... ok
+test receipt_se_consulta_desde_ledger_si_no_esta_en_memoria ... ok
+test test_dela_v1_colusion_rechazada ... ok
+test test_dela_v1_auto_report_rechazado ... ok
+test test_dela_v1_firma_invalida_rechazado ... ok
+test test_dela_v1_no_registrado_rechazado ... ok
+test gateway_quota_persiste_tras_reinicio ... ok
+test test_dela_v1_doble_reclamo_rechazado ... ok
+test test_colw1_conflicto_pubkey_entre_registros_rechazado ... ok
+test post_cluster_receipt_verifica_claves_rechaza_merkle_cero_y_replay ... ok
+test test_dela_v1_firma_valida_paga_10pct ... ok
+test test_dela_v1_front_running_rechazado ... ok
+test test_colw1_ts_futuro_no_adelanta_maduracion ... ok
+test iter88_recovery_audv1_sin_cols1_al_reiniciar ... ok
+test iter86_colateral_ganancias_slash_bounty_replay_y_poisoning ... ok
+test iter79_recovery_aucc1_sin_aupc1_al_reiniciar ... ok
+test test_quorum_slash_con_delator_verificado_paga_todo ... ok
+test rate_limit_map_acotado ... ok
+test r28_transparencia_persistente_y_hwm_anti_rollback ... ok
+test test_mut_e8_enospc_entre_audv1_y_cols1_reconcilia_on_read_sin_doble_slash ... ok
+test test_mut_e10_slash_quorum_configurable_3_de_5 ... ok
+test test_colw1_retiro_congelado_por_desafio_rechazado ... ok
+test test_colw1_no_registrado_rechazado ... ok
+test test_colw1_retiro_sobre_saldo_o_no_maduro_rechazado ... ok
+test iter92_sessionlog_tamper_proof_cols1_y_rollback_falla_cerrado ... ok
+test test_colw1_doble_retiro_y_firma_invalida_rechazados ... ok
+test test_colw1_retiro_ganancias_maduras_y_bounty_ok ... ok
+test iter77b_liquidacion_doble_entrada_get_certificado_y_etag ... ok
+test iter79_correctness_e2e_3_de_5_certifica_paga_y_negativos ... ok
+test iter77_loop_auditor_2_auditores_auto_certifica_y_work_vacio ... ok
+test iter78_recovery_audc1_sin_aupa1_al_reiniciar_y_on_read ... ok
+
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.19s
+
+     Running unittests src\lib.rs (D:/cargo-target/deep2\release\build\moev-prefill/08212da3ac9afdee\out\moev_prefill-08212da3ac9afdee.exe)
+
+running 30 tests
+test adaptive::tests::mut_l2_cuatro_alpha_leviathan_pasa_y_lineal_falla ... ok
+test executor::tests::kv_decode_rechaza_overflow_y_bytes_sobrantes ... ok
+test executor::tests::prima_schedule_suma_exacta_de_capas ... ok
+test adaptive::tests::scheduler_usa_b_adaptativo_en_latencia_y_kmax ... ok
+test adaptive::tests::tracker_converge_y_b_sigue_la_formula ... ok
+test executor::tests::try_accumulate_rechaza_dimensiones_incompatibles ... ok
+test adaptive::tests::mut_l2_robusto_en_32_semillas_media_bajo_10_por_ciento ... ok
+test placement::tests::cost_inputs_qwen4_recalibrado_reproduce_ttft_medido ... ok
+test placement::tests::cost_inputs_y_estimacion_12gb_vs_24gb ... ok
+test multicall::tests::mcp_modelo_de_coste_h2_h4_h5_h6_h7 ... ok
+test multicall::tests::mcp_politica_mayoria_estricta_y_votos ... ok
+test multicall::tests::mcp_seleccion_determinista_unica_y_sensible ... ok
+test multicall::tests::mcp_toploc_detecta_activacion_alterada ... ok
+test overlap::tests::overlap_model_matches_131k_32chunks_predictions ... ok
+test overlap::tests::overlap_rejects_zero_chunks_or_zero_workers ... ok
+test placement::tests::plan_12gb_offload_expertos_a_ram_y_cache ... ok
+test placement::tests::plan_24gb_cabe_todo_en_vram ... ok
+test placement::tests::plan_cpu_only_y_args_cmoe ... ok
+test placement::tests::plan_detecta_manipulacion_al_verificar ... ok
+test placement::tests::plan_rechaza_shard_ausente_ple_ausente_y_vram_corta ... ok
+test multicall::tests::mcp_merkle_apertura_y_manipulacion ... ok
+test placement::tests::ple_bytes_por_token_q8_y_bf16 ... ok
+test placement::tests::summarize_clasifica_tensores_y_detecta_split ... ok
+test gguf::tests::gguf_lee_shard_ple_secundario_sin_arquitectura ... ok
+test gguf::tests::gguf_v3_lee_metadatos_tensores_y_tamanos ... ok
+test executor::tests::ring_tcp_con_int8_acota_error ... ok
+test gguf::tests::gguf_rechaza_magia_version_y_tipo_desconocido ... ok
+test multicall::tests::mcp_ring_recheck_real_detecta_bloque_alterado ... ok
+test executor::tests::ring_tcp_coincide_con_atencion_monolitica_causal_y_no_causal ... ok
+test overlap::tests::overlap_executor_reduces_wall_clock_ttft_and_preserves_merkle_root ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running unittests src\bin\bench-prefill.rs (D:/cargo-target/deep2\release\build\moev-prefill/beb96cf3d37abef1\out\bench_prefill-beb96cf3d37abef1.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\prefill_properties.rs (D:/cargo-target/deep2\release\build\moev-prefill/37ecd37c5ebea6f5\out\prefill_properties-37ecd37c5ebea6f5.exe)
+
+running 15 tests
+test chunk_errores_validos ... ok
+test flops_formulas_estandar ... ok
+test kv_tamanos_exactos_y_monotonos ... ok
+test kv_roundtrip_int8_error_acotado ... ok
+test kv_blob_corrupto_da_error ... ok
+test sched_asigna_todos_los_chunks ... ok
+test kv_roundtrip_splitzip4_error_acotado ... ok
+test ring_acotado_y_monotono ... ok
+test sim_mas_ancho_de_banda_ttft_no_crece ... ok
+test sim_participacion_y_mix_correctos ... ok
+test sim_pool_vacio_da_error ... ok
+test sim_determinista_con_semilla_fija ... ok
+test prop_transfer_paralela_menor_o_igual_que_serie ... ok
+test prop_sim_ttft_componentes_ordenados ... ok
+test prop_chunks_suman_y_acotan ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+   Doc-tests moev_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_gateway
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests moev_prefill
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- python verification & sim scripts ---
+--- scripts/verify_physics.py ---
+[OK] PREFILL_LIMITS §1: tiempos single-link (bytes*8/bps) exactos (error 8x eliminado)
+[OK] MBB: H=1.06s, W_min=1.51s, W=2.00s, lambda*H=10600, sincronizado con mbb.rs
+[OK] Colas: M/M/1 conservador vs M/G/1 (Kingman CV2=0.75) verificado
+[OK] Cauchy GF(2^8): y = r + j disjunto para todo k+r <= 255 (RS(30,10) habilitado)
+[OK] Catálogo MoE: 4 modelos Apache-2.0/MIT verificados con sizing K_min consistente
+[OK] Consenso: pending por (height, view, block), voted por (last_view, block), dominio MOEV-VOTE-2 y walk de ancestros presentes
+VERIFY_PHYSICS_PASS
+--- scripts/calc_onpath.py ---
+CALC_ONPATH_PASS
+--- scripts/simulate_rpc_network.py --assert-physics ---
+RPC_NET_SIM_ASSERT_PASS
+--- scripts/simulate_untrusted_world.py ---
+=== 1. Leviathan Exact Speculative Decoding + DISCO Bandwidth ===
+k=4, alpha=0.7: b_naive=3.8000, b_exact=2.7731, overestimation=37.0%
+  RTT= 10ms -> naive=  27.7ms/tok  exact=  37.9ms/tok
+  RTT= 20ms -> naive=  51.3ms/tok  exact=  70.4ms/tok
+  RTT= 50ms -> naive= 122.4ms/tok  exact= 167.7ms/tok
+  RTT=100ms -> naive= 240.8ms/tok  exact= 330.0ms/tok
+  RTT=150ms -> naive= 359.2ms/tok  exact= 492.3ms/tok
+DISCO (V=151936, k=4): full_logits=1,215,488 B vs index+scalar=32 B (37,984x reduction)
+
+=== 2. TOPLOC + VeriLLM OHV Fraud Detection & Expected Profit ===
+  cheated=  1: p_detect=  2.0%, EV_attacker=  -188.0 mCU
+  cheated= 10: p_detect= 18.3%, EV_attacker= -1709.3 mCU
+  cheated= 50: p_detect= 63.6%, EV_attacker= -5758.3 mCU
+  cheated=200: p_detect= 98.2%, EV_attacker= -7424.1 mCU
+TOPLOC proof footprint: 258 B vs 262,144 B raw activations (1,016x reduction)
+VeriLLM weight-load ratio (512 tok): 0.20% (batch prefill vs decode)
+
+=== 3. Altruistic Zero-GPU Economy + µCU Rounding + Sybil Resistance ===
+Micro-worker (500 tasks x 0.4 mCU): legacy_floor=0 mCU vs uCU_accum=200 mCU
+Altruistic pool (2% of 1000-node gross): 288.0 CU/h -> 120 requests/user/h for 200 zero-GPU users
+Sybil (100 IDs, pow_bits=16): hashes=6,553,600, unverified_reward=0.0, probe_bond_at_risk=100000 mCU
+
+=== 4. Halda/ECT Scheduling, Stochastic MBB & NAT Hole-Punching ===
+assign_het (80TF + 3x0.8TF, 20x1TF): naive_makespan=1.250s vs ECT_makespan=0.250s (5.0x faster)
+MBB buffer>15 prob (lam=100.0, W=2.0s): at mu=lam -> 96.6%, at mu=121.2 -> 4.0%
+NAT P2P connectivity (2000 consumer pairs): direct_QUIC=71.7%, relay_fallback=28.3%, connected=100.0%
+
+=== 5. HotStuff-2 Adversarial Trace (n=4, f=1, v=0->v=1) ===
+Forked commit possible? pre_fix=True (P0 CONFIRMED), post_fix=False (BLOCKED)
+
+=== 6. TOPLOC TPLC1 over F_{2^31-1}, Exponent Boundary & Dedup ===
+TPLC1 F_p=2147483647 (dim=151,936): k=4, horner_exact=True, off_peak_diff=True, bytes=59
+Exponent boundary: |1.999-2.001|=1 qsteps (<=8 OK), |1.0-4.0|=512 qsteps (>8 REJECT)
+Duplicate-index attack ([3,3,3,3]): unique_overlap=250‰ (<750‰ REJECT)
+
+=== 7. HotStuff-2 Premature View Bump vs 2f+1 NewView Quorum & Leader Guard ===
+Pre-fix (200 epochs): view_splits=200, spoof_leader_accepted=200
+Post-fix (200 epochs): view_splits=0, spoof_leader_accepted=0
+
+=== 8. CTSH1 Persistence & External .hwm Monotonic Anti-Rollback (R-28) ===
+HWM=(64, 6889649cb9d6…): truncate_32=False, fork_64=False, grow_80_consistent=True
+
+=== 9. TOPLOC Stuffing & Truncation Attacks (PR-M, iter-70) ===
+Truncation (1/16): pre_fix_accept=True, post_fix_accept=False
+Stuffing (256/16): pre_fix_accept=True, post_fix_accept=False
+
+=== 10. Daemon View-Change Liveness under f=1 (PR-N, iter-71) ===
+n=4, f=1, quorum=3: pre_fix_seen=2 (advance=False), post_fix_seen=3 (advance=True)
+
+=== 11. drand quicknet Persistence Budget & SHA-256 Pre-Filter (PR-O, iter-72) ===
+DRND1 (93 B): naive_3s=28,800/day (2615.6 KiB/d) vs epoch_60s=1,440/day (130.8 KiB/d, 20x reduction)
+1,000 forged beacons CPU: pairing_first=1501.0ms vs sha256_first=1.0ms (1,501x faster reject)
+
+=== 12. CTLF1 Persist-Before-Commit (ENOSPC) & SSE Empty-Frame Cap (PR-O) ===
+CTLF1 contiguous after ENOSPC: pre_fix=False (BRICKED), post_fix=True (CLEAN)
+SSE empty-frame DoS (cap=64): pre_fix_stopped=False, post_fix_stopped=True at 64
+
+=== 13. Contribución voluntaria honesta: ocioso por defecto + opt-in (ADR-026, iter-74) ===
+consent=0 -> 0 tok/d, CU=0
+idle-only (default) -> 14,000,000 tok/d (14.0 h/d); uso activo intacto
+opt-in   0% de uso activo -> 14,000,000 tok/d (14.00 h/d)
+opt-in   5% de uso activo -> 14,500,000 tok/d (14.50 h/d)
+opt-in  25% de uso activo -> 16,500,000 tok/d (16.50 h/d)
+opt-in 100% de uso activo -> 24,000,000 tok/d (24.00 h/d)
+antigua regla fija 1% de 24 h -> 240,000 tok/d (retirada)
+CU/día: idle-only=241,920,000 mCU; opt-in 100%=414,720,000 mCU (lineal sobre lo donado)
+Landauer (300 K) = 2.871e-21 J/op; CMOS 1 pJ/op = 3.5e+08x el piso (el margen no justifica un tope porcentual)
+
+=== 14. Roles duales: pago de auditoría con tope en el fondo (ADR-027, iter-76) ===
+base p=20‰: auditado=20,000 mCU, 2 auditores × 100‰ → 2,000 mCU/auditor (4,000 total, 13.3 % del fondo)
+reparto: inferencia=950,000 mCU vs auditores=4,000 mCU (ratio 237.5x)
+crisis p=500‰: auditado=500,000 mCU → tope=True, total=30,000 mCU (fondo=30,000), 15,000 mCU/auditor
+verificación de receipt ≈ 150 µs CPU (sin FLOPs de modelo); pago lineal sobre la muestra auditada
+
+=== 15. Liquidación del fondo de auditoría: doble entrada, tope y sin deuda (iter-77) ===
+fondo: bruto=800,000 fee=40,000 neto=760,000 auditoría=24,000 espejo=16,000
+AUDC1 base (cu=40.000, 2 auditores): 4,000 mCU/auditor (8,000 total); fondo=16,000, pagado=8,000
+AUDC1 crisis (cu=500.000, deseo=100.000): tope=True, pagado=16,000 (8,000/auditor); fondo=0
+AUDC1 con fondo 0 (cu=100.000): pagado=0, capped=True, deuda=0 (el exceso no es exigible)
+doble entrada: retenido=24,000 = disponible(0) + pagado(24,000); saldos={2: 12000, 3: 12000} (suma=24,000)
+
+=== 16. Recovery AUDC1→AUPA1 y prefill multi-llamada (iter-78) ===
+recovery: cert(cu=40.000) → 8.000 mCU (4.000/auditor); segundo arranque idempotente; on-read añade 8.000; fondo=8,000, pagado=16,000
+5×131.072 a 1 TFLOP/s: lineal=4718.6s (78.64 min); causal=16593.3s (4.61 h, atención 71.6 %); completa=28468.0s (7.91 h, atención 83.4 %)
+H4 5×4.000: lineal=144.00s, causal=155.06s; H6 KV Q4=12288 B/tok → 1.611 GB (1.50 GiB)
+pool 5 verificadores, f=0.2: P(quórum malo 2-de-5)=26.3 % vs P(3-de-5)=5.8 %
+pool 5 verificadores, f=0.3: P(quórum malo 2-de-5)=47.2 % vs P(3-de-5)=16.3 %
+
+=== 17. Certificado de correctness AUCC1/AUPC1 y muestreo MCP (iter-79) ===
+correctness: cu=40,000 × 10 % × 3 verificadores = 12,000 mCU (4,000/verificador); integridad=8,000; fondo=4,000; retenido=24,000 conservado
+crisis correctness (deseo=200.000 > fondo=4,000): tope=4,000, capped=True, deuda=0
+chunks=33, malos=1, calls=1: P(detectar)=3.0 %
+chunks=33, malos=1, calls=5: P(detectar)=15.2 %
+chunks=33, malos=1, calls=10: P(detectar)=30.3 %
+chunks=33, malos=1, calls=33: P(detectar)=100.0 %
+chunks=33, malos=5, calls=1: P(detectar)=15.2 %
+chunks=33, malos=5, calls=5: P(detectar)=58.6 %
+chunks=33, malos=5, calls=10: P(detectar)=85.8 %
+chunks=33, malos=5, calls=33: P(detectar)=100.0 %
+MUT-L2 alpha=0.3: rounds=718 tokens=1000 alpha_ema=0.289 b_med=1.39 b_levi=1.40 (0.7%) b_lin=2.16 (54.7% FAIL)
+MUT-L2 alpha=0.5: rounds=526 tokens=1002 alpha_ema=0.481 b_med=1.91 b_levi=1.88 (1.5%) b_lin=2.92 (53.4% FAIL)
+MUT-L2 alpha=0.7: rounds=378 tokens=1001 alpha_ema=0.690 b_med=2.65 b_levi=2.72 (2.7%) b_lin=3.76 (41.9% FAIL)
+MUT-L2 alpha=0.9: rounds=242 tokens=1001 alpha_ema=0.906 b_med=4.14 b_levi=4.14 (0.2%) b_lin=4.62 (11.7% FAIL)
+MUT-L2 robustez alpha=0.3: media=3.6% max=11.2%
+MUT-L2 robustez alpha=0.5: media=3.9% max=11.5%
+MUT-L2 robustez alpha=0.7: media=5.1% max=13.5%
+MUT-L2 robustez alpha=0.9: media=2.3% max=8.7%
+
+SIMULATE_UNTRUSTED_WORLD_PASS
+--- scripts/sim_iter92_delator.py ---
+attacks=100 false_paid=0 false_paid_pct=0.00% honest_split=(10000,10000,80000) no_claim_delator=0
+SIM_ITER92_DELATOR_PASS
+--- scripts/sim_iter92_tamper_proof.py ---
+attacks=100 rejected=100 rejected_pct=100.00%
+SIM_ITER92_TAMPER_PASS
+--- scripts/sim_iter93_outbox_recovery.py ---
+scenarios=100 lost=0 doubles=0 leaked_release=0 front_runs_paid=0
+SIM_ITER93_MUTE8_PASS
+--- scripts/sim_iter93_withdrawals.py ---
+attacks=100 bad_paid=0 withdrawn=52000 burned=48000 conserves=True
+SIM_ITER93_MUTE9_PASS
+--- scripts/sim_iter94_quorum_hardening.py ---
+Binomial false-slash P(X >= q) for committee N=5:
+  p=0.05: pair_q2= 0.25% trio_q3= 0.01% | pool5 q2= 2.26% q3= 0.12% q4= 0.00%
+  p=0.10: pair_q2= 1.00% trio_q3= 0.10% | pool5 q2= 8.15% q3= 0.86% q4= 0.05%
+  p=0.20: pair_q2= 4.00% trio_q3= 0.80% | pool5 q2=26.27% q3= 5.79% q4= 0.67%
+  p=0.30: pair_q2= 9.00% trio_q3= 2.70% | pool5 q2=47.18% q3=16.31% q4= 3.08%
+skew_attempts=100 early_accepted=0 registry_conflicts_detected=1
+SIM_ITER94_PR_A_PASS
