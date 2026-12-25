@@ -375,6 +375,9 @@ struct AuditReplayGuard {
     /// (`iter-92`, `MUT-E7`). Primero válido gana; sin `DELA1` no hay bounty
     /// de delator.
     delator_claims: Mutex<HashMap<[u8; 32], moev_core::audit::DelatorClaim>>,
+    /// `challenge_id` con quórum `AUDV1` `FraudAttributed` cuyo `COLS1` aún
+    /// no se persistió (p. ej. `ENOSPC` transitorio entre appends; `MUT-E8`).
+    pending_slash_challenges: Mutex<HashSet<[u8; 32]>>,
     /// Serializa check→persistencia `DELA1`→alta en memoria de reclamos.
     delator_write_lock: tokio::sync::Mutex<()>,
 }
@@ -526,6 +529,12 @@ impl AuditReplayGuard {
                 delator_claims.entry(claim.challenge_id).or_insert(claim);
             }
         }
+        let mut pending_slash_challenges = HashSet::new();
+        for (cid, auditors) in &fraud_verdict_auditors {
+            if auditors.len() >= SLASH_QUORUM && !collateral_slashes.contains(cid) {
+                pending_slash_challenges.insert(*cid);
+            }
+        }
         Self {
             seen_challenges: Mutex::new(seen_challenges),
             seen_verdicts: Mutex::new(seen_verdicts),
@@ -551,6 +560,7 @@ impl AuditReplayGuard {
             challenge_write_lock: tokio::sync::Mutex::new(()),
             persisted_challenges: Mutex::new(persisted_challenges),
             delator_claims: Mutex::new(delator_claims),
+            pending_slash_challenges: Mutex::new(pending_slash_challenges),
             delator_write_lock: tokio::sync::Mutex::new(()),
         }
     }
@@ -1110,9 +1120,15 @@ async fn get_audit_status(
     State(st): State<Arc<AppState>>,
     Extension(guard): Extension<Arc<AuditReplayGuard>>,
 ) -> Json<Value> {
+    let _ = reconcile_pending_collateral_slashes(&st, &guard).await;
     let pol = moev_core::audit::SamplingPolicy::default();
     let oim = moev_core::audit::OimAuditParams::default();
     let count = st.quota.audit_event_count();
+    let pending_reconcile = guard
+        .pending_slash_challenges
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len();
     let fund = audit_fund_ledger_from_quota(st.quota.as_ref());
     let (
         collateral_pending_milli,
@@ -1281,6 +1297,10 @@ async fn get_audit_status(
                 .load(std::sync::atomic::Ordering::Relaxed)),
         );
         obj.insert(
+            "collateral_pending_reconcile".into(),
+            json!(pending_reconcile),
+        );
+        obj.insert(
             "collateral_slash_kind".into(),
             json!(moev_core::storage::KIND_COLLATERAL_SLASH),
         );
@@ -1363,13 +1383,19 @@ async fn get_earnings_collateral(
             "node_id reservado o inválido".into(),
         ));
     }
+    let _ = reconcile_pending_collateral_slashes(&st, &guard).await;
+    let pending_reconcile = guard
+        .pending_slash_challenges
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len();
     let now = unix_now();
     let frozen = challenge_freeze_open(&guard, node_id, now);
     let mut col = guard
         .collateral
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let released = if frozen {
+    let released = if frozen || pending_reconcile > 0 {
         0
     } else {
         col.release_matured(node_id, now)
@@ -1383,6 +1409,7 @@ async fn get_earnings_collateral(
         "withdrawable_milli": withdrawable,
         "released_milli": released,
         "release_frozen_by_challenge": frozen,
+        "collateral_pending_reconcile": pending_reconcile,
         "bounty_milli": bounty,
         "window_secs": moev_core::audit::T_FRAUDE_SECS,
         "fraud_slash_mille": moev_core::credit::COLLATERAL_FRAUD_SLASH_MILLE,
@@ -1502,15 +1529,23 @@ fn registered_delator_vk(
 }
 
 /// Resuelve el delator verificable para el pago del 10 % en un slash
-/// (`MUT-E7`). Nunca es opcional con pago por defecto: si falta `DELA1` o
-/// falla cualquiera de las comprobaciones, devuelve `None` y el 10 % se quema.
+/// (`MUT-E7` + cierre `Q4`). Exige un `DELA1` persistido y válido cuyo
+/// `delator_node_id` coincida con el `challenger_node_id` original del desafío
+/// (anti front-running). Si falta o falla, devuelve `None` y el 10 % se quema.
 fn verified_delator_for_slash(
     cfg: &GatewayConfig,
     claim_opt: Option<&moev_core::audit::DelatorClaim>,
     accused_node_id: u64,
+    expected_challenger_node_id: Option<u64>,
     fraud_auditors: &std::collections::BTreeSet<u64>,
 ) -> Option<u64> {
     let claim = claim_opt?;
+    let expected_ch = expected_challenger_node_id?;
+    if expected_ch == moev_core::audit::SAMPLING_CHALLENGER_ID
+        || claim.delator_node_id != expected_ch
+    {
+        return None;
+    }
     let vk = registered_delator_vk(cfg, claim.delator_node_id, &claim.delator_pubkey).ok()?;
     moev_core::audit::verify_delator_eligibility(
         claim,
@@ -1556,6 +1591,16 @@ async fn post_audit_delator(
             "el reclamo DELA1 exige un desafío conocido y vigente (TTL 24 h)".into(),
         ));
     };
+    if entry.challenger_node_id == moev_core::audit::SAMPLING_CHALLENGER_ID {
+        return Err(GatewayError::InvalidRequest(
+            "desafío de muestreo protocolario no admite reclamo DELA1".into(),
+        ));
+    }
+    if req.delator_node_id != entry.challenger_node_id {
+        return Err(GatewayError::InvalidRequest(
+            "delator_node_id debe coincidir con el challenger_node_id original del desafío (anti front-running)".into(),
+        ));
+    }
     let vk = registered_delator_vk(&st.config, req.delator_node_id, &pk_bytes)?;
     let mut auditor_ids = std::collections::BTreeSet::new();
     {
@@ -1928,7 +1973,7 @@ async fn post_audit_verdict(
             .contains(&challenge_id);
         if already {
             collateral_already_slashed = true;
-        } else if let Some(_entry) = challenge_entry.as_ref() {
+        } else if let Some(entry) = challenge_entry.as_ref() {
             let mut fraud_auditors = std::collections::BTreeSet::new();
             {
                 let fva = guard
@@ -1950,6 +1995,7 @@ async fn post_audit_verdict(
                 &st.config,
                 claim_opt.as_ref(),
                 req.accused_node_id,
+                Some(entry.challenger_node_id),
                 &fraud_auditors,
             );
             let quote = {
@@ -1967,6 +2013,15 @@ async fn post_audit_verdict(
             };
             match quote {
                 Ok(q) => {
+                    // MUT-E8: marca pendiente antes del append de `COLS1`.
+                    // Si el disco falla (`ENOSPC`), el desafío queda en
+                    // `pending_slash_challenges` y se reconcilia en caliente
+                    // en la siguiente lectura o al reiniciar.
+                    guard
+                        .pending_slash_challenges
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(challenge_id);
                     let rec = moev_core::credit::CollateralSlashRecord {
                         challenge_id,
                         accused_node_id: req.accused_node_id,
@@ -2003,13 +2058,24 @@ async fn post_audit_verdict(
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .insert(challenge_id);
+                    guard
+                        .pending_slash_challenges
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(&challenge_id);
                     collateral_slashed = true;
                     collateral_slashed_milli = q.slashed_milli;
                     auditor_bounty_milli = q.auditor_reward_milli;
                     whistleblower_bounty_milli = q.whistleblower_reward_milli;
                     collateral_burned_milli = q.burned_milli;
                 }
-                Err(moev_core::audit::AuditError::InsufficientBond { .. }) => {}
+                Err(moev_core::audit::AuditError::InsufficientBond { .. }) => {
+                    guard
+                        .pending_slash_challenges
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(&challenge_id);
+                }
                 Err(e) => return Err(GatewayError::InvalidRequest(e.to_string())),
             }
         }
@@ -2458,19 +2524,23 @@ fn recover_pending_collateral_slashes(
             fraud_auditors.extend(set.iter().copied());
         }
         fraud_auditors.insert(rec.auditor_node_id);
-        let challenge_ok = challenges
-            .get(&rec.challenge_id)
-            .is_none_or(|&(accused, _)| accused == rec.accused_node_id);
-        let whistleblower = if challenge_ok {
-            verified_delator_for_slash(
-                cfg,
-                delator_claims.get(&rec.challenge_id),
-                rec.accused_node_id,
-                &fraud_auditors,
-            )
-        } else {
-            None
-        };
+        let expected_challenger =
+            challenges
+                .get(&rec.challenge_id)
+                .and_then(|&(accused, ch_id)| {
+                    if accused == rec.accused_node_id {
+                        Some(ch_id)
+                    } else {
+                        None
+                    }
+                });
+        let whistleblower = verified_delator_for_slash(
+            cfg,
+            delator_claims.get(&rec.challenge_id),
+            rec.accused_node_id,
+            expected_challenger,
+            &fraud_auditors,
+        );
         let quoted = {
             let col = guard
                 .collateral
@@ -2485,6 +2555,16 @@ fn recover_pending_collateral_slashes(
             )
         };
         let Ok(q) = quoted else {
+            if matches!(
+                quoted,
+                Err(moev_core::audit::AuditError::InsufficientBond { .. })
+            ) {
+                guard
+                    .pending_slash_challenges
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&rec.challenge_id);
+            }
             continue;
         };
         let cols = moev_core::credit::CollateralSlashRecord {
@@ -2522,11 +2602,41 @@ fn recover_pending_collateral_slashes(
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(rec.challenge_id);
         guard
+            .pending_slash_challenges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&rec.challenge_id);
+        guard
             .collateral_slashes_recovered
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         recovered += 1;
     }
     recovered
+}
+
+/// Reconciliación on-read de slashes `AUDV1`→`COLS1` pendientes (`MUT-E8`).
+/// Camino rápido `O(1)` cuando `pending_slash_challenges` está vacío.
+async fn reconcile_pending_collateral_slashes(
+    st: &Arc<AppState>,
+    guard: &Arc<AuditReplayGuard>,
+) -> usize {
+    let has_pending = !guard
+        .pending_slash_challenges
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_empty();
+    if !has_pending {
+        return 0;
+    }
+    let _write_guard = guard.collateral_write_lock.lock().await;
+    let quota_bg = Arc::clone(&st.quota);
+    let guard_bg = Arc::clone(guard);
+    let cfg_bg = Arc::clone(&st.config);
+    tokio::task::spawn_blocking(move || {
+        recover_pending_collateral_slashes(quota_bg.as_ref(), &guard_bg, &cfg_bg)
+    })
+    .await
+    .unwrap_or(0)
 }
 
 /// `true` si hay al menos una clave de verificador y el umbral es mayoría
