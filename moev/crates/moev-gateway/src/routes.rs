@@ -239,6 +239,9 @@ pub const MAX_AUDIT_EVENTS: usize = 10_000;
 
 /// Ventana máxima de reloj adelantado admitida en desafíos (segundos).
 const MAX_CHALLENGE_FUTURE_SKEW_SECS: u64 = 300;
+/// `MUT-E6`: auditores registrados distintos que deben confirmar
+/// `FraudAttributed` sobre un mismo `challenge_id` antes de slashear.
+const SLASH_QUORUM: usize = 2;
 
 /// TTL de un desafío (segundos): igual a la ventana de fraude (`24 h`) para
 /// que un veredicto `FraudAttributed` dentro de ventana encuentre el desafío
@@ -1633,20 +1636,21 @@ async fn post_audit_verdict(
         seen.remove(&key);
         return Err(err);
     }
-    let mut slash_quorum_reached = false;
-    if kind == moev_core::audit::VerdictKind::FraudAttributed && auditor_key_registered {
-        let count = {
-            let mut fva = guard
-                .fraud_verdict_auditors
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let set = fva.entry(challenge_id).or_default();
-            set.insert(req.auditor_node_id);
-            set.len()
+    let slash_quorum_reached =
+        if kind == moev_core::audit::VerdictKind::FraudAttributed && auditor_key_registered {
+            let count = {
+                let mut fva = guard
+                    .fraud_verdict_auditors
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let set = fva.entry(challenge_id).or_default();
+                set.insert(req.auditor_node_id);
+                set.len()
+            };
+            count >= SLASH_QUORUM
+        } else {
+            false
         };
-        const SLASH_QUORUM: usize = 2;
-        slash_quorum_reached = count >= SLASH_QUORUM;
-    }
     let mut collateral_slashed = false;
     let mut collateral_slashed_milli = 0_u64;
     let mut collateral_already_slashed = false;
@@ -2109,7 +2113,6 @@ fn recover_pending_collateral_slashes(
     if events.is_empty() {
         return 0;
     }
-    const SLASH_QUORUM: usize = 2;
     let mut distinct_by_challenge: HashMap<[u8; 32], HashSet<u64>> = HashMap::new();
     for rec in &events {
         distinct_by_challenge
