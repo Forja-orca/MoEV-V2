@@ -117,8 +117,8 @@ pub fn run(o: &Opts) -> Result<String, String> {
          gpu_layers={} n_cpu_moe={} moe_cache_mib={}\n\
          vram_planned_mib={} ram_planned_mib={}\n\
          ttft_ms={} bottleneck={} gpu_compute_ms={} ram_experts_ms={}\n\
-         vram_with_baseline_mib={} ram_with_overhead_mib={} kv_total_mib={}\n\
-         fits_vram_with_baseline={} fits_ram_with_overhead={}\n\
+         vram_with_baseline_mib={} ram_with_overhead_mib={} ram_private_mib={} kv_total_mib={}\n\
+         fits_vram_with_baseline={} fits_ram_with_overhead={} fits_ram_private={}\n\
          cost_profile={}\n\
          plan_hash={hash}\n\
          llama-server {}\n",
@@ -137,9 +137,11 @@ pub fn run(o: &Opts) -> Result<String, String> {
         estimate.ram_experts_ms,
         estimate.vram_with_baseline_bytes / MIB,
         estimate.ram_with_overhead_bytes / MIB,
+        estimate.ram_private_bytes / MIB,
         estimate.kv_total_bytes / MIB,
         estimate.fits_vram_with_baseline,
         estimate.fits_ram_with_overhead,
+        estimate.fits_ram_private,
         profile.as_str(),
         args.join(" ")
     ))

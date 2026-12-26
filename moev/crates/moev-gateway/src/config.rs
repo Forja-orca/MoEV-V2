@@ -83,7 +83,7 @@ impl ModelClass {
             | "allenai/OLMoE-1B-7B-0924-Instruct"
             | "allenai/OLMoE-1B-7B-0125-Instruct" => Some(Self::Tiny),
             "standard" | "gpt-oss-20b" | "openai/gpt-oss-20b" | "qwen3-30b-a3b"
-            | "Qwen/Qwen3-30B-A3B" => Some(Self::Standard),
+            | "Qwen/Qwen3-30B-A3B" | "qwen4-35b-a3b" | "Qwen/Qwen4-35B-A3B" => Some(Self::Standard),
             "high" | "qwen3-235b-a22b" | "Qwen/Qwen3-235B-A22B" => Some(Self::High),
             _ => None,
         }
@@ -259,6 +259,13 @@ impl GatewayConfig {
             return Err(GatewayError::Config(
                 "models no admite entradas vacías".into(),
             ));
+        }
+        for m in &self.models {
+            if ModelClass::from_name(m).is_none() {
+                return Err(GatewayError::Config(format!(
+                    "modelo desconocido en models: '{m}' (no está en el catálogo ModelClass)"
+                )));
+            }
         }
         if let Some(url) = &self.backend_url {
             let ok_scheme = url.starts_with("http://") || url.starts_with("https://");
@@ -940,6 +947,34 @@ mod iter94_config_tests {
             .expect_err("conflicto entre registros debe rechazarse");
         assert!(
             err.to_string().contains("conflicto"),
+            "error inesperado: {err}"
+        );
+    }
+
+    #[test]
+    fn model_class_resuelve_qwen4_35b_a3b() {
+        use super::ModelClass;
+        assert_eq!(
+            ModelClass::from_name("qwen4-35b-a3b"),
+            Some(ModelClass::Standard)
+        );
+        assert_eq!(
+            ModelClass::from_name("Qwen/Qwen4-35B-A3B"),
+            Some(ModelClass::Standard)
+        );
+    }
+
+    #[test]
+    fn config_rechaza_modelo_desconocido_en_models() {
+        let cfg = GatewayConfig {
+            models: vec!["modelo-inventado".into()],
+            ..GatewayConfig::default()
+        };
+        let err = cfg
+            .validate()
+            .expect_err("modelo fuera del catálogo debe fallar cerrado");
+        assert!(
+            err.to_string().contains("modelo desconocido"),
             "error inesperado: {err}"
         );
     }
