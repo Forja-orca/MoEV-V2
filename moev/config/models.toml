@@ -80,6 +80,26 @@ recommended_nodes_8gb = 4
 credit_weight = "M20B"
 verified_on_local_disk = true
 
+# Verificado en Google Colab Pro Tesla T4 en iter-96b (IQ2_S + ngram-Q8_0 PLE,
+# pp512 99,25 tok/s, tg128 36,25 tok/s, 24,49 GB SSD mmap). Pendiente descarga
+# local de parte 2/2 (tabla PLE) en D:\Models.
+[[model]]
+id = "qwen4-35b-a3b"
+gateway_alias = "standard"
+repo = "Qwen/Qwen4-35B-A3B"
+gguf_repo = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+architecture = "MoE+PLE"
+license = "Apache-2.0"
+total_params_b = 35.0
+active_params_b = 3.4
+recommended_quant = "IQ2_S + ngram-Q8_0 (PLE)"
+approx_size_gb = 35.1
+min_cluster_ram_gb = 16
+recommended_nodes_2gb = 18
+recommended_nodes_8gb = 5
+credit_weight = "M20B"
+verified_on_local_disk = false
+
 [[model]]
 id = "qwen3-235b-a22b"
 gateway_alias = "high"

@@ -619,10 +619,15 @@ pub struct CostEstimate {
     pub vram_with_baseline_bytes: u64,
     /// RAM del plan más contexto CUDA (G1) y pesos mapeados (G3).
     pub ram_with_overhead_bytes: u64,
+    /// RAM privada no recuperable (pesos en RAM + contexto CUDA; las páginas
+    /// file-backed de `mmap` para VRAM y la `PLE` perezosa en SSD son recuperables por el SO).
+    pub ram_private_bytes: u64,
     /// `true` si `vram_with_baseline_bytes` cabe en el presupuesto (0 = sin tope).
     pub fits_vram_with_baseline: bool,
     /// `true` si `ram_with_overhead_bytes` cabe en el presupuesto (0 = sin tope).
     pub fits_ram_with_overhead: bool,
+    /// `true` si `ram_private_bytes` cabe en el presupuesto (0 = sin tope); umbral real de OOM con `--load-mode mmap`.
+    pub fits_ram_private: bool,
 }
 
 fn div_round_u64(num: u128, den: u128) -> u64 {
@@ -683,10 +688,11 @@ pub fn estimate_cost(
     let kv_total = u128::from(plan.kv_bytes_per_token) * u128::from(plan.ctx_tokens);
     let vram_with_baseline =
         u128::from(plan.vram_planned_bytes) + u128::from(profile.gpu_baseline_vram_bytes);
-    let ram_with_overhead = u128::from(plan.ram_planned_bytes)
-        + u128::from(profile.cuda_context_ram_bytes)
-        + u128::from(inputs.mmap_weights_bytes);
+    let ram_private =
+        u128::from(plan.ram_planned_bytes) + u128::from(profile.cuda_context_ram_bytes);
+    let ram_with_overhead = ram_private + u128::from(inputs.mmap_weights_bytes);
     let vram = u64::try_from(vram_with_baseline).unwrap_or(u64::MAX);
+    let ram_priv = u64::try_from(ram_private).unwrap_or(u64::MAX);
     let ram = u64::try_from(ram_with_overhead).unwrap_or(u64::MAX);
     Ok(CostEstimate {
         gpu_compute_ms,
@@ -697,8 +703,10 @@ pub fn estimate_cost(
         kv_total_bytes: u64::try_from(kv_total).unwrap_or(u64::MAX),
         vram_with_baseline_bytes: vram,
         ram_with_overhead_bytes: ram,
+        ram_private_bytes: ram_priv,
         fits_vram_with_baseline: plan.vram_budget_bytes == 0 || vram <= plan.vram_budget_bytes,
         fits_ram_with_overhead: plan.ram_budget_bytes == 0 || ram <= plan.ram_budget_bytes,
+        fits_ram_private: plan.ram_budget_bytes == 0 || ram_priv <= plan.ram_budget_bytes,
     })
 }
 
@@ -1106,5 +1114,37 @@ mod tests {
         let e =
             estimate_cost(&plan, &no_offload, &CostProfile::iter81_node()).expect("sin offload");
         assert_eq!(e.ram_experts_ms, 0);
+    }
+
+    /// Reproduce la medición real de `iter-96b` en Colab `Tesla T4`
+    /// (`15 GiB VRAM`, `12 GiB RAM`, `Qwen4-35B-A3B IQ2_S` + `ngram-Q8_0` PLE):
+    /// el `WorkingSet` conservador con `mmap` supera `12 GiB` (`fits_ram_with_overhead = false`),
+    /// pero la RAM privada no recuperable (`1 318 + 1 536 = 2 854 MiB`) cabe sobradamente
+    /// (`fits_ram_private = true`), explicando por qué el modelo sí corrió.
+    #[test]
+    fn coste_qwen4_t4_12gb_ram_cabe_en_ram_privada_con_mmap_ple() {
+        const MIB: u64 = 1024 * 1024;
+        const GIB: u64 = 1024 * MIB;
+        let profile = CostProfile::qwen4_iter82_node();
+        let mut plan = qwen4_measured_plan(0, 15, 12_541, 1_318);
+        plan.ctx_tokens = 4_096;
+        plan.ram_budget_bytes = 12 * GIB;
+        let inputs = CostInputs {
+            prompt_tokens: 512,
+            active_params: 3_385_106_304,
+            expert_count: 256,
+            expert_used_count: 8,
+            routed_offloaded_bytes: 0,
+            mmap_weights_bytes: 12_756 * MIB,
+        };
+        let e = estimate_cost(&plan, &inputs, &profile).expect("coste Qwen4 T4 12 GiB RAM");
+        assert_eq!(e.ram_private_bytes, (1_318 + 1_536) * MIB);
+        assert!(e.fits_ram_private);
+        assert!(!e.fits_ram_with_overhead);
+        // Con un presupuesto de 2 GiB ni siquiera la RAM privada no recuperable cabe.
+        let mut tight = plan;
+        tight.ram_budget_bytes = 2 * GIB;
+        let e_tight = estimate_cost(&tight, &inputs, &profile).expect("coste Qwen4 2 GiB RAM");
+        assert!(!e_tight.fits_ram_private);
     }
 }

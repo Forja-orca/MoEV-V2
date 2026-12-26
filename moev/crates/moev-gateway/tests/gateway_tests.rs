@@ -159,7 +159,7 @@ async fn health_sin_auth_200() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = body_json(res).await;
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["version"], "iter-96b");
+    assert_eq!(v["version"], "iter-97");
     assert_eq!(v["receipt_pubkey"].as_str().map(str::len), Some(64));
     assert_eq!(v["quota_mode"], "session-log");
     assert_eq!(v["chat_template"], "llama-server");
@@ -8393,4 +8393,55 @@ async fn test_q6_c3_cols1_corrupto_en_log_rechaza_arranque_fail_closed() {
     };
     assert!(err.to_string().contains("COLS1"), "error inesperado: {err}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_iter97_qwen4_35b_a3b_sirve_chat_completions_con_recibo() {
+    use moev_gateway::backend::LlamaServerBackend;
+    use moev_gateway::ChatTemplate;
+    let (url, _captured) = mock_http(&[
+        "{\"prompt\":\"RENDERIZADO\"}",
+        "{\"content\":\"4\",\"tokens_predicted\":1}",
+    ]);
+    let cfg = GatewayConfig {
+        models: vec!["qwen4-35b-a3b".into()],
+        volatile_keys: true,
+        backend_url: Some(url.clone()),
+        chat_template: ChatTemplate::LlamaServer,
+        ..GatewayConfig::default()
+    };
+    cfg.validate()
+        .expect("qwen4-35b-a3b debe ser válido en el catálogo");
+    let st = AppState {
+        auth: Arc::new(AuthService::new(Arc::new(VolatileKeyStore::default())).unwrap()),
+        config: Arc::new(cfg),
+        quota: Arc::new(VolatileQuota::new(1_000_000)),
+        backend: Arc::new(LlamaServerBackend::new(&url, ChatTemplate::LlamaServer)),
+        limiter: Arc::new(RateLimiter::new(60)),
+        receipts: Arc::new(moev_gateway::ReceiptSigner::from_seed([0x97; 32])),
+        stream_sem: Arc::new(tokio::sync::Semaphore::new(
+            moev_gateway::routes::MAX_CONCURRENT_STREAMS,
+        )),
+        metrics: Arc::new(moev_gateway::metrics::GatewayMetrics::default()),
+        beacon: Arc::new(moev_gateway::beacon::BeaconState::default()),
+    };
+    let key = generar_key(&st);
+    let body = serde_json::json!({
+        "model": "qwen4-35b-a3b",
+        "messages": [{"role": "user", "content": "What is 2+2?"}],
+        "max_tokens": 8,
+    });
+    let res = app(st)
+        .oneshot(req_post("/v1/chat/completions", &key, &body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = body_json(res).await;
+    assert_eq!(v["choices"][0]["message"]["content"], "4");
+    assert!(
+        v["receipt_id"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty()),
+        "debe emitir receipt_id válido: {v}"
+    );
 }

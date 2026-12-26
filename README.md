@@ -5,7 +5,7 @@
 [![CI](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml/badge.svg)](https://github.com/Forja-orca/MoEV-V2/actions/workflows/ci-raiz.yml)
 ![Rust pinned](https://img.shields.io/badge/rust-1.100.1-orange.svg)
 ![moev-core](https://img.shields.io/badge/moev--core-forbid(unsafe__code)-blue.svg)
-![Status](https://img.shields.io/badge/status-iter--95-brightgreen.svg)
+![Status](https://img.shields.io/badge/status-iter--97-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 
 > **Canonical repository**: `Forja-orca/MoEV-V2` is the single active, public repository (legacy `Forja-orca/MoEV` is archived and read-only).
@@ -20,7 +20,7 @@ MoEV is an **11-crate Rust workspace** providing the **trust, consensus, transpo
 ```text
 OpenAI-compatible clients / moev-desktop (egui 0.38.1)
                          │
-moev-gateway (iter-94 · Bearer auth · MOEVLOG2 Ed25519+RFC6962+.sl.hwm · DELA1 · COLW1 · configurable slash quorum)
+moev-gateway (iter-97 · Bearer auth · MOEVLOG2 Ed25519+RFC6962+.sl.hwm · DELA1 · COLW1 · configurable slash quorum)
   · Persistent RFC 6962-BLAKE3 transparency log (CTLF1/CTSH1 + external .hwm)
   · drand quicknet BLS12-381 live polling (opt-in, 60 s backoff, DRND1 kind=7)
   · POST /v1/cluster/receipt (ShardReceipt v1, non-zero Merkle, pinned keys, anti-replay) · /v1/audit/* · /v1/earnings/withdraw · /metrics
