@@ -448,3 +448,16 @@ B-10 (NUEVO iter-31): permiso de ESCRITURA del App GitHub sobre
       git clone download/moev-historia-completa.bundle && git push --force origin main
   | coste | 0 € · tiempo | 2 min · responsable | operador |
   NO se reintenta por API con los mismos parámetros (mandato iter-31).
+
+=== ESTADOS iter-97b (2026-12-26): diagnóstico real en Colab Tesla T4 (9m 52s) ===
+
+B-4 y iter-58c (`t4-pair`) — SIGUEN ABIERTOS (no cerrados en `iter-97b`):
+  En Google Colab Pro `Tesla T4` (`evidence/iter97b-colab-t4-b2-b3.log`,
+  SHA-256 `652b3cf6b27ac010346865df9963ef19322d2fa9ec65bbec6b30b0164ce94295`),
+  los 3 GGUF descargaron con SHA-256 pineados exactos (`olmoe` `8c310f14...`,
+  `qwen2.5` `9ee36184...`, `Ternary-Bonsai-2-9B-Q2_0` `1f884aa5...`), pero
+  `cmake` sobre `llama.cpp` `7de1119fa` falló con `RC=2` por exigir `rdmacm`
+  con `-DGGML_RPC=ON` (`ggml/src/ggml-rpc/CMakeLists.txt:48`). Ambos tests se
+  saltaron limpiamente. Para el próximo intento corto (~8 min): pasar
+  `-DGGML_RPC=OFF` (no lo necesita `moev-ffi`) y esperar HTTP `200` en
+  `llama-server /health` antes de lanzar `soak_cluster.py`.
