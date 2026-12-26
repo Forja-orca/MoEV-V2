@@ -1,0 +1,244 @@
+===== BLOQUE 0: ENTORNO Y PREBUILT LLAMA-B13712 CUDA 12.8 (2026-12-26T01:24:10Z) =====
+Sat Dec 26 01:24:10 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 580.82.07              Driver Version: 580.82.07      CUDA Version: 13.0     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  Tesla T4                       Off |   00000000:00:04.0 Off |                    0 |
+| N/A   38C    P8              9W /   70W |       0MiB /  15360MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           46 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  2
+On-line CPU(s) list:                     0,1
+Vendor ID:                               GenuineIntel
+Model name:                              Intel(R) Xeon(R) CPU @ 2.00GHz
+CPU family:                              6
+Model:                                   85
+Thread(s) per core:                      2
+Core(s) per socket:                      1
+Socket(s):                               1
+Stepping:                                3
+BogoMIPS:                                4000.39
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm mpx avx512f avx512dq rdseed adx smap clflushopt clwb avx512cd avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves arat md_clear arch_capabilities
+Hypervisor vendor:                       KVM
+Virtualization type:                     full
+L1d cache:                               32 KiB (1 instance)
+L1i cache:                               32 KiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:            12Gi       1.2Gi       8.6Gi        23Mi       3.2Gi        11Gi
+Swap:             0B          0B          0B
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         236G   86M  236G   1% /
+[B0] Downloading llama-b13712 CUDA 12.8 prebuilt, repo, and Rust 1.100.1...
+Cloning into '/content/MoEV-V2'...
+info: downloading installer
+info: profile set to minimal
+info: default host tuple is x86_64-unknown-linux-gnu
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 3 components
+info: default toolchain set to 1.100.1-x86_64-unknown-linux-gnu
+
+  1.100.1-x86_64-unknown-linux-gnu installed - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+
+Rust is installed now. Great!
+
+To get started you may need to restart your current shell.
+This would reload your PATH environment variable to include
+Cargo's bin directory ($HOME/.cargo/bin).
+
+To configure your current shell, you need to source the
+corresponding env file under $HOME/.cargo.
+
+Consider running the right command for your shell (note the leading DOT):
+. "$HOME/.cargo/env" # For sh/ash/dash/pdksh/bash
+cargo:rerun-if-env-changed=CC_x86_64-unknown-linux-gnu
+CC_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=CC_x86_64_unknown_linux_gnu
+CC_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=HOST_CC
+HOST_CC = None
+cargo:rerun-if-env-changed=CC
+CC = None
+cargo:rerun-if-env-changed=CC_ENABLE_DEBUG_OUTPUT
+cargo:rerun-if-env-changed=CPATH
+cargo:rerun-if-env-changed=C_INCLUDE_PATH
+cargo:rerun-if-env-changed=CPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJC_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJCPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=COMPILER_PATH
+cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH
+cargo:rerun-if-env-changed=GCC_EXEC_PREFIX
+cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+CRATE_CC_NO_DEFAULTS = None
+cargo:rerun-if-env-changed=CPPFLAGS
+CPPFLAGS = None
+cargo:rerun-if-env-changed=HOST_CPPFLAGS
+HOST_CPPFLAGS = None
+cargo:rerun-if-env-changed=CPPFLAGS_x86_64_unknown_linux_gnu
+CPPFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=CPPFLAGS_x86_64-unknown-linux-gnu
+CPPFLAGS_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=CFLAGS
+CFLAGS = None
+cargo:rerun-if-env-changed=HOST_CFLAGS
+HOST_CFLAGS = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64_unknown_linux_gnu
+CFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64-unknown-linux-gnu
+CFLAGS_x86_64-unknown-linux-gnu = None
+rustc 1.100.1 (20ddd0171 2026-11-25)
+349c8b539d3e5bbaa53021ee9affb7b3b4ca1aa9
+LLAMA_BIN_DIR=/content/llama-b13712/llama-b13712
+version: 1.2.0-dev (build 13712, commit 0376b39f9)
+built with GNU 13.3.0 for Linux x86_64
+[B0 DONE] elapsed=37s
+===== BLOQUE 2: GPU_T4<->GPU_T4 (iter-58c) + BONSAI B-4 (2026-12-26T01:24:47Z) =====
+Cloning into '/content/llama-pin'...
+From https://github.com/ggml-org/llama.cpp
+ * branch                7de1119facdc7d8184594929e9182774beaf16c4 -> FETCH_HEAD
+Note: switching to '7de1119facdc7d8184594929e9182774beaf16c4'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+HEAD is now at 7de1119fa ggml-zdnn: tile flash attention kv by nnpa_max_dim_idx_size (#34118)
+[B2 CMAKE RC=2] elapsed=135s
+--- cmake-cfg.log tail ---
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Warning: ccache not found - consider installing it for faster compilation or disable this warning with GGML_CCACHE=OFF
+-- CMAKE_SYSTEM_PROCESSOR: x86_64
+-- GGML_SYSTEM_ARCH: x86
+-- Found OpenMP_C: -fopenmp (found version "4.5")
+-- Found OpenMP_CXX: -fopenmp (found version "4.5")
+-- Found OpenMP: TRUE (found version "4.5")
+-- Including CPU backend
+-- x86 detected
+-- Adding CPU backend variant ggml-cpu: -march=native 
+-- Found CUDAToolkit: /usr/local/cuda/targets/x86_64-linux/include;/usr/local/cuda/targets/x86_64-linux/include/cccl (found version "13.0.88")
+-- CUDA Toolkit found
+-- The CUDA compiler identification is NVIDIA 13.0.88 with host compiler GNU 13.3.0
+-- Detecting CUDA compiler ABI info
+-- Detecting CUDA compiler ABI info - done
+-- Check for working CUDA compiler: /usr/local/cuda/bin/nvcc - skipped
+-- Detecting CUDA compile features
+-- Detecting CUDA compile features - done
+-- Using CMAKE_CUDA_ARCHITECTURES=75 CMAKE_CUDA_ARCHITECTURES_NATIVE=75-real
+-- FlashAttention K-V type combinations: f16-f16;q4_0-q4_0;q8_0-q8_0;bf16-bf16;f8_e4m3-f8_e4m3
+-- Found NCCL: /usr/lib/x86_64-linux-gnu/libnccl.so
+-- CUDA host compiler is GNU 13.3.0
+-- Including CUDA backend
+-- Using RPC backend
+CMake Error at ggml/src/ggml-rpc/CMakeLists.txt:48 (find_library):
+  Could not find RDMACM_LIB using the following names: rdmacm
+
+
+-- Configuring incomplete, errors occurred!
+--- cmake-build.log tail ---
+gmake: Makefile: No such file or directory
+gmake: *** No rule to make target 'Makefile'.  Stop.
+total 6.7G
+-rw-r--r-- 1 root root 4.0G Dec 26 01:26 olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+-rw-r--r-- 1 root root 396M Dec 26 01:24 qwen2.5-0.5b-instruct-q2_k.gguf
+-rw-r--r-- 1 root root 2.4G Dec 26 01:25 Ternary-Bonsai-2-9B-Q2_0.gguf
+8c310f1435a1222338fd2d3d974975be9cd908180b644bab0c2a94da1ac32f3f  /content/models/olmoe-1b-7b-0924-instruct-q4_k_m.gguf
+9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8  /content/models/qwen2.5-0.5b-instruct-q2_k.gguf
+1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d  /content/models/Ternary-Bonsai-2-9B-Q2_0.gguf
+               total        used        free      shared  buff/cache   available
+Mem:            12Gi       1.2Gi       250Mi        23Mi        11Gi        11Gi
+Swap:             0B          0B          0B
+[B2 TESTS SKIPPED] CMAKE_RC=2 elapsed=164s
+[B2 DONE] elapsed=164s
+===== BLOQUE 3: SMOKE SOAK 120s OLMOE CUDA (2026-12-26T01:26:54Z) =====
+[B3 GW BUILD RC=0] elapsed=363s
+   Compiling serde_urlencoded v0.7.1
+   Compiling tokio-util v0.7.20
+   Compiling webpki-roots v0.26.11
+   Compiling url v2.5.9
+   Compiling moev-core v0.1.0 (/content/MoEV-V2/moev/crates/moev-core)
+   Compiling hyper-util v0.1.22
+   Compiling tower v0.5.3
+   Compiling linux-keyutils v0.2.6
+   Compiling serde_path_to_error v0.1.20
+   Compiling base64 v0.22.1
+   Compiling matchit v0.8.4
+   Compiling axum v0.8.9
+   Compiling ureq v2.12.1
+   Compiling keyring v3.6.3
+   Compiling moev-prefill v0.1.0 (/content/MoEV-V2/moev/crates/moev-prefill)
+   Compiling toml v0.8.23
+   Compiling tokio-stream v0.1.19
+   Compiling tower-http v0.6.11
+   Compiling moev-gateway v0.1.0 (/content/MoEV-V2/moev/crates/moev-gateway)
+    Finished `release` profile [optimized] target(s) in 3m 17s
+--- /health ---
+{"active_nodes":1,"audit_pubkey_allowlist_configured":false,"base_mcu_per_rh":14400,"beacon_source":"single-gateway-blake3-fallback","billing_formula":"legacy-8.1-min-1mcu","bind":"127.0.0.1","can_audit":false,"can_infer":true,"chat_output":"raw","chat_template":"llama-server","cluster_id":null,"cluster_rh_per_hour_mille":8000,"cluster_settlement_spec":"ADR-023","drand_latest_round":null,"drand_randomness_hex":null,"economics_spec":"ADR-023","enable_thinking":null,"fee_total_mille":50,"hardware_class":"gpu-t4","max_audit_events":10000,"max_concurrent_streams":64,"models":["olmoe-7b"],"node_id":1,"node_role":"inference","port":8788,"privacy_default_tier":"tier-b","privacy_tier_b_disclosure":"Tier B protects transport and rotates session_id every 50 rounds (S-26), NOT plaintext privacy against the executing node (see arXiv:2507.16372, arXiv:2606.16461, ADR-025).","quota_mode":"session-log","reasoning_effort":null,"receipt_key_persistent":true,"receipt_pubkey":"07e15cb3fe0dbbf8006743b09365c9f16888b49f2fd4a3d385da3d580c555e13","resource_unit":"resource-hour","session_log_tamper_proof":true,"status":"ok","tee_attested":false,"tee_tier_a":false,"transparency_log_persisted":true,"transparency_spec":"RFC-6962-BLAKE3","transparency_tree_size":0,"version":"iter-97","volatile_keys":true}
+HTTP_STATUS=200
+--- EXPLICIT /v1/chat/completions SMOKE ---
+{"error":{"code":"backend_error","message":"el backend de inferencia falló: llama-server /apply-template: http://127.0.0.1:8082/apply-template: status code 503","type":"service_unavailable"}}
+HTTP_STATUS=502
+
+--- SOAK_CLUSTER 120s ---
+{
+  "event": "summary",
+  "ts_utc": "2026-12-26T01:34:01Z",
+  "elapsed_s": 133.29,
+  "target_duration_s": 120.0,
+  "full_24h_completed": false,
+  "requests": 31,
+  "ok": 1,
+  "errors": 30,
+  "receipts_verified": 1,
+  "saldo_monotonic_non_increasing": true,
+  "latency_p50_ms": 2.02,
+  "latency_p95_ms": 4.58,
+  "latency_p99_ms": 73109.07,
+  "latency_mean_ms": 2360.9,
+  "procs_final": [
+    {
+      "Id": 8929,
+      "ProcessName": "moev-gateway",
+      "pm_mb": 6.6,
+      "ws_mb": 6.6,
+      "cpu_s": null
+    }
+  ]
+}
+--- SOAK CHECKPOINT SUMMARY ---
+-rw-r--r-- 1 root root 8.3K Dec 26 01:34 /content/soak-colab-120s.jsonl
+{"event": "iter", "iter": 28, "elapsed_s": 54.11, "http": 502, "latency_ms": 2.6, "receipt_id": null, "receipt_ok": false, "receipt_sig_verified": false, "sig_check_mode": "none", "saldo_milli": null, "ledger_bytes": null}
+{"event": "iter", "iter": 29, "elapsed_s": 56.11, "http": 502, "latency_ms": 1.86, "receipt_id": null, "receipt_ok": false, "receipt_sig_verified": false, "sig_check_mode": "none", "saldo_milli": null, "ledger_bytes": null}
+{"event": "iter", "iter": 30, "elapsed_s": 58.12, "http": 502, "latency_ms": 3.9, "receipt_id": null, "receipt_ok": false, "receipt_sig_verified": false, "sig_check_mode": "none", "saldo_milli": null, "ledger_bytes": null, "procs": [{"Id": 8929, "ProcessName": "moev-gateway", "pm_mb": 6.5, "ws_mb": 6.5, "cpu_s": null}]}
+{"event": "iter", "iter": 31, "elapsed_s": 133.29, "http": 200, "latency_ms": 73109.07, "receipt_id": "rcpt-e4851be6cb94f1e7", "receipt_ok": true, "receipt_sig_verified": true, "sig_check_mode": "ed25519", "saldo_milli": 9999996, "ledger_bytes": null}
+{"event": "summary", "ts_utc": "2026-12-26T01:34:01Z", "elapsed_s": 133.29, "target_duration_s": 120.0, "full_24h_completed": false, "requests": 31, "ok": 1, "errors": 30, "receipts_verified": 1, "saldo_monotonic_non_increasing": true, "latency_p50_ms": 2.02, "latency_p95_ms": 4.58, "latency_p99_ms": 73109.07, "latency_mean_ms": 2360.9, "procs_final": [{"Id": 8929, "ProcessName": "moev-gateway", "pm_mb": 6.6, "ws_mb": 6.6, "cpu_s": null}]}
+[B3 DONE] elapsed=592s
+===== DONE (2026-12-26T01:34:02Z) elapsed=592s =====
