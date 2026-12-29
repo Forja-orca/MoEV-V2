@@ -11,7 +11,7 @@ moev-prefill = { path = "../moev-prefill" }
 blake3.workspace = true
 ed25519-dalek.workspace = true
 axum = "0.8"
-tower-http = { version = "0.6", features = ["cors"] }
+tower-http = { version = "0.7", features = ["cors"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 serde = { workspace = true }
