@@ -2,6 +2,8 @@
 
 # MoEV — distributed MoE inference on the hardware people already have
 
+![MoEV — ordinary and reused computers joined by light into an open, verifiable Mixture-of-Experts network](moev/docs/moev-hero.png)
+
 > **This project is not maintained.** No support, no roadmap, no fixes. It is Apache-2.0: fork it, change it, take it wherever you want. It is **alpha** research software, not a product.
 
 ## What it is meant to be (the goal, not the current state)
