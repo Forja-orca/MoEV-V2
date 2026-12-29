@@ -1,0 +1,250 @@
+[
+ {
+  "pass": "first pass (PC also compiling)",
+  "run": "cable_auto",
+  "args": [
+   "--rpc",
+   "tunnel"
+  ],
+  "load_s": 618.5,
+  "chat_17x23": "391",
+  "runs": [
+   {
+    "prompt_n": 342,
+    "prompt_tps": 10.4,
+    "gen_n": 128,
+    "gen_tps": 5.83
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 10.5,
+    "gen_n": 128,
+    "gen_tps": 5.42
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 10.5,
+    "gen_n": 128,
+    "gen_tps": 5.3
+   }
+  ]
+ },
+ {
+  "pass": "first pass (PC also compiling)",
+  "run": "cable_minimo",
+  "args": [
+   "--rpc",
+   "tunnel",
+   "-ts",
+   "1,5"
+  ],
+  "load_s": 33.3,
+  "chat_17x23": "391",
+  "runs": [
+   {
+    "prompt_n": 342,
+    "prompt_tps": 27.5,
+    "gen_n": 128,
+    "gen_tps": 12.77
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 28.2,
+    "gen_n": 128,
+    "gen_tps": 12.88
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 28.1,
+    "gen_n": 128,
+    "gen_tps": 13.05
+   }
+  ]
+ },
+ {
+  "pass": "first pass (PC also compiling)",
+  "run": "solo_gpu",
+  "args": [
+   "--device",
+   "CUDA0"
+  ],
+  "load_s": 66.0,
+  "chat_17x23": null,
+  "runs": [
+   {
+    "prompt_n": 342,
+    "prompt_tps": 209.7,
+    "gen_n": 128,
+    "gen_tps": 34.73
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 624.3,
+    "gen_n": 128,
+    "gen_tps": 40.28
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 661.0,
+    "gen_n": 128,
+    "gen_tps": 39.22
+   }
+  ]
+ },
+ {
+  "pass": "clean pass",
+  "run": "cable_auto",
+  "args": [
+   "--rpc",
+   "tunnel"
+  ],
+  "load_s": 55.2,
+  "chat_17x23": "391",
+  "runs": [
+   {
+    "prompt_n": 342,
+    "prompt_tps": 9.4,
+    "gen_n": 128,
+    "gen_tps": 4.88
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 10.5,
+    "gen_n": 128,
+    "gen_tps": 5.53
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 10.6,
+    "gen_n": 128,
+    "gen_tps": 5.63
+   }
+  ]
+ },
+ {
+  "pass": "clean pass",
+  "run": "cable_minimo",
+  "args": [
+   "--rpc",
+   "tunnel",
+   "-ts",
+   "1,5"
+  ],
+  "load_s": 31.2,
+  "chat_17x23": "391",
+  "runs": [
+   {
+    "prompt_n": 342,
+    "prompt_tps": 17.2,
+    "gen_n": 128,
+    "gen_tps": 1.68
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 19.5,
+    "gen_n": 128,
+    "gen_tps": 2.62
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 21.5,
+    "gen_n": 128,
+    "gen_tps": 2.53
+   }
+  ]
+ },
+ {
+  "pass": "clean pass",
+  "run": "solo_gpu",
+  "args": [
+   "--device",
+   "CUDA0"
+  ],
+  "load_s": 28.8,
+  "chat_17x23": "391",
+  "runs": [
+   {
+    "prompt_n": 342,
+    "prompt_tps": 345.8,
+    "gen_n": 128,
+    "gen_tps": 49.71
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 799.5,
+    "gen_n": 128,
+    "gen_tps": 52.42
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 807.4,
+    "gen_n": 128,
+    "gen_tps": 50.92
+   }
+  ]
+ },
+ {
+  "pass": "small share repeat",
+  "run": "cable_minimo_1",
+  "args": [
+   "--rpc",
+   "tunnel",
+   "-ts",
+   "1,5"
+  ],
+  "load_s": 41.8,
+  "chat_17x23": "391",
+  "runs": [
+   {
+    "prompt_n": 342,
+    "prompt_tps": 27.8,
+    "gen_n": 128,
+    "gen_tps": 14.18
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 27.1,
+    "gen_n": 128,
+    "gen_tps": 13.06
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 28.8,
+    "gen_n": 128,
+    "gen_tps": 14.4
+   }
+  ]
+ },
+ {
+  "pass": "small share repeat",
+  "run": "cable_minimo_2",
+  "args": [
+   "--rpc",
+   "tunnel",
+   "-ts",
+   "1,5"
+  ],
+  "load_s": 31.3,
+  "chat_17x23": "391",
+  "runs": [
+   {
+    "prompt_n": 342,
+    "prompt_tps": 27.9,
+    "gen_n": 128,
+    "gen_tps": 14.26
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 28.5,
+    "gen_n": 128,
+    "gen_tps": 14.12
+   },
+   {
+    "prompt_n": 342,
+    "prompt_tps": 28.2,
+    "gen_n": 128,
+    "gen_tps": 14.3
+   }
+  ]
+ }
+]
