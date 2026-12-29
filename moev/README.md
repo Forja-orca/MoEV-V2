@@ -6,7 +6,7 @@
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg) ![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg) ![Tests](https://img.shields.io/badge/tests-workspace%20green-brightgreen.svg) ![Status](https://img.shields.io/badge/status-iter--95-brightgreen.svg)
 
-![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-banner-latency.jpg)
+![MoEV — distributed MoE inference engine with cryptographic verification](docs/moev-hero.png)
 
 MoEV is a distributed inference engine for Mixture-of-Experts (MoE) models
 with cryptographic verification of work: every inference stage produces
