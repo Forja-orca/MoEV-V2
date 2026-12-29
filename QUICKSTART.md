@@ -1,12 +1,12 @@
 # QUICKSTART — MoEV en 5 pasos (hardware modesto → beta verificable)
 
-Esta guía está pensada para alguien con un **portátil antiguo sin GPU**, un **móvil Android con Termux/proot** o un **PC doméstico** con GPU de consumo. No hace falta un centro de datos para empezar a aportar verificación y recibir crédito verificable (`CU`).
+Esta guía está pensada para alguien con un **portátil antiguo sin GPU**, un **móvil Android con Termux/proot** o un **PC doméstico** con GPU de consumo. No hace falta un centro de datos para probarlo. El crédito (`CU`) es contabilidad local del coordinador, no un pago.
 
 ## Paso 1 — Elige tu rol
 
 | Tu hardware | Rol recomendado | Qué aporta |
 | --- | --- | --- |
-| Móvil Android viejo (ARM64, Termux/proot) o portátil sin GPU | `auditor` | Verifica recibos firmados (`Ed25519` + Merkle + `TOPLOC`); **no necesita GPU ni pesos**. |
+| Portátil sin GPU | `auditor` | Verifica recibos firmados (`Ed25519` + Merkle + `TOPLOC`); **no necesita GPU ni pesos**. En móviles Android (ARM64) solo se publica `moev` (autoprueba del núcleo), no la pasarela: **no probado**. |
 | PC doméstico (RAM 16 GB+, GPU 6–12 GB opcional) | `hybrid` o `inference` | Ejecuta modelos MoE abiertos (`olmoe-7b`, `gpt-oss-20b`, `qwen3-30b-a3b`) vía `llama-server` y también audita. |
 
 > **Nota honesta:** el `moev-gateway` actual funciona con registro cerrado de claves operado por un coordinador de confianza (`TCB`, `ADR-039`). El onboarding sin permisos por DHT (`self_certifying_node_ids`) queda planificado para `iter-96+`.
@@ -19,6 +19,8 @@ El workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) gen
 - `windows-x86_64`: `moev-windows-x86_64.exe`, `moev-gateway-windows-x86_64.exe`, `moev-desktop-windows-x86_64.exe`.
 - `linux-aarch64` (musl estático): `moev-linux-aarch64` (compatible con SBCs ARM64 y Android Termux/proot).
 
+> **Proyecto sin mantenimiento.** Ver el [README](README.md) para lo que funciona y lo que no.
+
 Verifica integridad y firma antes de ejecutar:
 
 ```bash
@@ -28,6 +30,13 @@ cosign verify-blob \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/Forja-orca/MoEV-V2/\.github/workflows/release\.yml@' \
   moev-gateway-linux-x86_64
+```
+
+Los ficheros descargados llevan la plataforma en el nombre. **Después de verificarlos**, en Linux dales permiso de ejecución y llámalos por su ruta (donde los pasos dicen `moev-gateway`, usa `./moev-gateway`):
+
+```bash
+chmod +x moev-gateway-linux-x86_64
+ln -s moev-gateway-linux-x86_64 moev-gateway
 ```
 
 O compila desde fuente con Rust pineado (`1.100.1`):
@@ -50,7 +59,8 @@ Para comprobar el núcleo en cualquier dispositivo (incluido ARM64):
 moev-gateway --init --config gateway.toml
 ```
 
-- La clave API se guarda en el **keychain del SO**, nunca en `gateway.toml`.
+- La clave API se guarda en el **keychain del SO**, nunca en `gateway.toml`. Se muestra **una sola vez**: expórtala como `MOEV_GATEWAY_KEY`.
+- Con `gpt-oss-20b` cambia `chat_output = "raw"` por `chat_output = "harmony"`.
 - Para activar el log tamper-proof `MOEVLOG2` + `.sl.hwm` (`ADR-038`), configura `receipt_key_path = "./gw-receipt.key"` en `gateway.toml`.
 - Si eres solo verificador sin GPU, pon `role = "auditor"` (no admite `backend_url` y devuelve `403` si alguien intenta pedir inferencia).
 - Puedes ajustar el quórum de slashing (`MUT-E10`) con `audit_slash_quorum = 3` (rango `2..=64`, defecto `2`) y registrar las claves de auditores/delatores/workers permitidos.

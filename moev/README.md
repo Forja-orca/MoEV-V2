@@ -1,3 +1,5 @@
+> **Not maintained (2026-12-29), alpha.** What really works and what was measured is in the [root README](../README.md); the rest of this page is history.
+
 **English** · [Español](README.es.md)
 
 # MoEV — distributed MoE inference engine with cryptographic verification

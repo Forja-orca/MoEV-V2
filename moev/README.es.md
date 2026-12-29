@@ -1,3 +1,5 @@
+> **Proyecto sin mantenimiento (29-12-2026), en fase alfa.** Lo que de verdad funciona y lo medido está en el [README principal](../README.md); lo de abajo es historial.
+
 [English](README.md) · **Español**
 
 # MoEV — motor de inferencia MoE distribuida con verificación criptográfica
