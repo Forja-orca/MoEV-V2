@@ -19,7 +19,7 @@ serde_json = "1"
 subtle = { version = "2", default-features = false, features = ["std"] }
 sha2 = "0.10"
 toml = "0.8"
-getrandom = "0.2"
+getrandom = "0.4"
 ureq = { version = "2", default-features = false, features = ["json", "tls"] }
 keyring = { version = "3", optional = true, features = [
     "linux-native",
